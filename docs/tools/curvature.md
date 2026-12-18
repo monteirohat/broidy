@@ -38,6 +38,12 @@ own, as a fill.
 - The pointer is a pen, as the Pen's, its tip where the point would go,
   with Curvature's own figure up and right of the tip: its button's
   curve through three points, so it isn't taken for the Pen.
+- **What a click would do**: over a point placed, a small mark takes
+  the figure's place and says what a click there does: a ring over the
+  first point of three or more (it closes the shape), a square corner
+  over a smooth point (it's made a corner), and the same corner rounded
+  over a corner (it's made smooth again). Held down, the mark stays till
+  the point is dragged, which moves it instead.
 
 ## Good to know
 

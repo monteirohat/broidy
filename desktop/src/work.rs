@@ -7,7 +7,7 @@ use crate::ends::Marker;
 use crate::icons::{self, Icon};
 use crate::lettering::{self, Next, OnCloth, Room};
 use crate::theme::{self, MEDIUM, Palette, faded};
-use crate::tools::{POLYGON_SIDES, RepeatWay, STAR_POINTS, Tool, ToolSettings, Tools};
+use crate::tools::{POLYGON_SIDES, PenMark, RepeatWay, STAR_POINTS, Tool, ToolSettings, Tools};
 use crate::turn::LetGo;
 use crate::unit::Unit;
 use crate::widgets;
@@ -1187,8 +1187,10 @@ pub(crate) struct Work {
     /// placed: what a press where the pointer is would add to them.
     onward: Option<Path>,
     /// With one of the three in hand: where the pointer is over the
-    /// cloth, drawn there as a pen.
+    /// cloth, drawn there as a pen; and what a press there would do,
+    /// where it would place no point, said by a mark by the pen.
     nib: Option<Pos2>,
+    mark: Option<PenMark>,
     /// While a ball in a corner is dragged: the radius its corner has.
     cornered: Option<f64>,
     /// The handle of the flower picked the pointer's over.
@@ -2132,6 +2134,13 @@ impl Canvas {
         let pressed = (hover.filter(|_| tool.places_points() && free && !space)).map(|at| self.place(at));
         let point = pressed.and_then(|p| self.point_to_place(tool, p, document));
         self.work.onward = pressed.and_then(|p| self.stretch_to_come(p, point.as_ref().map(|(at, _)| *at)));
+        // And by the pen, what a press there would do where it would place
+        // no point; held down on a point, what letting go would do.
+        self.work.mark = match (self.work.nib, pressed) {
+            (None, _) => None,
+            (Some(_), Some(p)) => self.press_mark(tool, p, document),
+            (Some(_), None) => self.held_mark(),
+        };
         if !matches!(self.work.gesture, Gesture::Figuring { .. }) {
             self.work.marks = None;
             self.work.in_line = match self.work.pointing {
@@ -2347,6 +2356,7 @@ impl Canvas {
         self.work.in_line.clear();
         self.work.onward = None;
         self.work.nib = None;
+        self.work.mark = None;
     }
 
     /// Whether there's something to go back over: a change to the
@@ -3939,6 +3949,68 @@ impl Canvas {
         Some(marks.take(p, self.mm(LINED_REACH)))
     }
 
+    /// What a press of the Pen, Curvature or Satin Column at a place
+    /// would do, where it would do other than place a point, as
+    /// [`Canvas::press_point`] and letting go have it. The pen's: on the
+    /// first point of the line being placed, of two or more, it closes
+    /// the line; on its last (a point alone too), it ends it; with
+    /// nothing being placed, on an end of the line picked, it takes that
+    /// up again. Curvature's on its first point, of three or more, closes
+    /// the line; its click on any other point placed, and a column's on
+    /// any, makes it a corner, or smooth again where it's one (dragged,
+    /// it's moved). None where the press places a point: the pen's on a
+    /// point between, which places another there.
+    fn press_mark(&self, tool: Tool, p: Point, document: &Document) -> Option<PenMark> {
+        let reach = self.mm(NEAR_POINT);
+        let Some(placing) = &self.work.placing else {
+            let (_, knots) = going_on_with(document).filter(|_| tool == Tool::Pen)?;
+            let ends = [knots[0].at, knots[knots.len() - 1].at];
+            return ends.iter().any(|end| end.distance(p) <= reach).then_some(PenMark::GoOn);
+        };
+        let near = placing.near(p, reach)?;
+        match placing {
+            Placing::Pen { knots, closed: false } => match near {
+                0 if knots.len() >= 2 => Some(PenMark::Close),
+                i if i + 1 == knots.len() => Some(PenMark::End),
+                _ => None,
+            },
+            Placing::Curve { points, closed: false } if near == 0 && points.len() >= 3 => Some(PenMark::Close),
+            Placing::Curve { points, closed: false } | Placing::Column { points } => {
+                points.get(near).map(|point| turned(point.corner))
+            }
+            _ => None,
+        }
+    }
+
+    /// What letting go would do, held down on a point placed: the pen's
+    /// first, closing the line, and its last, ending it, however far it's
+    /// dragged; Curvature's first, of three or more, closing the line,
+    /// and its other points and a column's, made a corner or smooth, till
+    /// it's dragged and the point's moved instead. None anywhere else,
+    /// and once a line picked is taken up again, the press having done
+    /// that.
+    fn held_mark(&self) -> Option<PenMark> {
+        let Gesture::Placed {
+            index,
+            dragged,
+            made: false,
+            ends,
+            ..
+        } = self.work.gesture
+        else {
+            return None;
+        };
+        match self.work.placing.as_ref()? {
+            Placing::Pen { closed, .. } if ends => Some(if *closed { PenMark::Close } else { PenMark::End }),
+            Placing::Pen { .. } => None,
+            _ if dragged => None,
+            Placing::Curve { points, .. } if index == 0 && points.len() >= 3 => Some(PenMark::Close),
+            Placing::Curve { points, .. } | Placing::Column { points } => {
+                points.get(index).map(|point| turned(point.corner))
+            }
+        }
+    }
+
     /// What a press at a place would add to the points being placed, as
     /// it would be (`taken`: the point the press would place, where it
     /// places one). The pen's: the stretch from the point placed last to
@@ -3997,10 +4069,19 @@ impl Canvas {
 
     /// The tool whose own figure is by the pen the pointer is drawn as:
     /// Curvature or Satin Column, while it's in hand and the pointer's
-    /// over the cloth. None with the Pen, whose pen is alone, or where
-    /// the pointer's no pen.
+    /// over the cloth. None with the Pen, whose pen is alone, where a
+    /// mark is in the figure's place, or where the pointer's no pen.
     pub(crate) fn pen_figure(&self, tool: Tool) -> Option<Tool> {
-        self.work.nib.and(tool.pen_figure()).map(|_| tool)
+        let shown = self.work.mark.is_none();
+        self.work.nib.and(tool.pen_figure()).filter(|_| shown).map(|_| tool)
+    }
+
+    /// The mark by the pen the pointer is drawn as, in the place of the
+    /// tool's figure, that says what a press would do there where it
+    /// would place no point (see [`Canvas::press_mark`]); held down on a
+    /// point, what letting go would do. None where the pointer's no pen.
+    pub(crate) fn pen_mark(&self) -> Option<PenMark> {
+        self.work.nib.and(self.work.mark)
     }
 
     /// The shape tool whose figure is shown beside the pointer, while
@@ -5344,7 +5425,10 @@ impl Canvas {
             eyedropper(painter, at);
         }
         if let Some(at) = self.work.nib {
-            pen_nib(painter, at, tool.pen_figure());
+            // (What a press would do, where it's said, in the place of
+            // the tool's figure.)
+            let beside = self.work.mark.map(PenMark::icon).or(tool.pen_figure());
+            pen_nib(painter, at, beside);
         }
         self.turn_overlay(painter, document, tool);
 
@@ -5599,16 +5683,24 @@ fn eyedropper(painter: &Painter, at: Pos2) {
 }
 
 /// The figure by the pen the pointer is, with Curvature or Satin Column
-/// in hand: how far right of the pen's tip its middle is, and how far
-/// up, and how large it is.
+/// in hand, and the mark of what a press would do in its place: how far
+/// right of the pen's tip its middle is, and how far up, and how large
+/// it is.
 const PEN_FIGURE_AT: (f32, f32) = (23.0, 1.0);
 const PEN_FIGURE: f32 = 15.0;
 
+/// What a press on a point of Curvature's or a column's makes of it:
+/// a corner smooth again, and a smooth point a corner.
+fn turned(corner: bool) -> PenMark {
+    if corner { PenMark::Smooth } else { PenMark::Corner }
+}
+
 /// The pen the pointer is, with the Pen, Curvature or Satin Column in
 /// hand: its tip where the pointer is, dark with a light edge round it,
-/// to be seen on any thread. With Curvature or Satin Column, the tool's
-/// own figure up and right of its tip, drawn the same, says which of
-/// the three it is.
+/// to be seen on any thread. Up and right of its tip, drawn the same,
+/// the mark of what a press would do where it would place no point;
+/// or else, with Curvature or Satin Column, the tool's own figure,
+/// which says which of the three it is.
 fn pen_nib(painter: &Painter, at: Pos2, figure: Option<Icon>) {
     const SIDE: f32 = 22.0;
     // (Its tip is at the top left of its drawing, 1.92 of 24 each way.)

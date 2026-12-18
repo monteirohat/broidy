@@ -95,6 +95,16 @@ pub enum Icon {
     /// hand: a column bending, its two sides with rungs across, to be
     /// read at a pointer's size. Broidy's own.
     BendingColumn,
+    /// The marks by the pen the pointer is, in the place of the tool's
+    /// figure, that say what a press there would do: close the line (a
+    /// ring), end it (a tick), take the line picked up again (an arrow
+    /// on from a bar), make the point a corner (a square corner) or
+    /// smooth again (a rounded one). Broidy's own.
+    PenClose,
+    PenEnd,
+    PenGoOn,
+    PenCorner,
+    PenSmooth,
     TypeOnPath,
     /// A tape measure.
     Measure,
@@ -329,6 +339,11 @@ impl Icon {
             Icon::Pen => include_str!("../assets/icons/tool-pen.svg"),
             Icon::Curvature => include_str!("../assets/icons/tool-curvature.svg"),
             Icon::BendingColumn => include_str!("../assets/icons/bending-column.svg"),
+            Icon::PenClose => include_str!("../assets/icons/pen-close.svg"),
+            Icon::PenEnd => include_str!("../assets/icons/pen-end.svg"),
+            Icon::PenGoOn => include_str!("../assets/icons/pen-go-on.svg"),
+            Icon::PenCorner => include_str!("../assets/icons/pen-corner.svg"),
+            Icon::PenSmooth => include_str!("../assets/icons/pen-smooth.svg"),
             Icon::TypeOnPath => include_str!("../assets/icons/tool-type-on-path.svg"),
             Icon::Measure => include_str!("../assets/icons/tool-measure.svg"),
             Icon::List => include_str!("../assets/icons/list.svg"),
@@ -694,6 +709,11 @@ mod tests {
             Icon::Pen,
             Icon::Curvature,
             Icon::BendingColumn,
+            Icon::PenClose,
+            Icon::PenEnd,
+            Icon::PenGoOn,
+            Icon::PenCorner,
+            Icon::PenSmooth,
             Icon::TypeOnPath,
             Icon::Measure,
             Icon::List,

@@ -40,6 +40,12 @@ running stitch; one closed round room of its own, as a fill.
   crosses and "align" tag as the [shape tools](shape-tools.md) show. Not
   with Shift held, nor with Command (Ctrl).
 - The pointer is a pen, its tip where the point would go.
+- **What a press would do**: where a press does something other than
+  place a point, a small mark up and right of the pen's tip says what:
+  a ring over the first point (the press closes the shape), a tick over
+  the point placed last (it ends the line), and an arrow on from a bar
+  over either end of the open line picked (it takes the line up again).
+  Held down, the ring and the tick stay till it's let go.
 - Corners are white squares, smooth points white circles; the point
   placed last is solid.
 

@@ -221,7 +221,7 @@ never used for the interface).
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
-  | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the Eyedropper, a tool of its own and the brushes' with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Smart Objects (the desktop's alone, since 0.3.15, and Broidy's own, `smart-objects.svg`: Lucide's `shapes`, Shapes' own triangle, square and circle, drawn smaller towards the foot's left, with a spark at the top's right, so the two aren't taken one for the other; the user's picture of it had Shapes' own, which Shapes has here) · Eye Generator (the desktop's alone, since 0.3.15, its picture in the Smart Objects list, and Broidy's own: an eye's opening, pointed at its corners, round an iris with its pupil filled in, and three short lashes over it; the eye's sections in the Stitch panel fold with the panels' own chevrons) · Flower Generator (the desktop's alone, since 0.3.15, its picture in the Smart Objects list under the eye's, and Broidy's own: five round petals in one line round a small round middle; the flower's sections fold as the eye's do) · Repeat (the desktop's alone, and Broidy's own: a row of three small squares, the first inked in and the two after it in outline, the copies of it, under an arrow that arcs from the first over to the last; until 0.3.14 one square and two more in broken lines round a middle point, three things in a triangle as Shapes' triangle, square and circle are, which the user took one for the other on 2026-12-16; its bar's Mirror both ways is Broidy's own too, a square in one corner of two broken lines that cross, and a point in each of the other three) · Rotate (the desktop's alone, since 0.3.14, and Broidy's own: an arrow going most of the way round a point, its head at the top, the point a dot in the middle) · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · by the pen the pointer is with Satin Column in hand (the desktop's alone, since 0.3.16), Broidy's own `bending-column`: a quarter of a ring, its two sides with four rungs across (Curvature's is its button's own) · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
+  | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the Eyedropper, a tool of its own and the brushes' with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Smart Objects (the desktop's alone, since 0.3.15, and Broidy's own, `smart-objects.svg`: Lucide's `shapes`, Shapes' own triangle, square and circle, drawn smaller towards the foot's left, with a spark at the top's right, so the two aren't taken one for the other; the user's picture of it had Shapes' own, which Shapes has here) · Eye Generator (the desktop's alone, since 0.3.15, its picture in the Smart Objects list, and Broidy's own: an eye's opening, pointed at its corners, round an iris with its pupil filled in, and three short lashes over it; the eye's sections in the Stitch panel fold with the panels' own chevrons) · Flower Generator (the desktop's alone, since 0.3.15, its picture in the Smart Objects list under the eye's, and Broidy's own: five round petals in one line round a small round middle; the flower's sections fold as the eye's do) · Repeat (the desktop's alone, and Broidy's own: a row of three small squares, the first inked in and the two after it in outline, the copies of it, under an arrow that arcs from the first over to the last; until 0.3.14 one square and two more in broken lines round a middle point, three things in a triangle as Shapes' triangle, square and circle are, which the user took one for the other on 2026-12-16; its bar's Mirror both ways is Broidy's own too, a square in one corner of two broken lines that cross, and a point in each of the other three) · Rotate (the desktop's alone, since 0.3.14, and Broidy's own: an arrow going most of the way round a point, its head at the top, the point a dot in the middle) · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · by the pen the pointer is with Satin Column in hand (the desktop's alone, since 0.3.16), Broidy's own `bending-column`: a quarter of a ring, its two sides with four rungs across (Curvature's is its button's own) · by the pen, in that place, what a press would do (the desktop's alone, since 0.3.16), Broidy's own: `pen-close` a ring, `pen-end` a tick, `pen-go-on` an arrow on from a bar, `pen-corner` a square corner and `pen-smooth` the same corner rounded · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) · Density heatmap (the desktop's alone, Lucide `flame`) |
   | Selection | Split `arrow.triangle.branch` (Lucide `split`; on the desktop in the Nodes tool's bar) · Round Corners (the desktop's alone, Lucide `square-round-corner`) · Sides and Points (the desktop's alone, Broidy's own `sides-points`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
@@ -3537,9 +3537,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   | Polygon (since 0.3.14) | A polygon of equal sides drawn out from its middle: the press is the middle and the pointer a corner, so dragging round turns it and dragging out grows it. With Shift held it stands upright, a corner straight up, and is as far out as the pointer is from the middle. As many sides as its bar says (6 to start with; 3 to 20); ↑ and ↓ pressed while it's drawn give it a side more and a side less, there and in the bar. A fill, as a rectangle is. |
   | Star (since 0.3.14) | A star drawn out from its middle, as the Polygon: the pointer is one of its points, Shift stands it upright. As many points as its bar says (5 to start with; 3 to 30), ↑ and ↓ a point more and a point less while it's drawn; the corners between the points are as far in as the bar's Inner radius says, a part of the way out to the points (50% to start with; 10 to 90%). A fill, as a rectangle is. |
   | Border | A click on an object sews a border round it, and picks the border, named as a new object of its stitch is ("Border 1", "Border 2"). It goes round the outside of the object's stitches: as far past its outline as a fill's rows or a satin's stitches are carried for the pull on the design's cloth (0.2 mm round a fill on woven cloth), its corners as sharp as the outline's. |
-  | Satin Column | Points placed side to side, a pair at a time, a rung drawn across each pair; the column is sewn between the two sides. Before each press a dashed line shows what it would make of the column, the pointer is the Pen's pen with a column bending by it, and the point is taken into line with what's on the cloth (since 0.3.16; see Points). |
-  | Pen | A click places a corner; pulled as it's placed, a smooth point with its handles. A press on the first point closes the shape; on the last, ends the line. With Shift held a point keeps to the angles from the one before it, and its handles to the angles from it, as a line does. Finished, the line stays picked, and while nothing's being placed the open line picked alone (not locked, not lettering) shows its points, as the iPad app's resting points: a press on its last point, or its first, takes it up again, and the points placed next go on from that end (from the first, the line is turned round). Finished, it's the same object, longer, one change; closed round room of its own, a running stitch is a fill, as a line placed and closed is, and named for it. Ctrl+Z or Delete taking back a point it had lets it go, as it was. |
-  | Curvature | A click places a point and the curve runs through them all. A click on a point makes it a corner or smooth again; a drag moves it; a click on the first closes the shape. Before each press a dashed line shows the curve it would add, the pointer is the Pen's pen with the tool's own curve by it, and the point is taken into line with what's on the cloth (since 0.3.16; see Points). |
+  | Satin Column | Points placed side to side, a pair at a time, a rung drawn across each pair; the column is sewn between the two sides. Before each press a dashed line shows what it would make of the column, the pointer is the Pen's pen with a column bending by it, and the point is taken into line with what's on the cloth (since 0.3.16; see Points). A click on a point placed makes it a corner or smooth again, and a drag moves it; by the pen a mark says which a click would do there (since 0.3.16; see Points, What a press would do). |
+  | Pen | A click places a corner; pulled as it's placed, a smooth point with its handles. A press on the first point closes the shape; on the last, ends the line (by the pen a mark says so, a ring and a tick, since 0.3.16; see Points, What a press would do). With Shift held a point keeps to the angles from the one before it, and its handles to the angles from it, as a line does. Finished, the line stays picked, and while nothing's being placed the open line picked alone (not locked, not lettering) shows its points, as the iPad app's resting points: a press on its last point, or its first, takes it up again, and the points placed next go on from that end (from the first, the line is turned round; by the pen an arrow from a bar says so, since 0.3.16). Finished, it's the same object, longer, one change; closed round room of its own, a running stitch is a fill, as a line placed and closed is, and named for it. Ctrl+Z or Delete taking back a point it had lets it go, as it was. |
+  | Curvature | A click places a point and the curve runs through them all. A click on a point makes it a corner or smooth again; a drag moves it; a click on the first closes the shape. Before each press a dashed line shows the curve it would add, the pointer is the Pen's pen with the tool's own curve by it, and the point is taken into line with what's on the cloth (since 0.3.16; see Points). Over a point, a mark by the pen in the curve's place says what a click there would do: close the shape, make the point a corner, or make it smooth again (since 0.3.16; see Points, What a press would do). |
   | Blob Brush | Paints a fill 4 mm wide, one shape with the fills of its thread it runs onto. A ring round the pointer shows how much it covers. With Alt (Option) held it's an eyedropper, as the Brush is. |
   | Brush | Drawn by hand with the button down, sewn as it's drawn in the style its bar is set to, 4 mm wide to begin with: a new object each stroke, a satin or a running stitch, set and reshaped afterwards as any other. A ring round the pointer shows how wide it is. A tap leaves one figure, with a style that stamps them, and nothing with another. Grass stands to the left of the way the stroke goes: up, of one drawn left to right. With Alt (Option) held, and nothing being drawn, the pointer is an eyedropper (Lucide `pipette`, 22 px, its tip where the pointer is, near black with a white edge round it, in place of the system's pointer and the ring): a click takes the thread in front there, of whatever object, locked too, the spool the design says it is with it, for what's drawn from now on, the latest of the threads used lately; nothing's drawn, and what's picked stays as it is. On the cloth alone it takes nothing. Let go of Alt, it's the brush again. |
   | Eraser | Rubs out 3 mm wide, from what's picked or, with nothing picked, from everything. **A satin column sewn between two sides** (drawn with Satin Column, or made by Split into Columns) is rubbed across too (since 0.3.16; item 44 of its list, the user, 2026-12-18: "coloque outro agente para fazer o 44"; until then it was left as it was): where the eraser goes right across it, from one side to the other, at any slant, the stretch it went over goes from both sides at once, every stitch across there that it touched, and what's either side is a column of its own, sewn between its own two sides as the column was, in its thread and stitch, with its name, in its place in the sewing order, the thread trimmed after the last as it was after the column. A rung (a line drawn across the two) goes with the piece it crosses, sewn as it was; one within 0.1 mm of where the stretch went, or in it, goes. A graze of one side, a bite into it, a dab narrower than the column, or a rub along it that doesn't come out of it, leaves the column as it was: nothing is narrowed, a side alone never cut. Rubbed along from end to end it goes whole, as a line does; a stretch left shorter than the eraser keeps (0.1 mm at least) goes too. A ring (a column between two closed sides) rubbed across once is opened there, one column; twice, two. It's one change to go back over, with whatever else the stroke rubbed. A shape sewn in satin columns found in it, rubbed into pieces as before, keeps each join set by hand with the piece its middle is in, an end bitten off taken in to the piece's edge and one rubbed out gone with what's rubbed; those found are found again in each piece. Lettering in satin stays as it is, as all lettering does. |
@@ -3645,8 +3645,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     255), light and dark. It goes with the pointer, while a shape is
     drawn too, and isn't there off the cloth nor while Space is held.
     (Curvature and Satin Column have a figure of their own by the
-    Pen's pen since 0.3.16, drawn as the pen is, with no plate: see
-    Points.)
+    Pen's pen since 0.3.16, drawn as the pen is, with no plate, and the
+    three a mark there of what a press would do where it places no
+    point: see Points.)
   - **Guides** (since 0.3.14): lines ruled straight across the cloth to
     put things by, as in a drawing program. They aren't sewn.
     - A press on the top ruler, dragged down onto the cloth, draws out
@@ -5525,7 +5526,8 @@ above it.
     seen on any thread. The app draws it, as it does the eyedropper,
     the system's pointer not showing there; off the cloth it's the
     system's own. Curvature and Satin Column have it too since 0.3.16,
-    each with a figure of its own by it (below).
+    each with a figure of its own by it, and since 0.3.16 a mark by it
+    says what a press would do where it places no point (both below).
   - **The pen in line** (since 0.3.14, asked the same day with a
     picture of it elsewhere: "tem que aparecer as linhas vermelhas de
     alinhamento, como e feito quando eu desenho com retangulos"): the
@@ -5580,9 +5582,9 @@ above it.
     to cross to). A side is the curve through its points, as the tool
     draws it, so a side going on from two pairs or more bends the
     stretch before it, and that's dashed with it, as Curvature's is.
-    Not there before a first point, on a point placed (a press there
-    moves it), off the cloth, with the button down, nor once the
-    column is finished.
+    Not there before a first point, on a point placed (a click there
+    makes it a corner or smooth again, a drag moves it), off the
+    cloth, with the button down, nor once the column is finished.
   - **Their pointer** (since 0.3.16, the user's item 57): with
     Curvature or Satin Column in hand the pointer over the cloth is the
     Pen's pen and no crosshair, drawn the same, and off the cloth it's
@@ -5601,10 +5603,59 @@ above it.
     Pen's, drawn the same in the same place, so its tip is where the
     point goes, and the Pen's pointer is the pen alone, as it was. The
     figure is there wherever the pen is and nowhere else: over the
-    cloth, while points are placed and on one of them, not off the
-    cloth nor while Space is held. The line to come, the lines that
-    say the point is in line and the "align" tag are as they were (the
-    tag, up and right of the point, stays clear of the figure).
+    cloth and while points are placed, not off the cloth nor while
+    Space is held; where a press would do other than place a point,
+    the mark that says what is in its place (since 0.3.16, below). The
+    line to come, the lines that say the point is in line and the
+    "align" tag are as they were (the tag, up and right of the point,
+    stays clear of the figure).
+  - **What a press would do** (since 0.3.16, the user's item 78: "A
+    caneta mostrar o que o clique vai fazer (sinal de fechar sobre o
+    primeiro ponto)"): with the Pen, Curvature or Satin Column in hand,
+    where a press would do other than place a new point, a small mark
+    by the pen says what it would do, in the figure's own place (15
+    across, its middle 23 right of the tip and 1 up), drawn as the pen
+    and the figure are, dark (#181818) with the same white edge of 1
+    round it, so it shows on any thread, light and dark. With
+    Curvature or Satin Column it stands in for the tool's figure while
+    it shows (one thing by the pen at a time; the tool in hand is the
+    one placing the points under it); the Pen, whose pen is alone, has
+    it in the same place. The pen itself is drawn the same in the same
+    place, its tip where the point would go. Each mark is Broidy's
+    own, drawn as Lucide's are (24 grid, lines of 2, round ends and
+    joins):
+    - **The line closed** (`pen-close.svg`, a ring): over the first
+      point of the line being placed, the Pen's of two points or more
+      and Curvature's of three or more, where a press closes the shape.
+      The user's own example.
+    - **The line ended** (`pen-end.svg`, a tick): over the Pen's point
+      placed last, where a press ends the line as Finish does; a point
+      alone too, which ended so makes nothing.
+    - **The line gone on with** (`pen-go-on.svg`, an arrow on from a
+      bar): with the Pen in hand and nothing being placed, over either
+      end of the open line picked alone, where a press takes it up
+      again to go on from that end.
+    - **A corner** (`pen-corner.svg`, a square corner) and **smooth
+      again** (`pen-smooth.svg`, the same corner rounded): over a point
+      placed with Curvature (but its first of three or more) or Satin
+      Column (any of its points, the first and last too), what a click
+      makes of it: a smooth point a corner, a corner smooth again.
+      Dragged, the point's moved instead, as before.
+    - **Anywhere else** a press places a new point, and the pointer is
+      as it was: the Pen's pen alone, or with Curvature's or Satin
+      Column's figure; so is it over a point of the Pen's between its
+      first and last, where a press places another point there.
+    - **Held down on a point**, the mark of what letting go there does
+      stays: the Pen's ring and tick however far it's dragged (let go,
+      the line's closed or ended), and Curvature's and the column's
+      till the point is dragged, when it's moved instead and the
+      figure's back; once a press has taken a line up again, it's gone.
+    - Where a mark shows, a press places no point, so there are no
+      lines in line and no "align" tag with it; the tag, where a press
+      places one, is up and right of the point, over the mark's place
+      and clear of it. Not off the cloth nor with Space held, where
+      there's no pen. No hover tip and no new words: what each does is
+      here and in the tools' pages.
   - **Their points in line** (since 0.3.16, the user's item 58): the
     point a press of Curvature or Satin Column would place is taken
     into line as the Pen's is, with the same lines, crosses and "align"

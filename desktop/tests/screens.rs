@@ -10,7 +10,7 @@ use broidy_desktop::panels::{self, Panel};
 use broidy_desktop::settings::{Dock, Floating, Settings};
 use broidy_desktop::shapes::{self, Source};
 use broidy_desktop::threads::Thread;
-use broidy_desktop::tools::{self, Asked, Tool, ToolSettings};
+use broidy_desktop::tools::{self, Asked, PenMark, Tool, ToolSettings};
 use broidy_desktop::unit::Unit;
 use broidy_desktop::update;
 use broidy_engine::formats::{self, Format};
@@ -4526,10 +4526,13 @@ fn curvature_and_satin_column_each_have_a_pointer_of_their_own() {
         hover_at(&mut harness, 25.0, -20.0);
         assert_eq!(app(&mut harness).pen_figure(), Some(tool));
         keep_light_and_dark(&mut harness, &format!("{name}-on-light"));
-        // While points are placed too, on one of them and off.
+        // While points are placed too, off them; on one of them, where a
+        // press makes it a corner, the mark that says so is in the
+        // figure's place (see the test after this).
         click_at(&mut harness, 0.0, 10.0);
         hover_at(&mut harness, 0.0, 10.0);
-        assert_eq!(app(&mut harness).pen_figure(), Some(tool));
+        assert_eq!(app(&mut harness).pen_figure(), None);
+        assert_eq!(app(&mut harness).pen_mark(), Some(PenMark::Corner));
         hover_at(&mut harness, 20.0, 25.0);
         assert_eq!(app(&mut harness).pen_figure(), Some(tool));
         keep_light_and_dark(&mut harness, &format!("{name}-placing"));
@@ -4555,6 +4558,307 @@ fn curvature_and_satin_column_each_have_a_pointer_of_their_own() {
         app(&mut harness).tools.take(tool);
         hover_at(&mut harness, bare.0, bare.1);
         assert_eq!(app(&mut harness).pen_figure(), None, "{tool:?}");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn the_pen_says_what_a_press_would_do_where_it_would_place_no_point() {
+    let mark = |harness: &mut Harness<'_, App>| app(harness).pen_mark();
+    // The Pen. Before a point's placed, a press places one: the pen alone.
+    let mut harness = at_work(Tool::Pen);
+    hover_at(&mut harness, 0.0, 20.0);
+    assert!(app(&mut harness).pen_pointer());
+    assert_eq!(mark(&mut harness), None);
+    // One point placed, the pointer still on it: a press there ends the
+    // line (which, of one point, makes nothing).
+    click_at(&mut harness, -20.0, -10.0);
+    hover_at(&mut harness, -20.0, -10.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::End));
+    for (x, y) in [(0.0, -25.0), (20.0, -10.0)] {
+        click_at(&mut harness, x, y);
+    }
+    // Three: on the first, a press closes the shape; on the last, it ends
+    // the line; on the one between, and off them all, it places a point.
+    hover_at(&mut harness, -19.7, -10.2);
+    assert_eq!(mark(&mut harness), Some(PenMark::Close));
+    assert!(app(&mut harness).pen_pointer());
+    assert_eq!(app(&mut harness).pen_figure(), None);
+    // (Where it places no point, it's in line with nothing.)
+    assert!(app(&mut harness).in_line().is_empty());
+    hover_at(&mut harness, 20.0, -10.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::End));
+    hover_at(&mut harness, 0.0, -25.0);
+    assert_eq!(mark(&mut harness), None);
+    hover_at(&mut harness, 0.0, 20.0);
+    assert_eq!(mark(&mut harness), None);
+    // Held down on the first, it still says so; let go, it's closed.
+    let first = app(&mut harness).on_screen(pt(-20.0, -10.0));
+    press(&mut harness, first);
+    assert_eq!(mark(&mut harness), Some(PenMark::Close));
+    harness.drop_at(first);
+    harness.run_steps(2);
+    let made = objects(&mut harness);
+    assert!(made.len() == 1 && made[0].path.subpaths[0].closed, "{made:?}");
+    assert_eq!(mark(&mut harness), None);
+    // A line left open and picked alone: a press on either of its ends
+    // takes it up again, to go on from there; anywhere else begins
+    // another line.
+    click_at(&mut harness, -30.0, 30.0);
+    click_at(&mut harness, 0.0, 35.0);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(objects(&mut harness).len(), 2);
+    for (x, y) in [(-30.0, 30.0), (0.0, 35.0)] {
+        hover_at(&mut harness, x, y);
+        assert_eq!(mark(&mut harness), Some(PenMark::GoOn), "({x}, {y})");
+    }
+    hover_at(&mut harness, -15.0, 45.0);
+    assert_eq!(mark(&mut harness), None);
+    // Taken up from its last point: a press there ends it again, and on
+    // its first closes it.
+    click_at(&mut harness, 0.0, 35.0);
+    hover_at(&mut harness, 0.0, 35.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::End));
+    hover_at(&mut harness, -30.0, 30.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::Close));
+    // Not with Space held, for the hand, nor off the cloth.
+    harness.key_down(egui::Key::Space);
+    harness.run_steps(2);
+    assert!(!app(&mut harness).pen_pointer());
+    assert_eq!(mark(&mut harness), None);
+    harness.key_up(egui::Key::Space);
+    harness.run_steps(2);
+    assert_eq!(mark(&mut harness), Some(PenMark::Close));
+    let off = harness.get_by_label("Pen").rect().center();
+    harness.hover_at(off);
+    harness.run_steps(2);
+    assert_eq!(mark(&mut harness), None);
+
+    // Curvature: on a point placed, a click makes it a corner, or smooth
+    // again; on the first, of three or more, it closes the shape.
+    let mut harness = at_work(Tool::Curvature);
+    click_at(&mut harness, -20.0, -10.0);
+    hover_at(&mut harness, -20.0, -10.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::Corner));
+    assert_eq!(app(&mut harness).pen_figure(), None);
+    click_at(&mut harness, 0.0, -25.0);
+    hover_at(&mut harness, -20.0, -10.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::Corner));
+    click_at(&mut harness, 20.0, -10.0);
+    hover_at(&mut harness, -19.7, -10.2);
+    assert_eq!(mark(&mut harness), Some(PenMark::Close));
+    assert!(app(&mut harness).in_line().is_empty());
+    hover_at(&mut harness, 20.0, -10.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::Corner));
+    hover_at(&mut harness, 0.0, -25.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::Corner));
+    click_at(&mut harness, 0.0, -25.0);
+    hover_at(&mut harness, 0.0, -25.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::Smooth));
+    // Off them a press places a point: the tool's own figure again.
+    hover_at(&mut harness, 0.0, 20.0);
+    assert_eq!(mark(&mut harness), None);
+    assert_eq!(app(&mut harness).pen_figure(), Some(Tool::Curvature));
+    // Held down on a point, it says what letting go there would do;
+    // dragged, the point's moved instead, and it says nothing.
+    let between = app(&mut harness).on_screen(pt(0.0, -25.0));
+    press(&mut harness, between);
+    assert_eq!(mark(&mut harness), Some(PenMark::Smooth));
+    let to = app(&mut harness).on_screen(pt(0.0, -32.0));
+    harness.hover_at(to);
+    harness.run_steps(1);
+    assert_eq!(mark(&mut harness), None);
+    assert_eq!(app(&mut harness).pen_figure(), Some(Tool::Curvature));
+    harness.drop_at(to);
+    harness.run_steps(2);
+    // (Moved, and a corner still.)
+    hover_at(&mut harness, 0.0, -32.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::Smooth));
+    click_at(&mut harness, -20.0, -10.0);
+    let made = objects(&mut harness);
+    assert!(made.len() == 1 && made[0].path.subpaths[0].closed, "{made:?}");
+    assert_eq!(mark(&mut harness), None);
+
+    // Satin Column: on a point placed, a click makes it a corner, or
+    // smooth again, the first and the last too; it closes nothing and
+    // ends nothing.
+    let mut harness = at_work(Tool::SatinColumn);
+    click_at(&mut harness, -25.0, -3.0);
+    hover_at(&mut harness, -25.0, -3.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::Corner));
+    assert_eq!(app(&mut harness).pen_figure(), None);
+    for (x, y) in [(-25.0, 3.0), (0.0, -5.0), (0.0, 5.0)] {
+        click_at(&mut harness, x, y);
+    }
+    for (x, y) in [(-25.0, -3.0), (-25.0, 3.0), (0.0, -5.0), (0.0, 5.0)] {
+        hover_at(&mut harness, x, y);
+        assert_eq!(mark(&mut harness), Some(PenMark::Corner), "({x}, {y})");
+    }
+    click_at(&mut harness, 0.0, 5.0);
+    hover_at(&mut harness, 0.0, 5.0);
+    assert_eq!(mark(&mut harness), Some(PenMark::Smooth));
+    hover_at(&mut harness, 25.0, 0.0);
+    assert_eq!(mark(&mut harness), None);
+    assert_eq!(app(&mut harness).pen_figure(), Some(Tool::SatinColumn));
+
+    // No other tool has a mark.
+    for tool in [Tool::Line, Tool::Rectangle, Tool::Select, Tool::Nodes] {
+        app(&mut harness).tools.take(tool);
+        hover_at(&mut harness, 0.0, 5.0);
+        assert_eq!(mark(&mut harness), None, "{tool:?}");
+    }
+}
+
+#[test]
+fn each_mark_by_the_pen_is_drawn_in_the_figures_place_and_is_its_own() {
+    // A box in a thread nearly black, on the left, and one in a thread
+    // nearly white, on the right: for the marks over either.
+    let folder = std::env::temp_dir().join(format!("broidy-screens-pen-marks-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut design = Design::new("Dark and light");
+    for (box_, thread) in [
+        (
+            Rect::new(pt(-40.0, -30.0), pt(-10.0, 0.0)),
+            Color::rgb(0x22, 0x22, 0x22),
+        ),
+        (Rect::new(pt(10.0, -30.0), pt(40.0, 0.0)), Color::rgb(0xF4, 0xF1, 0xE8)),
+    ] {
+        design.add(Object::new(
+            Outline::rect(box_),
+            Stitch::Fill(FillStitch::default()),
+            thread,
+        ));
+    }
+    let file = folder.join("Dark and light.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(3);
+    open_now(&mut harness, &file);
+    // (The pictures without the arrow the tests' window draws for a
+    // pointer, which the pen is under.)
+    harness.set_render_cursor(false);
+    // What's inked dark round the pointer at a place: each pixel at so
+    // many pixels right of the pointer and down.
+    type Inked = std::collections::BTreeSet<(i32, i32)>;
+    let inked = |harness: &mut Harness<'_, App>, x: f64, y: f64| {
+        let at = app(harness).on_screen(pt(x, y)) * 2.0;
+        let picture = harness.render().expect("the screen is drawn");
+        let mut dark = Inked::new();
+        for y in -20..=70 {
+            for x in -20..=70 {
+                let [r, g, b, _] = picture.get_pixel((at.x as i32 + x) as u32, (at.y as i32 + y) as u32).0;
+                if r.max(g).max(b) < 90 {
+                    dark.insert((x, y));
+                }
+            }
+        }
+        dark
+    };
+    // Up and right of the tip, where Curvature's and Satin Column's
+    // figure is: what's inked there that the pen alone doesn't ink.
+    let beside = |drawn: &Inked, pen: &Inked| -> Inked {
+        let up_and_right = |&(x, y): &(i32, i32)| x > 20 && y < 24;
+        drawn.difference(pen).copied().filter(up_and_right).collect()
+    };
+    // The Pen's pen alone, on bare cloth.
+    app(&mut harness).tools.take(Tool::Pen);
+    let bare = (0.0, 20.0);
+    hover_at(&mut harness, bare.0, bare.1);
+    assert_eq!(app(&mut harness).pen_mark(), None);
+    let pen = inked(&mut harness, bare.0, bare.1);
+    let mut seen: Vec<(String, Inked)> = Vec::new();
+    let mut look = |harness: &mut Harness<'_, App>, name: &str, x: f64, y: f64| {
+        let drawn = inked(harness, x, y);
+        let missing: Vec<_> = pen.difference(&drawn).collect();
+        assert!(missing.is_empty(), "{name}: the pen isn't where it is: {missing:?}");
+        let own = beside(&drawn, &pen);
+        assert!(own.len() > 30, "{name}: {own:?}");
+        keep_light_and_dark(harness, &format!("pen-mark-{name}"));
+        seen.push((name.to_string(), own));
+    };
+    // The Pen's point placed last, a point alone: the mark of the end.
+    click_at(&mut harness, bare.0, bare.1);
+    hover_at(&mut harness, bare.0, bare.1);
+    assert_eq!(app(&mut harness).pen_mark(), Some(PenMark::End));
+    look(&mut harness, "end", bare.0, bare.1);
+    // Its first, of two: the mark of closing it.
+    click_at(&mut harness, -15.0, 35.0);
+    hover_at(&mut harness, bare.0, bare.1);
+    assert_eq!(app(&mut harness).pen_mark(), Some(PenMark::Close));
+    look(&mut harness, "close", bare.0, bare.1);
+    // Finished, open and picked: on its end, the mark of going on.
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    hover_at(&mut harness, bare.0, bare.1);
+    assert_eq!(app(&mut harness).pen_mark(), Some(PenMark::GoOn));
+    look(&mut harness, "go-on", bare.0, bare.1);
+    // Curvature's and Satin Column's own figures, where a press places a
+    // point (the line's under the pen, and none of it up and right).
+    let mut figures = Vec::new();
+    for tool in [Tool::Curvature, Tool::SatinColumn] {
+        app(&mut harness).tools.take(tool);
+        hover_at(&mut harness, bare.0, bare.1);
+        assert_eq!(app(&mut harness).pen_figure(), Some(tool));
+        figures.push((tool, beside(&inked(&mut harness, bare.0, bare.1), &pen)));
+    }
+    // Curvature's point, smooth: the mark of a corner, in the figure's
+    // place; made a corner, the mark of a smooth point.
+    app(&mut harness).tools.take(Tool::Curvature);
+    let place = bare;
+    click_at(&mut harness, place.0, place.1);
+    hover_at(&mut harness, place.0, place.1);
+    assert_eq!(app(&mut harness).pen_mark(), Some(PenMark::Corner));
+    look(&mut harness, "corner", place.0, place.1);
+    click_at(&mut harness, place.0, place.1);
+    hover_at(&mut harness, place.0, place.1);
+    assert_eq!(app(&mut harness).pen_mark(), Some(PenMark::Smooth));
+    look(&mut harness, "smooth", place.0, place.1);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    // Each its own, and none of them either tool's figure.
+    for (i, (name, own)) in seen.iter().enumerate() {
+        for (other, theirs) in &seen[i + 1..] {
+            assert!(own.symmetric_difference(theirs).count() > 30, "{name} and {other}");
+        }
+        for (tool, figure) in &figures {
+            assert!(own.symmetric_difference(figure).count() > 30, "{name} and {tool:?}");
+        }
+    }
+    // Over a thread nearly black and one nearly white, for the pictures:
+    // each mark with its own tool.
+    for (tool, (x, y), name) in [
+        (Tool::Pen, (-25.0, -20.0), "end-on-dark"),
+        (Tool::Pen, (25.0, -20.0), "end-on-light"),
+        (Tool::Curvature, (-25.0, -20.0), "corner-on-dark"),
+        (Tool::SatinColumn, (25.0, -20.0), "corner-on-light"),
+    ] {
+        app(&mut harness).tools.take(tool);
+        click_at(&mut harness, x, y);
+        hover_at(&mut harness, x, y);
+        assert!(app(&mut harness).pen_mark().is_some(), "{name}");
+        keep_light_and_dark(&mut harness, &format!("pen-mark-{name}"));
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+    }
+    for (x, y, name) in [(-25.0, -20.0, "close-on-dark"), (25.0, -20.0, "close-on-light")] {
+        app(&mut harness).tools.take(Tool::Pen);
+        click_at(&mut harness, x, y);
+        click_at(&mut harness, x + 8.0, y + 12.0);
+        hover_at(&mut harness, x, y);
+        assert_eq!(app(&mut harness).pen_mark(), Some(PenMark::Close), "{name}");
+        keep_light_and_dark(&mut harness, &format!("pen-mark-{name}"));
+        // Off it, where a press places a point level with the box's
+        // corners: the "align" tag up and right, where the mark was, and
+        // the mark gone.
+        let across = if x < 0.0 { 20.0 } else { -20.0 };
+        hover_at(&mut harness, x + across, -29.7);
+        assert_eq!(app(&mut harness).pen_mark(), None, "{name}");
+        assert!(!app(&mut harness).in_line().is_empty(), "{name}");
+        keep_light_and_dark(&mut harness, &format!("pen-mark-{name}-off"));
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
     }
     std::fs::remove_dir_all(folder).unwrap();
 }

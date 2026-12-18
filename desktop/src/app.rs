@@ -36,7 +36,7 @@ use crate::subject;
 use crate::theme::{self, MEDIUM, SEMIBOLD};
 use crate::thread_picker::{Answered, NewColor};
 use crate::threads;
-use crate::tools::{self, Asked, RepeatWay, Tool, Tools};
+use crate::tools::{self, Asked, PenMark, RepeatWay, Tool, Tools};
 use crate::unit::Unit;
 use crate::update::{self, Updates};
 use crate::widgets;
@@ -1095,6 +1095,16 @@ impl App {
     /// in hand, or with the pointer elsewhere.
     pub fn pen_figure(&self) -> Option<Tool> {
         self.tabs[self.current].canvas.pen_figure(self.tools.in_hand())
+    }
+
+    /// The mark by the pen the pointer is drawn as, over the cloth of the
+    /// tab that's showing, that says what a press there would do where
+    /// it would place no point: close the line, end it, take it up
+    /// again, or make the point a corner or smooth. None where a press
+    /// places a point, with another tool in hand, or with the pointer
+    /// elsewhere.
+    pub fn pen_mark(&self) -> Option<PenMark> {
+        self.tabs[self.current].canvas.pen_mark()
     }
 
     /// The point what's picked turns about, shown on the cloth of the

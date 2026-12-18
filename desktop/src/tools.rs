@@ -378,6 +378,42 @@ impl Tool {
     }
 }
 
+/// What a press of the Pen, Curvature or Satin Column where the pointer
+/// is would do, where it would do other than place a point: said by a
+/// mark by the pen the pointer is, in the place of the tool's figure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PenMark {
+    /// It closes the line: on its first point (the Pen's of two or more,
+    /// Curvature's of three or more).
+    Close,
+    /// It ends the line where it is: on the Pen's point placed last.
+    End,
+    /// It takes the line picked up again, to go on from there: on an end
+    /// of the open line picked alone, the Pen in hand and nothing being
+    /// placed.
+    GoOn,
+    /// It makes the point a corner: on a smooth point of Curvature's or
+    /// of a column's.
+    Corner,
+    /// It makes the point smooth again: on a corner of theirs.
+    Smooth,
+}
+
+impl PenMark {
+    /// What it's drawn as: a ring for the line closed, a tick for the
+    /// line done, an arrow on from a bar for the line gone on with, a
+    /// square corner and a rounded one for what the point's made.
+    pub fn icon(self) -> Icon {
+        match self {
+            PenMark::Close => Icon::PenClose,
+            PenMark::End => Icon::PenEnd,
+            PenMark::GoOn => Icon::PenGoOn,
+            PenMark::Corner => Icon::PenCorner,
+            PenMark::Smooth => Icon::PenSmooth,
+        }
+    }
+}
+
 /// A satin ready to pick, in the satin tool's bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SatinPreset {
