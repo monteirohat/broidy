@@ -1,7 +1,8 @@
 # <img src="images/icons/eye-generator.png" width="32" alt=""> Eye Generator
 
 **Key: 1** · behind <img src="images/icons/smart-objects.png" width="20" alt="">
-**Smart Objects** in the tools' bar, under Shapes · since 0.3.15
+**Smart Objects**, which is behind [Shapes](shapes.md) in the tools' bar
+(since 0.3.16; under Shapes in 0.3.15) · since 0.3.15
 
 Makes an eye for a toy, an animal, a person or a character, in one of
 seven styles or sixteen presets, made to sew cleanly at its size. It's
@@ -14,9 +15,14 @@ whenever it's set otherwise or resized.
 
 ![Smart Objects' list beside its button: the Eye Generator and the Flower Generator](images/smart-objects.png)
 
-The **Smart Objects** button opens the list of generators beside it; one
+**Smart Objects** shares a place with Shapes: press and hold the Shapes
+button, or click it with the other mouse button, and choose Smart
+Objects. The place shows Smart Objects from then on, until Shapes is
+used again, and its button opens the list of generators beside it; one
 chosen is the tool in hand. The button is lit while a generator is in
 hand. Escape, the button again or a press elsewhere puts the list away.
+With the tools in two columns, Smart Objects has a button of its own,
+after Shapes.
 
 ![An eye drawn out as large as the box, then another made at a click, at the size the bar says](images/eye-generator.gif)
 

@@ -1,4 +1,5 @@
-//! Smart Objects: the generators, behind one place in the tools' bar.
+//! Smart Objects: the generators, behind one button in the tools' bar,
+//! itself behind Shapes in one column (since 0.3.16).
 //! Its button opens their list beside it, each with its picture, its
 //! name and, under it, what it makes; one chosen is the tool in hand.
 //! The Eye Generator and the Flower Generator are the ones there are:
@@ -41,6 +42,9 @@ fn said(tool: Tool) -> (&'static str, &'static str) {
 #[derive(Default)]
 pub struct SmartPicker {
     open: bool,
+    /// Asked for as Smart Objects was taken from behind Shapes: it
+    /// opens, as on a press of its button, the next time that's shown.
+    asked: bool,
 }
 
 impl SmartPicker {
@@ -48,11 +52,24 @@ impl SmartPicker {
         self.open
     }
 
+    /// Opens it the next time its button is shown, as a press on that
+    /// does.
+    pub fn ask(&mut self) {
+        self.asked = true;
+    }
+
+    /// Puts it away, and what was asked: its button isn't shown (Shapes
+    /// shows in its place), or what's behind that is offered.
+    pub fn shut(&mut self) {
+        self.open = false;
+        self.asked = false;
+    }
+
     /// The list, opened or put away by a press of its button, shown
     /// while it's open: the generator chosen in it, if one was. Escape,
     /// the button again or a press anywhere else puts it away.
     pub fn show(&mut self, button: &Response) -> Option<Tool> {
-        if button.clicked() {
+        if button.clicked() || std::mem::take(&mut self.asked) {
             self.open = !self.open;
         }
         if !self.open {

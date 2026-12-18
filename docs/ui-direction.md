@@ -422,11 +422,13 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   - In order, from the top: Select; Hand; Running stitch (with Line, the four shape tools (since 0.3.14:
     Rectangle, Ellipse, Polygon and Star, in that order) and Border
     behind it); Satin stitch (with Satin Column); Fill stitch (with Blob
-    Brush); Pen (with Curvature); Eraser (with Scissors); Shapes; Eye
-    Generator (since 0.3.15: an eye drawn out on the cloth, or made at a
-    click, that's made again as it's set, § the tools on the cloth,
-    below; its icon Broidy's own, an eye with its iris, its pupil and
-    three lashes); Repeat
+    Brush); Pen (with Curvature); Eraser (with Scissors); Shapes (with
+    Smart Objects behind it, since 0.3.16: the generators' list, the Eye
+    Generator, an eye drawn out on the cloth, or made at a click, that's
+    made again as it's set, § the tools on the cloth, below, its icon
+    Broidy's own, an eye with its iris, its pupil and three lashes, and
+    the Flower Generator under it; in 0.3.15 Smart Objects had a place of
+    its own under Shapes'); Repeat
     (since 0.3.10: copies of what's picked, § the tools on the cloth,
     below); Rotate (since 0.3.14: what's picked turned about a point
     that's put with a click, § the tools on the cloth, below; its icon
@@ -898,27 +900,49 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     since 0.3.16, and doesn't take the Ellipse). While Annotate is on
     (the Agent panel, since 0.3.16) a tool's key still takes its tool,
     which puts Annotate off. The shapes' key opens the shapes beside
-    their button, as a press on it does, and pressed again shuts them.
+    their button, as a press on it does, and pressed again shuts them;
+    since 0.3.16, with Smart Objects behind Shapes, it does so whatever
+    the place shows, Shapes in hand and in the place again, the shapes
+    beside it. A generator's key shows Smart Objects in the place, lit.
   - **Eyedropper** has the last place, under Measure's, a place of
     its own: a click with it on thread takes that thread, for what's
     picked and for what's drawn from then on (§ the tools on the cloth,
     below). I takes it; its name to hover for says so:
-    "Eyedropper (I)". With it, Nodes, Repeat, Rotate and the Eye
-    Generator there are sixteen places down the bar (fifteen in 0.3.14,
-    when a window 760 tall had room under the thread for one button of
-    an extension; fourteen until then), so in a window 760 tall, in one
-    column, there's no room under the thread for an extension's button
-    (one 900 tall has room for two, and two columns for more), the rest
-    being in the Extensions menu as all are.
+    "Eyedropper (I)". With it, Nodes, Repeat and Rotate there are
+    fifteen places down the bar since 0.3.16, when Smart Objects came
+    behind Shapes (sixteen in 0.3.15, Smart Objects having a place of its
+    own; fifteen in 0.3.14, when a window 760 tall had room under the
+    thread for one button of an extension; fourteen until then). In a
+    window 760 tall, in one column, there's still no room under the
+    thread for an extension's button; with the place fewer, a window
+    with the menus in it has room for one from 800 tall (834 in 0.3.15)
+    and for three at 900 (two in 0.3.15), and two columns for more, the
+    rest being in the Extensions menu as all are.
   - **Smart Objects** (since 0.3.15; the user, 2026-12-16, with a
     picture of the list: "No menu de ferramentas eu quero que ele entre
-    em um sessao de smart objects, pois vou criar mais itens") is the
-    place under Shapes' that the generators are behind: the Eye
+    em um sessao de smart objects, pois vou criar mais itens") is what
+    the generators are behind: the Eye
     Generator, the Flower Generator under it (since 0.3.15, the user's
     specification of 2026-12-17), and each other once it's made (its
     picture had Nose, Mouth, Leaf and Feather Generators too, which
     aren't in the list until they're made: a row there does what it
-    says). Its
+    says). Since 0.3.16 it's behind Shapes, in Shapes' place (the user,
+    2026-12-18: "colocar o Smart Objects atrás do Shapes na barra de
+    ferramentas"; in 0.3.15 it had a place of its own under Shapes'):
+    the place shows Shapes, as it starts, or Smart Objects, whichever
+    was used last, with the corner turned up. Held, or clicked with the
+    other button, it offers the two, Shapes (A) and Smart Objects (no
+    key: its generators have theirs), not the generators one by one, as
+    more are to come (the user's word, 2026-12-18); either taken shows
+    in the place and opens beside it what its press opens: Shapes, in
+    hand, its shapes; Smart Objects its list, nothing taken in hand
+    until a generator's chosen (where Shapes was in hand, Select is
+    then, for the bar to have the tool in hand lit). Taken by its list or
+    its key (1, 2), a generator shows Smart Objects in the place, lit;
+    put down, the place still shows Smart Objects, not lit, until
+    Shapes is used: pressed from the offer, or A, which opens the shapes
+    whatever the place shows. A shape added leaves Shapes in the place,
+    Select in hand. Its
     button opens their list beside it, as Shapes' does its shapes, and
     takes none in hand itself; it's lit while one of them is in hand,
     and says "Smart Objects" hovered. The list (`smart_picker.rs`) is
@@ -933,7 +957,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     anywhere else puts it away with nothing chosen. A generator's key
     takes it in hand as before, the list unopened (1, the Eye
     Generator's; 2, the Flower Generator's). In two columns Smart
-    Objects is one button still, opening the same list.
+    Objects is one button still, opening the same list, a button of its
+    own after Shapes' (since 0.3.16 too, where neither is behind the
+    other, as no tool is in two columns).
   - **Flow Run has no tool in the bar.** A shape is filled with
     strokes of running stitch, as fur, hair and grass are drawn, from
     the Stitch panel: the shape picked with Select, and the Flow Run
@@ -1057,6 +1083,13 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     row's right (12 medium, secondary), the one the place
     shows on the accent wash. One taken is in hand, and is what the place
     shows from then on. Escape, or a press elsewhere, puts them away.
+    Shapes' place (since 0.3.16) offers Shapes and Smart Objects, Smart
+    Objects with its icon and no key; either taken opens beside the place
+    what a press of it opens (Smart Objects, above). There, a hold that
+    brings them out is no press of the place when it's let go (a press
+    let go within 0.8 s counting as a click), so what the place opens
+    doesn't open over them; a press of the place while they're out puts
+    them away and opens what it opens.
   - The gallery has no tools.
 - **The panels**, 300 wide down a side of the work area, solid, with a
   line down the side the cloth is at: from under the bar to the foot, on

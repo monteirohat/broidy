@@ -1118,10 +1118,11 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         assert!(row[0].right() < row[1].left() && row[1].right() < tools::WIDE_IN_TWO);
     }
     assert!(rows.windows(2).all(|two| two[0][0].bottom() <= two[1][0].top()));
-    // (Twenty-seven places: thirteen rows of two, and the Eyedropper
-    // on a row of its own, at the left; twenty-eight tools, the Flower
-    // Generator behind Smart Objects with the eye's, in two columns
-    // too.)
+    // (Twenty-seven buttons: thirteen rows of two, and the Eyedropper
+    // on a row of its own, at the left; twenty-eight tools, the Eye and
+    // Flower Generators once, as Smart Objects, in two columns too, and
+    // Smart Objects a button of its own after Shapes', as it was before
+    // it was behind Shapes in one column.)
     assert_eq!(tools::PLACES.iter().map(|place| place.len()).sum::<usize>(), 28);
     assert_eq!(2 * every.len() + 1, 27);
     let last = in_bar("Eyedropper");
@@ -1158,6 +1159,7 @@ fn the_arrows_over_the_tools_show_them_all_in_two_columns_and_back() {
         "Blob Brush",
         "Curvature",
         "Scissors",
+        "Smart Objects",
         "Type on a Path",
     ] {
         assert!(harness.query_by_label(hidden).is_none(), "{hidden}");
@@ -1229,6 +1231,209 @@ fn a_tool_with_others_behind_it_offers_them_to_take_its_place() {
     harness.run_steps(4);
     assert_eq!(harness.query_all_by_label("Select").count(), 0);
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// What's offered so beside a place in the tools' bar: what the place
+/// has behind it, held or clicked with the other button.
+fn offered<'a>(harness: &'a Harness<'_, App>, name: &'a str, place: egui::Rect) -> Option<egui_kittest::Node<'a>> {
+    (harness.query_all_by_label(name)).find(|node| node.rect().left() > place.right())
+}
+
+/// The button of a place in the tools' bar that's called so (it's
+/// offered beside it too, while it's offered).
+fn in_place<'a>(harness: &'a Harness<'_, App>, name: &'a str, place: egui::Rect) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label(name))
+        .find(|node| node.rect() == place)
+        .unwrap_or_else(|| panic!("{name} in its place"))
+}
+
+/// Smart Objects, taken from behind Shapes in the tools' bar: the place
+/// shows it from then on, and its list of generators opens beside it.
+fn smart_objects_from_behind_shapes(harness: &mut Harness<'_, App>) {
+    let place = harness.get_by_label("Shapes").rect();
+    harness.get_by_label("Shapes").click_secondary();
+    harness.run_steps(3);
+    (offered(harness, "Smart Objects", place))
+        .expect("Smart Objects behind Shapes")
+        .click();
+    harness.run_steps(3);
+}
+
+#[test]
+fn smart_objects_are_behind_shapes_in_one_place_that_shows_the_one_used_last() {
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(3);
+    // One place for the two, under the Eraser's and over Repeat's, 2
+    // apart as any are: Shapes to begin with, Smart Objects behind it.
+    let place = harness.get_by_label("Shapes").rect();
+    let (eraser, repeat) = (
+        harness.get_by_label("Eraser").rect(),
+        harness.get_by_label("Repeat").rect(),
+    );
+    let apart = (place.top() - eraser.bottom(), repeat.top() - place.bottom());
+    assert!((apart.0 - 2.0).abs() < 0.5 && (apart.1 - 2.0).abs() < 0.5, "{apart:?}");
+    assert!(harness.query_by_label("Smart Objects").is_none());
+    assert_eq!(app(&mut harness).tools.shown()[Tool::Shapes.place()], Tool::Shapes);
+
+    // With the other button it offers the two beside it, Shapes (the one
+    // it shows, marked) over Smart Objects; not the generators one by one.
+    harness.get_by_label("Shapes").click_secondary();
+    harness.run_steps(3);
+    let rows = ["Shapes", "Smart Objects"].map(|name| {
+        (offered(&harness, name, place))
+            .unwrap_or_else(|| panic!("{name} offered"))
+            .rect()
+    });
+    assert!(
+        rows[0].bottom() <= rows[1].top() && rows[0].left() == rows[1].left(),
+        "{rows:?}"
+    );
+    assert!(ringed(&offered(&harness, "Shapes", place).unwrap()));
+    assert!(!ringed(&offered(&harness, "Smart Objects", place).unwrap()));
+    for one in ["Eye Generator", "Flower Generator"] {
+        assert!(harness.query_by_label(one).is_none(), "{one}");
+    }
+    keep(&mut harness, "tools-shapes-offer");
+
+    // Smart Objects taken: the place shows it, and its list opens beside
+    // it as its press opens it; the arrow's still in hand.
+    offered(&harness, "Smart Objects", place).unwrap().click();
+    harness.run_steps(3);
+    assert!(offered(&harness, "Shapes", place).is_none());
+    assert!(harness.query_by_label("Shapes").is_none());
+    assert_eq!(harness.get_by_label("Smart Objects").rect(), place);
+    assert!(harness.get_by_label("Parametric eyes").rect().left() > place.right());
+    harness.get_by_label("Flower Generator");
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    keep(&mut harness, "tools-smart-objects-taken");
+    // A generator chosen is in hand, and the place is lit.
+    harness.get_by_label("Flower Generator").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Flower);
+    assert!(ringed(&harness.get_by_label("Smart Objects")));
+    assert!(harness.query_by_label("Parametric flowers").is_none());
+    // Put down, it's what the place shows still, not lit; pressed, it
+    // opens the list again.
+    harness.key_press(egui::Key::V);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    assert!(!ringed(&harness.get_by_label("Smart Objects")));
+    assert!(harness.query_by_label("Shapes").is_none());
+    harness.get_by_label("Smart Objects").click();
+    harness.run_steps(2);
+    harness.get_by_label("Parametric flowers");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Parametric flowers").is_none());
+
+    // Held, it offers the two too, Smart Objects marked; let go, nothing
+    // opens beside it: the hold was for them, to choose from. (Let go
+    // 0.75 s after the press, each step being 0.25 s: still a click, as
+    // egui has one up to 0.8 s; they're out from 0.5 s.)
+    let at = place.center();
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.drag_at(at);
+    harness.run_steps(3);
+    harness.drop_at(at);
+    harness.run_steps(3);
+    assert!(offered(&harness, "Shapes", place).is_some());
+    assert!(ringed(&offered(&harness, "Smart Objects", place).unwrap()));
+    assert!(harness.query_by_label("Parametric eyes").is_none());
+    keep(&mut harness, "tools-smart-objects-offer");
+    // Shapes taken from them: in hand, the place shows it, and its
+    // shapes open beside it as its press opens them.
+    offered(&harness, "Shapes", place).unwrap().click();
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Shapes);
+    assert!(harness.query_by_label("Smart Objects").is_none());
+    assert_eq!(harness.get_by_label("Shapes").rect(), place);
+    harness.get_by_label("More shapes…");
+    keep(&mut harness, "tools-shapes-taken");
+    // A shape added: the arrow in hand, and the place shows Shapes still.
+    harness.get_by_label("Star").click();
+    harness.run_steps(3);
+    assert_eq!(objects(&mut harness).len(), 1);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    assert_eq!(harness.get_by_label("Shapes").rect(), place);
+    assert!(harness.query_by_label("Smart Objects").is_none());
+
+    // A generator's key: in hand, and the place shows Smart Objects, lit.
+    harness.key_press(egui::Key::Num1);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Eye);
+    assert_eq!(harness.get_by_label("Smart Objects").rect(), place);
+    assert!(ringed(&harness.get_by_label("Smart Objects")));
+    // A, Shapes' key, opens its shapes however the place shows: Shapes
+    // in hand, in the place, its shapes beside it; and again, it shuts them.
+    harness.key_press(egui::Key::A);
+    harness.run_steps(4);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Shapes);
+    assert_eq!(harness.get_by_label("Shapes").rect(), place);
+    let shapes = harness.get_by_label("More shapes…").rect();
+    assert!(shapes.left() > place.right(), "{shapes:?}");
+    harness.key_press(egui::Key::A);
+    harness.run_steps(4);
+    assert!(harness.query_by_label("More shapes…").is_none());
+
+    // Smart Objects taken from behind Shapes with Shapes in hand: the
+    // arrow's in hand until a generator's chosen, as the bar lights it.
+    harness.get_by_label("Shapes").click_secondary();
+    harness.run_steps(3);
+    offered(&harness, "Smart Objects", place).unwrap().click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    assert!(ringed(&harness.get_by_label("Select")));
+    assert!(!ringed(&harness.get_by_label("Smart Objects")));
+    harness.get_by_label("Parametric eyes");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    // Offered with the other button, a press of the place itself puts
+    // them away and does what its press does.
+    harness.get_by_label("Smart Objects").click_secondary();
+    harness.run_steps(3);
+    assert!(offered(&harness, "Shapes", place).is_some());
+    in_place(&harness, "Smart Objects", place).click();
+    harness.run_steps(3);
+    assert!(offered(&harness, "Shapes", place).is_none());
+    harness.get_by_label("Parametric eyes");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+
+    // In two columns each is a button of its own, Shapes at the end of
+    // a row and Smart Objects starting the next, as before; neither
+    // offers the other.
+    harness.get_by_label("Show the tools in two columns").click();
+    harness.run_steps(3);
+    let (shapes, smart) = (
+        harness.get_by_label("Shapes").rect(),
+        harness.get_by_label("Smart Objects").rect(),
+    );
+    assert!(
+        smart.top() > shapes.bottom() && smart.left() < shapes.left(),
+        "{shapes:?} {smart:?}"
+    );
+    harness.get_by_label("Shapes").click_secondary();
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_label("Smart Objects").count(), 1);
+    assert_eq!(harness.query_all_by_label("Shapes").count(), 1);
+    keep(&mut harness, "tools-shapes-and-smart-objects-two-columns");
+
+    // In the dark look as well: offered, and Smart Objects in its place, lit.
+    drop(harness);
+    let mut harness = self::harness(egui::Theme::Dark, MenuBar::Systems);
+    harness.run_steps(3);
+    harness.get_by_label("Shapes").click_secondary();
+    harness.run_steps(3);
+    keep(&mut harness, "tools-shapes-offer-dark");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Num2);
+    harness.run_steps(2);
+    harness.get_by_label("Smart Objects").click_secondary();
+    harness.run_steps(3);
+    assert!(ringed(&offered(&harness, "Smart Objects", place).unwrap()));
+    keep(&mut harness, "tools-smart-objects-offer-dark");
 }
 
 /// The field that has this in it. (A field and the words in it are both
@@ -32213,8 +32418,18 @@ fn extensions_have_buttons_in_the_bar_and_among_the_tools() {
     );
     let kept = folder.join("extensions");
     std::fs::write(kept.join("barred/star.svg"), star).unwrap();
+    // In one column, with the menus in the window, there's no room for
+    // one under the thread in a window 760 tall; since 0.3.16, Smart
+    // Objects being behind Shapes and the bar a place shorter, there's
+    // room for one in a window 800 tall (834 before).
+    assert!(harness.query_by_label("Tool Circle").is_none());
+    for (tall, room) in [(799.0, false), (800.0, true)] {
+        harness.set_size(egui::vec2(1180.0, tall));
+        harness.run_steps(3);
+        assert_eq!(harness.query_by_label("Tool Circle").is_some(), room, "{tall}");
+    }
     // (A window tall enough for two of them under the tools, in one
-    // column: 900, since the Eye Generator has a place of its own.)
+    // column: 900.)
     harness.set_size(egui::vec2(1180.0, 900.0));
     app(&mut harness).extensions.relist();
     harness.run_steps(3);
@@ -32338,6 +32553,22 @@ fn extensions_have_buttons_in_the_bar_and_among_the_tools() {
     );
     keep(&mut harness, "extension-buttons-many");
     assert_eq!(app(&mut harness).extensions_listed().len(), 35);
+    // In one column, a window 900 tall has room for three under the
+    // thread (two until 0.3.16, when Smart Objects had a place of its own).
+    harness.get_by_label("Show the tools in one column").click();
+    harness.run_steps(3);
+    let thread = harness.get_by_label("Thread color").rect();
+    let named = (["Tool Circle".to_string(), "Another Tool".to_string()].into_iter()).chain(
+        (0..30)
+            .filter(|place| place % 2 == 1)
+            .map(|place| format!("Extension Number {place:02} With A Long Name")),
+    );
+    let under: Vec<egui::Rect> = (named.filter_map(|name| harness.query_by_label(&name).map(|node| node.rect())))
+        .filter(|rect| rect.right() <= tools::WIDE && rect.top() > thread.bottom())
+        .collect();
+    assert_eq!(under.len(), 3, "{under:?}");
+    harness.get_by_label("Show the tools in two columns").click();
+    harness.run_steps(3);
 
     // And they wait on a design that isn't being worked on: with a
     // window up over it.
@@ -36212,12 +36443,11 @@ fn the_eye_generator_draws_an_eye_out_or_makes_one_at_a_click() {
     harness.key_press(egui::Key::Num1);
     harness.run_steps(2);
     assert_eq!(app(&mut harness).tools.in_hand(), Tool::Eye);
-    // In the bar, under Shapes, behind Smart Objects.
-    let (shapes, eye) = (
-        harness.get_by_label("Shapes").rect(),
-        harness.get_by_label("Smart Objects").rect(),
-    );
-    assert!(eye.top() >= shapes.bottom() && (eye.center().x - shapes.center().x).abs() < 0.5);
+    // In the bar, behind Smart Objects, which since 0.3.16 is behind
+    // Shapes: the place shows Smart Objects now, lit.
+    assert!(harness.query_by_label("Shapes").is_none());
+    assert!(ringed(&harness.get_by_label("Smart Objects")));
+    assert_eq!(app(&mut harness).tools.shown()[Tool::Shapes.place()], Tool::Eye);
     // Its bar: the styles, the preset, and what a click makes.
     for style in ["Cute", "Animal", "Cartoon", "Sleeping"] {
         harness.get_by_label(style);
@@ -36333,18 +36563,17 @@ fn the_eye_generator_draws_an_eye_out_or_makes_one_at_a_click() {
 fn smart_objects_in_the_tools_bar_list_the_eye_generator_and_its_bar_shows_each_eye_drawn() {
     use broidy_engine::model::EyePreset;
     let mut harness = at_work(Tool::Select);
-    // In the bar, in the place under Shapes: Smart Objects, the
-    // generators behind it.
-    let (shapes, smart) = (
-        harness.get_by_label("Shapes").rect(),
-        harness.get_by_label("Smart Objects").rect(),
-    );
-    assert!(smart.top() >= shapes.bottom() && (smart.center().x - shapes.center().x).abs() < 0.5);
+    // In the bar, behind Shapes (since 0.3.16; a place of its own under
+    // Shapes' until then): Smart Objects, the generators behind it.
+    assert!(harness.query_by_label("Smart Objects").is_none());
     assert!(harness.query_by_label("Eye Generator").is_none());
-    // Pressed, it lists them beside it, each with what it makes, under
-    // its title; nothing's taken in hand until one's chosen.
-    harness.get_by_label("Smart Objects").click();
-    harness.run_steps(2);
+    // Taken from behind Shapes, it shows in the place and lists them
+    // beside it, each with what it makes, under its title, as a press
+    // of it does; nothing's taken in hand until one's chosen.
+    let place = harness.get_by_label("Shapes").rect();
+    smart_objects_from_behind_shapes(&mut harness);
+    let smart = harness.get_by_label("Smart Objects").rect();
+    assert_eq!(smart, place);
     let row = harness.get_by_label("Eye Generator").rect();
     assert!(row.left() > smart.right(), "{row:?}");
     let about = harness.get_by_label("Parametric eyes").rect();
@@ -36405,8 +36634,7 @@ fn smart_objects_in_the_tools_bar_list_the_eye_generator_and_its_bar_shows_each_
     drop(harness);
     let mut harness = self::harness(egui::Theme::Dark, MenuBar::Systems);
     harness.run_steps(3);
-    harness.get_by_label("Smart Objects").click();
-    harness.run_steps(2);
+    smart_objects_from_behind_shapes(&mut harness);
     keep(&mut harness, "smart-objects-dark");
     harness.get_by_label("Eye Generator").click();
     harness.run_steps(2);
@@ -37122,10 +37350,9 @@ fn the_flower_generator_draws_a_flower_out_or_makes_one_at_a_click() {
 fn smart_objects_list_the_flower_generator_under_the_eye_and_its_bar_shows_each_flower_drawn() {
     use broidy_engine::model::FlowerPreset;
     let mut harness = at_work(Tool::Select);
-    // Pressed, Smart Objects lists both generators, the flower under the
-    // eye, each with what it makes.
-    harness.get_by_label("Smart Objects").click();
-    harness.run_steps(2);
+    // Taken from behind Shapes, Smart Objects lists both generators, the
+    // flower under the eye, each with what it makes.
+    smart_objects_from_behind_shapes(&mut harness);
     let (eye, flower) = (
         harness.get_by_label("Eye Generator").rect(),
         harness.get_by_label("Flower Generator").rect(),
@@ -37138,12 +37365,13 @@ fn smart_objects_list_the_flower_generator_under_the_eye_and_its_bar_shows_each_
     );
     keep(&mut harness, "smart-objects-both");
     // Chosen, it's in hand, and the place in the bar is Smart Objects
-    // still, with nothing behind it to hold for.
+    // still (the generators not one by one), with Shapes behind it.
     harness.get_by_label("Flower Generator").click();
     harness.run_steps(2);
     assert_eq!(app(&mut harness).tools.in_hand(), Tool::Flower);
     assert!(harness.query_by_label("Parametric flowers").is_none());
     assert_eq!(harness.query_all_by_label("Smart Objects").count(), 1);
+    assert!(harness.query_by_label("Shapes").is_none());
 
     // Its bar: each style a tile with its flower drawn over its name,
     // side by side.
@@ -37185,8 +37413,7 @@ fn smart_objects_list_the_flower_generator_under_the_eye_and_its_bar_shows_each_
     drop(harness);
     let mut harness = self::harness(egui::Theme::Dark, MenuBar::Systems);
     harness.run_steps(3);
-    harness.get_by_label("Smart Objects").click();
-    harness.run_steps(2);
+    smart_objects_from_behind_shapes(&mut harness);
     keep(&mut harness, "smart-objects-both-dark");
     harness.get_by_label("Flower Generator").click();
     settle(&mut harness);

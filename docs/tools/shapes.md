@@ -1,6 +1,7 @@
 # <img src="images/icons/shapes.png" width="32" alt=""> Shapes
 
-**Key: A** · its own place in the tools' bar
+**Key: A** · its own place in the tools' bar, with **Smart Objects**
+behind it (since 0.3.16)
 
 Adds a ready-made shape: a heart, a star, a cloud, an animal, a badge…
 over a hundred of them, and more to download.
@@ -10,6 +11,9 @@ over a hundred of them, and more to download.
 - **The button** (or A) opens the shapes beside it: the sixteen usual
   ones, the ones added lately over them, and **More shapes…** under
   them. A, the button again, Escape or a press elsewhere puts them away.
+  Where the place shows Smart Objects, last used, A opens the shapes all
+  the same, and so does Shapes chosen from what the place offers held
+  or clicked with the other mouse button: Shapes is in the place again.
 
   ![The shapes beside their button](images/shapes-popover.png)
 

@@ -69,6 +69,14 @@ impl ShapePicker {
         self.asked = true;
     }
 
+    /// Puts it away, and what was asked by the key with it: its button
+    /// isn't shown (Smart Objects shows in its place), or what's behind
+    /// that is offered.
+    pub fn shut(&mut self) {
+        self.open = false;
+        self.asked = false;
+    }
+
     /// The popover, while it's open: `button` opens and closes it, and
     /// it stands to that button's right. Gives what's asked for, when
     /// something is: it has closed by then.

@@ -1592,11 +1592,17 @@ fn shapes() {
     out.png("shapes-gallery", &picture);
 }
 
-/// The Smart Objects' list, for both generators' pages.
+/// The Smart Objects' list, for both generators' pages: Smart Objects
+/// taken from behind Shapes, as the place offers it with the other
+/// button, and its list opened beside the place, which shows it now.
 fn smart_objects_list(out: &Out) {
     let mut scene = Scene::new(Tool::Select);
-    let button = scene.rect_of("Smart Objects");
-    scene.click(button.center());
+    let place = scene.rect_of("Shapes").center();
+    scene.hover(place);
+    scene.button(place, true, egui::PointerButton::Secondary);
+    scene.button(place, false, egui::PointerButton::Secondary);
+    scene.h.run_steps(2);
+    scene.click_on("Smart Objects");
     scene.settle();
     scene.away();
     let shown = scene.popup();

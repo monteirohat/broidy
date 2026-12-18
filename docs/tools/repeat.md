@@ -1,7 +1,7 @@
 # <img src="images/icons/repeat.png" width="32" alt=""> Repeat
 
-**Key: W** · its own place in the tools' bar, under Smart Objects ·
-since 0.3.10
+**Key: W** · its own place in the tools' bar, under Shapes' (with Smart
+Objects behind it since 0.3.16) · since 0.3.10
 
 Makes copies of what's picked: in a row, round a circle, as a
 kaleidoscope has them, or reflected. **A copy follows what it's a copy

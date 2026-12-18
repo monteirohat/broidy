@@ -1,8 +1,9 @@
 # <img src="images/icons/flower-generator.png" width="32" alt=""> Flower Generator
 
 **Key: 2** · behind <img src="images/icons/smart-objects.png" width="20" alt="">
-**Smart Objects** in the tools' bar, under the
-[Eye Generator](eye-generator.md) in its list · since 0.3.15
+**Smart Objects** (behind [Shapes](shapes.md) in the tools' bar since
+0.3.16), under the [Eye Generator](eye-generator.md) in its list · since
+0.3.15
 
 Makes a flower, in one of five styles or seven presets, each petal a
 layer of its own, made to sew cleanly at its size, from 5 mm to 35 mm and

@@ -7,7 +7,7 @@ use crate::icons::{self, Icon};
 use crate::settings::Settings;
 use crate::shape_picker::{self, ShapePicker};
 use crate::shapes::ShapeItem;
-use crate::smart_picker::SmartPicker;
+use crate::smart_picker::{GENERATORS, SmartPicker};
 use crate::theme::{self, MEDIUM};
 use crate::thread_picker::{Chosen, ThreadPicker};
 use crate::threads::Thread;
@@ -101,8 +101,10 @@ impl RepeatWay {
 }
 
 /// The places in the bar, top to bottom, each with the tools that share
-/// it: the first is the one it shows until another is taken.
-pub const PLACES: [&[Tool]; 16] = [
+/// it: the first is the one it shows until another is taken. Shapes'
+/// has the generators behind it too, as one, Smart Objects (since
+/// 0.3.16; a place of their own under it until then).
+pub const PLACES: [&[Tool]; 15] = [
     &[Tool::Select],
     &[Tool::Nodes],
     &[Tool::Hand],
@@ -120,8 +122,7 @@ pub const PLACES: [&[Tool]; 16] = [
     &[Tool::Brush],
     &[Tool::Pen, Tool::Curvature],
     &[Tool::Eraser, Tool::Scissors],
-    &[Tool::Shapes],
-    &[Tool::Eye, Tool::Flower],
+    &[Tool::Shapes, Tool::Eye, Tool::Flower],
     &[Tool::Repeat],
     &[Tool::Rotate],
     &[Tool::Type, Tool::TypeOnPath],
@@ -661,6 +662,9 @@ pub struct Tools {
     shown: [Tool; PLACES.len()],
     /// The place whose other tools are being offered.
     offered: Option<usize>,
+    /// They came out as its button was held: let go, it's no press of
+    /// it (Shapes' and Smart Objects' would open over them).
+    held_out: bool,
     /// The bar is two columns wide, with every tool in it: none behind
     /// another.
     in_two: bool,
@@ -682,6 +686,7 @@ impl Default for Tools {
             in_hand: Tool::Select,
             shown: PLACES.map(|tools| tools[0]),
             offered: None,
+            held_out: false,
             in_two: false,
             thread: Thread::first(),
             picker: ThreadPicker::default(),
@@ -750,6 +755,23 @@ impl Tools {
     /// The tool each place in the bar is showing, top to bottom.
     pub fn shown(&self) -> [Tool; PLACES.len()] {
         self.shown
+    }
+
+    /// The buttons a place has: in two columns, one after another; in
+    /// one, what's offered beside it. A button for each of its tools,
+    /// and the generators' one, Smart Objects, standing for the one the
+    /// place shows, else the first of them.
+    fn buttons(&self, place: usize) -> Vec<Tool> {
+        let mut buttons: Vec<Tool> = Vec::new();
+        for &tool in PLACES[place] {
+            if !GENERATORS.contains(&tool) {
+                buttons.push(tool);
+            } else if !buttons.iter().any(|had| GENERATORS.contains(had)) {
+                let shown = self.shown[place];
+                buttons.push(if GENERATORS.contains(&shown) { shown } else { tool });
+            }
+        }
+        buttons
     }
 
     /// Takes a tool in hand: its place in the bar shows it from now on.
@@ -825,14 +847,7 @@ impl Tools {
                     if self.in_two {
                         // Every tool, two to a row, in the places' order;
                         // the generators once, as Smart Objects.
-                        let every: Vec<Tool> = (PLACES.iter().enumerate())
-                            .flat_map(
-                                |(place, tools)| match crate::smart_picker::GENERATORS.contains(&tools[0]) {
-                                    true => vec![self.shown[place]],
-                                    false => tools.to_vec(),
-                                },
-                            )
-                            .collect();
+                        let every: Vec<Tool> = (0..PLACES.len()).flat_map(|place| self.buttons(place)).collect();
                         let row = vec2(2.0 * BUTTON + 2.0, BUTTON);
                         for pair in every.chunks(2) {
                             ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -983,25 +998,30 @@ impl Tools {
     }
 
     /// A tool's button, to take it in hand. In one column it stands for
-    /// its place: held, or with the other button, it offers the tools
+    /// its place: held, or with the other button, it offers what's
     /// behind it. The shapes' button opens the shapes there are beside
     /// it, to add one: it gives the one chosen, or the gallery asked for.
-    /// The generators' place is Smart Objects': its button opens their
-    /// list beside it, and takes none in hand itself.
+    /// A generator's button is Smart Objects': it opens their list beside
+    /// it, and takes none in hand itself; it's lit while one of them is
+    /// in hand. In one column Smart Objects is behind Shapes.
     fn button(&mut self, ui: &mut Ui, tool: Tool, settings: &Settings) -> Option<Asked> {
         let colors = theme::palette(ui.ctx());
         let mut asked = None;
         let place = tool.place();
-        let smart = crate::smart_picker::GENERATORS.contains(&tool);
-        // (The generators are chosen from their list: none's behind
-        // another.)
-        let more = !self.in_two && PLACES[place].len() > 1 && !smart;
-        let chosen = self.in_hand == tool;
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
-        let (name, icon) = match smart {
-            true => (words().eye.smart_objects, Icon::SmartObjects),
-            false => (tool.name(), tool.icon()),
+        let smart = GENERATORS.contains(&tool);
+        // A press of it opens something beside it: the shapes, or the
+        // generators' list.
+        let opens = smart || tool == Tool::Shapes;
+        let more = !self.in_two && self.buttons(place).len() > 1;
+        let chosen = match smart {
+            true => GENERATORS.contains(&self.in_hand),
+            false => self.in_hand == tool,
         };
+        // (An id of its own for what it stands for: the shapes and the
+        // generators' list, beside one place, aren't taken for each other.)
+        let (id, rect) = ui.allocate_space(Vec2::splat(BUTTON));
+        let response = ui.interact(rect, id.with(smart), Sense::click());
+        let (name, icon) = called(tool);
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
         if ui.is_rect_visible(rect) {
             let corners = CornerRadius::same(8);
@@ -1033,23 +1053,48 @@ impl Tools {
                 ui.painter().add(egui::Shape::convex_polygon(mark, ink, Stroke::NONE));
             }
         }
-        if response.clicked() && !smart {
+        // In one column, what the other of Shapes' place opens isn't left
+        // open behind the one it shows.
+        if !self.in_two {
+            if smart {
+                self.shape_picker.shut();
+            }
+            if tool == Tool::Shapes {
+                self.smart_picker.shut();
+            }
+        }
+        let mut pressed = response.clicked();
+        if pressed && opens && self.offered == Some(place) {
+            if std::mem::take(&mut self.held_out) {
+                // Let go after the hold that offered what's behind it:
+                // that's to choose from, and nothing opens over it.
+                pressed = false;
+            } else {
+                // Pressed while it's offered: it goes, and the press
+                // opens what it opens.
+                self.offered = None;
+            }
+        }
+        if pressed && !smart {
             self.take(tool);
         }
         let mut listed = false;
-        if smart {
-            if let Some(generator) = self.smart_picker.show(&response) {
-                self.take(generator);
+        // (Nothing's opened beside it while what's behind it is offered.)
+        if self.offered != Some(place) {
+            if smart {
+                if let Some(generator) = self.smart_picker.show(&response) {
+                    self.take(generator);
+                }
+                listed = self.smart_picker.is_open();
             }
-            listed = self.smart_picker.is_open();
-        }
-        if tool == Tool::Shapes {
-            asked = match self.shape_picker.show(&response, settings) {
-                Some(shape_picker::Chosen::Shape(shape)) => Some(Asked::Shape(shape)),
-                Some(shape_picker::Chosen::More) => Some(Asked::MoreShapes),
-                None => None,
-            };
-            listed = self.shape_picker.is_open();
+            if tool == Tool::Shapes {
+                asked = match self.shape_picker.show(&response, settings) {
+                    Some(shape_picker::Chosen::Shape(shape)) => Some(Asked::Shape(shape)),
+                    Some(shape_picker::Chosen::More) => Some(Asked::MoreShapes),
+                    None => None,
+                };
+                listed = self.shape_picker.is_open();
+            }
         }
         if more {
             // Held long enough, or asked for with the other button.
@@ -1062,9 +1107,19 @@ impl Tools {
                 ui.ctx().request_repaint();
             }
             if held || response.secondary_clicked() {
+                if opens {
+                    // What it opened is put away for what's offered.
+                    self.shape_picker.shut();
+                    self.smart_picker.shut();
+                }
                 self.offered = Some(place);
+                self.held_out = held;
             }
             if self.offered == Some(place) {
+                // (Let go with no click, held too long for one.)
+                if !response.clicked() && !ui.input(|input| input.pointer.any_down()) {
+                    self.held_out = false;
+                }
                 self.offer(ui, place, rect);
             }
         }
@@ -1074,11 +1129,13 @@ impl Tools {
         asked
     }
 
-    /// The tools that share a place, to the right of it, to take one.
+    /// What shares a place, to the right of it, to take one: its tools,
+    /// and in Shapes' place Smart Objects.
     fn offer(&mut self, ui: &mut Ui, place: usize, beside: Rect) {
         let colors = theme::palette(ui.ctx());
         let mut taken = None;
         let id = ui.scope_id().with(("tools behind", place));
+        let offered = self.buttons(place);
         let shown = egui::Popup::new(id, ui.ctx().clone(), beside, ui.layer_id())
             .open(true)
             .align(egui::RectAlign::RIGHT_START)
@@ -1088,14 +1145,14 @@ impl Tools {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let font = theme::font(12.0, MEDIUM);
                 // As wide as the longest of their names.
-                let names: Vec<_> = (PLACES[place].iter())
-                    .map(|tool| widgets::fitted(ui, tool.name(), font.clone(), colors.text, 220.0))
+                let names: Vec<_> = (offered.iter())
+                    .map(|tool| widgets::fitted(ui, called(*tool).0, font.clone(), colors.text, 220.0))
                     .collect();
                 // (And room for its key, at the row's right.)
                 let wide = names.iter().map(|name| name.size().x).fold(0.0, f32::max) + 52.0 + 26.0;
-                for (tool, name) in PLACES[place].iter().zip(names) {
+                for (tool, name) in offered.iter().zip(names) {
                     let (row, response) = ui.allocate_exact_size(vec2(wide, 28.0), Sense::click());
-                    let (said, chosen) = (tool.name(), self.shown[place] == *tool);
+                    let ((said, icon), chosen) = (called(*tool), self.shown[place] == *tool);
                     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, said));
                     if ui.is_rect_visible(row) {
                         let ground = if chosen {
@@ -1109,17 +1166,21 @@ impl Tools {
                         let ink = if chosen { colors.accent } else { colors.icon() };
                         let picture =
                             Rect::from_center_size(pos2(row.left() + 16.0, row.center().y), Vec2::splat(16.0));
-                        icons::paint(ui.painter(), tool.icon(), picture, ink);
+                        icons::paint(ui.painter(), icon, picture, ink);
                         let at = pos2(row.left() + 34.0, row.center().y - name.size().y / 2.0);
                         ui.painter().galley(at, name, colors.text);
-                        widgets::words_at(
-                            ui,
-                            pos2(row.right() - 12.0, row.center().y),
-                            egui::Align2::RIGHT_CENTER,
-                            tool.key().name(),
-                            theme::font(12.0, MEDIUM),
-                            colors.text_secondary,
-                        );
+                        // (Smart Objects has no key: its generators have
+                        // theirs.)
+                        if !GENERATORS.contains(tool) {
+                            widgets::words_at(
+                                ui,
+                                pos2(row.right() - 12.0, row.center().y),
+                                egui::Align2::RIGHT_CENTER,
+                                tool.key().name(),
+                                theme::font(12.0, MEDIUM),
+                                colors.text_secondary,
+                            );
+                        }
                     }
                     if response.clicked() {
                         taken = Some(*tool);
@@ -1127,8 +1188,25 @@ impl Tools {
                 }
             });
         if let Some(tool) = taken {
-            self.take(tool);
             self.offered = None;
+            self.held_out = false;
+            if GENERATORS.contains(&tool) {
+                // Smart Objects: the place shows it, and its list opens
+                // beside it as a press of it opens it, nothing taken in
+                // hand until a generator's chosen; where Shapes was in
+                // hand, the arrow is, for the bar to have it lit.
+                self.shown[place] = tool;
+                if self.in_hand == Tool::Shapes {
+                    self.take(Tool::Select);
+                }
+                self.smart_picker.ask();
+            } else {
+                self.take(tool);
+                // Shapes, in hand, opens its shapes as a press of it does.
+                if tool == Tool::Shapes {
+                    self.shape_picker.ask();
+                }
+            }
             return;
         }
         // Put away by Escape, or by a press anywhere but on them or on
@@ -1142,7 +1220,17 @@ impl Tools {
         });
         if away {
             self.offered = None;
+            self.held_out = false;
         }
+    }
+}
+
+/// What a button of the bar is called, and its picture: a tool's own,
+/// or, for a generator's, Smart Objects'.
+fn called(tool: Tool) -> (&'static str, Icon) {
+    match GENERATORS.contains(&tool) {
+        true => (words().eye.smart_objects, Icon::SmartObjects),
+        false => (tool.name(), tool.icon()),
     }
 }
 
@@ -1177,12 +1265,14 @@ mod tests {
             ]
         );
         // Select first, Nodes under it, and the hand under them; the Brush in a place of
-        // its own after the Blob Brush's; the Eye Generator under
-        // Shapes, the Flower Generator with it in the place of the Smart
-        // Objects, Repeat under it, in its own, and Rotate
+        // its own after the Blob Brush's; Shapes with the Smart Objects
+        // behind it, the Eye and the Flower Generator (since 0.3.16, in
+        // Shapes' place; a place of their own under it until then),
+        // Repeat under them, in its own, and Rotate
         // under Repeat, in its own; Type on a Path
         // behind Type; and Measure under them, in a place of its own,
-        // and the Eyedropper last, in its own.
+        // and the Eyedropper last, in its own: fifteen places.
+        assert_eq!(PLACES.len(), 15);
         assert_eq!(all[..3], [Tool::Select, Tool::Nodes, Tool::Hand]);
         assert_eq!(PLACES[Tool::Nodes.place()], [Tool::Nodes]);
         assert!(Tool::Select.picks() && Tool::Nodes.picks() && !Tool::Hand.picks());
@@ -1192,14 +1282,14 @@ mod tests {
             all[24..],
             [Tool::Type, Tool::TypeOnPath, Tool::Measure, Tool::Eyedropper]
         );
-        assert_eq!(PLACES[Tool::Eye.place()], [Tool::Eye, Tool::Flower]);
-        assert_eq!(Tool::Eye.place(), Tool::Shapes.place() + 1);
+        assert_eq!(PLACES[Tool::Shapes.place()], [Tool::Shapes, Tool::Eye, Tool::Flower]);
+        assert_eq!(Tool::Eye.place(), Tool::Shapes.place());
         assert_eq!(Tool::Flower.place(), Tool::Eye.place());
         assert!(!Tool::Eye.picks() && !Tool::Eye.types() && !Tool::Eye.shapes());
         assert!(!Tool::Flower.picks() && !Tool::Flower.types() && !Tool::Flower.shapes());
         assert_eq!(crate::smart_picker::GENERATORS, [Tool::Eye, Tool::Flower]);
         assert_eq!(PLACES[Tool::Repeat.place()], [Tool::Repeat]);
-        assert_eq!(Tool::Repeat.place(), Tool::Eye.place() + 1);
+        assert_eq!(Tool::Repeat.place(), Tool::Shapes.place() + 1);
         assert!(!Tool::Repeat.picks() && !Tool::Repeat.types());
         assert_eq!(PLACES[Tool::Rotate.place()], [Tool::Rotate]);
         assert_eq!(Tool::Rotate.place(), Tool::Repeat.place() + 1);
@@ -1228,6 +1318,28 @@ mod tests {
         // Another place's tool in hand, and the border is still what its place shows.
         tools.take(Tool::Pen);
         assert_eq!((tools.in_hand(), tools.shown()[place]), (Tool::Pen, Tool::Border));
+    }
+
+    #[test]
+    fn shapes_place_has_a_button_for_shapes_and_one_for_the_smart_objects() {
+        let mut tools = Tools::default();
+        let place = Tool::Shapes.place();
+        // Shapes to begin with; behind it Smart Objects, the generators
+        // once, standing for the one the place showed last, else the first.
+        assert_eq!(tools.shown()[place], Tool::Shapes);
+        assert_eq!(tools.buttons(place), [Tool::Shapes, Tool::Eye]);
+        tools.take(Tool::Flower);
+        assert_eq!(tools.shown()[place], Tool::Flower);
+        assert_eq!(tools.buttons(place), [Tool::Shapes, Tool::Flower]);
+        // Put down, the place still shows it.
+        tools.take(Tool::Select);
+        assert_eq!(tools.shown()[place], Tool::Flower);
+        tools.take(Tool::Shapes);
+        assert_eq!(tools.buttons(place), [Tool::Shapes, Tool::Eye]);
+        // Every other place has a button for each of its tools.
+        for other in (0..PLACES.len()).filter(|other| *other != place) {
+            assert_eq!(tools.buttons(other), PLACES[other]);
+        }
     }
 
     #[test]
