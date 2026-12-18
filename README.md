@@ -175,7 +175,9 @@ color, and can be seen as a chart against time. A heatmap shows where the
 thread piles up. The **Issues** list says what's likely to go wrong at the
 machine, and where: stitches too long or too short, a satin too narrow, a
 design bigger than its hoop. One you don't mind is ignored, and a gap
-between two fills is closed, from the list itself. **Guides** are dragged
+between two fills is closed, from the list itself; with an AI assistant
+set up (below), it's asked from there to put one right, or with **Fix
+All** every one the list tells of at once. **Guides** are dragged
 out of the rulers and turned with Shift, and what's moved or resized is
 taken to them.
 

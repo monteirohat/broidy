@@ -195,6 +195,13 @@ pub struct AssistantWords {
     /// ({issue}).
     pub fix_with: &'static str,
     pub fix_issue: &'static str,
+    /// At the list's foot: the button that asks the agent to put every
+    /// issue told of right ({agent}), its fewer words where the foot
+    /// hasn't room for the agent's name, and what's shown in the chat as
+    /// asked, of one, a few and many issues ({n}).
+    pub fix_all_with: &'static str,
+    pub fix_all: &'static str,
+    pub fix_these_issues: crate::words::Counted,
 }
 
 impl AssistantWords {
@@ -235,6 +242,12 @@ impl AssistantWords {
     /// "3 turns".
     pub fn turns(&self, n: u64) -> String {
         format!("{n} {}", self.counting.said(n, self.turn))
+    }
+
+    /// What's shown in the chat as asked of the agent of so many issues
+    /// at once: "Fix these 3 issues".
+    pub fn fix_these(&self, n: usize) -> String {
+        (self.counting.said(n as u64, self.fix_these_issues)).replace("{n}", &n.to_string())
     }
 
     /// How long ago something was, said shortly: "12 min ago".
@@ -434,6 +447,9 @@ pub const ENGLISH: AssistantWords = AssistantWords {
     used: "{percent}% of what the agent holds at once is taken up: {tokens} of {of} tokens",
     fix_with: "Fix with {agent}",
     fix_issue: "Fix this issue: {issue}",
+    fix_all_with: "Fix All with {agent}",
+    fix_all: "Fix All",
+    fix_these_issues: ["Fix this issue", "Fix these {n} issues", "Fix these {n} issues"],
 };
 
 pub const PORTUGUESE: AssistantWords = AssistantWords {
@@ -620,4 +636,11 @@ pub const PORTUGUESE: AssistantWords = AssistantWords {
     used: "{percent}% do que o agente guarda de uma vez está ocupado: {tokens} de {of} tokens",
     fix_with: "Corrigir com {agent}",
     fix_issue: "Corrija este problema: {issue}",
+    fix_all_with: "Corrigir todos com {agent}",
+    fix_all: "Corrigir todos",
+    fix_these_issues: [
+        "Corrija este problema",
+        "Corrija estes {n} problemas",
+        "Corrija estes {n} problemas",
+    ],
 };

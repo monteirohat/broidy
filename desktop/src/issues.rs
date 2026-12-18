@@ -216,6 +216,8 @@ pub enum Listed {
     Layer(ObjectId),
     /// The agent is to put one right: which of those told.
     Fix(usize),
+    /// The agent is to put every one of those told right, at once.
+    FixAll,
     /// One of those told isn't to be told of again.
     Ignore(usize),
     /// One of the ignored is to be told of again.
@@ -278,12 +280,78 @@ pub fn asked_to_fix(issue: &Issue, layer: Option<(usize, &str)>, design: &str, t
     (shown, asked)
 }
 
+/// Every issue told of (`told`, each with its layer as [`told`] has
+/// it), as an agent is asked to put them all right at once: what's shown
+/// in the chat as asked, in the app's language, shortly; and what the
+/// agent is asked, each issue as the list says it and of which object
+/// (or of the design as a whole), of which design (what the design goes
+/// by with the agent, and its title), with how it's to go about them.
+pub fn asked_to_fix_all(told: &[(&Issue, Option<(usize, &str)>)], design: &str, title: &str) -> (String, String) {
+    let shown = words().assistant.fix_these(told.len());
+    let english = crate::words::Language::English.words();
+    let mut asked = format!(
+        "{}, which Broidy's checks found in the design {design} (\"{title}\"):",
+        english.assistant.fix_these(told.len())
+    );
+    for (at, (issue, layer)) in told.iter().enumerate() {
+        let about = match (issue.object, layer) {
+            (Some(id), Some((number, name))) => format!(
+                "It's about the object {} (\"{name}\"), number {number} in the sewing order.",
+                id.0
+            ),
+            _ => "It's about the design as a whole.".to_string(),
+        };
+        asked += &format!(
+            "\n{}. {}. {} {about}",
+            at + 1,
+            issue.title_in(english),
+            issue.detail_in(english)
+        );
+    }
+    if (told.iter()).any(|(issue, layer)| issue.object.is_some() && layer.is_some()) {
+        asked += "\nThe objects they're about are selected in the app.";
+    }
+    asked += "\nPut them right one by one, changing only what it takes to put each one right. Wherever putting one \
+              right would change how the design looks, say what you'd do and ask first, and go on with the others. \
+              When you've been through them all, check the design again (check_design), then say in a few lines \
+              what you changed for each, and why for any you couldn't put right.";
+    (shown, asked)
+}
+
+/// How wide the list is.
+const WIDE: f32 = 420.0;
+
+/// How far apart the capsules at the list's foot are, where they're
+/// side by side.
+const FOOT_GAP: f32 = 8.0;
+
+/// The words on the button at the list's foot that asks the agent to
+/// put every issue told of right: its name, "Fix All with Claude Code",
+/// where the foot has room for it beside Done and, with `some_ignored`,
+/// the way to show them (as wide as the wider of its two words, so these
+/// don't change as it's pressed); where it hasn't, fewer: "Fix All".
+fn fix_all_words(ui: &Ui, said: &Words, agent: &str, some_ignored: bool) -> String {
+    let mut beside = widgets::capsule_wide(ui, said.done) + FOOT_GAP;
+    if some_ignored {
+        let show = widgets::capsule_wide(ui, said.show_ignored).max(widgets::capsule_wide(ui, said.hide_ignored));
+        beside += show + FOOT_GAP;
+    }
+    let name = said.assistant.fix_all_with.replace("{agent}", agent);
+    if beside + widgets::capsule_word(ui, &name) + widgets::PICTURED <= WIDE {
+        name
+    } else {
+        said.assistant.fix_all.to_string()
+    }
+}
+
 /// The list of what's likely to go wrong when the design is sewn, until
 /// it's closed: what each is, the layer it's about, and what to do
 /// about it. With an agent to ask (`asking`), each has a button that
-/// asks it to put that one right. Under each, Ignore has it not told of
-/// again; with some ignored, the list's foot has the way to show them
-/// after the rest (`showing`), each with Restore.
+/// asks it to put that one right, and with more than one told of, the
+/// list's foot has one that asks it to put them all right. Under each,
+/// Ignore has it not told of again; with some ignored, the list's foot
+/// has the way to show them after the rest (`showing`), each with
+/// Restore.
 pub fn list(
     ctx: &egui::Context,
     told: &[(&Issue, Option<(usize, &str)>)],
@@ -301,7 +369,7 @@ pub fn list(
                 .corner_radius(theme::TILE),
         )
         .show(ctx, |ui| {
-            ui.set_width(420.0);
+            ui.set_width(WIDE);
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             ui.label(
                 egui::RichText::new(said.issues)
@@ -349,6 +417,19 @@ pub fn list(
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if widgets::capsule(ui, said.done, true, true).clicked() {
                     listed = Some(Listed::Done);
+                }
+                // Before Done, with an agent to ask and more than one told
+                // of (one has its own), the way to ask it to put them all
+                // right: the agent's sparkles in the accent, as each one's.
+                if let Some(asking) = asking.filter(|_| told.len() > 1) {
+                    ui.add_space(FOOT_GAP);
+                    let name = said.assistant.fix_all_with.replace("{agent}", asking.agent);
+                    let words = fix_all_words(ui, said, asking.agent, !ignored.is_empty());
+                    let enabled = !asking.busy;
+                    let ink = colors.accent;
+                    if widgets::capsule_pictured(ui, Icon::Assistant, ink, &words, &name, enabled).clicked() {
+                        listed = Some(Listed::FixAll);
+                    }
                 }
                 // At the left, with some ignored: the way to see them.
                 if !ignored.is_empty() {
@@ -589,6 +670,173 @@ mod tests {
         assert!(detail.ends_with("Encontrado em 3 lugares; este é o pior."), "{detail}");
         // What isn't said of a design.
         assert_eq!(issue(Problem::OffCenter { by: 20.0 }, 1).title_in(english), "");
+    }
+
+    #[test]
+    fn every_issue_told_is_asked_of_the_agent_at_once_and_none_ignored() {
+        use broidy_engine::geom::{Path as Outline, pt};
+        use broidy_engine::model::{Color, Object, RunStitch, Stitch};
+        // Four runs, three of them with something found, and something
+        // of the design as a whole; what's found of the fourth is
+        // ignored.
+        let mut design = Design::new("Patch");
+        let mut run = |name: &str, x: f64| {
+            let mut object = Object::new(
+                Outline::line(pt(x, 0.0), pt(x + 1.2, 0.0)),
+                Stitch::Run(RunStitch::default()),
+                Color::rgb(0x1F, 0x2A, 0x5C),
+            );
+            object.name = name.to_string();
+            design.add(object)
+        };
+        let (rose, leaf, stem, bud) = (
+            run("Rose", -30.0),
+            run("Leaf", -10.0),
+            run("Stem", 10.0),
+            run("Bud", 30.0),
+        );
+        assert!(design.ignore_issue(Some(bud), "short_run"));
+        let mut document = Document::of(design);
+        let of = |severity, problem, object| Issue {
+            severity,
+            problem,
+            object,
+            places: 1,
+        };
+        let short = Problem::ShortRun {
+            stitches: 2,
+            length: 1.2,
+        };
+        let planned = document.planned();
+        document.checked(
+            planned,
+            vec![
+                of(Severity::Error, Problem::OutsideHoop, None),
+                of(Severity::Warning, Problem::LongStitch { length: 13.04 }, Some(rose)),
+                Issue {
+                    places: 3,
+                    ..of(Severity::Warning, short.clone(), Some(leaf))
+                },
+                of(Severity::Note, Problem::Knot { stitches: 9 }, Some(stem)),
+                of(Severity::Warning, short, Some(bud)),
+            ],
+        );
+        let told = told(&document);
+        assert_eq!(told.len(), 4);
+        let (shown, asked) = asked_to_fix_all(&told, "design-4", "Patch");
+
+        // In the chat, shortly, as the person's.
+        assert_eq!(shown, "Fix these 4 issues");
+        // Of the agent, in full: every one told of, as the list says it,
+        // in its order, of its object (its id, where it comes in the
+        // sewing and its name) or of the design as a whole.
+        assert!(
+            asked.starts_with("Fix these 4 issues, which Broidy's checks found in the design design-4 (\"Patch\")"),
+            "{asked}"
+        );
+        let english = Language::English.words();
+        let said = |at: usize| format!("{}. {}", told[at].0.title_in(english), told[at].0.detail_in(english));
+        let each = [
+            format!("1. {} It's about the design as a whole.", said(0)),
+            format!(
+                "2. {} It's about the object {} (\"Rose\"), number 1 in the sewing order.",
+                said(1),
+                rose.0
+            ),
+            format!(
+                "3. {} It's about the object {} (\"Leaf\"), number 2 in the sewing order.",
+                said(2),
+                leaf.0
+            ),
+            format!(
+                "4. {} It's about the object {} (\"Stem\"), number 3 in the sewing order.",
+                said(3),
+                stem.0
+            ),
+        ];
+        for one in &each {
+            assert!(asked.contains(one.as_str()), "{one}\n isn't in\n{asked}");
+        }
+        assert!(said(2).ends_with("Found in 3 places; this is the worst."));
+        assert!(asked.contains("Stitch too long. A stitch 13 mm long"), "{asked}");
+        // The ignored one isn't asked about, nor its object.
+        assert_eq!(asked.matches("It's about").count(), 4, "{asked}");
+        assert!(!asked.contains("5. ") && !asked.contains("\"Bud\""), "{asked}");
+        assert!(!asked.contains(&format!("the object {} ", bud.0)), "{asked}");
+        // What it's to do: put them right one by one, changing only what
+        // it takes; ask first where it would change how the design looks;
+        // check the design again at the end; and say what it changed of
+        // each, and why of any it couldn't put right.
+        for told in [
+            "The objects they're about are selected in the app.",
+            "one by one",
+            "only what it takes",
+            "how the design looks",
+            "ask first",
+            "check the design again (check_design)",
+            "what you changed for each",
+            "why",
+        ] {
+            assert!(asked.contains(told), "{told} isn't in {asked}");
+        }
+
+        // Of the design as a whole alone, nothing's said to be selected.
+        let whole = [told[0]];
+        let (shown, asked) = asked_to_fix_all(&whole, "design-4", "Patch");
+        assert_eq!(shown, "Fix this issue");
+        assert!(!asked.contains("selected"), "{asked}");
+        assert!(asked.contains("1. Past the hoop's edge. "), "{asked}");
+    }
+
+    #[test]
+    fn the_foot_has_room_for_fix_all_in_every_language() {
+        // Words measured as a capsule has them, in the app's font: in a
+        // drawing of the window's, its fonts there from the first.
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut feet = Vec::new();
+        for _ in 0..2 {
+            feet.clear();
+            let mut drawn = ctx.run_ui(egui::RawInput::default(), |ui| {
+                for language in crate::words::Language::ALL {
+                    let said = language.words();
+                    for agent in ["Claude Code", "Codex", "Antigravity"] {
+                        for some_ignored in [false, true] {
+                            let words = fix_all_words(ui, said, agent, some_ignored);
+                            // Its words and Done, with what shows the ignored.
+                            let wide = |word: &str| widgets::capsule_wide(ui, word);
+                            let mut foot =
+                                widgets::capsule_word(ui, &words) + widgets::PICTURED + FOOT_GAP + wide(said.done);
+                            if some_ignored {
+                                foot += wide(said.show_ignored).max(wide(said.hide_ignored)) + FOOT_GAP;
+                            }
+                            feet.push((language, agent, some_ignored, words, foot));
+                        }
+                    }
+                }
+            });
+            drawn.textures_delta.clear();
+        }
+        for (language, agent, some_ignored, words, foot) in &feet {
+            let said = language.words();
+            let name = said.assistant.fix_all_with.replace("{agent}", agent);
+            assert!(*foot <= WIDE, "{language:?}, {agent}, {some_ignored}: {words} ({foot})");
+            assert!(*words == name || words == said.assistant.fix_all, "{words}");
+            // With none ignored, it's always called by its name.
+            if !some_ignored {
+                assert_eq!(*words, name, "{language:?}");
+            }
+        }
+        // In English there's room for its name beside Show Ignored too;
+        // in German, fewer words.
+        let said = |language, agent| {
+            (feet.iter())
+                .find(|(other, by, some_ignored, _, _)| *other == language && *by == agent && *some_ignored)
+                .map(|(_, _, _, words, _)| words.as_str())
+                .unwrap()
+        };
+        assert_eq!(said(Language::English, "Claude Code"), "Fix All with Claude Code");
+        assert_eq!(said(Language::German, "Claude Code"), "Alle beheben");
     }
 
     #[test]

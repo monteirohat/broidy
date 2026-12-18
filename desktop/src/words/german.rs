@@ -1320,6 +1320,13 @@ const ASSISTANT: AssistantWords = AssistantWords {
     used: "{percent} % dessen, was der Agent auf einmal behält, sind belegt: {tokens} von {of} Tokens",
     fix_with: "Mit {agent} beheben",
     fix_issue: "Behebe dieses Problem: {issue}",
+    fix_all_with: "Alle mit {agent} beheben",
+    fix_all: "Alle beheben",
+    fix_these_issues: [
+        "Behebe dieses Problem",
+        "Behebe diese {n} Probleme",
+        "Behebe diese {n} Probleme",
+    ],
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

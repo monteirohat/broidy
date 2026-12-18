@@ -3911,6 +3911,37 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     to change only what it takes and check again). While the agent is
     at work the buttons are faded and can't be pressed. With no agent
     set up there's no such button.
+  - **Fix All** (since 0.3.16; the user's item 29 for it, "Issues: one
+    button to fix them all with the agent."): with an agent set up, as
+    above, and more than one issue told of, the foot has a quiet
+    capsule before Done, 8 from it and level with it (28 tall, corners
+    of 14): `sparkles` (14) in the accent 14 in from its left, then 6
+    after it its words (13 semibold, the text's color), 14 more to its
+    right. It's called by the agent's name, "Fix All with Claude Code",
+    and says so where the foot has room for it beside Done and, with
+    some ignored, Show Ignored at its left (measured as wide as the
+    wider of Show Ignored and Hide Ignored, so the words don't change
+    as it's pressed); where it hasn't (most languages but English, with
+    some ignored), its words are fewer, "Fix All", and its name is
+    there to hover for. With one issue told of there's no such
+    capsule: that one's own button is beside it. Pressed, it closes the
+    list, picks the layers the issues are about with Select in hand
+    (each of them, in the order they're sewn; none for an issue of the
+    whole design, and with every issue of the whole design what's
+    picked stays as it was), shows the Agent panel, and asks the agent
+    to put every issue told of right: the chat shows "Fix these 3
+    issues" as the person's, in the app's language, and the agent is
+    asked in full, in English, with each issue numbered as the list
+    says it, of the object it's about (its id, its number in the sewing
+    order and its name) or of the design as a whole, and told to put
+    them right one by one, changing only what it takes; to say what
+    it'd do and ask first wherever putting one right would change how
+    the design looks; to check the design again (check_design) when
+    it's been through them; and to say in a few lines what it changed
+    for each, and why for any it couldn't put right. The ignored ones
+    are left out, shown in the list or not. The list opens again with
+    the ignored hidden, as after Done. While the agent is at work it's
+    shown at 35% and can't be pressed, as each issue's button.
   - Under what's said of it, from 30 in, each has small capsules (22
     tall, 12 medium, 6 under the words), since 0.3.14:
     - **Ignore**: the issue isn't told of again. It goes out of the

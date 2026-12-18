@@ -1302,6 +1302,9 @@ const ASSISTANT: AssistantWords = AssistantWords {
     used: "Ajanın bir seferde tutabildiğinin %{percent} kadarı dolu: {tokens} / {of} belirteç",
     fix_with: "{agent} ile düzelt",
     fix_issue: "Bu sorunu düzelt: {issue}",
+    fix_all_with: "Tümünü {agent} ile düzelt",
+    fix_all: "Tümünü düzelt",
+    fix_these_issues: ["Bu sorunu düzelt", "Bu {n} sorunu düzelt", "Bu {n} sorunu düzelt"],
 };
 
 const SETTINGS: SettingsWords = SettingsWords {

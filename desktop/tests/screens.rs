@@ -26015,6 +26015,250 @@ echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"durat
     let _ = std::fs::remove_dir_all(folder);
 }
 
+#[cfg(unix)]
+#[test]
+fn all_the_issues_in_the_list_are_given_to_the_agent_at_once_to_fix() {
+    use broidy_desktop::assistant::Line;
+    use std::os::unix::fs::PermissionsExt as _;
+    // A program that stands for Claude Code, as for one issue: it keeps
+    // what it was asked beside itself, and takes its time answering.
+    let folder = programs("agent-fixes-all");
+    let program = folder.join("claude");
+    let script = r##"#!/bin/sh
+if [ "$1" = "auth" ]; then echo '{"loggedIn": true}'; exit 0; fi
+here=$(dirname "$0")
+cat > "$here/asked"
+echo '{"type":"system","subtype":"init","session_id":"s-1"}'
+while [ ! -e "$here/go" ]; do sleep 0.02; done
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Put right."}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":400,"result":"","session_id":"s-1"}'
+"##;
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    // A line that sews as it should, two scraps of thread that won't
+    // hold, a line past the hoop's edge, and a third scrap, whose issue
+    // is ignored.
+    let designs = programs("agent-fixes-all-design");
+    let mut design = Design::new("Patch");
+    let mut run = |name: &str, from: (f64, f64), to: (f64, f64)| {
+        let mut object = Object::new(
+            Outline::line(pt(from.0, from.1), pt(to.0, to.1)),
+            Stitch::Run(RunStitch::default()),
+            Color::rgb(0x1F, 0x2A, 0x5C),
+        );
+        object.name = name.to_string();
+        design.add(object)
+    };
+    let _ = run("Hem", (-30.0, -10.0), (30.0, -10.0));
+    let first = run("Scrap", (0.0, 30.0), (1.2, 30.0));
+    let _ = run("Ribbon", (30.0, 10.0), (60.0, 10.0));
+    let second = run("Snip", (-20.0, 25.0), (-18.8, 25.0));
+    let ignored = run("Loose end", (20.0, -30.0), (21.2, -30.0));
+    assert!(design.ignore_issue(Some(ignored), "short_run"));
+    std::fs::write(designs.join("Patch.svg"), io::design_to_svg(&design)).unwrap();
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
+    open_now(&mut harness, &designs.join("Patch.svg"));
+    checked(&mut harness);
+    let told = |harness: &mut Harness<'_, App>| -> Vec<(&'static str, Option<ObjectId>)> {
+        (app(harness).document().issues().iter())
+            .map(|issue| (issue.problem.kind(), issue.object))
+            .collect()
+    };
+    assert_eq!(
+        told(&mut harness),
+        [
+            ("outside_hoop", None),
+            ("short_run", Some(first)),
+            ("short_run", Some(second))
+        ]
+    );
+    assert_eq!(app(&mut harness).document().ignored_issues().len(), 1);
+    let fix_all = "Fix All with Claude Code";
+    let edge = "Past the hoop's edge";
+
+    // With no agent set up, the list's foot is as it is without one.
+    app(&mut harness)
+        .panels
+        .assistant
+        .look_in(std::slice::from_ref(&folder));
+    app(&mut harness).agents.listen_at(0);
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    harness.get_by_label(edge);
+    harness.get_by_label("Show Ignored");
+    assert!(harness.query_by_label(fix_all).is_none());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+
+    // With one set up, the foot has a button that asks it to put every
+    // issue told of right at once: by Done, level with it, before it;
+    // Show Ignored stays at the foot's left; and each issue keeps its own.
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    harness.get_by_label("Use Claude Code").click();
+    harness.run_steps(3);
+    harness.get_by_label("Agent").click();
+    harness.run_steps(3);
+    assert!(!app(&mut harness).panel_shown(Panel::Assistant));
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    let (button, done, show) = (
+        harness.get_by_label(fix_all).rect(),
+        harness.get_by_label("Done").rect(),
+        harness.get_by_label("Show Ignored").rect(),
+    );
+    assert!((button.center().y - done.center().y).abs() < 1.0, "{button:?} {done:?}");
+    assert!((done.left() - button.right() - 8.0).abs() < 1.0, "{button:?} {done:?}");
+    assert!(show.right() < button.left() && (show.center().y - button.center().y).abs() < 1.0);
+    assert_eq!(button.height(), done.height());
+    // (Under the issues: the foot.)
+    let rows = harness
+        .query_all_by_label("Thread too short to hold")
+        .map(|row| row.rect().bottom());
+    assert!(rows.into_iter().all(|bottom| bottom < button.top()));
+    assert!(can_at(&harness, fix_all, button));
+    assert_eq!(harness.query_all_by_label("Fix with Claude Code").count(), 3);
+    keep_light_and_dark(&mut harness, "issues-fix-all");
+
+    // The ignored shown with the rest, they're still not asked about.
+    harness.get_by_label("Show Ignored").click();
+    harness.run_steps(3);
+    harness.get_by_label("Hide Ignored");
+    assert_eq!(harness.query_all_by_label("Thread too short to hold").count(), 3);
+    assert_eq!(harness.query_all_by_label(fix_all).count(), 1);
+    keep_light_and_dark(&mut harness, "issues-fix-all-ignored-shown");
+
+    // Pressed: the list is put away, the objects the issues are about
+    // are picked with Select in hand, the Agent panel is shown, the chat
+    // says what's asked shortly, as the person's, and the agent is asked
+    // in full of every issue told of.
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(2);
+    harness.get_by_label(fix_all).click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Done").is_none());
+    assert_eq!(picked(&mut harness), [first, second]);
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+    assert!(app(&mut harness).panel_shown(Panel::Assistant));
+    for _ in 0..500 {
+        harness.run_steps(1);
+        if folder.join("asked").exists() && !std::fs::read_to_string(folder.join("asked")).unwrap().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        app(&mut harness).panels.assistant.lines()[0],
+        Line::You("Fix these 3 issues".into())
+    );
+    let asked = std::fs::read_to_string(folder.join("asked")).unwrap();
+    assert!(
+        asked.starts_with("Fix these 3 issues, which Broidy's checks found in the design design-"),
+        "{asked}"
+    );
+    let names: Vec<(ObjectId, String)> = (objects(&mut harness).iter())
+        .map(|object| (object.id, object.name.clone()))
+        .collect();
+    let named = |id: ObjectId| names.iter().find(|(other, _)| *other == id).unwrap().1.clone();
+    let details: Vec<String> = (app(&mut harness).document().issues().iter())
+        .map(|issue| issue.detail())
+        .collect();
+    for (at, about) in [
+        (0, "It's about the design as a whole.".to_string()),
+        (
+            1,
+            format!(
+                "It's about the object {} (\"{}\"), number 2 in the sewing order.",
+                first.0,
+                named(first)
+            ),
+        ),
+        (
+            2,
+            format!(
+                "It's about the object {} (\"{}\"), number 4 in the sewing order.",
+                second.0,
+                named(second)
+            ),
+        ),
+    ] {
+        let title = if at == 0 { edge } else { "Thread too short to hold" };
+        let one = format!("{}. {title}. {} {about}", at + 1, details[at]);
+        assert!(asked.contains(&one), "{one}\n isn't in\n{asked}");
+    }
+    assert!(!asked.contains(&format!("the object {} ", ignored.0)), "{asked}");
+    assert!(!asked.contains(&format!("\"{}\"", named(ignored))), "{asked}");
+    assert!(
+        asked.contains("one by one") && asked.contains("check_design") && asked.contains("ask first"),
+        "{asked}"
+    );
+
+    // While the agent is at work there's no asking it for more: the
+    // button's faded, as each issue's is. (The list opens again with the
+    // ignored hidden.)
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    harness.get_by_label("Show Ignored");
+    let button = harness.get_by_label(fix_all).rect();
+    assert!(!can_at(&harness, fix_all, button));
+    let ones: Vec<egui::Rect> = (harness.query_all_by_label("Fix with Claude Code"))
+        .map(|button| button.rect())
+        .collect();
+    assert!(ones.iter().all(|one| !can_at(&harness, "Fix with Claude Code", *one)));
+    keep_light_and_dark(&mut harness, "issues-fix-all-at-work");
+    // (Pressed then, it does nothing.)
+    harness.get_by_label(fix_all).click();
+    harness.run_steps(3);
+    harness.get_by_label("Done");
+    assert_eq!(app(&mut harness).panels.assistant.lines().len(), 1);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    std::fs::write(folder.join("go"), "").unwrap();
+    for _ in 0..2000 {
+        harness.run_steps(1);
+        if !app(&mut harness).panels.assistant.glance().0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    harness.run_steps(2);
+    assert_eq!(
+        app(&mut harness).panels.assistant.lines()[1],
+        Line::Said("Put right.".into())
+    );
+
+    // Done, it can be asked again; with one issue told of there's no
+    // such button, that one's own being there.
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    let button = harness.get_by_label(fix_all).rect();
+    assert!(can_at(&harness, fix_all, button));
+    for _ in 0..2 {
+        harness.query_all_by_label("Ignore").next().unwrap().click();
+        harness.run_steps(3);
+    }
+    assert_eq!(told(&mut harness).len(), 1);
+    harness.get_by_label("Fix with Claude Code");
+    assert!(harness.query_by_label(fix_all).is_none());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+
+    // With the AI features off, there's none.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Undo, &ctx);
+    app(&mut harness).run(Command::Undo, &ctx);
+    checked(&mut harness);
+    assert_eq!(told(&mut harness).len(), 3);
+    app(&mut harness).settings.turns_ai(true);
+    harness.get_by_label("Issues").click();
+    harness.run_steps(3);
+    harness.get_by_label(edge);
+    assert!(harness.query_by_label(fix_all).is_none());
+    let _ = std::fs::remove_dir_all(folder);
+    let _ = std::fs::remove_dir_all(designs);
+}
+
 /// Whether the button called so at a place can be pressed.
 #[cfg(unix)]
 fn can_at(harness: &Harness<'_, App>, name: &str, at: egui::Rect) -> bool {

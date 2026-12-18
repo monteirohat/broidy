@@ -326,6 +326,23 @@ pub fn close_button(ui: &mut Ui, name: &str) -> Response {
     response.on_hover_text(name)
 }
 
+/// How wide a capsule's word is, in the capsule's font.
+pub fn capsule_word(ui: &Ui, word: &str) -> f32 {
+    let words = ui
+        .painter()
+        .layout_no_wrap(word.to_string(), theme::font(13.0, SEMIBOLD), Color32::WHITE);
+    words.size().x
+}
+
+/// How wide a capsule with a word in it is.
+pub fn capsule_wide(ui: &Ui, word: &str) -> f32 {
+    (capsule_word(ui, word) + 28.0).max(72.0)
+}
+
+/// How much wider than its word a capsule with a picture before it is:
+/// 14 at either end, and the picture (14) 6 before the word.
+pub const PICTURED: f32 = 48.0;
+
 /// A capsule with a word in it: solid accent for the one that goes
 /// ahead, quiet grey for any other.
 pub fn capsule(ui: &mut Ui, word: &str, goes_ahead: bool, enabled: bool) -> Response {
@@ -334,7 +351,7 @@ pub fn capsule(ui: &mut Ui, word: &str, goes_ahead: bool, enabled: bool) -> Resp
     let words = ui
         .painter()
         .layout_no_wrap(word.to_string(), theme::font(13.0, SEMIBOLD), ink);
-    let size = vec2((words.size().x + 28.0).max(72.0), 28.0);
+    let size = vec2(capsule_wide(ui, word), 28.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     named(&response, enabled, word);
@@ -357,6 +374,42 @@ pub fn capsule(ui: &mut Ui, word: &str, goes_ahead: bool, enabled: bool) -> Resp
             .galley_with_override_text_color(at, words, faded(ink, share));
     }
     response
+}
+
+/// A quiet grey capsule with a picture before its word, the picture in
+/// a color of its own (the agent's sparkles in the accent). It's
+/// `name`d for a screen reader, and where its word says less than its
+/// name, the name is there to hover for. What can't be pressed is shown
+/// at 35%.
+pub fn capsule_pictured(ui: &mut Ui, icon: Icon, ink: Color32, word: &str, name: &str, enabled: bool) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let words = ui
+        .painter()
+        .layout_no_wrap(word.to_string(), theme::font(13.0, SEMIBOLD), colors.text);
+    let size = vec2(words.size().x + PICTURED, 28.0);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    named(&response, enabled, name);
+    if ui.is_rect_visible(rect) {
+        let fill = match (enabled, response.is_pointer_button_down_on() || response.hovered()) {
+            (true, true) => colors.pressed_fill(),
+            _ => colors.quiet_fill(),
+        };
+        let share = if enabled { 1.0 } else { 0.35 };
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(14), faded(fill, share));
+        focus_ring(ui, &response, rect.expand(1.0), CornerRadius::same(15));
+        let picture = Rect::from_center_size(pos2(rect.left() + 14.0 + 7.0, rect.center().y), Vec2::splat(14.0));
+        icons::paint(ui.painter(), icon, picture, faded(ink, share));
+        let at = pos2(picture.right() + 6.0, rect.center().y - words.size().y / 2.0);
+        ui.painter()
+            .galley_with_override_text_color(at, words, faded(colors.text, share));
+    }
+    if word == name {
+        response
+    } else {
+        response.on_hover_text(name)
+    }
 }
 
 /// A slider: a rail with a white knob on it, the rail in the accent as

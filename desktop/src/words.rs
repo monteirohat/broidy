@@ -4138,7 +4138,13 @@ mod tests {
                 has(said.replace_files(n), "?");
                 whole(said.assistant.steps(n));
                 whole(said.assistant.turns(n as u64));
+                // (The issues the agent's asked to fix at once: two or more.)
+                if n > 1 {
+                    has(said.assistant.fix_these(n), &n.to_string());
+                }
             }
+            has(said.assistant.fix_all_with.replace("{agent}", "Codex"), "Codex");
+            whole(said.assistant.fix_all.to_string());
             for seconds in [
                 0, 59, 60, 150, 3_600, 9_000, 86_400, 200_000, 700_000, 3_000_000, 40_000_000, 90_000_000,
             ] {

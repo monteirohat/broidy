@@ -3377,6 +3377,27 @@ impl App {
                 }
                 self.listing_issues = false;
             }
+            // The agent is asked to put every one told of right, as it's
+            // asked of one: the layers they're about picked, and those
+            // that are ignored left out, whether they're shown or not.
+            Some(Listed::FixAll) => {
+                let told = issues::told(document);
+                let objects: Vec<ObjectId> = (told.iter())
+                    .filter_map(|(issue, layer)| layer.and(issue.object))
+                    .collect();
+                let (shown, asked) = issues::asked_to_fix_all(&told, &design, &document.title());
+                if !objects.is_empty() {
+                    document.select(&objects);
+                    self.tools.take(Tool::Select);
+                }
+                if self.settings.is_closed(Panel::Assistant.name()) {
+                    self.panels.bring(Panel::Assistant, &mut self.settings);
+                    (self.clean, self.clean_for_player) = (false, false);
+                }
+                (self.panels.assistant).ask(shown, asked, ctx, &mut self.settings);
+                // (It opens again with the ignored hidden, as after Done.)
+                (self.listing_issues, self.showing_ignored) = (false, false);
+            }
             Some(Listed::Done) => (self.listing_issues, self.showing_ignored) = (false, false),
             None => {}
         }

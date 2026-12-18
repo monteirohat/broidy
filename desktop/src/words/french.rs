@@ -1341,6 +1341,13 @@ const ASSISTANT: AssistantWords = AssistantWords {
     used: "{percent}\u{a0}% de ce que l'agent retient à la fois est occupé\u{a0}: {tokens} jetons sur {of}",
     fix_with: "Corriger avec {agent}",
     fix_issue: "Corrige ce problème\u{a0}: {issue}",
+    fix_all_with: "Tout corriger avec {agent}",
+    fix_all: "Tout corriger",
+    fix_these_issues: [
+        "Corrige ce problème",
+        "Corrige ces {n} problèmes",
+        "Corrige ces {n} problèmes",
+    ],
 };
 
 const SETTINGS: SettingsWords = SettingsWords {
