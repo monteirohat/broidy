@@ -36,7 +36,10 @@ it.
   points of the other objects and their middles, with the same red lines,
   crosses and "align" tag as the [Pen](pen.md) shows. Not with Command
   (Ctrl) held.
-- The pointer is a pen, as the Pen's, its tip where the point would go.
+- The pointer is a pen, as the Pen's, its tip where the point would go,
+  with Satin Column's own figure up and right of the tip: a column
+  bending, its two sides with rungs across, so it isn't taken for the
+  Pen.
 
 ## Good to know
 

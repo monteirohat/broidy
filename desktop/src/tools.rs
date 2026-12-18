@@ -351,6 +351,20 @@ impl Tool {
         matches!(self, Tool::Pen | Tool::Curvature | Tool::SatinColumn)
     }
 
+    /// The figure by the pen the pointer is, while it's in hand, that
+    /// says which tool it is: Curvature's own, the curve through its
+    /// points that its button has; and for Satin Column a column
+    /// bending, its two sides with rungs across (its button's column,
+    /// that small, reads as a loudspeaker). None for the Pen, whose pen
+    /// is its own figure, nor any tool that places no points.
+    pub fn pen_figure(self) -> Option<Icon> {
+        match self {
+            Tool::Curvature => Some(Icon::Curvature),
+            Tool::SatinColumn => Some(Icon::BendingColumn),
+            _ => None,
+        }
+    }
+
     /// Whether words are typed onto the cloth with it: where they're
     /// clicked for, or along the line that's clicked.
     pub fn types(self) -> bool {

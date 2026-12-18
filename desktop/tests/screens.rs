@@ -4236,6 +4236,125 @@ fn the_pointer_with_curvature_or_satin_column_in_hand_is_the_pen_and_no_cross() 
 }
 
 #[test]
+fn curvature_and_satin_column_each_have_a_pointer_of_their_own() {
+    // A box in a thread nearly black, on the left, and one in a thread
+    // nearly white, on the right: for the pointer over either.
+    let folder = std::env::temp_dir().join(format!("broidy-screens-own-pointers-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut design = Design::new("Dark and light");
+    for (box_, thread) in [
+        (
+            Rect::new(pt(-40.0, -30.0), pt(-10.0, 0.0)),
+            Color::rgb(0x22, 0x22, 0x22),
+        ),
+        (Rect::new(pt(10.0, -30.0), pt(40.0, 0.0)), Color::rgb(0xF4, 0xF1, 0xE8)),
+    ] {
+        design.add(Object::new(
+            Outline::rect(box_),
+            Stitch::Fill(FillStitch::default()),
+            thread,
+        ));
+    }
+    let file = folder.join("Dark and light.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
+    harness.run_steps(3);
+    open_now(&mut harness, &file);
+    // (The pictures without the arrow the tests' window draws for a
+    // pointer, which the pen is under.)
+    harness.set_render_cursor(false);
+    // What's inked dark round the pointer, on bare cloth: each pixel at
+    // so many pixels right of the pointer and down.
+    let bare = (0.0, 20.0);
+    let inked = |harness: &mut Harness<'_, App>| {
+        let at = app(harness).on_screen(pt(bare.0, bare.1)) * 2.0;
+        let picture = harness.render().expect("the screen is drawn");
+        let mut dark = std::collections::BTreeSet::new();
+        for y in -20..=70 {
+            for x in -20..=70 {
+                let [r, g, b, _] = picture.get_pixel((at.x as i32 + x) as u32, (at.y as i32 + y) as u32).0;
+                if r.max(g).max(b) < 90 {
+                    dark.insert((x, y));
+                }
+            }
+        }
+        dark
+    };
+    // The Pen's pointer is its pen alone, as it was, its tip where the
+    // pointer is.
+    app(&mut harness).tools.take(Tool::Pen);
+    hover_at(&mut harness, bare.0, bare.1);
+    assert!(app(&mut harness).pen_pointer());
+    assert_eq!(app(&mut harness).pen_figure(), None);
+    let pen = inked(&mut harness);
+    assert!(pen.contains(&(0, 0)), "the pen's tip isn't where the pointer is");
+    assert!(pen.iter().all(|&(x, y)| x >= -3 && y >= -3), "{pen:?}");
+    keep_light_and_dark(&mut harness, "own-pointer-pen");
+    for (tool, name) in [
+        (Tool::Curvature, "own-pointer-curvature"),
+        (Tool::SatinColumn, "own-pointer-column"),
+    ] {
+        // Over the cloth it's the Pen's pen, where the Pen has it, with
+        // the tool's own figure by it, up and right of its tip.
+        app(&mut harness).tools.take(tool);
+        hover_at(&mut harness, bare.0, bare.1);
+        assert!(app(&mut harness).pen_pointer(), "{tool:?}");
+        assert_eq!(app(&mut harness).pen_figure(), Some(tool));
+        let drawn = inked(&mut harness);
+        let missing: Vec<_> = pen.difference(&drawn).collect();
+        assert!(
+            missing.is_empty(),
+            "{tool:?}: the pen isn't the Pen's, where it is: {missing:?}"
+        );
+        let figure: Vec<_> = drawn.difference(&pen).copied().collect();
+        assert!(figure.len() > 40, "{tool:?}: {figure:?}");
+        assert!(
+            figure.iter().all(|&(x, y)| x > 20 && y < 24),
+            "{tool:?}: the figure isn't up and right of the tip: {figure:?}"
+        );
+        keep_light_and_dark(&mut harness, name);
+        // Over a dark thread and over a light one.
+        hover_at(&mut harness, -25.0, -20.0);
+        assert_eq!(app(&mut harness).pen_figure(), Some(tool));
+        keep_light_and_dark(&mut harness, &format!("{name}-on-dark"));
+        hover_at(&mut harness, 25.0, -20.0);
+        assert_eq!(app(&mut harness).pen_figure(), Some(tool));
+        keep_light_and_dark(&mut harness, &format!("{name}-on-light"));
+        // While points are placed too, on one of them and off.
+        click_at(&mut harness, 0.0, 10.0);
+        hover_at(&mut harness, 0.0, 10.0);
+        assert_eq!(app(&mut harness).pen_figure(), Some(tool));
+        hover_at(&mut harness, 20.0, 25.0);
+        assert_eq!(app(&mut harness).pen_figure(), Some(tool));
+        keep_light_and_dark(&mut harness, &format!("{name}-placing"));
+        // Not with Space held, for the hand.
+        harness.key_down(egui::Key::Space);
+        harness.run_steps(2);
+        assert!(!app(&mut harness).pen_pointer(), "{tool:?}");
+        assert_eq!(app(&mut harness).pen_figure(), None);
+        harness.key_up(egui::Key::Space);
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).pen_figure(), Some(tool));
+        // Off the cloth, over the tools' bar, it's the pointer alone.
+        let off = harness.get_by_label(tool.name()).rect().center();
+        harness.hover_at(off);
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).pen_figure(), None, "{tool:?}");
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+    }
+    // No other tool has one: neither one that draws with the cross nor
+    // a shape tool, whose figure is beside the cross.
+    for tool in [Tool::Line, Tool::Rectangle, Tool::Select] {
+        app(&mut harness).tools.take(tool);
+        hover_at(&mut harness, bare.0, bare.1);
+        assert_eq!(app(&mut harness).pen_figure(), None, "{tool:?}");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn curvature_and_satin_column_show_what_their_point_is_in_line_with_and_place_it_there() {
     for (tool, name) in [
         (Tool::Curvature, "curvature-in-line"),

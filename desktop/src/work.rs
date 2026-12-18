@@ -3995,6 +3995,14 @@ impl Canvas {
         self.work.nib.is_some()
     }
 
+    /// The tool whose own figure is by the pen the pointer is drawn as:
+    /// Curvature or Satin Column, while it's in hand and the pointer's
+    /// over the cloth. None with the Pen, whose pen is alone, or where
+    /// the pointer's no pen.
+    pub(crate) fn pen_figure(&self, tool: Tool) -> Option<Tool> {
+        self.work.nib.and(tool.pen_figure()).map(|_| tool)
+    }
+
     /// The shape tool whose figure is shown beside the pointer, while
     /// one's in hand and the pointer's over the cloth.
     pub(crate) fn pointer_figure(&self, tool: Tool) -> Option<Tool> {
@@ -5319,7 +5327,7 @@ impl Canvas {
             eyedropper(painter, at);
         }
         if let Some(at) = self.work.nib {
-            pen_nib(painter, at);
+            pen_nib(painter, at, tool.pen_figure());
         }
         self.turn_overlay(painter, document, tool);
 
@@ -5573,17 +5581,35 @@ fn eyedropper(painter: &Painter, at: Pos2) {
     icons::paint(painter, Icon::Eyedropper, room, Color32::from_gray(24));
 }
 
+/// The figure by the pen the pointer is, with Curvature or Satin Column
+/// in hand: how far right of the pen's tip its middle is, and how far
+/// up, and how large it is.
+const PEN_FIGURE_AT: (f32, f32) = (23.0, 1.0);
+const PEN_FIGURE: f32 = 15.0;
+
 /// The pen the pointer is, with the Pen, Curvature or Satin Column in
 /// hand: its tip where the pointer is, dark with a light edge round it,
-/// to be seen on any thread.
-fn pen_nib(painter: &Painter, at: Pos2) {
+/// to be seen on any thread. With Curvature or Satin Column, the tool's
+/// own figure up and right of its tip, drawn the same, says which of
+/// the three it is.
+fn pen_nib(painter: &Painter, at: Pos2, figure: Option<Icon>) {
     const SIDE: f32 = 22.0;
     // (Its tip is at the top left of its drawing, 1.92 of 24 each way.)
     let room = egui::Rect::from_min_size(at - Vec2::splat(1.92) * (SIDE / 24.0), Vec2::splat(SIDE));
+    let beside = |icon| {
+        let middle = at + vec2(PEN_FIGURE_AT.0, -PEN_FIGURE_AT.1);
+        (icon, egui::Rect::from_center_size(middle, Vec2::splat(PEN_FIGURE)))
+    };
+    let drawn: Vec<(Icon, egui::Rect)> = std::iter::once((Icon::Pen, room)).chain(figure.map(beside)).collect();
+    // (Every light edge first, so none is drawn over the other's dark.)
     for (x, y) in HALO {
-        icons::paint(painter, Icon::Pen, room.translate(vec2(x, y)), Color32::WHITE);
+        for &(icon, room) in &drawn {
+            icons::paint(painter, icon, room.translate(vec2(x, y)), Color32::WHITE);
+        }
     }
-    icons::paint(painter, Icon::Pen, room, Color32::from_gray(24));
+    for &(icon, room) in &drawn {
+        icons::paint(painter, icon, room, Color32::from_gray(24));
+    }
 }
 
 #[cfg(test)]

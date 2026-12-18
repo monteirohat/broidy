@@ -1089,6 +1089,14 @@ impl App {
         self.tabs[self.current].canvas.pen_pointer()
     }
 
+    /// The tool whose own figure is by the pen the pointer is drawn as,
+    /// over the cloth of the tab that's showing: Curvature or Satin
+    /// Column. None with the Pen, whose pen is alone, with another tool
+    /// in hand, or with the pointer elsewhere.
+    pub fn pen_figure(&self) -> Option<Tool> {
+        self.tabs[self.current].canvas.pen_figure(self.tools.in_hand())
+    }
+
     /// The point what's picked turns about, shown on the cloth of the
     /// tab that's showing with the Rotate tool in hand: none with
     /// another tool, nothing picked, or all of it locked.

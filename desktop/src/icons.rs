@@ -91,6 +91,10 @@ pub enum Icon {
     Fill,
     Pen,
     Curvature,
+    /// Satin Column's figure by the pen the pointer is, while it's in
+    /// hand: a column bending, its two sides with rungs across, to be
+    /// read at a pointer's size. Broidy's own.
+    BendingColumn,
     TypeOnPath,
     /// A tape measure.
     Measure,
@@ -324,6 +328,7 @@ impl Icon {
             Icon::Fill => include_str!("../assets/icons/tool-fill.svg"),
             Icon::Pen => include_str!("../assets/icons/tool-pen.svg"),
             Icon::Curvature => include_str!("../assets/icons/tool-curvature.svg"),
+            Icon::BendingColumn => include_str!("../assets/icons/bending-column.svg"),
             Icon::TypeOnPath => include_str!("../assets/icons/tool-type-on-path.svg"),
             Icon::Measure => include_str!("../assets/icons/tool-measure.svg"),
             Icon::List => include_str!("../assets/icons/list.svg"),
@@ -688,6 +693,7 @@ mod tests {
             Icon::Fill,
             Icon::Pen,
             Icon::Curvature,
+            Icon::BendingColumn,
             Icon::TypeOnPath,
             Icon::Measure,
             Icon::List,

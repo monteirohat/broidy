@@ -35,7 +35,9 @@ own, as a fill.
   points of the other objects and their middles, with the same red lines,
   crosses and "align" tag as the [Pen](pen.md) shows. Not with Command
   (Ctrl) held.
-- The pointer is a pen, as the Pen's, its tip where the point would go.
+- The pointer is a pen, as the Pen's, its tip where the point would go,
+  with Curvature's own figure up and right of the tip: its button's
+  curve through three points, so it isn't taken for the Pen.
 
 ## Good to know
 
