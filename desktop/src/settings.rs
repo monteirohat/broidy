@@ -13,7 +13,7 @@ use crate::unit::Unit;
 use broidy_engine::io::template::{Pages as TemplatePages, Shape as TemplateShape};
 use broidy_engine::io::{Paper, Template};
 use broidy_engine::machines::{Machine, same_hoop};
-use broidy_engine::model::{Hoop, OwnPattern};
+use broidy_engine::model::{Eye, Hoop, OwnPattern};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -29,6 +29,15 @@ struct TemplateKept {
     color: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pages: Option<String>,
+}
+
+/// An eye kept as a preset of the person's own (since 0.3.17): what
+/// they called it, and the eye as it was set. Put on an eye, it's that
+/// eye's settings where the eye is and as large (see [`Eye::set_as`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OwnEyePreset {
+    pub name: String,
+    pub eye: Eye,
 }
 
 /// How many files Open Recent lists.
@@ -87,6 +96,11 @@ pub struct Settings {
     /// it was kept in, the latest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub downloaded_designs: Vec<DownloadedDesign>,
+    /// The eyes kept as presets of the person's own (since 0.3.17), in
+    /// the order they were kept: the Stitch panel offers them after the
+    /// app's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_eye_presets: Vec<OwnEyePreset>,
     /// How the cloth is looked at, whatever the design.
     #[serde(default, skip_serializing_if = "Look::is_usual")]
     pub look: Look,
@@ -1054,6 +1068,42 @@ impl Settings {
         self.save();
     }
 
+    /// An eye as it's set, kept as a preset of the person's own (since
+    /// 0.3.17), after those there are: called as a new one is, `named`
+    /// with the first number none of them has in place of its `{}`
+    /// ("Preset 2"). Its place among them.
+    pub fn keep_eye_preset(&mut self, named: &str, eye: Eye) -> usize {
+        let name = (1..)
+            .map(|n| named.replace("{}", &n.to_string()))
+            .find(|name| self.own_eye_presets.iter().all(|own| own.name != *name))
+            .unwrap_or_else(|| named.to_string());
+        self.own_eye_presets.push(OwnEyePreset { name, eye });
+        self.save();
+        self.own_eye_presets.len() - 1
+    }
+
+    /// One of the person's own eye presets, by its place, called
+    /// otherwise. (Nothing but spaces leaves it as it was.)
+    pub fn rename_eye_preset(&mut self, at: usize, name: &str) {
+        let name = name.trim();
+        if let Some(own) = self.own_eye_presets.get_mut(at)
+            && !name.is_empty()
+            && own.name != name
+        {
+            own.name = name.to_string();
+            self.save();
+        }
+    }
+
+    /// One of the person's own eye presets, by its place, isn't wanted
+    /// any more.
+    pub fn remove_eye_preset(&mut self, at: usize) {
+        if at < self.own_eye_presets.len() {
+            self.own_eye_presets.remove(at);
+            self.save();
+        }
+    }
+
     /// A pattern of the person's own to keep for every design, as it
     /// is now: in place of the one called `was`, or of one called the
     /// same, or with the rest.
@@ -1298,6 +1348,36 @@ mod tests {
         settings.drop_pattern("Waves");
         assert!(settings.patterns.is_empty());
         assert!(!serde_json::to_string(&settings).unwrap().contains("patterns"));
+    }
+
+    #[test]
+    fn ones_own_eye_presets_are_kept_in_order_named_renamed_and_removed() {
+        use broidy_engine::model::{Eye, EyeStyle};
+        let mut settings = Settings::default();
+        let (cat, cute) = (Eye::of(EyeStyle::Cat), Eye::of(EyeStyle::Cute));
+        // Each new one called with the first number none has.
+        assert_eq!(settings.keep_eye_preset("Preset {}", cat.clone()), 0);
+        assert_eq!(settings.keep_eye_preset("Preset {}", cute.clone()), 1);
+        let names = |settings: &Settings| -> Vec<String> {
+            (settings.own_eye_presets.iter()).map(|own| own.name.clone()).collect()
+        };
+        assert_eq!(names(&settings), ["Preset 1", "Preset 2"]);
+        settings.rename_eye_preset(0, "  Cat's  ");
+        settings.rename_eye_preset(1, "   ");
+        assert_eq!(names(&settings), ["Cat's", "Preset 2"]);
+        assert_eq!(settings.keep_eye_preset("Preset {}", cat.clone()), 2);
+        assert_eq!(names(&settings), ["Cat's", "Preset 2", "Preset 1"]);
+        // Read back as they were written, and none are no word in the
+        // file.
+        let text = serde_json::to_string(&settings).unwrap();
+        let read = serde_json::from_str::<Settings>(&text).unwrap();
+        assert_eq!(read.own_eye_presets, settings.own_eye_presets);
+        assert_eq!(read.own_eye_presets[1].eye, cute);
+        for at in [2, 0, 0, 5] {
+            settings.remove_eye_preset(at);
+        }
+        assert!(settings.own_eye_presets.is_empty());
+        assert!(!serde_json::to_string(&settings).unwrap().contains("eye_presets"));
     }
 
     #[test]

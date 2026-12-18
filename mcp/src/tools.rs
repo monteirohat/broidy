@@ -797,7 +797,7 @@ grouped: `stitch` is passed over.",
 }
 
 /// What get_object says of a smart object, where there are any.
-const SMART_SAID: &str = " Of a part of a smart object (a flower), `smart` says what it is, with its `part` and the flower's settings (`flower`, as update_flower takes them). Given a flower's group's id in place of an object's, it says the flower: its settings, the preset and palette it's set as, its parts and how many stitches it has; of an ordinary group, that it's a group.";
+const SMART_SAID: &str = " Of a part of a smart object (a flower, an eye or a pair of eyes), `smart` says what it is (\"flower\", \"eye\"), with its `part` and what that is set as (`flower` or `eye`, as update_flower and update_eye take them; of a pair whose eyes aren't linked, its left eye's as `left_eye` too). Given a smart object's group's id in place of an object's, it says it whole: its settings, the preset (and a flower's palette) it's set as, its parts and how many stitches it has; of an ordinary group, that it's a group.";
 
 /// What a tool about a design is called with, before anything else.
 const DESIGN: &str = "The design: the path of its SVG file (as given to new_design or import_design).";

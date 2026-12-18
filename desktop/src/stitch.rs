@@ -237,9 +237,9 @@ impl StitchPanel {
     pub fn show(&mut self, ui: &mut Ui, document: &mut Document, settings: &mut Settings) {
         let room = panels::foot(ui, summary(document));
         let mut list = panels::list(ui, room);
-        // (An eye picked is set as an eye, in place of the kinds; a
-        // flower as a flower.)
-        let eye = crate::eye_panel::picked_eye(document);
+        // (An eye picked is set as an eye, in place of the kinds, and a
+        // pair of eyes too; a flower as a flower.)
+        let eye = crate::eye_panel::picked_eyes(document);
         let flower = crate::flower_panel::picked_flower(document);
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
             egui::Frame::new()
@@ -456,7 +456,7 @@ fn summary(document: &Document) -> String {
     if picked == 0 {
         return String::new();
     }
-    if crate::eye_panel::picked_eye(document).is_some() {
+    if crate::eye_panel::picked_eyes(document).is_some() {
         return format!("{} · {}", said.eye.tool, said.layer_count(picked));
     }
     if crate::flower_panel::picked_flower(document).is_some() {

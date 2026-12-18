@@ -26602,6 +26602,108 @@ fn a_flower_an_agent_makes_through_the_app_is_one_of_the_apps_own_flowers() {
 }
 
 #[test]
+fn a_pair_of_eyes_an_agent_makes_through_the_app_is_one_of_the_apps_own_pairs() {
+    use broidy_engine::model::{EyePair, EyePreset, GroupId};
+    use serde_json::json;
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    harness.get_by_label("MCP Server: Stopped").click();
+    harness.run_steps(3);
+    app(&mut harness).agents.listen_at(0);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+    let address = app(&mut harness).agents.address().expect("its address");
+    let design = app(&mut harness).document().title();
+    let names = |harness: &mut Harness<'_, App>| -> Vec<String> {
+        objects(harness).iter().map(|object| object.name.clone()).collect()
+    };
+
+    // Made as the Eye Generator makes one and its panel makes it a pair:
+    // one smart object, it and its eyes' parts named as the app names its
+    // own; one change.
+    let made = called(
+        &mut harness,
+        &address,
+        "add_eye",
+        json!({"design": design, "preset": "friendly_cartoon", "pair": true, "separation": 12}),
+    );
+    harness.run_steps(3);
+    let group = GroupId(made["group"].as_u64().expect("its group"));
+    let asked = EyePair {
+        separation: 12.0,
+        ..EyePair::of(&EyePreset::FriendlyCartoon.eye(pt(0.0, 0.0)))
+    };
+    assert_eq!(pair_set(&mut harness, group), asked.sound());
+    assert_eq!(
+        names(&mut harness)[..4],
+        ["Left Sclera", "Right Sclera", "Left Iris", "Right Iris"]
+    );
+    let called_as = app(&mut harness)
+        .document()
+        .design
+        .group_info(group)
+        .map(|info| info.name.clone());
+    assert_eq!(called_as.as_deref(), Some("Eye 1"));
+
+    // Picked, it's set in the Stitch panel as one made there is, the pair
+    // first.
+    let members: Vec<u64> = (app(&mut harness).document().design.smart_members(group).iter())
+        .map(|member| member.0)
+        .collect();
+    called(
+        &mut harness,
+        &address,
+        "select_objects",
+        json!({"design": design, "ids": members}),
+    );
+    harness.run_steps(3);
+    harness.get_by_label_contains("Eye Generator · 12");
+    harness.get_by_label("Unlink Pair");
+
+    // Set by the agent, its eyes apart: made again, the panel saying so;
+    // one change, taken back.
+    called(
+        &mut harness,
+        &address,
+        "update_eye",
+        json!({"design": design, "id": group.0, "linked": false, "side": "left", "lashes": 3}),
+    );
+    harness.run_steps(3);
+    let set = pair_set(&mut harness, group);
+    assert!(!set.linked);
+    assert_eq!(set.placed().map(|eye| eye.lashes), [3, 0]);
+    harness.get_by_label_contains("Eye Generator · 13");
+    harness.get_by_label("Done").click();
+    harness.run_steps(3);
+    keep(&mut harness, "eye-pair-by-agent");
+    called(&mut harness, &address, "undo", json!({"design": design}));
+    harness.run_steps(3);
+    assert!(pair_set(&mut harness, group).linked);
+
+    // Unlinked by the agent: two eyes, the right one named as the app
+    // names a new eye.
+    let unlinked = called(
+        &mut harness,
+        &address,
+        "unlink_eye_pair",
+        json!({"design": design, "id": group.0}),
+    );
+    harness.run_steps(3);
+    assert_eq!(
+        (&unlinked["eyes"][0]["name"], &unlinked["eyes"][1]["name"]),
+        (&json!("Eye 1"), &json!("Eye 2"))
+    );
+    let now = &app(&mut harness).document().design;
+    assert!(now.smart(group).is_some_and(|smart| smart.of.eye().is_some()));
+    harness.get_by_label("MCP Server: Running").click();
+    harness.run_steps(3);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+}
+
+#[test]
 fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app() {
     use serde_json::json;
     let folder = std::env::temp_dir().join(format!("broidy-screens-agent-files-{}", std::process::id()));
@@ -26623,7 +26725,7 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
     let said: serde_json::Value = serde_json::from_str(&said).unwrap();
     let tools = said["result"]["tools"].as_array().expect("the tools");
     let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
-    assert_eq!(names.len(), 72, "{names:?}");
+    assert_eq!(names.len(), 75, "{names:?}");
     for there in [
         "list_art_styles",
         "get_art_style",
@@ -26646,13 +26748,16 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
         "ungroup_objects",
         "add_flower",
         "update_flower",
+        "add_eye",
+        "update_eye",
+        "unlink_eye_pair",
         "convert_to_paths",
     ] {
         assert!(names.contains(&there), "{there} isn't offered");
     }
     assert!(!names.contains(&"import_design"));
     // And the window says as many.
-    harness.get_by_label("Tools (72)");
+    harness.get_by_label("Tools (75)");
 
     // All that a design says is kept: its name, its notes, its machine.
     let designs = called(&mut harness, &address, "list_designs", json!({}));
@@ -37754,6 +37859,448 @@ fn an_eye_picked_whole_shows_none_of_its_parts_own_lines_or_corner_balls() {
     }
     dark.run_steps(2);
     keep(&mut dark, "eye-picked-whole-dark");
+}
+
+/// What a pair of eyes is set as now, by its group.
+fn pair_set(harness: &mut Harness<'_, App>, group: broidy_engine::model::GroupId) -> broidy_engine::model::EyePair {
+    let design = &app(harness).document().design;
+    (design.smart(group).and_then(|smart| smart.of.eye_pair()).cloned()).expect("a pair of eyes")
+}
+
+/// A cartoon eye drawn out with the Eye Generator (see [`cartoon_eye`])
+/// and made a pair in the Stitch panel: its group, and how it's set.
+fn cartoon_pair(harness: &mut Harness<'_, App>) -> (broidy_engine::model::GroupId, broidy_engine::model::EyePair) {
+    let (group, _) = cartoon_eye(harness);
+    harness.run_steps(2);
+    tap(harness, "Generate Pair");
+    (group, pair_set(harness, group))
+}
+
+#[test]
+fn an_eye_made_a_pair_in_the_stitch_panel_is_set_as_one_and_unlinked_into_two() {
+    use broidy_engine::model::{EyePair, EyeSide, IrisShading};
+    let mut harness = at_work(Tool::Select);
+    let (group, eye) = cartoon_eye(&mut harness);
+    let names = |harness: &mut Harness<'_, App>| -> Vec<String> {
+        objects(harness).iter().map(|object| object.name.clone()).collect()
+    };
+    let whole = |harness: &mut Harness<'_, App>| {
+        let members = app(harness).document().design.smart_members(group);
+        assert!(!members.is_empty());
+        assert_eq!(picked(harness), members);
+    };
+    let undo = |harness: &mut Harness<'_, App>| {
+        harness.key_press_modifiers(UNDO, egui::Key::Z);
+        harness.run_steps(3);
+    };
+    harness.run_steps(2);
+    // A section of its own, with the switch that makes it a pair; and
+    // nothing of a pair's own while it's one eye.
+    harness.get_by_role_and_label(egui::accesskit::Role::Button, "Eye Pair");
+    assert!(!has_slider(&harness, "Eye Separation"));
+
+    // Made a pair: the eye and another as it, turned over, either side of
+    // where it was; one object, all of it picked, its parts named for
+    // their eye, the two eyes' sewn part by part.
+    tap(&mut harness, "Generate Pair");
+    let pair = pair_set(&mut harness, group);
+    assert_eq!(pair, EyePair::of(&eye));
+    let parts = names(&mut harness);
+    assert_eq!(parts.len(), 12, "{parts:?}");
+    assert_eq!(parts[..4], ["Left Sclera", "Right Sclera", "Left Iris", "Right Iris"]);
+    whole(&mut harness);
+    harness.get_by_label_contains("Eye Generator · 12");
+    for slid in ["Eye Separation", "Pair Rotation"] {
+        assert!(has_slider(&harness, slid), "{slid}");
+    }
+    for switch in [
+        "Mirror Geometry",
+        "Linked Properties",
+        "Shared Gaze Direction",
+        "Shared Light Direction",
+    ] {
+        harness.get_by_label(switch);
+    }
+    harness.get_by_label("Unlink Pair");
+    keep(&mut harness, "eye-pair-panel");
+    // Linked, one eye's settings set both: no choosing which.
+    assert!(harness.query_by_label("Left Eye").is_none());
+
+    // Its eyes set further apart, as far as slid: one change.
+    slide(&mut harness, "Eye Separation", 0.3);
+    let apart = pair_set(&mut harness, group);
+    assert!(apart.separation > pair.separation + 10.0, "{}", apart.separation);
+    assert_eq!(
+        EyePair {
+            separation: pair.separation,
+            ..apart.clone()
+        },
+        pair
+    );
+    let [left, right] = apart.placed();
+    let between = (right.at.x - right.width / 2.0) - (left.at.x + left.width / 2.0);
+    assert!((between - apart.separation).abs() < 1e-6, "{between}");
+    whole(&mut harness);
+    undo(&mut harness);
+    assert_eq!(pair_set(&mut harness, group), pair);
+
+    // Both eyes made wider at once, as they're linked.
+    slide(&mut harness, "Width", 0.8);
+    let wider = pair_set(&mut harness, group);
+    let [left, right] = wider.placed();
+    assert!(left.width > 40.0 && right.width == left.width, "{}", left.width);
+    assert_eq!((left.height, right.height), (eye.height, eye.height));
+    whole(&mut harness);
+    undo(&mut harness);
+
+    // Turned whole, about its middle: its eyes one over the other.
+    slide(&mut harness, "Pair Rotation", 0.75);
+    let turned = pair_set(&mut harness, group);
+    assert!((turned.turn - 90.0).abs() < 10.0, "{}", turned.turn);
+    assert_eq!(turned.at, pair.at);
+    let [left, right] = turned.placed();
+    assert!((left.at.x - right.at.x).abs() < (left.at.y - right.at.y).abs());
+    whole(&mut harness);
+    keep(&mut harness, "eye-pair-turned");
+    undo(&mut harness);
+    assert_eq!(pair_set(&mut harness, group), pair);
+
+    // Unlinked, each eye is set by itself: which, chosen over the rest.
+    tap(&mut harness, "Linked Properties");
+    assert!(!pair_set(&mut harness, group).linked);
+    tap(&mut harness, "Left Eye");
+    tap(&mut harness, "Outward");
+    let one = pair_set(&mut harness, group);
+    assert_eq!(one.settings(EyeSide::Left).iris_shading, IrisShading::Outward);
+    assert_eq!(one.settings(EyeSide::Right).iris_shading, IrisShading::Solid);
+    let parts = names(&mut harness);
+    assert!(parts.iter().any(|name| name == "Left Iris 2"), "{parts:?}");
+    assert!(!parts.iter().any(|name| name == "Right Iris 2"), "{parts:?}");
+    harness.get_by_label_contains("Shades to: ");
+    whole(&mut harness);
+    keep(&mut harness, "eye-pair-unlinked");
+    // The other shows its own.
+    tap(&mut harness, "Right Eye");
+    assert!(harness.query_by_label_contains("Shades to: ").is_none());
+    undo(&mut harness);
+    undo(&mut harness);
+    assert_eq!(pair_set(&mut harness, group), pair);
+
+    // Moved on the cloth, by a press on its left eye's white: the pair
+    // moved whole, a pair still and all of it picked.
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let [left, _] = pair.placed();
+    let from = app(&mut harness).on_screen(left.at + pt(-8.0, 0.0));
+    let to = app(&mut harness).on_screen(left.at + pt(-8.0, 6.0));
+    pull(&mut harness, from, to);
+    let moved = pair_set(&mut harness, group);
+    assert!(moved.at.distance(pair.at + pt(0.0, 6.0)) < 0.3, "{:?}", moved.at);
+    assert_eq!(
+        EyePair {
+            at: pair.at,
+            ..moved.clone()
+        },
+        pair
+    );
+    whole(&mut harness);
+
+    // Each style, a pair.
+    let styles = ["Cute", "Animal", "Realistic", "Anime", "Cat", "Sleeping", "Cartoon"];
+    let mut now = "Cartoon";
+    for style in styles {
+        open_styles(&mut harness, now);
+        press_rightmost(&mut harness, style);
+        harness.run_steps(2);
+        whole(&mut harness);
+        keep(&mut harness, &format!("eye-pair-{}", style.to_lowercase()));
+        now = style;
+    }
+    let moved = pair_set(&mut harness, group);
+    assert_eq!(moved.placed()[0].style, eye.style);
+
+    // Unlinked into two eyes, each a smart object of its own, set and
+    // where it was in the pair, its parts as they were.
+    let before = objects(&mut harness);
+    tap(&mut harness, "Unlink Pair");
+    let design = app(&mut harness).document().design.clone();
+    let eyes: Vec<_> = (design.groups.iter())
+        .filter(|info| info.smart.as_ref().is_some_and(|smart| smart.of.eye().is_some()))
+        .collect();
+    assert_eq!(eyes.len(), 2);
+    assert!(
+        design
+            .groups
+            .iter()
+            .all(|info| info.smart.as_ref().is_none_or(|smart| smart.of.eye_pair().is_none()))
+    );
+    let [left, right] = moved.placed();
+    assert_eq!(design.smart(eyes[0].id).unwrap().of.eye(), Some(&left));
+    assert_eq!(design.smart(eyes[1].id).unwrap().of.eye(), Some(&right));
+    for info in &eyes {
+        assert_eq!(design.smart_members(info.id).len(), 6);
+    }
+    let after = objects(&mut harness);
+    assert_eq!(after.len(), before.len());
+    for (was, is) in before.iter().zip(&after) {
+        assert_eq!((&is.name, &is.path, is.thread), (&was.name, &was.path, was.thread));
+    }
+    keep(&mut harness, "eye-pair-unlinked-into-two");
+    // One change to go back over.
+    undo(&mut harness);
+    assert_eq!(pair_set(&mut harness, group), moved);
+    whole(&mut harness);
+
+    // Made one eye again: the right one, where the pair's middle is.
+    tap(&mut harness, "Generate Pair");
+    assert_eq!(eye_set(&mut harness, group), moved.single());
+    assert_eq!(
+        names(&mut harness),
+        ["Sclera", "Iris", "Pupil", "Outline", "Highlight", "Highlight 2"]
+    );
+    whole(&mut harness);
+
+    // In the dark look, where the person works.
+    drop(harness);
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let _ = cartoon_pair(&mut dark);
+    keep(&mut dark, "eye-pair-panel-dark");
+    let mut now = "Cartoon";
+    for style in styles {
+        open_styles(&mut dark, now);
+        press_rightmost(&mut dark, style);
+        dark.run_steps(2);
+        keep(&mut dark, &format!("eye-pair-{}-dark", style.to_lowercase()));
+        now = style;
+    }
+    slide(&mut dark, "Pair Rotation", 0.6);
+    keep(&mut dark, "eye-pair-turned-dark");
+}
+
+#[test]
+fn a_pairs_eyes_look_together_where_either_ones_handle_is_dragged() {
+    use broidy_engine::model::{Eye, EyePair};
+    let mut harness = at_work(Tool::Select);
+    let (group, pair) = cartoon_pair(&mut harness);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let way = |eye: &Eye| eye.gaze().unwrap() - eye.at;
+    // A handle on each eye, where it looks from.
+    let [left, right] = pair.placed();
+    let handles = app(&mut harness).gaze_handles();
+    assert_eq!(handles.len(), 2, "{handles:?}");
+    assert!(handles[0].distance(left.gaze().unwrap()) < 1e-6);
+    assert!(handles[1].distance(right.gaze().unwrap()) < 1e-6);
+    keep(&mut harness, "eye-pair-gaze-handles");
+
+    // The left one's dragged right and down: both look that way as it
+    // goes, the one dragged where it's taken; the pair isn't moved.
+    let there = handles[0] + pt(3.0, 2.0);
+    let (from, to) = (
+        app(&mut harness).on_screen(handles[0]),
+        app(&mut harness).on_screen(there),
+    );
+    press(&mut harness, from);
+    harness.hover_at(from + (to - from) * 0.5);
+    harness.run_steps(1);
+    harness.hover_at(to);
+    harness.run_steps(2);
+    let midway = pair_set(&mut harness, group);
+    let [one, other] = midway.placed();
+    for eye in [&one, &other] {
+        assert!(way(eye).x > 0.5 && way(eye).y > 0.5, "{:?}", way(eye));
+    }
+    assert_eq!(midway.at, pair.at);
+    assert!(app(&mut harness).gaze_said().is_some());
+    keep(&mut harness, "eye-pair-gaze-dragging");
+    harness.drop_at(to);
+    harness.run_steps(2);
+    let looking = pair_set(&mut harness, group);
+    let [one, other] = looking.placed();
+    assert!(one.gaze().unwrap().distance(there) < 0.3, "{:?} {there:?}", one.gaze());
+    // The other the same way, as far: a level pair's eyes are alike.
+    assert!(
+        way(&one).distance(way(&other)) < 1e-6,
+        "{:?} {:?}",
+        way(&one),
+        way(&other)
+    );
+    assert_eq!(
+        EyePair {
+            eye: pair.eye.clone(),
+            ..looking.clone()
+        },
+        pair
+    );
+    let handles = app(&mut harness).gaze_handles();
+    assert!(handles[1].distance(other.gaze().unwrap()) < 1e-6);
+    // However far it went, one change to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(pair_set(&mut harness, group), pair);
+
+    // Its gaze not shared, the other looks the mirrored way: the right
+    // one taken right, the left looks left.
+    tap(&mut harness, "Shared Gaze Direction");
+    assert!(!pair_set(&mut harness, group).shared_gaze);
+    let handles = app(&mut harness).gaze_handles();
+    let there = handles[1] + pt(3.0, 0.0);
+    let (from, to) = (
+        app(&mut harness).on_screen(handles[1]),
+        app(&mut harness).on_screen(there),
+    );
+    pull(&mut harness, from, to);
+    let [one, other] = pair_set(&mut harness, group).placed();
+    assert!(other.gaze().unwrap().distance(there) < 0.3, "{:?}", other.gaze());
+    assert!(way(&one).x < -0.5, "{:?}", way(&one));
+    keep(&mut harness, "eye-pair-gaze-mirrored");
+
+    // In the dark look.
+    drop(harness);
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let _ = cartoon_pair(&mut dark);
+    app(&mut dark).tools.take(Tool::Select);
+    dark.run_steps(2);
+    let handles = app(&mut dark).gaze_handles();
+    let (from, to) = (
+        app(&mut dark).on_screen(handles[1]),
+        app(&mut dark).on_screen(handles[1] + pt(-3.0, 2.0)),
+    );
+    press(&mut dark, from);
+    dark.hover_at(to);
+    dark.run_steps(2);
+    keep(&mut dark, "eye-pair-gaze-dragging-dark");
+    dark.drop_at(to);
+    dark.run_steps(2);
+}
+
+#[test]
+fn an_eye_as_its_set_is_kept_as_a_preset_of_ones_own_renamed_and_deleted() {
+    use broidy_engine::model::{EyeSide, IrisShading};
+    let mut harness = at_work(Tool::Select);
+    let (group, eye) = cartoon_eye(&mut harness);
+    let own = |harness: &mut Harness<'_, App>| -> Vec<String> {
+        (app(harness).settings.own_eye_presets.iter())
+            .map(|preset| preset.name.clone())
+            .collect()
+    };
+    harness.run_steps(2);
+    assert!(own(&mut harness).is_empty());
+    // Set otherwise than it came.
+    tap(&mut harness, "Outward");
+    tap(&mut harness, "Iris Rim");
+    let set = eye_set(&mut harness, group);
+    assert!(set.limbus && set.iris_shading == IrisShading::Outward);
+
+    // The presets: the app's, and under them Save as Preset, which keeps
+    // the eye as it's set under a name, its own heading over it, the
+    // name to type at once.
+    tap(&mut harness, "Preset: Custom");
+    in_window(&harness, "Friendly Cartoon");
+    assert!(harness.query_by_label("My presets").is_none());
+    in_window(&harness, "Save as Preset").click();
+    harness.run_steps(4);
+    assert_eq!(own(&mut harness), ["Preset 1"]);
+    assert_eq!(app(&mut harness).settings.own_eye_presets[0].eye, set);
+    harness.event(egui::Event::Text("Wide Eyes".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(own(&mut harness), ["Wide Eyes"]);
+    harness.get_by_label("My presets");
+    in_window(&harness, "Wide Eyes");
+    keep(&mut harness, "eye-own-presets");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    // The eye's set as it: its box says so.
+    harness.get_by_label("Preset: Wide Eyes");
+    assert_eq!(eye_set(&mut harness, group), set);
+
+    // Another, and then its own again: set as it was kept, where the eye
+    // is and as large.
+    choose(&mut harness, "Preset: Wide Eyes", "Friendly Cartoon");
+    assert_ne!(eye_set(&mut harness, group), set);
+    harness.get_by_label("Preset: Friendly Cartoon");
+    choose(&mut harness, "Preset: Friendly Cartoon", "Wide Eyes");
+    assert_eq!(eye_set(&mut harness, group), set);
+    // Made taller, the eye's set as it still (a preset is the eye's
+    // settings but where it is and how large); and set otherwise and as
+    // it again, it takes it where it is and as large.
+    slide(&mut harness, "Height", 0.6);
+    choose(&mut harness, "Preset: Wide Eyes", "Friendly Cartoon");
+    let there = eye_set(&mut harness, group);
+    choose(&mut harness, "Preset: Friendly Cartoon", "Wide Eyes");
+    let taken = eye_set(&mut harness, group);
+    assert_eq!(
+        (taken.at, taken.width, taken.height),
+        (there.at, there.width, there.height)
+    );
+    assert!(taken.limbus && taken.iris_shading == IrisShading::Outward);
+    assert!(taken.height > eye.height + 1.0);
+
+    // Two kept: listed in the order they were, each by its name (a new
+    // one's with the first number none has, left as it is with Enter).
+    in_window(&harness, "Preset: Wide Eyes").click();
+    harness.run_steps(3);
+    in_window(&harness, "Save as Preset").click();
+    harness.run_steps(4);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(own(&mut harness), ["Wide Eyes", "Preset 1"]);
+    // Renamed by its menu.
+    in_window(&harness, "Preset 1").click_secondary();
+    harness.run_steps(3);
+    in_window(&harness, "Rename").click();
+    harness.run_steps(4);
+    harness.event(egui::Event::Text("Tall Eyes".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(own(&mut harness), ["Wide Eyes", "Tall Eyes"]);
+    // Deleted by its menu: gone from the list, the eye as it is.
+    let before = eye_set(&mut harness, group);
+    in_window(&harness, "Wide Eyes").click_secondary();
+    harness.run_steps(3);
+    in_window(&harness, "Delete").click();
+    harness.run_steps(4);
+    assert_eq!(own(&mut harness), ["Tall Eyes"]);
+    assert!(harness.query_by_label("Wide Eyes").is_none());
+    assert_eq!(eye_set(&mut harness, group), before);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+
+    // On a pair, linked: both its eyes set as it. (What makes it a pair
+    // isn't kept in a preset: it's the pair's.)
+    tap(&mut harness, "Generate Pair");
+    let pair = pair_set(&mut harness, group);
+    choose(&mut harness, "Preset: Tall Eyes", "Friendly Cartoon");
+    choose(&mut harness, "Preset: Friendly Cartoon", "Tall Eyes");
+    let kept = pair_set(&mut harness, group);
+    for side in EyeSide::BOTH {
+        assert!(kept.settings(side).limbus, "{side:?}");
+    }
+    assert_eq!(
+        (kept.separation, kept.linked, kept.at),
+        (pair.separation, pair.linked, pair.at)
+    );
+
+    // In the dark look.
+    drop(harness);
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let _ = cartoon_eye(&mut dark);
+    dark.run_steps(2);
+    tap(&mut dark, "Outward");
+    tap(&mut dark, "Preset: Custom");
+    in_window(&dark, "Save as Preset").click();
+    dark.run_steps(4);
+    dark.event(egui::Event::Text("Wide Eyes".into()));
+    dark.run_steps(2);
+    dark.key_press(egui::Key::Enter);
+    dark.run_steps(3);
+    keep(&mut dark, "eye-own-presets-dark");
 }
 
 #[test]

@@ -69,6 +69,20 @@ use crate::stitch::satin::Rails;
 /// The least an eye is across, and the most, mm.
 pub const EYE_LEAST: f64 = 1.0;
 pub const EYE_MOST: f64 = 400.0;
+/// What else an eye's settings are kept between (see [`Eye::sound`]),
+/// the least and the most of each: how far it's turned, degrees; how
+/// large its iris and pupil are, shares; where the light comes from,
+/// degrees; how large its highlights are, shares; how wide its line is,
+/// mm; and how long its lashes are, mm. (Named since 0.3.17, for what's
+/// asked of an eye by an agent to be held to them.)
+pub const EYE_TURNS: (f64, f64) = (-360.0, 360.0);
+pub const IRIS_SIZES: (f64, f64) = (0.1, 1.0);
+pub const PUPIL_SIZES: (f64, f64) = (0.05, 1.0);
+pub const LIGHTS: (f64, f64) = (-360.0, 720.0);
+pub const HIGHLIGHT_SIZES: (f64, f64) = (0.0, 0.6);
+pub const HIGHLIGHT_2_SIZES: (f64, f64) = (0.0, 0.3);
+pub const OUTLINE_WIDTHS: (f64, f64) = (0.2, 3.0);
+pub const LASH_LENGTHS: (f64, f64) = (0.5, 15.0);
 /// The least across a part is sewn at, mm: less than this of it
 /// showing, and it's left out.
 pub(super) const FEATURE: f64 = 1.0;
@@ -765,23 +779,54 @@ impl Eye {
         if !eye.at.is_finite() {
             eye.at = Point::ZERO;
         }
+        let (turns, irises, pupils, lights) = (EYE_TURNS, IRIS_SIZES, PUPIL_SIZES, LIGHTS);
+        let (firsts, seconds, lines, lashes) = (HIGHLIGHT_SIZES, HIGHLIGHT_2_SIZES, OUTLINE_WIDTHS, LASH_LENGTHS);
         eye.width = within(eye.width, EYE_LEAST, EYE_MOST, Eye::USUAL.0);
         eye.height = within(eye.height, EYE_LEAST, EYE_MOST, Eye::USUAL.1);
-        eye.turn = within(eye.turn, -360.0, 360.0, 0.0);
+        eye.turn = within(eye.turn, turns.0, turns.1, 0.0);
         eye.roundness = within(eye.roundness, 0.0, 1.0, 1.0);
-        eye.iris_size = within(eye.iris_size, 0.1, 1.0, 0.8);
-        eye.pupil_size = within(eye.pupil_size, 0.05, 1.0, 0.6);
+        eye.iris_size = within(eye.iris_size, irises.0, irises.1, 0.8);
+        eye.pupil_size = within(eye.pupil_size, pupils.0, pupils.1, 0.6);
         eye.look = pt(within(eye.look.x, -1.0, 1.0, 0.0), within(eye.look.y, -1.0, 1.0, 0.0));
         eye.highlights = eye.highlights.min(Eye::MOST_HIGHLIGHTS);
-        eye.light = within(eye.light, -360.0, 720.0, 135.0);
-        eye.highlight_size = within(eye.highlight_size, 0.0, 0.6, 0.3);
-        eye.highlight_2_size = within(eye.highlight_2_size, 0.0, 0.3, 0.15);
-        eye.outline_width = within(eye.outline_width, 0.2, 3.0, 0.6);
+        eye.light = within(eye.light, lights.0, lights.1, 135.0);
+        eye.highlight_size = within(eye.highlight_size, firsts.0, firsts.1, 0.3);
+        eye.highlight_2_size = within(eye.highlight_2_size, seconds.0, seconds.1, 0.15);
+        eye.outline_width = within(eye.outline_width, lines.0, lines.1, 0.6);
         eye.lashes = eye.lashes.min(Eye::MOST_LASHES);
-        eye.lash_length = within(eye.lash_length, 0.5, 15.0, 2.0);
+        eye.lash_length = within(eye.lash_length, lashes.0, lashes.1, 2.0);
         eye.lower_lash_count = eye.lower_lash_count.min(Eye::MOST_LASHES);
-        eye.lower_lash_length = within(eye.lower_lash_length, 0.5, 15.0, LOWER_LASHES.1);
+        eye.lower_lash_length = within(eye.lower_lash_length, lashes.0, lashes.1, LOWER_LASHES.1);
         eye
+    }
+
+    /// An eye set as `other` is, where this one is and as large: in its
+    /// style and with all else it has, as a preset is put on an eye (see
+    /// [`EyePreset::on`]). For a preset of one's own (since 0.3.17), an
+    /// eye as it was set, kept under a name.
+    pub fn set_as(&self, other: &Eye) -> Eye {
+        let placed = self.styled(other.style);
+        Eye {
+            at: placed.at,
+            width: placed.width,
+            height: placed.height,
+            turn: placed.turn,
+            flip: placed.flip,
+            flop: placed.flop,
+            ..other.clone()
+        }
+        .sound()
+    }
+
+    /// How far its iris's middle (with no iris, its pupil's) goes from
+    /// its own middle each way, in its own frame, looking as far as it
+    /// does (a `look` of 1). Nothing, of a closed eye.
+    pub(super) fn look_room(&self) -> (f64, f64) {
+        let eye = self.sound();
+        if !eye.style.open() {
+            return (0.0, 0.0);
+        }
+        eye.drawn(eye.width / 2.0, eye.height / 2.0).room(eye.iris)
     }
 
     /// How much detail it's made with, by how large it is.
@@ -3623,6 +3668,50 @@ mod tests {
         }
         // Closed, it looks nowhere.
         assert!(eye(EyeStyle::Sleeping, 12.0, 4.0).gaze_reach().is_empty());
+    }
+
+    #[test]
+    fn an_eye_set_as_another_is_that_one_where_it_is_and_as_large() {
+        // An eye kept as it was set (a preset of one's own): put on an eye
+        // elsewhere, larger and turned, it's that eye, set as the kept one.
+        let mut kept = EyePreset::MagicalGirl.eye(pt(1.0, 2.0));
+        (kept.look, kept.light, kept.lashes, kept.roundness) = (pt(0.3, -0.1), 100.0, 4, 0.6);
+        let there = Eye {
+            at: pt(-20.0, 3.0),
+            width: 30.0,
+            height: 34.0,
+            turn: 30.0,
+            flip: true,
+            ..Eye::of(EyeStyle::Anime)
+        };
+        let set = there.set_as(&kept);
+        assert_eq!(
+            (set.at, set.width, set.height, set.turn, set.flip, set.flop),
+            (there.at, 30.0, 34.0, 30.0, true, false)
+        );
+        assert_eq!(
+            Eye {
+                at: kept.at,
+                width: kept.width,
+                height: kept.height,
+                turn: kept.turn,
+                flip: kept.flip,
+                ..set.clone()
+            },
+            kept
+        );
+        // Put on itself, it's itself.
+        assert_eq!(kept.set_as(&kept), kept);
+        // Of another style's shape, as high as that style is for its width,
+        // as a preset is.
+        let asleep = EyePreset::SleepingBaby.eye(Point::ZERO);
+        let closed = there.set_as(&asleep);
+        assert_eq!((closed.style, closed.width), (EyeStyle::Sleeping, 30.0));
+        assert!((closed.height - 30.0 * 4.5 / 12.0).abs() < 1e-9, "{}", closed.height);
+        assert_eq!(
+            (closed.lashes, closed.outline_width),
+            (asleep.lashes, asleep.outline_width)
+        );
     }
 
     #[test]

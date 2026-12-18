@@ -13,6 +13,7 @@ mod design;
 mod edited;
 mod erase;
 mod eye;
+mod eye_pair;
 mod fabric;
 mod flower;
 mod history;
@@ -47,7 +48,11 @@ pub use design::{
 };
 pub use edited::{NoStitchEdit, StitchRun, Stitches};
 pub use erase::Eraser;
-pub use eye::{EYE_LEAST, EYE_MOST, Eye, EyeDetail, EyeMade, EyePart, EyePreset, EyeStyle, IrisShading, Strand};
+pub use eye::{
+    EYE_LEAST, EYE_MOST, EYE_TURNS, Eye, EyeDetail, EyeMade, EyePart, EyePreset, EyeStyle, HIGHLIGHT_2_SIZES,
+    HIGHLIGHT_SIZES, IRIS_SIZES, IrisShading, LASH_LENGTHS, LIGHTS, OUTLINE_WIDTHS, PUPIL_SIZES, Strand,
+};
+pub use eye_pair::{EyePair, EyeSide, PAIR_TURNS, SEPARATION};
 pub use fabric::{Fabric, FabricPreset};
 pub use flower::{
     CENTER_AWAY, CENTER_SIZES, FLOWER_LEAST, FLOWER_MOST, Flower, FlowerDetail, FlowerHandle, FlowerLeft, FlowerMade,

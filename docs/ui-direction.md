@@ -578,7 +578,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     and makes again as the person does). A design an agent starts is a
     new tab beside the rest; the one showing stays showing.
     The app tells the server what its designs hold, and the server
-    offers its tools by that (72 of them): the whole of a design (its
+    offers its tools by that (75 of them since 0.3.17, 72 before): the whole of a design (its
     name, notes, cloth and machine; stitches set by hand; a picture
     laid to draw over and made shapes; a swatch; besides what any
     program's designs have: shapes made of shapes, cut with a knife
@@ -599,7 +599,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     Layers panel's folders (§7) and show there as an agent makes them;
     and, with both the whole of a design and its groups, flowers made,
     set and made ordinary as the Flower Generator and the Stitch panel
-    do (since 0.3.16; see A flower).
+    do (since 0.3.16; see A flower), and eyes and pairs of eyes made,
+    set, unlinked and made ordinary as the Eye Generator and the Stitch
+    panel do (since 0.3.17; see An eye).
     What couldn't be read of a file an agent opens is said to the
     agent, not in a window here.
   - **The Agent panel** is an AI agent asked from inside the app: one of
@@ -1737,6 +1739,51 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     group." Then sections, each under a rule with a head 30 tall that
     folds it shut and open again (a chevron, its name in 12.5
     semibold; shut sections are remembered while the app is open):
+    - **Eye Pair** (since 0.3.17; item 9 of the user's list for it,
+      "Eye: a pair of eyes", from §15 of their specification), the
+      first section. Of one eye, a switch alone, **Generate Pair**: on,
+      the eye is made a pair, one change: two eyes made as one smart
+      object (`EyePair`), about where it was (the pair's middle, half
+      way between their inner corners, where the eye's middle was;
+      turned and turned over as it was), as far apart as it's wide, the
+      eye its right one and the left the right turned over, so their
+      inner corners face each other. The foot then says both eyes'
+      parts ("Eye Generator · 12 layers"), each named by its side
+      ("Left Sclera", "Right Iris"; in Portuguese "Íris do olho
+      esquerdo", each language's own way), and they're sewn a part of
+      both at a time (both whites, both irises…), so a pair takes as
+      many threads as one eye. Of a pair: Generate Pair, on (off, it's
+      one eye again, its right one, where the pair's middle is; one
+      change); **Eye Separation**, 1 to 150 mm by 0.5, the room between
+      the eyes' inner corners; **Pair Rotation**, −180° to 180°, the
+      pair turned whole; then switches, each one change: **Mirror
+      Geometry** (the left the right turned over; off, the same eye
+      twice, side by side), **Linked Properties** (the sections below
+      set both eyes; off, each is set by itself, beginning as it was,
+      and under the switches **Eye**, a segmented pick of Left Eye and
+      Right Eye, says which the sections below show and set), **Shared
+      Gaze Direction** (both look the same way on the cloth, neither
+      crossed nor apart; off, each the other's mirror image, both in or
+      both out) and **Shared Light Direction** (both lit from the same
+      place on the page, their highlights on the same side of each,
+      however the pair's turned; off, each from the mirror image of
+      the other's light, across the line between them); then **Unlink
+      Pair**, a capsule, and under it (11.5, secondary): "Its two eyes
+      become eyes of their own, each set and moved by itself." Pressed,
+      the two are eyes each in a group of its own, set as they were in
+      the pair and where they were, their parts the same objects: the
+      left in the pair's group, with its name, the right in a new one
+      beside it named as a new eye is ("Eye 2"); one change. Of a pair,
+      General's Rotation leans each eye by itself, the left the other
+      way, and there are no Flip rows: the pair is turned over whole, as
+      anything is, from the Transform panel or the bar. Where it differs
+      from the specification: as it comes it's as far apart as the eye
+      is wide, not 20 mm, so a teddy bear's 4 mm eyes and a person's
+      40 mm ones each look a pair; its Linked Properties and Independent
+      Adjustment are one switch (off is independent adjustment); each
+      eye is placed by the pair (the separation, the pair's turn, its
+      own lean), not moved about by itself, which Unlink Pair is for;
+      and the separation has no handle on the cloth.
     - **General**: Style, a box that says the style it's set as and
       opens on the seven (Cute, Animal, Cartoon, Realistic, Anime, Cat,
       Sleeping; until 0.3.16 the four in a segmented row, which seven
@@ -1749,6 +1796,27 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       that preset where it is and at its size; Width and Height, 2 to
       60 mm by 0.5; Rotation, −180° to 180°; Flip horizontal and Flip
       vertical, switches.
+      **Presets of one's own** (since 0.3.17; item 9 of the user's list
+      for it): the Preset box's list (a menu, in the look of the app's
+      menus, open till one's chosen, a press is away from it or Escape
+      is pressed, which leaves the eye picked) has after the sixteen,
+      under a rule and a heading (11.5 medium, secondary) **My
+      presets**, the person's own, each by its name, lit where the eye
+      is set as it, the box then saying its name; one chosen sets the
+      eye as it was kept, where the eye is, as large and as turned
+      (`Eye::set_as`), one change. At the list's foot, under a rule,
+      **Save as Preset** keeps the eye as it's set, named "Preset 1"
+      (the first number none has, in the app's language: "Predefinição
+      1"), and puts a field over its name at once, the name taken
+      whole by what's typed: Enter keeps what's typed (nothing but
+      spaces leaves it as it was), Escape leaves it as it was. Each of
+      them, pressed with the other button, has a menu of **Rename** (the
+      field again) and **Delete** (gone at once). They're kept with the app's
+      settings, not in the design, so they're there in every design and
+      window, and it's the eye's settings that are kept, its style,
+      threads and the rest: of a pair, those of the eye the panel shows
+      (both, while they're linked), not the pair's separation, turn or
+      switches; one chosen for a pair sets that eye, or both.
     - **Shape**: Roundness, 0 to 100% (an almond with a point at each
       corner at 0, an ellipse at 100%; a closed eye's, how round its
       lid dips); and, open, Look across and Look down, −100% to 100%,
@@ -1823,6 +1891,35 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     the eye made again as it goes, and is one change when it's let go;
     a switch, a choice or a thread is one change. The eye stays picked
     whole as it's made again, through a change gone back over too.
+    **Agents** (since 0.3.17; item 9 of the user's list for it, "Eye:
+    tools for agents", as the flower's are) make and set eyes and pairs
+    as the tool and this panel do, through the MCP server, here and on
+    its own: `add_eye` makes one from a preset or a style (a Cute one at
+    the middle of the hoop where nothing's said), a pair with `pair`,
+    named as the tool names one ("Eye 2", its parts Sclera, Iris and so
+    on, a pair's by their side, in the app's language), one change;
+    `update_eye`, given the eye's group or any part of it, sets only what
+    it's given, as this panel does (a preset keeps where it is and how
+    large; a style keeps where it is, its width and its threads; `pair`
+    makes an eye a pair, or a pair one eye again, as Generate Pair does),
+    made again as one change, each part keeping its id and name;
+    `unlink_eye_pair` is Unlink Pair; `convert_to_paths` is Convert to
+    Editable Paths. Every setting here is one of theirs, by the name the
+    engine keeps it under (`iris_size`, `pupil_slit`, `lower_lash_count`…;
+    a pair's `separation`, `pair_turn`, `mirror`, `linked`, `shared_gaze`
+    and `shared_light`, and, of a pair whose eyes aren't linked, `side`
+    for which eye a call sets), each refused with what it takes where
+    it's given otherwise, by the engine's own ranges (a width from 1 to
+    400 mm, lashes a whole number from 0 to 30, the light from −360° to
+    720°), which go past where the sliders here stop, as a flower's do;
+    Look across and down are one setting, `look`, a pair of shares
+    `[across, down]` each from −1 to 1. `get_object` on the group or a
+    part says it's an eye and gives all it's set as in the same names,
+    to give back whole (a pair's with `pair` and its own settings, and
+    its left eye's apart, `left_eye`, where they aren't linked). A
+    preset of one's own isn't theirs: those are the person's, kept in
+    the app's settings. They're offered where a design is held whole and
+    shows its groups, as here, and not to the iPad app's server.
   - **A flower** (since 0.3.15, the second of the smart objects; the
     user, 2026-12-17, from their specification of the Flower Generator,
     its Phase 1, set as the eye is: what each part is sewn in and with
@@ -5069,6 +5166,16 @@ above it.
     36 across the smaller way on the screen, with another tool in hand,
     while nodes show, words are typed or stitches are open to set by
     hand, nor while what's picked is moved or resized.
+    **A pair of eyes** (since 0.3.17) picked whole has a sight on each
+    eye, each as one eye's is; a press takes the nearer. Dragged, that
+    eye looks where it's dragged and the other with it: the same way on
+    the cloth where they share where they look, the mirror way where
+    they don't (both in, or both out); set each by itself and not
+    sharing it, the other stays as it was. The dashed line round where
+    it can go is the held eye's, and the capsule says where it looks as
+    the Stitch panel's fields would: linked, as the panel shows the pair
+    (its right eye, which the left is the mirror of); set each by
+    itself, the held eye's own. Let go, one change.
   - **A flower's handles** (since 0.3.16; item 10 of the user's list for
     it, "Flower: handles on the cloth.", from their specification of the
     Flower Generator: "Canvas handles may include head size, centre

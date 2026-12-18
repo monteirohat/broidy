@@ -46,14 +46,16 @@ impl Doing {
             "list_designs" | "get_design" | "get_object" | "get_stitches" | "list_fonts" | "list_shapes"
             | "list_machines" | "get_selection" | "list_art_styles" | "get_art_style" => Doing::Reading,
             "add_shape" | "new_swatch" | "add_photo" | "repeat_objects" | "use_as_motif" | "add_drawing"
-            | "add_flower" => Doing::Drawing,
+            | "add_flower" | "add_eye" => Doing::Drawing,
             "add_text" | "adjust_text" | "text_to_shapes" => Doing::Lettering,
-            "update_object" | "aim_fill" | "set_after" | "find_thread" | "update_flower" => Doing::Restyling,
+            "update_object" | "aim_fill" | "set_after" | "find_thread" | "update_flower" | "update_eye" => {
+                Doing::Restyling
+            }
             "transform_objects" | "fit_in_hoop" => Doing::Placing,
             "reorder_objects" | "arrange_objects" | "add_layer" | "update_layer" | "remove_layer" | "move_to_layer" => {
                 Doing::Ordering
             }
-            "group_objects" | "update_group" | "ungroup_objects" => Doing::Grouping,
+            "group_objects" | "update_group" | "ungroup_objects" | "unlink_eye_pair" => Doing::Grouping,
             "remove_objects" | "erase" | "remove_reference" => Doing::Removing,
             "duplicate_objects" => Doing::Duplicating,
             "combine_shapes" | "build_shape" | "join_objects" => Doing::Combining,

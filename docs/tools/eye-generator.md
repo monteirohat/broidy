@@ -109,6 +109,57 @@ Since 0.3.16:
   The fold over the upper lid, a single running stitch in the outline's
   thread, sewn with the outline, from 8 mm the smaller way.
 
+Since 0.3.17:
+
+- **Presets of your own**: the Preset box's list has, after the app's
+  sixteen, **My presets**, the eyes you've kept, and at its foot **Save
+  as Preset**, which keeps the eye picked as it's set (its style, its
+  threads and all the rest; not where it is or how large) as "Preset 1",
+  "Preset 2"…, its name ready to type over at once (Enter keeps what's
+  typed, Escape leaves it as it was). One chosen sets the eye picked as
+  it was kept, where it is and as large, and the box then says its name.
+  Click one with the other mouse button to **Rename** or **Delete** it.
+  They're kept with the app's settings, so they're there in every
+  design. Of a pair, it's the eye that's kept (both eyes, while they're
+  linked), not the pair's separation or switches.
+
+## A pair of eyes
+
+Since 0.3.17. **Generate Pair**, at the top of the Stitch panel's **Eye
+Pair** section, makes the eye picked a pair: two eyes side by side about
+where it was, as far apart as it's wide, the left the right one turned
+over so their inner corners face each other. A pair is one smart
+object: picked, moved, turned and resized as one, made again as one, and
+sewn a part of both at a time (both whites, then both irises…), in as
+many threads as one eye. Its parts are named by their side: Left Sclera,
+Right Iris, and so on. Generate Pair turned off makes it one eye again,
+where the pair's middle was.
+
+- **Eye Separation**: the room between the eyes, from one's inner corner
+  to the other's, 1 to 150 mm.
+- **Pair Rotation**: the pair turned as a whole. General's Rotation
+  leans each eye, the left the other way; a pair has no Flip rows, being
+  turned over as a whole from the Transform panel or the bar.
+- **Mirror Geometry**: the left eye the right one turned over; off, the
+  same eye twice.
+- **Linked Properties**: the sections below set both eyes. Off, each eye
+  is set by itself, beginning as it was, and **Eye** (Left Eye or Right
+  Eye) says which the sections below set.
+- **Shared Gaze Direction**: both look the same way on the cloth,
+  neither crossed nor apart; off, each looks as the other's mirror image,
+  both in or both out.
+- **Shared Light Direction**: both are lit from the same place, their
+  highlights on the same side of each however the pair's turned; off,
+  each from the mirror image of the other's light.
+- **Unlink Pair**: the two eyes become eyes of their own, each set and
+  moved by itself, as they were and where they were; the left keeps the
+  pair's name, the right is named as a new eye is.
+
+With Select in hand, a pair picked whole has a sight on each eye.
+Dragging either has it look where it's dragged and the other with it:
+the same way where the gaze is shared, the mirror way where it isn't.
+Set apart and not sharing it, the other stays as it was.
+
 ## Where it looks, dragged on the cloth
 
 Since 0.3.16. With Select in hand and one eye picked, at least 36 points

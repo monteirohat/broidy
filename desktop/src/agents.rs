@@ -14,6 +14,7 @@
 //! design's, to go back over like any other.
 
 use crate::document;
+use crate::eye_panel;
 use crate::flower_panel;
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
@@ -414,9 +415,15 @@ impl Host for Shelf {
     }
 
     /// As the Flower Generator names a new flower and its parts: "Flower
-    /// 2", "Petal 3", in the language the app speaks.
+    /// 2", "Petal 3", in the language the app speaks; and, since 0.3.17,
+    /// as the Eye Generator names an eye and its parts, a pair's by the
+    /// side: "Eye 2", "Left Iris".
     fn smart_names(&self, design: &Design, kind: &str) -> Option<(String, BTreeMap<String, String>)> {
-        (kind == "flower").then(|| (flower_panel::flower_name(design), flower_panel::part_names()))
+        match kind {
+            "flower" => Some((flower_panel::flower_name(design), flower_panel::part_names())),
+            "eye" => Some((eye_panel::eye_name(design), eye_panel::part_names())),
+            _ => None,
+        }
     }
 }
 
@@ -1435,6 +1442,35 @@ mod tests {
         let (last, _) = whole(b"GET / HTTP/1.1\r\nConnection: close\r\n\r\n");
         assert!(last.closes && last.body.is_empty());
         assert!(whole(b"GET / HTTP/1.0\r\n\r\n").0.closes);
+    }
+
+    #[test]
+    fn a_smart_object_an_agent_makes_is_named_as_the_apps_own_are() {
+        // (In the language the app speaks: an eye as the Eye Generator
+        // names one, and a pair's parts by the side, as Generate Pair
+        // names them; a flower as the Flower Generator does.)
+        let (asking, _) = channel();
+        let shelf = Shelf {
+            asking,
+            names: Default::default(),
+            ctx: egui::Context::default(),
+            run: None,
+        };
+        let design = Design::new("Eyes");
+        let eye = shelf.smart_names(&design, "eye");
+        assert_eq!(eye, Some((eye_panel::eye_name(&design), eye_panel::part_names())));
+        let (called, parts) = eye.unwrap_or_default();
+        assert_eq!(called, "Eye 1");
+        assert_eq!(
+            (parts["iris"].as_str(), parts["left"].as_str(), parts["right"].as_str()),
+            ("Iris", "Left {}", "Right {}")
+        );
+        let flower = shelf.smart_names(&design, "flower");
+        assert_eq!(
+            flower,
+            Some((flower_panel::flower_name(&design), flower_panel::part_names()))
+        );
+        assert_eq!(shelf.smart_names(&design, "tree"), None);
     }
 
     #[test]

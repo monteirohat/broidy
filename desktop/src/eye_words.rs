@@ -58,6 +58,32 @@ pub struct EyeWords {
     pub click_hint: &'static str,
     /// At the head of its settings: what an eye does.
     pub about: &'static str,
+    /// The section that makes an eye a pair of eyes and sets the pair
+    /// (since 0.3.17): its title, the switch that makes it one, how far
+    /// apart its eyes are, how far it's turned, and its switches.
+    pub pair: &'static str,
+    pub generate_pair: &'static str,
+    pub separation: &'static str,
+    pub pair_rotation: &'static str,
+    pub mirror: &'static str,
+    pub linked: &'static str,
+    pub shared_gaze: &'static str,
+    pub shared_light: &'static str,
+    /// Which of a pair's eyes the sections under it set, while they're
+    /// set each by itself: its left, its right.
+    pub sides: [&'static str; 2],
+    /// What a part of a pair's left eye and of its right is called, `{}`
+    /// its name within its eye ("Left Iris 2").
+    pub side_parts: [&'static str; 2],
+    /// What leaves a pair two eyes, and what it does.
+    pub unlink: &'static str,
+    pub unlink_note: &'static str,
+    /// The presets of the person's own (since 0.3.17): their heading in
+    /// the list of presets, what keeps the eye as it's set as one, and
+    /// what a new one is called, numbered (`{}`).
+    pub my_presets: &'static str,
+    pub save_preset: &'static str,
+    pub new_preset: &'static str,
 }
 
 pub const ENGLISH: EyeWords = EyeWords {
@@ -119,6 +145,21 @@ pub const ENGLISH: EyeWords = EyeWords {
     convert_note: "Its parts become objects of their own, to change one by one, and it's no longer an eye to set here.",
     click_hint: "Drag out an eye, or click for one of {}.",
     about: "Moved, turned or resized, the eye is made again to suit its size; a part changed by itself makes it an ordinary group.",
+    pair: "Eye Pair",
+    generate_pair: "Generate Pair",
+    separation: "Eye Separation",
+    pair_rotation: "Pair Rotation",
+    mirror: "Mirror Geometry",
+    linked: "Linked Properties",
+    shared_gaze: "Shared Gaze Direction",
+    shared_light: "Shared Light Direction",
+    sides: ["Left Eye", "Right Eye"],
+    side_parts: ["Left {}", "Right {}"],
+    unlink: "Unlink Pair",
+    unlink_note: "Its two eyes become eyes of their own, each set and moved by itself.",
+    my_presets: "My presets",
+    save_preset: "Save as Preset",
+    new_preset: "Preset {}",
 };
 
 pub const PORTUGUESE: EyeWords = EyeWords {
@@ -180,6 +221,21 @@ pub const PORTUGUESE: EyeWords = EyeWords {
     convert_note: "Suas partes viram objetos próprios, para mudar uma a uma, e ele deixa de ser um olho para ajustar aqui.",
     click_hint: "Arraste para desenhar um olho, ou clique para um de {}.",
     about: "Movido, girado ou redimensionado, o olho é refeito para o seu tamanho; uma parte mudada sozinha o torna um grupo comum.",
+    pair: "Par de olhos",
+    generate_pair: "Gerar par",
+    separation: "Distância entre os olhos",
+    pair_rotation: "Rotação do par",
+    mirror: "Espelhar geometria",
+    linked: "Propriedades vinculadas",
+    shared_gaze: "Mesma direção do olhar",
+    shared_light: "Mesma direção da luz",
+    sides: ["Olho esquerdo", "Olho direito"],
+    side_parts: ["{} do olho esquerdo", "{} do olho direito"],
+    unlink: "Desvincular par",
+    unlink_note: "Os dois olhos passam a ser olhos próprios, cada um ajustado e movido sozinho.",
+    my_presets: "Minhas predefinições",
+    save_preset: "Salvar como predefinição",
+    new_preset: "Predefinição {}",
 };
 
 pub const GERMAN: EyeWords = EyeWords {
@@ -249,6 +305,21 @@ pub const GERMAN: EyeWords = EyeWords {
     convert_note: "Seine Teile werden eigene Objekte, einzeln zu ändern, und es ist kein Auge mehr, das hier eingestellt wird.",
     click_hint: "Ein Auge aufziehen, oder klicken für eines mit {}.",
     about: "Verschoben, gedreht oder skaliert, wird das Auge passend zu seiner Größe neu erstellt; ein einzeln geänderter Teil macht es zu einer gewöhnlichen Gruppe.",
+    pair: "Augenpaar",
+    generate_pair: "Paar erzeugen",
+    separation: "Augenabstand",
+    pair_rotation: "Paardrehung",
+    mirror: "Geometrie spiegeln",
+    linked: "Verknüpfte Eigenschaften",
+    shared_gaze: "Gemeinsame Blickrichtung",
+    shared_light: "Gemeinsame Lichtrichtung",
+    sides: ["Linkes Auge", "Rechtes Auge"],
+    side_parts: ["{} (linkes Auge)", "{} (rechtes Auge)"],
+    unlink: "Paar trennen",
+    unlink_note: "Seine zwei Augen werden eigene Augen, jedes für sich eingestellt und bewegt.",
+    my_presets: "Meine Vorgaben",
+    save_preset: "Als Vorgabe speichern",
+    new_preset: "Vorgabe {}",
 };
 
 pub const SPANISH: EyeWords = EyeWords {
@@ -310,6 +381,21 @@ pub const SPANISH: EyeWords = EyeWords {
     convert_note: "Sus partes pasan a ser objetos propios, para cambiarlas una a una, y deja de ser un ojo que se ajusta aquí.",
     click_hint: "Arrastre para dibujar un ojo, o haga clic para uno de {}.",
     about: "Movido, girado o redimensionado, el ojo se rehace según su tamaño; una parte cambiada por separado lo convierte en un grupo normal.",
+    pair: "Par de ojos",
+    generate_pair: "Generar par",
+    separation: "Separación de los ojos",
+    pair_rotation: "Rotación del par",
+    mirror: "Reflejar geometría",
+    linked: "Propiedades vinculadas",
+    shared_gaze: "Dirección de mirada compartida",
+    shared_light: "Dirección de luz compartida",
+    sides: ["Ojo izquierdo", "Ojo derecho"],
+    side_parts: ["{} del ojo izquierdo", "{} del ojo derecho"],
+    unlink: "Desvincular par",
+    unlink_note: "Sus dos ojos pasan a ser ojos propios, cada uno ajustado y movido por separado.",
+    my_presets: "Mis preajustes",
+    save_preset: "Guardar como preajuste",
+    new_preset: "Preajuste {}",
 };
 
 pub const FRENCH: EyeWords = EyeWords {
@@ -379,6 +465,21 @@ pub const FRENCH: EyeWords = EyeWords {
     convert_note: "Ses parties deviennent des objets à part entière, à modifier un à un, et ce n'est plus un œil à régler ici.",
     click_hint: "Faites glisser pour dessiner un œil, ou cliquez pour un œil de {}.",
     about: "Déplacé, tourné ou redimensionné, l'œil est refait selon sa taille ; une partie modifiée seule en fait un groupe ordinaire.",
+    pair: "Paire d'yeux",
+    generate_pair: "Générer une paire",
+    separation: "Écart entre les yeux",
+    pair_rotation: "Rotation de la paire",
+    mirror: "Géométrie en miroir",
+    linked: "Propriétés liées",
+    shared_gaze: "Direction du regard partagée",
+    shared_light: "Direction de la lumière partagée",
+    sides: ["Œil gauche", "Œil droit"],
+    side_parts: ["{} de l'œil gauche", "{} de l'œil droit"],
+    unlink: "Dissocier la paire",
+    unlink_note: "Ses deux yeux deviennent des yeux à part entière, chacun réglé et déplacé seul.",
+    my_presets: "Mes préréglages",
+    save_preset: "Enregistrer comme préréglage",
+    new_preset: "Préréglage {}",
 };
 
 pub const ITALIAN: EyeWords = EyeWords {
@@ -448,6 +549,21 @@ pub const ITALIAN: EyeWords = EyeWords {
     convert_note: "Le sue parti diventano oggetti a sé, da cambiare una a una, e non è più un occhio da regolare qui.",
     click_hint: "Trascina per disegnare un occhio, o fai clic per uno di {}.",
     about: "Spostato, ruotato o ridimensionato, l'occhio viene rifatto secondo la sua dimensione; una parte cambiata da sola lo rende un gruppo normale.",
+    pair: "Coppia di occhi",
+    generate_pair: "Genera coppia",
+    separation: "Distanza tra gli occhi",
+    pair_rotation: "Rotazione della coppia",
+    mirror: "Geometria speculare",
+    linked: "Proprietà collegate",
+    shared_gaze: "Direzione dello sguardo condivisa",
+    shared_light: "Direzione della luce condivisa",
+    sides: ["Occhio sinistro", "Occhio destro"],
+    side_parts: ["{} dell'occhio sinistro", "{} dell'occhio destro"],
+    unlink: "Separa la coppia",
+    unlink_note: "I suoi due occhi diventano occhi a sé, ciascuno regolato e spostato da solo.",
+    my_presets: "Le mie preimpostazioni",
+    save_preset: "Salva come preimpostazione",
+    new_preset: "Preimpostazione {}",
 };
 
 pub const DUTCH: EyeWords = EyeWords {
@@ -509,6 +625,21 @@ pub const DUTCH: EyeWords = EyeWords {
     convert_note: "De delen worden eigen objecten, één voor één te wijzigen, en het is geen oog meer om hier in te stellen.",
     click_hint: "Sleep om een oog te tekenen, of klik voor een oog van {}.",
     about: "Verplaatst, gedraaid of geschaald wordt het oog opnieuw gemaakt voor zijn formaat; een deel dat apart wordt gewijzigd maakt er een gewone groep van.",
+    pair: "Oogpaar",
+    generate_pair: "Paar maken",
+    separation: "Oogafstand",
+    pair_rotation: "Draaiing van het paar",
+    mirror: "Geometrie spiegelen",
+    linked: "Gekoppelde eigenschappen",
+    shared_gaze: "Gedeelde kijkrichting",
+    shared_light: "Gedeelde lichtrichting",
+    sides: ["Linkeroog", "Rechteroog"],
+    side_parts: ["{} (linkeroog)", "{} (rechteroog)"],
+    unlink: "Paar ontkoppelen",
+    unlink_note: "De twee ogen worden eigen ogen, elk apart ingesteld en verplaatst.",
+    my_presets: "Mijn voorinstellingen",
+    save_preset: "Opslaan als voorinstelling",
+    new_preset: "Voorinstelling {}",
 };
 
 pub const POLISH: EyeWords = EyeWords {
@@ -578,6 +709,21 @@ pub const POLISH: EyeWords = EyeWords {
     convert_note: "Jego części stają się osobnymi obiektami do zmiany pojedynczo i nie jest już okiem ustawianym tutaj.",
     click_hint: "Przeciągnij, aby narysować oko, lub kliknij, aby dodać oko {}.",
     about: "Przesunięte, obrócone lub przeskalowane oko jest tworzone od nowa w swoim rozmiarze; część zmieniona osobno zamienia je w zwykłą grupę.",
+    pair: "Para oczu",
+    generate_pair: "Utwórz parę",
+    separation: "Odstęp między oczami",
+    pair_rotation: "Obrót pary",
+    mirror: "Odbij geometrię",
+    linked: "Połączone właściwości",
+    shared_gaze: "Wspólny kierunek spojrzenia",
+    shared_light: "Wspólny kierunek światła",
+    sides: ["Lewe oko", "Prawe oko"],
+    side_parts: ["{} (lewe oko)", "{} (prawe oko)"],
+    unlink: "Rozłącz parę",
+    unlink_note: "Jej dwoje oczu staje się osobnymi oczami, każde ustawiane i przesuwane osobno.",
+    my_presets: "Moje ustawienia",
+    save_preset: "Zapisz jako ustawienie",
+    new_preset: "Ustawienie {}",
 };
 
 pub const TURKISH: EyeWords = EyeWords {
@@ -639,6 +785,21 @@ pub const TURKISH: EyeWords = EyeWords {
     convert_note: "Parçaları tek tek değiştirilecek ayrı nesneler olur ve artık burada ayarlanan bir göz değildir.",
     click_hint: "Göz çizmek için sürükleyin ya da {} boyutunda bir göz için tıklayın.",
     about: "Taşınan, döndürülen ya da boyutlandırılan göz boyutuna göre yeniden yapılır; tek başına değiştirilen bir parça onu sıradan bir gruba çevirir.",
+    pair: "Göz Çifti",
+    generate_pair: "Çift Oluştur",
+    separation: "Göz Aralığı",
+    pair_rotation: "Çift Döndürme",
+    mirror: "Geometriyi Yansıt",
+    linked: "Bağlı Özellikler",
+    shared_gaze: "Ortak Bakış Yönü",
+    shared_light: "Ortak Işık Yönü",
+    sides: ["Sol Göz", "Sağ Göz"],
+    side_parts: ["Sol {}", "Sağ {}"],
+    unlink: "Çifti Ayır",
+    unlink_note: "İki gözü ayrı gözler olur; her biri kendi başına ayarlanır ve taşınır.",
+    my_presets: "Hazır ayarlarım",
+    save_preset: "Hazır Ayar Olarak Kaydet",
+    new_preset: "Hazır ayar {}",
 };
 
 #[cfg(test)]
@@ -663,9 +824,34 @@ mod tests {
                     assert!(!names[..i].contains(name), "{name}");
                 }
             }
-            for (named, holes) in [(said.left_out, 1), (said.click_hint, 1)] {
+            for (named, holes) in [
+                (said.left_out, 1),
+                (said.click_hint, 1),
+                (said.side_parts[0], 1),
+                (said.side_parts[1], 1),
+                (said.new_preset, 1),
+            ] {
                 assert_eq!(named.matches("{}").count(), holes, "{named}");
             }
+            // (A pair's settings, each named once among them, and its
+            // eyes' parts told apart by their side.)
+            let pair = [
+                said.pair,
+                said.generate_pair,
+                said.separation,
+                said.pair_rotation,
+                said.mirror,
+                said.linked,
+                said.shared_gaze,
+                said.shared_light,
+                said.sides[0],
+                said.sides[1],
+                said.unlink,
+            ];
+            for (i, name) in pair.iter().enumerate() {
+                assert!(!name.trim().is_empty() && !pair[..i].contains(name), "{name}");
+            }
+            assert_ne!(said.side_parts[0], said.side_parts[1]);
         }
     }
 }

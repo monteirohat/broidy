@@ -4,6 +4,7 @@
 use crate::canvas::Canvas;
 use crate::document::{self, ColumnShown, Document, Flat, OwnLine, Thread};
 use crate::ends::Marker;
+use crate::eye_panel::Picked;
 use crate::icons::{self, Icon};
 use crate::lettering::{self, Next, OnCloth, Room};
 use crate::theme::{self, MEDIUM, Palette, faded};
@@ -17,8 +18,8 @@ use broidy_engine::geom::{
 };
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
-    self, Baseline, Color, Design, Eye, FillStitch, Flower, GroupId, Lettering, Measure, Object, ObjectId, PatternMode,
-    PenPoint, Ruled, SmartKind, Snip, Stitch, column,
+    self, Baseline, Color, Design, Eye, EyePair, EyeSide, FillStitch, Flower, GroupId, Lettering, Measure, Object,
+    ObjectId, PatternMode, PenPoint, Ruled, SmartKind, Snip, Stitch, column,
 };
 use broidy_engine::text::Caret;
 use broidy_engine::{plan, text};
@@ -236,6 +237,55 @@ pub(crate) enum JoinPart {
     Whole,
 }
 
+/// What a handle an eye is made to look by is of (see
+/// [`Canvas::gaze_handles`]): an eye; or (since 0.3.17) one eye of a
+/// pair of eyes, the pair and which.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Gazed {
+    Eye(Eye),
+    Pair(EyePair, EyeSide),
+}
+
+impl Gazed {
+    /// What it's made from with the eye whose handle it is looking toward
+    /// `at` on the cloth: of a pair, the other too, as they're set to.
+    fn looking_at(&self, at: Point) -> SmartKind {
+        match self {
+            Gazed::Eye(eye) => SmartKind::Eye(eye.looking_at(at)),
+            Gazed::Pair(pair, side) => SmartKind::EyePair(pair.looking_at(*side, at)),
+        }
+    }
+
+    /// The eye whose handle it is, where it is on the cloth.
+    fn eye(&self) -> Eye {
+        match self {
+            Gazed::Eye(eye) => eye.clone(),
+            Gazed::Pair(pair, side) => side.of(&pair.placed()).clone(),
+        }
+    }
+
+    /// Where it looks, as the Stitch panel says it: an eye's own; of a
+    /// pair's, the eye's the panel sets while they're linked (the right,
+    /// which they're both set as), else the one's whose handle it is.
+    fn look(&self) -> Point {
+        match self {
+            Gazed::Eye(eye) => eye.look,
+            Gazed::Pair(pair, _) if pair.linked => pair.settings(EyeSide::Right).look,
+            Gazed::Pair(pair, side) => pair.settings(*side).look,
+        }
+    }
+
+    /// The handle of the same eye as `other`'s: an eye's, or the same of
+    /// a pair's two, however either is set now.
+    fn same_eye(&self, other: &Gazed) -> bool {
+        match (self, other) {
+            (Gazed::Eye(_), Gazed::Eye(_)) => true,
+            (Gazed::Pair(_, side), Gazed::Pair(_, other)) => side == other,
+            _ => false,
+        }
+    }
+}
+
 /// What the pointer, held down, is in the middle of.
 #[derive(Clone, Debug, Default, PartialEq)]
 enum Gesture {
@@ -332,13 +382,14 @@ enum Gesture {
         dragged: bool,
     },
     /// Making the eye picked look elsewhere, by the handle where its
-    /// iris is (since 0.3.16): whose eye it is and how it was set when
-    /// the handle was pressed, how far from the press the handle was,
-    /// where it was pressed on the screen and where the pointer is on
-    /// the cloth.
+    /// iris is (since 0.3.16; an eye of a pair, since 0.3.17, and the
+    /// other with it): whose eye it is and how it was set when the
+    /// handle was pressed, how far from the press the handle was, where
+    /// it was pressed on the screen and where the pointer is on the
+    /// cloth.
     Gazing {
         group: GroupId,
-        eye: Box<Eye>,
+        gazed: Box<Gazed>,
         grab: Point,
         pressed: Pos2,
         to: Point,
@@ -2042,24 +2093,25 @@ impl Canvas {
         }
         if let Gesture::Gazing {
             group,
-            eye,
+            gazed,
             grab,
             to,
             dragged: true,
             ..
         } = &self.work.gesture
         {
-            // The eye looking where the handle's been taken, made again
-            // as it goes (from the eye as it was when it was pressed); a
-            // frame more where it's moved, for the panel, drawn before the
-            // cloth, to say where it looks with the pointer held still.
-            let (group, looking) = (*group, eye.looking_at(*to + *grab));
+            // The eye looking where the handle's been taken (and the
+            // other of a pair as it's set to), made again as it goes
+            // (from the eye as it was when it was pressed); a frame more
+            // where it's moved, for the panel, drawn before the cloth, to
+            // say where it looks with the pointer held still.
+            let (group, looking) = (*group, gazed.looking_at(*to + *grab));
             let was = document.design.smart(group).map(|smart| &smart.of);
-            if !matches!(was, Some(SmartKind::Eye(was)) if was.look == looking.look) {
+            if was != Some(&looking) {
                 ui.ctx().request_repaint();
             }
             document.try_out(|design| {
-                design.set_smart(group, SmartKind::Eye(looking));
+                design.set_smart(group, looking);
             });
         }
         // The flower picked as its handle held sets it.
@@ -2815,10 +2867,10 @@ impl Canvas {
         // The handle of the eye picked, where its iris is: it's made to
         // look where it's dragged (before a ball in a corner of one of
         // its parts, which is the eye's to make again).
-        if let Some((group, eye, handle)) = self.gaze_at(at, document, tool) {
+        if let Some((group, gazed, handle)) = self.gaze_at(at, document, tool) {
             return Gesture::Gazing {
                 group,
-                eye: Box::new(eye),
+                gazed: Box::new(gazed),
                 grab: handle - p,
                 pressed: at,
                 to: p,
@@ -3307,7 +3359,7 @@ impl Canvas {
             }
             Gesture::Gazing {
                 group,
-                eye,
+                gazed,
                 grab,
                 to,
                 dragged,
@@ -3316,9 +3368,9 @@ impl Canvas {
                 // However far it was dragged, it's one change. (Clicked
                 // and not dragged, nothing's changed.)
                 if dragged {
-                    let looking = eye.looking_at(to + grab);
+                    let looking = gazed.looking_at(to + grab);
                     document.try_out(|design| {
-                        design.set_smart(group, SmartKind::Eye(looking));
+                        design.set_smart(group, looking);
                     });
                     document.settle();
                 }
@@ -4582,13 +4634,15 @@ impl Canvas {
             .collect()
     }
 
-    /// The handle an eye picked is made to look by (since 0.3.16): with
-    /// the arrow in hand, an open eye picked whole and nothing else,
-    /// large enough on the screen, nothing else held, no nodes showing,
-    /// no words typed and no stitches open to set by hand. Whose eye it
-    /// is, how it's set, and where the handle is on the cloth: where it
-    /// looks from, its iris's middle (its pupil's, with no iris).
-    pub(crate) fn gaze_handle(&self, document: &Document, tool: Tool) -> Option<(GroupId, Eye, Point)> {
+    /// The handles an eye picked is made to look by (since 0.3.16), and
+    /// a pair of eyes picked (since 0.3.17), one on each of its eyes:
+    /// with the arrow in hand, an eye or a pair picked whole and nothing
+    /// else, each eye open and large enough on the screen, nothing else
+    /// held, no nodes showing, no words typed and no stitches open to set
+    /// by hand. Whose eye each is, what of it, and where the handle is on
+    /// the cloth: where it looks from, its iris's middle (its pupil's,
+    /// with no iris). A pair's left eye's first.
+    pub(crate) fn gaze_handles(&self, document: &Document, tool: Tool) -> Vec<(GroupId, Gazed, Point)> {
         let free = matches!(self.work.gesture, Gesture::None | Gesture::Gazing { .. });
         if tool != Tool::Select
             || !free
@@ -4596,33 +4650,55 @@ impl Canvas {
             || self.work.typing.is_some()
             || self.sets_stitches().is_some()
         {
-            return None;
+            return Vec::new();
         }
-        let (group, eye) = crate::eye_panel::picked_eye(document)?;
-        if eye.width.min(eye.height) < self.mm(GAZE_LEAST) {
-            return None;
-        }
-        let handle = eye.gaze()?;
-        Some((group, eye, handle))
+        let Some((group, picked)) = crate::eye_panel::picked_eyes(document) else {
+            return Vec::new();
+        };
+        let gazed = match picked {
+            Picked::Eye(eye) => vec![Gazed::Eye(eye)],
+            Picked::Pair(pair) => EyeSide::BOTH.map(|side| Gazed::Pair(pair.clone(), side)).to_vec(),
+        };
+        (gazed.into_iter())
+            .filter_map(|gazed| {
+                let eye = gazed.eye();
+                if eye.width.min(eye.height) < self.mm(GAZE_LEAST) {
+                    return None;
+                }
+                let handle = eye.gaze()?;
+                Some((group, gazed, handle))
+            })
+            .collect()
     }
 
     /// What's said beside the pointer while the handle of the eye picked
     /// is dragged (since 0.3.16): where it looks, as the Stitch panel's
     /// Look across and Look down say it ("Look across 25% · Look down
-    /// -7%"), of the eye as it's made on the cloth. None over the
-    /// handle, pressed on it and not dragged, or let go.
+    /// -7%"), of the eye as it's made on the cloth (of a pair's, as the
+    /// panel says it: see [`Gazed::look`]). None over the handle, pressed
+    /// on it and not dragged, or let go.
     pub(crate) fn gaze_said(&self, document: &Document, tool: Tool) -> Option<String> {
-        if !matches!(self.work.gesture, Gesture::Gazing { dragged: true, .. }) {
+        let Gesture::Gazing {
+            gazed: held,
+            dragged: true,
+            ..
+        } = &self.work.gesture
+        else {
             return None;
-        }
-        let (_, eye, _) = self.gaze_handle(document, tool)?;
-        Some(crate::eye_panel::where_it_looks(eye.look))
+        };
+        let (_, gazed, _) =
+            (self.gaze_handles(document, tool).into_iter()).find(|(_, gazed, _)| gazed.same_eye(held))?;
+        Some(crate::eye_panel::where_it_looks(gazed.look()))
     }
 
     /// The handle of the eye picked, where a press at `at` on the
-    /// screen takes it.
-    fn gaze_at(&self, at: Pos2, document: &Document, tool: Tool) -> Option<(GroupId, Eye, Point)> {
-        (self.gaze_handle(document, tool)).filter(|(_, _, handle)| self.spot(*handle).distance(at) <= GAZE_REACH)
+    /// screen takes it: of a pair's, the nearer.
+    fn gaze_at(&self, at: Pos2, document: &Document, tool: Tool) -> Option<(GroupId, Gazed, Point)> {
+        (self.gaze_handles(document, tool).into_iter())
+            .map(|handle| (self.spot(handle.2).distance(at), handle))
+            .filter(|(far, _)| *far <= GAZE_REACH)
+            .min_by(|(one, _), (other, _)| one.total_cmp(other))
+            .map(|(_, handle)| handle)
     }
 
     /// Where the columns of the satin picked meet, to drag (see
@@ -5090,14 +5166,23 @@ impl Canvas {
         // it). While it's dragged, the line round where it can look,
         // dashed, and where it looks in a capsule beside the pointer
         // (drawn with the corner's, over the rest).
-        if let Some((_, eye, handle)) = self.gaze_handle(document, tool) {
+        // (Of a pair, a sight on each eye; the line round where it can
+        // look of the one dragged alone.)
+        let held = match &self.work.gesture {
+            Gesture::Gazing {
+                gazed, dragged: true, ..
+            } => Some(gazed.as_ref()),
+            _ => None,
+        };
+        for (_, gazed, handle) in self.gaze_handles(document, tool) {
+            let eye = gazed.eye();
             let under = if eye.iris {
                 eye.iris_thread.color
             } else {
                 eye.pupil_thread.color
             };
             let line = Stroke::new(1.0, theme::over_thread(color(under)));
-            if matches!(self.work.gesture, Gesture::Gazing { dragged: true, .. }) {
+            if held.is_some_and(|held| held.same_eye(&gazed)) {
                 let reach: Vec<Pos2> = eye.gaze_reach().into_iter().map(|p| self.spot(p)).collect();
                 let (dash, gap) = GAZE_DASH;
                 dashes(painter, &reach, true, self.view, line, dash, gap);

@@ -37,7 +37,8 @@ use serde::{Deserialize, Serialize};
 
 use super::arrange::GroupId;
 use super::design::{Design, Object, ObjectId};
-use super::eye::{self, Eye};
+use super::eye::{self, Eye, EyeMade};
+use super::eye_pair::{EyePair, EyeSide};
 use super::flower::{self, Flower};
 use crate::geom::{Path, Transform};
 
@@ -50,6 +51,55 @@ pub const SMART_VERSION: u32 = 1;
 pub enum SmartKind {
     Eye(Eye),
     Flower(Flower),
+    /// Two eyes made as one (since 0.3.17).
+    EyePair(EyePair),
+}
+
+/// An eye's parts, each keyed as it goes ("iris-2"), the key after
+/// `side` where it's an eye of a pair ("left/iris-2").
+fn keyed(made: EyeMade, side: Option<EyeSide>) -> Vec<(String, Object)> {
+    let keys = made.keys();
+    (keys.into_iter().zip(made.parts))
+        .map(|(key, (_, object))| match side {
+            Some(side) => (format!("{}/{key}", side.key()), object),
+            None => (key.to_string(), object),
+        })
+        .collect()
+}
+
+/// What a part of an eye of a pair is within its eye ("iris-2", of
+/// "left/iris-2").
+fn within_eye(key: &str) -> &str {
+    key.split_once('/').map_or(key, |(_, part)| part)
+}
+
+/// Two eyes' parts, sewn part by part: each of the left's, and with it
+/// the right's of the same part (and any of the right's before that that
+/// the left hasn't), so that a thread is sewn in both eyes before the
+/// next. Each eye's own are in the order they were.
+fn part_by_part(left: Vec<(String, Object)>, right: Vec<(String, Object)>) -> Vec<(String, Object)> {
+    let mut right = right.into_iter();
+    let mut sewn = Vec::new();
+    let mut waiting: Vec<(String, Object)> = Vec::new();
+    for (key, object) in left {
+        let part = within_eye(&key).to_string();
+        sewn.push((key, object));
+        if let Some(at) = waiting.iter().position(|(other, _)| within_eye(other) == part) {
+            sewn.extend(waiting.drain(..=at));
+            continue;
+        }
+        for (other, object) in right.by_ref() {
+            let same = within_eye(&other) == part;
+            waiting.push((other, object));
+            if same {
+                sewn.append(&mut waiting);
+                break;
+            }
+        }
+    }
+    sewn.append(&mut waiting);
+    sewn.extend(right);
+    sewn
 }
 
 /// A part of a smart object, and the member that's that part.
@@ -87,14 +137,13 @@ impl SmartKind {
     pub fn made(&self) -> Vec<(String, Object)> {
         match self {
             // (A shaded iris's bands after the first numbered: "iris-2".)
-            SmartKind::Eye(eye) => {
-                let made = eye.made();
-                let keys = made.keys();
-                (keys.into_iter().zip(made.parts))
-                    .map(|(key, (_, object))| (key.to_string(), object))
-                    .collect()
-            }
+            SmartKind::Eye(eye) => keyed(eye.made(), None),
             SmartKind::Flower(flower) => flower.made().parts,
+            // (Each eye's keyed by its side, "left/iris"; sewn part by part.)
+            SmartKind::EyePair(pair) => {
+                let [left, right] = pair.made();
+                part_by_part(keyed(left, Some(EyeSide::Left)), keyed(right, Some(EyeSide::Right)))
+            }
         }
     }
 
@@ -103,38 +152,65 @@ impl SmartKind {
         match self {
             SmartKind::Eye(eye) => SmartKind::Eye(eye.transformed(by)),
             SmartKind::Flower(flower) => SmartKind::Flower(flower.transformed(by)),
+            SmartKind::EyePair(pair) => SmartKind::EyePair(pair.transformed(by)),
         }
     }
 
-    /// A part's name, where it's said in no other language: in English.
+    /// A part's name, where it's said in no other language: in English
+    /// (an eye's of a pair, its side's first: "Left Iris 2").
     pub fn part_name(&self, part: &str) -> String {
         match self {
             SmartKind::Eye(_) => eye::part_name(part),
             SmartKind::Flower(_) => flower::part_name(part),
+            SmartKind::EyePair(_) => match part.split_once('/') {
+                Some((side, part)) => match EyeSide::of_key(side) {
+                    Some(side) => format!("{} {}", side.name(), eye::part_name(part)),
+                    None => eye::part_name(part),
+                },
+                None => eye::part_name(part),
+            },
         }
     }
 
     pub fn eye(&self) -> Option<&Eye> {
         match self {
             SmartKind::Eye(eye) => Some(eye),
-            SmartKind::Flower(_) => None,
+            _ => None,
         }
     }
 
     pub fn flower(&self) -> Option<&Flower> {
         match self {
             SmartKind::Flower(flower) => Some(flower),
-            SmartKind::Eye(_) => None,
+            _ => None,
+        }
+    }
+
+    pub fn eye_pair(&self) -> Option<&EyePair> {
+        match self {
+            SmartKind::EyePair(pair) => Some(pair),
+            _ => None,
         }
     }
 }
 
 /// What a part is named when it's first made: as `names` says, by its
 /// key, or by what it's a part of, numbered as it is ("petal-3", where
-/// "petal" is named "Pétala": "Pétala 3"); else in English.
+/// "petal" is named "Pétala": "Pétala 3"); else in English. A part of an
+/// eye of a pair ("left/iris-2") is named within its eye ("Íris 2"), in
+/// what `names` has for its side ("{} do olho esquerdo": "Íris 2 do
+/// olho esquerdo"), or in English ("Left Íris 2").
 fn named(of: &SmartKind, names: &BTreeMap<String, String>, part: &str) -> String {
     if let Some(name) = names.get(part) {
         return name.clone();
+    }
+    if let Some((side, inner)) = part.split_once('/') {
+        let within = named(of, names, inner);
+        return match (names.get(side), EyeSide::of_key(side)) {
+            (Some(said), _) if said.contains("{}") => said.replace("{}", &within),
+            (_, Some(side)) => format!("{} {within}", side.name()),
+            _ => within,
+        };
     }
     let numbered = part
         .rsplit_once('-')
@@ -226,6 +302,56 @@ impl Design {
         smart.of = of;
         self.remake_smart(group);
         true
+    }
+
+    /// Unlinks a pair of eyes (since 0.3.17): its two eyes, each a smart
+    /// object of its own, set as it was in the pair and where it was. The
+    /// pair's group is its left eye's from then on, called `names[0]`;
+    /// a new one beside it, called `names[1]`, is the right's. Their parts
+    /// are the members that were, as they are and where they're sewn, each
+    /// its eye's part (its key within it, "iris-2"). The new group, or
+    /// None where `group` is no pair.
+    pub fn unlink_pair(&mut self, group: GroupId, names: [&str; 2]) -> Option<GroupId> {
+        let at = self.groups.iter().position(|info| info.id == group)?;
+        let (smart, parent) = (self.groups[at].smart.clone()?, self.groups[at].parent);
+        let pair = smart.of.eye_pair()?.clone();
+        let [left, right] = pair.placed();
+        let side_of = |side: EyeSide| -> Vec<SmartPart> {
+            (smart.parts.iter())
+                .filter_map(|part| {
+                    let (of, key) = part.part.split_once('/')?;
+                    (of == side.key()).then(|| SmartPart {
+                        part: key.to_string(),
+                        id: part.id,
+                    })
+                })
+                .collect()
+        };
+        let (left_parts, right_parts) = (side_of(EyeSide::Left), side_of(EyeSide::Right));
+        let other = GroupId(self.fresh_id());
+        for part in &right_parts {
+            if let Some(object) = self.object_mut(part.id) {
+                object.group = Some(other);
+            }
+        }
+        let made = |of: Eye, parts: Vec<SmartPart>| Smart {
+            version: SMART_VERSION,
+            of: SmartKind::Eye(of),
+            parts,
+            names: smart.names.clone(),
+        };
+        self.groups[at].name = names[0].to_string();
+        self.groups[at].smart = Some(made(left, left_parts));
+        self.groups.insert(
+            at + 1,
+            super::arrange::ObjectGroup {
+                id: other,
+                name: names[1].to_string(),
+                parent,
+                smart: Some(made(right, right_parts)),
+            },
+        );
+        Some(other)
     }
 
     /// Makes a smart object an ordinary group: its members are as they
@@ -403,7 +529,7 @@ fn placed_alike(one: &Object, other: &Object) -> bool {
 mod tests {
     use super::*;
     use crate::geom::{Rect, pt};
-    use crate::model::{Color, EyePart, EyeStyle, FillStitch, Stitch};
+    use crate::model::{Color, EyePair, EyePart, EyeStyle, FillStitch, Stitch};
 
     fn eye_at(style: EyeStyle, x: f64, y: f64, width: f64, height: f64) -> SmartKind {
         SmartKind::Eye(Eye::in_box(style, pt(x, y), width, height))
@@ -702,5 +828,179 @@ mod tests {
         // A petal changed by itself: an ordinary group.
         change(&mut d, |d| d.object_mut(now[0]).unwrap().thread = Color::rgb(0, 0, 200));
         assert!(d.smart(group).is_none());
+    }
+
+    fn pair_of(d: &Design, group: GroupId) -> EyePair {
+        d.smart(group)
+            .and_then(|smart| smart.of.eye_pair())
+            .cloned()
+            .expect("a pair of eyes")
+    }
+
+    #[test]
+    fn a_pair_of_eyes_is_one_smart_object_its_parts_named_for_their_eye_and_sewn_part_by_part() {
+        let (mut d, _, eye) = sample();
+        let single = eye_of(&d, eye);
+        // Made a pair: the eye's group is the pair's, its parts each eye's,
+        // the left's and the right's of each part one after the other, so
+        // a thread is sewn in both before the next.
+        change(&mut d, |d| {
+            assert!(d.set_smart(eye, SmartKind::EyePair(EyePair::of(&single))))
+        });
+        let pair = pair_of(&d, eye);
+        assert_eq!(
+            parts(&d, eye),
+            [
+                "left/sclera",
+                "right/sclera",
+                "left/iris",
+                "right/iris",
+                "left/pupil",
+                "right/pupil",
+                "left/outline",
+                "right/outline",
+                "left/highlight",
+                "right/highlight",
+                "left/highlight_2",
+                "right/highlight_2"
+            ]
+        );
+        // Named for their eye: as the language given says ("Íris" and the
+        // left eye's "{} do olho esquerdo"), else in English.
+        let members = d.smart_members(eye);
+        let named: Vec<&str> = members.iter().map(|id| d.object(*id).unwrap().name.as_str()).collect();
+        assert_eq!(&named[..4], ["Left Sclera", "Right Sclera", "Left Íris", "Right Íris"]);
+        let mut there = Design::new("");
+        let names = BTreeMap::from([
+            ("iris".to_string(), "Íris".to_string()),
+            ("left".to_string(), "{} do olho esquerdo".to_string()),
+        ]);
+        let other = there
+            .add_smart(SmartKind::EyePair(pair.clone()), "Olhos", names)
+            .unwrap();
+        let named: Vec<String> = (there.smart_members(other).iter())
+            .map(|id| there.object(*id).unwrap().name.clone())
+            .collect();
+        assert_eq!(
+            named[..4],
+            [
+                "Sclera do olho esquerdo",
+                "Right Sclera",
+                "Íris do olho esquerdo",
+                "Right Íris"
+            ]
+        );
+        // (A band of a shaded iris numbered within its eye's name.)
+        let mut person = Design::new("");
+        let names = BTreeMap::from([("left".to_string(), "{} do olho esquerdo".to_string())]);
+        let shaded = EyePair::of(&Eye::in_box(EyeStyle::Realistic, pt(0.0, 0.0), 28.0, 14.0));
+        let group = person.add_smart(SmartKind::EyePair(shaded), "", names).unwrap();
+        let band = (person.smart(group).unwrap().parts.iter())
+            .find(|part| part.part == "left/iris-2")
+            .map(|part| person.object(part.id).unwrap().name.clone());
+        assert_eq!(band.as_deref(), Some("Iris 2 do olho esquerdo"));
+        // Each part is its eye's as that eye is made.
+        let [left, right] = pair.made();
+        let made = SmartKind::EyePair(pair.clone()).made();
+        for (key, object) in &made {
+            let (side, part) = key.split_once('/').unwrap();
+            let of = if side == "left" { &left } else { &right };
+            let at = of.keys().iter().position(|each| *each == part).unwrap();
+            assert!(object.made_as(&of.parts[at].1), "{key}");
+        }
+
+        // Moved, turned and resized whole, it's made again there as one.
+        let members = d.smart_members(eye);
+        change(&mut d, |d| d.transform_group(eye, Transform::translate(pt(4.0, 0.0))));
+        assert_eq!(pair_of(&d, eye).at, pair.at + pt(4.0, 0.0));
+        assert_eq!(d.smart_members(eye), members);
+        let about = pair_of(&d, eye).at;
+        change(&mut d, |d| {
+            d.transform_group(eye, Transform::rotate(std::f64::consts::FRAC_PI_2).about(about))
+        });
+        assert_eq!(pair_of(&d, eye).turn, 90.0);
+        change(&mut d, |d| {
+            d.transform_group(eye, Transform::scale(0.5, 0.5).about(about))
+        });
+        let small = pair_of(&d, eye);
+        assert!((small.separation - pair.separation / 2.0).abs() < 1e-9);
+        assert!((small.eye.width - pair.eye.width / 2.0).abs() < 1e-9);
+        assert!(d.smart(eye).is_some());
+        // Kept in the design's file, as it's set.
+        let svg = crate::io::design_to_svg(&d);
+        let options = crate::io::SvgOptions::default();
+        let (read, _) = crate::io::design_from_svg(svg.as_bytes(), "pair", &options).unwrap();
+        assert_eq!(read.smart(eye), d.smart(eye));
+        // One again: the eye, where the pair was.
+        change(&mut d, |d| assert!(d.set_smart(eye, SmartKind::Eye(small.single()))));
+        assert_eq!(eye_of(&d, eye), small.single());
+        assert!(parts(&d, eye).iter().all(|part| !part.contains('/')));
+        // A part of a pair changed by itself: an ordinary group.
+        change(&mut d, |d| {
+            d.set_smart(eye, SmartKind::EyePair(EyePair::of(&single)));
+        });
+        let first = d.smart_members(eye)[0];
+        change(&mut d, |d| d.object_mut(first).unwrap().thread = Color::rgb(0, 0, 200));
+        assert!(d.smart(eye).is_none());
+    }
+
+    #[test]
+    fn a_pair_unlinked_is_two_eyes_that_look_and_sew_as_the_pair_did() {
+        let mut d = Design::new("eyes");
+        let eye = Eye {
+            look: pt(0.5, 0.2),
+            ..Eye::in_box(EyeStyle::Realistic, pt(5.0, 5.0), 28.0, 14.0)
+        };
+        let pair = EyePair {
+            turn: 10.0,
+            shared_light: false,
+            ..EyePair::of(&eye)
+        };
+        let names = BTreeMap::from([("left".to_string(), "{} do olho esquerdo".to_string())]);
+        let group = d.add_smart(SmartKind::EyePair(pair.clone()), "Olhos 1", names).unwrap();
+        let objects = d.objects.clone();
+        let kept = d.smart(group).unwrap().clone();
+        let before = d.clone();
+        let right = d.unlink_pair(group, ["Olho 2", "Olho 3"]).expect("unlinked");
+        d.follow(&before);
+        // The pair's group is the left eye's now, and a new one the right's,
+        // beside it; each an eye set as it was in the pair.
+        assert_ne!(right, group);
+        assert_eq!(d.group_info(group).unwrap().name, "Olho 2");
+        assert_eq!(d.group_info(right).unwrap().name, "Olho 3");
+        let [left_eye, right_eye] = pair.placed();
+        assert_eq!(eye_of(&d, group), left_eye);
+        assert_eq!(eye_of(&d, right), right_eye);
+        // Their parts are the pair's, as they were, in the order they were
+        // sewn: nothing new is made, and they look and sew as they did.
+        assert_eq!(d.objects, {
+            let mut were = objects.clone();
+            for object in &mut were {
+                let part = kept.parts.iter().find(|part| part.id == object.id).unwrap();
+                if part.part.starts_with("right/") {
+                    object.group = Some(right);
+                }
+            }
+            were
+        });
+        for (group, side) in [(group, "left/"), (right, "right/")] {
+            let smart = d.smart(group).unwrap();
+            let wanted: Vec<&SmartPart> = kept.parts.iter().filter(|part| part.part.starts_with(side)).collect();
+            assert_eq!(smart.parts.len(), wanted.len());
+            for (part, was) in smart.parts.iter().zip(wanted) {
+                assert_eq!((part.id, format!("{side}{}", part.part)), (was.id, was.part.clone()));
+            }
+            let made = smart.of.made();
+            for ((key, object), member) in made.iter().zip(d.smart_members(group)) {
+                assert!(d.object(member).unwrap().made_as(object), "{side}{key}");
+            }
+        }
+        // Each is an eye of its own: one moved, the other isn't.
+        change(&mut d, |d| d.transform_group(right, Transform::translate(pt(0.0, 9.0))));
+        assert!(eye_of(&d, right).at.distance(right_eye.at + pt(0.0, 9.0)) < 1e-9);
+        assert_eq!(eye_of(&d, group), left_eye);
+        // Of what's no pair, nothing.
+        assert_eq!(d.unlink_pair(group, ["", ""]), None);
+        assert_eq!(d.unlink_pair(GroupId(9999), ["", ""]), None);
     }
 }

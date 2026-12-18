@@ -175,6 +175,13 @@ sews cleanly. You'll find them behind **Shapes** in the tools.
   sixteen presets, from a tiny teddy bear's eye to a snake's. Set its
   white, iris, pupil, highlights, outline and lashes in the Stitch panel.
   Drag the handle on its iris to make it look another way.
+- **Generate Pair** makes an eye a pair of eyes. The two are moved,
+  turned, resized and set together, lit from the same side and looking
+  the same way. Set how far apart they are, set each eye its own way, or
+  **Unlink Pair** to get two eyes of their own.
+- **Save as Preset** keeps an eye as you set it, under a name you
+  choose. It's listed under **My presets**, where you can rename or
+  delete it.
 - The [Flower Generator](docs/tools/flower-generator.md) draws a daisy, a
   wildflower, a forget-me-not, a cherry blossom or a sunflower, or one of
   seven presets. Set its petals, center, border, stem and leaves, in your
@@ -322,7 +329,8 @@ Codex, Claude Code or Antigravity, which draws in Broidy while you watch.
 - Ask for art in one of nine styles, like "a sitting cat in flat design",
   and it draws the whole piece for embroidery. See
   [Art drawn by an AI assistant](docs/drawing-art.md).
-- It makes and sets flowers as the Flower Generator does.
+- It makes and sets eyes, pairs of eyes and flowers as the Eye and
+  Flower Generators do.
 - The assistant draws through Broidy's [MCP server](mcp/README.md),
   which the app runs itself.
 

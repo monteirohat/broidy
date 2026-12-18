@@ -4107,19 +4107,37 @@ impl crate::Host for App {
     }
 
     fn smart_names(&self, design: &Design, kind: &str) -> Option<(String, std::collections::BTreeMap<String, String>)> {
-        // (In its own words, as it names its own flowers: "Flor 2", "Pétala 3".)
-        (kind == "flower").then(|| {
-            let parts = [
-                ("leaf", "Folha"),
-                ("stem", "Caule"),
-                ("petal", "Pétala"),
-                ("center", "Miolo"),
-                ("border", "Borda"),
-            ];
-            let name = format!("Flor {}", design.groups.len() + 1);
-            let parts = parts.map(|(part, name)| (part.to_string(), name.to_string()));
-            (name, parts.into_iter().collect())
-        })
+        // (In its own words, as it names its own flowers: "Flor 2", "Pétala 3";
+        // and its eyes, a pair's by the side: "Íris do olho esquerdo".)
+        let (called, parts): (&str, &[(&str, &str)]) = match kind {
+            "flower" => (
+                "Flor",
+                &[
+                    ("leaf", "Folha"),
+                    ("stem", "Caule"),
+                    ("petal", "Pétala"),
+                    ("center", "Miolo"),
+                    ("border", "Borda"),
+                ],
+            ),
+            "eye" => (
+                "Olho",
+                &[
+                    ("sclera", "Esclera"),
+                    ("iris", "Íris"),
+                    ("pupil", "Pupila"),
+                    ("outline", "Contorno"),
+                    ("highlight", "Brilho"),
+                    ("highlight_2", "Brilho 2"),
+                    ("left", "{} do olho esquerdo"),
+                    ("right", "{} do olho direito"),
+                ],
+            ),
+            _ => return None,
+        };
+        let name = format!("{called} {}", design.groups.len() + 1);
+        let parts = parts.iter().map(|(part, name)| (part.to_string(), name.to_string()));
+        Some((name, parts.collect()))
     }
 
     fn redo(&self, id: &str) -> Result<(), String> {
@@ -4339,6 +4357,9 @@ fn a_hosts_designs_are_worked_on_where_they_are() {
         "get_selection",
         "add_flower",
         "update_flower",
+        "add_eye",
+        "update_eye",
+        "unlink_eye_pair",
         "convert_to_paths",
     ] {
         assert!(!names.contains(&gone), "{gone} is offered");
@@ -4516,16 +4537,16 @@ fn a_host_that_holds_more_is_offered_more() {
     ] {
         assert!(names.contains(&there), "{there} isn't offered");
     }
-    assert_eq!((tools.len(), crate::offered(false).len()), (62, 68));
+    assert_eq!((tools.len(), crate::offered(false).len()), (62, 71));
     // One that shows layers and groups too has their tools besides, and
     // `group` and `layer` wherever objects are named; and, holding the
-    // whole of a design with its groups, the flower's.
+    // whole of a design with its groups, the flower's and the eye's.
     let arranged = crate::Holds {
         arranged: true,
         ..holds
     };
     let with = crate::offered_with(Some(arranged));
-    assert_eq!(with.len(), 72);
+    assert_eq!(with.len(), 75);
     for there in [
         "add_layer",
         "update_layer",
@@ -4536,6 +4557,9 @@ fn a_host_that_holds_more_is_offered_more() {
         "ungroup_objects",
         "add_flower",
         "update_flower",
+        "add_eye",
+        "update_eye",
+        "unlink_eye_pair",
         "convert_to_paths",
     ] {
         assert!(with.iter().any(|tool| tool.name == there), "{there} isn't offered");
@@ -5497,4 +5521,720 @@ fn a_flower_whose_center_was_dragged_off_the_middle_is_read_and_given_back_whole
         "`center_offset` is a pair of shares from -0.5 to 0.5",
     );
     assert_eq!(kept(&agent), before);
+}
+
+/// What an eye's group (or a pair's) is made from in the design's file,
+/// as the engine reads it: what the app would open.
+fn eye_kept(agent: &Agent, file: &str, group: u64) -> broidy_engine::model::SmartKind {
+    let bytes = std::fs::read(agent.path(file)).expect("the design's file");
+    let (kept, _) = broidy_engine::io::design_from_svg(&bytes, "eyes", &Default::default()).expect("read back");
+    let smart = kept
+        .smart(broidy_engine::model::GroupId(group))
+        .expect("a smart object");
+    smart.of.clone()
+}
+
+/// What each part of a smart object said whole is, in the order they're
+/// sewn.
+fn parts_of(said: &Value) -> Vec<String> {
+    (said["objects"].as_array().expect("its parts").iter())
+        .map(|row| row["part"].as_str().expect("a part").to_string())
+        .collect()
+}
+
+/// A part of a smart object said whole, by what it is.
+fn part_row(said: &Value, part: &str) -> Value {
+    (said["objects"].as_array().expect("its parts").iter())
+        .find(|row| row["part"] == part)
+        .unwrap_or_else(|| panic!("no {part}: {said}"))
+        .clone()
+}
+
+/// The middle of what's said to reach as far as `bounds`, mm.
+fn middle_of(bounds: &Value) -> (f64, f64) {
+    let at = |n: usize| bounds[n].as_f64().expect("a bound");
+    ((at(0) + at(2)) / 2.0, (at(1) + at(3)) / 2.0)
+}
+
+#[test]
+fn an_eye_is_made_by_its_preset_or_its_style_read_changed_and_made_ordinary() {
+    use broidy_engine::geom::pt;
+    use broidy_engine::model::{Eye, EyePreset, EyeStyle, SmartKind};
+    let mut agent = Agent::new("eyes");
+    agent.start("eyes.svg", json!({"hoop": {"width": 130, "height": 180}}));
+    let kept = |agent: &Agent| std::fs::read_to_string(agent.path("eyes.svg")).expect("the design's file");
+
+    // By a preset: the eye the Eye Generator makes at a click there, a
+    // group of its parts, sewn last.
+    let bear = agent.said("add_eye", json!({"preset": "classic_teddy_bear", "at": [10, -5]}));
+    let group = bear["group"].as_u64().expect("its group");
+    assert_eq!(
+        (&bear["name"], &bear["smart"], &bear["preset"]),
+        (&json!("Eye 1"), &json!("eye"), &json!("classic_teddy_bear")),
+        "{bear}"
+    );
+    let set = &bear["eye"];
+    assert_eq!(
+        (
+            &set["style"],
+            &set["width"],
+            &set["height"],
+            &set["at"],
+            &set["highlights"],
+            &set["pair"]
+        ),
+        (
+            &json!("cute"),
+            &json!(6.0),
+            &json!(8.0),
+            &json!([10.0, -5.0]),
+            &json!(1),
+            &json!(false)
+        ),
+        "{set}"
+    );
+    assert_eq!(set["pupil_thread"], "#2b1d16");
+    assert!(set.get("separation").is_none(), "{set}");
+    assert_eq!(parts_of(&bear), ["pupil", "highlight"]);
+    let rows = bear["objects"].as_array().expect("its parts").clone();
+    assert_eq!(
+        (&rows[0]["name"], &rows[1]["name"]),
+        (&json!("Pupil"), &json!("Highlight"))
+    );
+    assert!(rows.iter().all(|row| row["group"] == json!(group)), "{bear}");
+    assert_eq!(
+        eye_kept(&agent, "eyes.svg", group),
+        SmartKind::Eye(EyePreset::ClassicTeddyBear.eye(pt(10.0, -5.0)))
+    );
+    // The design lists it as an eye among its groups.
+    let design = agent.said("get_design", json!({}));
+    assert_eq!(design["groups"][0]["smart"], "eye", "{design}");
+
+    // By a style, and set besides: its width given alone keeps its
+    // proportions; a thread from a maker's chart; where it looks.
+    let person = agent.said(
+        "add_eye",
+        json!({
+            "style": "realistic", "at": [-20, 30], "width": 42, "turn": 10, "lashes": 5, "lash_length": 3,
+            "lower_lashes": true, "look": [0.4, -0.2], "iris_thread": {"chart": "madeira", "near": "#3f7fbf"},
+            "name": "Her eye",
+        }),
+    );
+    let tall = person["group"].as_u64().expect("its group");
+    assert_eq!(person["name"], "Her eye");
+    let set = &person["eye"];
+    assert_eq!(
+        (
+            &set["style"],
+            &set["width"],
+            &set["height"],
+            &set["turn"],
+            &set["lashes"],
+            &set["look"]
+        ),
+        (
+            &json!("realistic"),
+            &json!(42.0),
+            &json!(21.0),
+            &json!(10.0),
+            &json!(5),
+            &json!([0.4, -0.2])
+        ),
+        "{set}"
+    );
+    assert_eq!(set["iris_thread"]["chart"], "madeira", "{set}");
+    assert!(person.get("preset").is_none(), "{person}");
+    let made = parts_of(&person);
+    for part in [
+        "sclera",
+        "iris",
+        "iris-2",
+        "limbus",
+        "lower_lashes",
+        "crease",
+        "lashes",
+        "outline",
+    ] {
+        assert!(made.contains(&part.to_string()), "{part}: {made:?}");
+    }
+    let SmartKind::Eye(kept_eye) = eye_kept(&agent, "eyes.svg", tall) else {
+        panic!("an eye");
+    };
+    let mut asked = Eye {
+        at: pt(-20.0, 30.0),
+        width: 42.0,
+        height: 21.0,
+        turn: 10.0,
+        lashes: 5,
+        lash_length: 3.0,
+        lower_lashes: true,
+        look: pt(0.4, -0.2),
+        ..Eye::of(EyeStyle::Realistic)
+    };
+    asked.iris_thread = kept_eye.iris_thread.clone();
+    assert!(asked.iris_thread.spool.is_some());
+    assert_eq!(kept_eye, asked.sound());
+
+    // Read back, whole or by a part: that it's an eye, and what it's set
+    // as in the names the tools take.
+    let read = agent.said("get_object", json!({"id": group}));
+    for key in ["group", "name", "smart", "preset", "eye", "objects"] {
+        assert_eq!(read[key], bear[key], "{key}");
+    }
+    assert!(read["stitch_count"].as_u64() > Some(20), "{read}");
+    let pupil = rows[0]["id"].as_u64().expect("its pupil");
+    let one = agent.said("get_object", json!({"id": pupil}));
+    assert_eq!(
+        (&one["smart"], &one["part"], &one["group"], &one["eye"]),
+        (&json!("eye"), &json!("pupil"), &json!(group), &bear["eye"])
+    );
+
+    // Changed: only what's given, made again as one change, the parts
+    // there were keeping their ids.
+    let before = kept(&agent);
+    let changed = agent.said(
+        "update_eye",
+        json!({"id": tall, "iris_size": 0.9, "outline_thread": "#112233", "highlights": 2}),
+    );
+    let set = &changed["eye"];
+    assert_eq!(
+        (
+            &set["iris_size"],
+            &set["outline_thread"],
+            &set["highlights"],
+            &set["width"],
+            &set["lashes"]
+        ),
+        (&json!(0.9), &json!("#112233"), &json!(2), &json!(42.0), &json!(5)),
+        "{set}"
+    );
+    for part in ["sclera", "iris", "pupil", "outline"] {
+        assert_eq!(part_row(&changed, part)["id"], part_row(&person, part)["id"], "{part}");
+    }
+    assert_eq!(part_row(&changed, "outline")["thread"], "#112233");
+    assert!(parts_of(&changed).contains(&"highlight_2".to_string()));
+    // By a part of it, the same.
+    let iris = part_row(&changed, "iris")["id"].clone();
+    let level = agent.said("update_eye", json!({"id": iris, "turn": 0}));
+    assert_eq!(level["eye"]["turn"], json!(0.0));
+    // What it reads as, given back with one thing otherwise: that alone
+    // is otherwise.
+    let mut whole = agent.said("get_object", json!({"id": tall}))["eye"].clone();
+    whole["lashes"] = json!(7);
+    whole["id"] = json!(tall);
+    let again = agent.said("update_eye", whole.clone());
+    for (key, value) in again["eye"].as_object().expect("its settings") {
+        assert_eq!(value, &whole[key], "{key}");
+    }
+    // A preset: where it is and as large, as the preset has it.
+    let dog = agent.said("update_eye", json!({"id": group, "preset": "golden_retriever"}));
+    assert_eq!(
+        (
+            &dog["preset"],
+            &dog["eye"]["style"],
+            &dog["eye"]["width"],
+            &dog["eye"]["at"]
+        ),
+        (
+            &json!("golden_retriever"),
+            &json!("animal"),
+            &json!(6.0),
+            &json!([10.0, -5.0])
+        )
+    );
+    // Another style: that style's, its threads kept.
+    let cat = agent.said("update_eye", json!({"id": group, "style": "cat"}));
+    assert_eq!(
+        (&cat["eye"]["style"], &cat["eye"]["pupil_slit"]),
+        (&json!("cat"), &json!(true))
+    );
+    assert_eq!(cat["eye"]["iris_thread"], dog["eye"]["iris_thread"]);
+    assert_ne!(kept(&agent), before);
+
+    // A bad value is refused, saying the setting and what it takes, and
+    // nothing changes.
+    let before = kept(&agent);
+    for (asked, why) in [
+        (
+            json!({"id": group, "lashes": 31}),
+            "`lashes` is a whole number from 0 to 30",
+        ),
+        (
+            json!({"id": group, "lashes": 2.5}),
+            "`lashes` is a whole number from 0 to 30",
+        ),
+        (
+            json!({"id": group, "width": 0}),
+            "`width` is a length in mm from 1 to 400",
+        ),
+        (
+            json!({"id": group, "iris_size": 1.5}),
+            "`iris_size` is a share from 0.1 to 1",
+        ),
+        (
+            json!({"id": group, "pupil_size": 0}),
+            "`pupil_size` is a share from 0.05 to 1",
+        ),
+        (
+            json!({"id": group, "light": 800}),
+            "`light` is degrees from -360 to 720",
+        ),
+        (
+            json!({"id": group, "look": [1.5, 0]}),
+            "`look` is a pair of shares from -1 to 1",
+        ),
+        (
+            json!({"id": group, "highlights": 3}),
+            "`highlights` is a whole number from 0 to 2",
+        ),
+        (
+            json!({"id": group, "highlight_2_size": 0.5}),
+            "`highlight_2_size` is a share from 0 to 0.3",
+        ),
+        (
+            json!({"id": group, "outline_width": 5}),
+            "`outline_width` is a length in mm from 0.2 to 3",
+        ),
+        (
+            json!({"id": group, "lower_lash_length": 20}),
+            "`lower_lash_length` is a length in mm from 0.5 to 15",
+        ),
+        (
+            json!({"id": group, "iris_shading": "striped"}),
+            "`iris_shading` is one of: solid, outward, inward",
+        ),
+        (json!({"id": group, "sclera": "yes"}), "`sclera` is true or false"),
+        (
+            json!({"id": group, "style": "dragon"}),
+            "`style` is one of: cute, animal, cartoon, realistic, anime, cat, sleeping",
+        ),
+        (
+            json!({"id": group, "preset": "dragon"}),
+            "`preset` is one of: tiny_teddy_bear, classic_teddy_bear",
+        ),
+        (
+            json!({"id": group, "style": "cute", "preset": "snake"}),
+            "one or the other",
+        ),
+        (json!({"id": group, "pupil_thread": "dark"}), "`pupil_thread`"),
+        (json!({"id": group, "at": [1]}), "`at` is a pair of numbers"),
+        (
+            json!({"id": group, "separation": 20}),
+            "`separation` is of a pair of eyes",
+        ),
+        (json!({"id": group, "side": "left"}), "`side` is of a pair of eyes"),
+        (
+            json!({"id": group, "colour": "#ff0000"}),
+            "update_eye has no argument `colour`",
+        ),
+        (json!({"id": 9999}), "no object or group 9999"),
+    ] {
+        agent.refused("update_eye", asked, why);
+    }
+    agent.refused(
+        "add_eye",
+        json!({"lashes": 40}),
+        "`lashes` is a whole number from 0 to 30",
+    );
+    agent.refused(
+        "add_eye",
+        json!({"pair": true, "separation": 200}),
+        "`separation` is a length in mm from 1 to 150",
+    );
+    assert_eq!(kept(&agent), before);
+    // What isn't an eye is said not to be.
+    let patch = agent.said(
+        "add_shape",
+        json!({"shape": {"kind": "rect", "width": 10, "height": 10}, "stitch": {"kind": "fill"}, "thread": "#c8102e"}),
+    )["objects"][0]["id"]
+        .clone();
+    agent.refused("update_eye", json!({"id": patch}), "isn't an eye");
+    agent.said("undo", json!({}));
+    let daisy = agent.said("add_flower", json!({"preset": "classic_daisy"}))["group"].clone();
+    agent.refused("update_eye", json!({"id": daisy}), "isn't an eye: it's a flower");
+    agent.refused("update_flower", json!({"id": group}), "isn't a flower: it's an eye");
+    agent.said("undo", json!({}));
+
+    // Moved whole, it's made again there, an eye still.
+    agent.said("transform_objects", json!({"group": tall, "move": [5, 0]}));
+    let moved = agent.said("get_object", json!({"id": tall}));
+    assert_eq!(moved["eye"]["at"], json!([-15.0, 30.0]));
+
+    // Made an ordinary group: its parts as they were, and no longer an
+    // eye to set.
+    let objects = agent.said("get_design", json!({}))["objects"].clone();
+    let ordinary = agent.said("convert_to_paths", json!({"id": group}));
+    assert!(ordinary.get("smart").is_none(), "{ordinary}");
+    assert_eq!(agent.said("get_design", json!({}))["objects"], objects);
+    agent.refused("update_eye", json!({"id": group}), "isn't an eye");
+    // Taken back, an eye again.
+    agent.said("undo", json!({}));
+    assert_eq!(agent.said("get_object", json!({"id": group}))["smart"], "eye");
+
+    // The SVG is the design: to another server it's the same eye.
+    let mut other = Agent::new("eyes-again");
+    let there = other.said("get_object", json!({"design": agent.path("eyes.svg"), "id": tall}));
+    assert_eq!(there, agent.said("get_object", json!({"id": tall})));
+}
+
+#[test]
+fn a_pair_of_eyes_is_made_and_set_as_one_its_eyes_alike_or_apart_and_unlinked_into_two() {
+    use broidy_engine::geom::pt;
+    use broidy_engine::model::{Eye, EyePair, EyePreset, EyeSide, SmartKind};
+    let mut agent = Agent::new("eye-pairs");
+    agent.start("pairs.svg", json!({"hoop": {"width": 130, "height": 180}}));
+    let kept = |agent: &Agent| std::fs::read_to_string(agent.path("pairs.svg")).expect("the design's file");
+    let pair_kept = |agent: &Agent, group: u64| match eye_kept(agent, "pairs.svg", group) {
+        SmartKind::EyePair(pair) => pair,
+        other => panic!("not a pair: {other:?}"),
+    };
+
+    // Made a pair: one smart object, its eyes either side of its middle,
+    // as far apart as asked, the left the right one turned over.
+    let made = agent.said(
+        "add_eye",
+        json!({"preset": "friendly_cartoon", "pair": true, "separation": 10, "at": [0, 5]}),
+    );
+    let group = made["group"].as_u64().expect("its group");
+    assert_eq!(
+        (&made["name"], &made["smart"], &made["preset"]),
+        (&json!("Eye 1"), &json!("eye"), &json!("friendly_cartoon")),
+        "{made}"
+    );
+    let set = &made["eye"];
+    assert_eq!(
+        (
+            &set["pair"],
+            &set["separation"],
+            &set["pair_turn"],
+            &set["mirror"],
+            &set["linked"],
+            &set["shared_gaze"],
+            &set["shared_light"]
+        ),
+        (
+            &json!(true),
+            &json!(10.0),
+            &json!(0.0),
+            &json!(true),
+            &json!(true),
+            &json!(true),
+            &json!(true)
+        ),
+        "{set}"
+    );
+    assert_eq!(
+        (&set["at"], &set["width"], &set["turn"]),
+        (&json!([0.0, 5.0]), &json!(15.0), &json!(0.0))
+    );
+    assert!(made.get("left_eye").is_none(), "{made}");
+    let parts = parts_of(&made);
+    assert_eq!(
+        parts[..4],
+        ["left/sclera", "right/sclera", "left/iris", "right/iris"],
+        "{parts:?}"
+    );
+    assert_eq!(
+        (&made["objects"][0]["name"], &made["objects"][1]["name"]),
+        (&json!("Left Sclera"), &json!("Right Sclera"))
+    );
+    let (left, right) = (
+        middle_of(&part_row(&made, "left/sclera")["bounds"]),
+        middle_of(&part_row(&made, "right/sclera")["bounds"]),
+    );
+    assert!(
+        (left.0 + 12.5).abs() < 0.2 && (right.0 - 12.5).abs() < 0.2,
+        "{left:?} {right:?}"
+    );
+    let asked = EyePair {
+        separation: 10.0,
+        ..EyePair::of(&EyePreset::FriendlyCartoon.eye(pt(0.0, 5.0)))
+    };
+    assert_eq!(pair_kept(&agent, group), asked.sound());
+    // Sewn cleanly, nothing to tell of.
+    assert_eq!(agent.said("check_design", json!({}))["issues"], json!([]));
+
+    // Set as one: both eyes alike, from the pair or any part of it.
+    let left_iris = part_row(&made, "left/iris")["id"].clone();
+    let green = agent.said("update_eye", json!({"id": left_iris, "iris_thread": "#2e8b57"}));
+    for side in ["left", "right"] {
+        assert_eq!(part_row(&green, &format!("{side}/iris"))["thread"], "#2e8b57", "{side}");
+    }
+    assert_eq!(part_row(&green, "left/iris")["id"], part_row(&made, "left/iris")["id"]);
+    // Both look the same way on the cloth, their light shared.
+    agent.said("update_eye", json!({"id": group, "look": [0.6, 0]}));
+    let away = |eye: &Eye| eye.gaze().expect("open") - eye.at;
+    let looking = pair_kept(&agent, group).placed();
+    let (one, other) = (away(&looking[0]), away(&looking[1]));
+    assert!(one.x > 0.5 && (one - other).length() < 1e-6, "{one:?} {other:?}");
+    assert_eq!(looking[0].light, looking[1].light);
+    // Not shared: each the other's mirror image.
+    agent.said("update_eye", json!({"id": group, "shared_gaze": false}));
+    let looking = pair_kept(&agent, group).placed();
+    let (one, other) = (away(&looking[0]), away(&looking[1]));
+    assert!(one.x < -0.5 && (one.x + other.x).abs() < 1e-6, "{one:?} {other:?}");
+    // Further apart, turned whole, each eye leaning.
+    let turned = agent.said(
+        "update_eye",
+        json!({"id": group, "separation": 20, "pair_turn": 15, "turn": 5, "shared_gaze": true}),
+    );
+    let set = &turned["eye"];
+    assert_eq!(
+        (&set["separation"], &set["pair_turn"], &set["turn"]),
+        (&json!(20.0), &json!(15.0), &json!(5.0))
+    );
+    let pair = pair_kept(&agent, group);
+    assert_eq!((pair.separation, pair.turn, pair.eye.turn), (20.0, 15.0, 5.0));
+
+    // Set apart: each eye by itself, the one asked for.
+    let apart = agent.said(
+        "update_eye",
+        json!({"id": group, "linked": false, "side": "left", "iris_thread": "#aa3300"}),
+    );
+    assert_eq!(part_row(&apart, "left/iris")["thread"], "#aa3300");
+    assert_eq!(part_row(&apart, "right/iris")["thread"], "#2e8b57");
+    assert_eq!(
+        (
+            &apart["eye"]["linked"],
+            &apart["eye"]["iris_thread"],
+            &apart["left_eye"]["iris_thread"]
+        ),
+        (&json!(false), &json!("#2e8b57"), &json!("#aa3300")),
+        "{apart}"
+    );
+    let left_thread = pair_kept(&agent, group).settings(EyeSide::Left).iris_thread;
+    assert_eq!(left_thread.color.to_hex(), "#aa3300");
+    // What it reads as, given back whole, either eye: nothing changes.
+    let before = kept(&agent);
+    let read = agent.said("get_object", json!({"id": group}));
+    let mut whole = read["eye"].clone();
+    whole["id"] = json!(group);
+    assert_eq!(agent.said("update_eye", whole)["eye"], read["eye"]);
+    let mut left = read["left_eye"].clone();
+    (left["id"], left["side"]) = (json!(group), json!("left"));
+    assert_eq!(agent.said("update_eye", left)["left_eye"], read["left_eye"]);
+    assert_eq!(kept(&agent), before);
+    // Linked again, the left is the right's again.
+    let linked = agent.said("update_eye", json!({"id": group, "linked": true}));
+    assert!(linked.get("left_eye").is_none(), "{linked}");
+    assert_eq!(part_row(&linked, "left/iris")["thread"], "#2e8b57");
+
+    // One eye again, where the pair's middle is; and a pair of it again.
+    let was = pair_kept(&agent, group);
+    let single = agent.said("update_eye", json!({"id": group, "pair": false}));
+    assert_eq!(single["eye"]["pair"], json!(false));
+    assert!(!parts_of(&single).iter().any(|part| part.contains('/')), "{single}");
+    assert_eq!(eye_kept(&agent, "pairs.svg", group), SmartKind::Eye(was.single()));
+    let again = agent.said("update_eye", json!({"id": group, "pair": true, "separation": 12}));
+    assert_eq!(
+        (&again["eye"]["pair"], &again["eye"]["separation"]),
+        (&json!(true), &json!(12.0))
+    );
+
+    // Unlinked: two eyes, each a smart object of its own, where it was,
+    // its parts the same objects.
+    let pair = pair_kept(&agent, group);
+    let unlinked = agent.said("unlink_eye_pair", json!({"id": group}));
+    let eyes = unlinked["eyes"].as_array().expect("its two eyes").clone();
+    assert_eq!(eyes.len(), 2, "{unlinked}");
+    assert_eq!(
+        (&eyes[0]["group"], &eyes[0]["name"], &eyes[1]["name"]),
+        (&json!(group), &json!("Eye 1"), &json!("Eye 2"))
+    );
+    for (eye, side) in eyes.iter().zip(["left", "right"]) {
+        assert_eq!((&eye["smart"], &eye["eye"]["pair"]), (&json!("eye"), &json!(false)));
+        assert_eq!(
+            part_row(eye, "iris")["id"],
+            part_row(&again, &format!("{side}/iris"))["id"],
+            "{side}"
+        );
+    }
+    let [left, right] = pair.placed();
+    assert_eq!(eye_kept(&agent, "pairs.svg", group), SmartKind::Eye(left));
+    let other = eyes[1]["group"].as_u64().expect("its group");
+    assert_eq!(eye_kept(&agent, "pairs.svg", other), SmartKind::Eye(right));
+    // What's no pair isn't unlinked.
+    agent.refused("unlink_eye_pair", json!({"id": group}), "isn't a pair of eyes");
+    let daisy = agent.said("add_flower", json!({}))["group"].clone();
+    agent.refused("unlink_eye_pair", json!({"id": daisy}), "isn't a pair of eyes");
+    agent.said("undo", json!({}));
+    // Taken back, a pair again, one change.
+    agent.said("undo", json!({}));
+    assert_eq!(pair_kept(&agent, group), pair);
+}
+
+#[test]
+fn an_eye_made_by_an_agent_alone_or_a_pair_is_checked_with_nothing_to_tell_of() {
+    use broidy_engine::model::EyePreset;
+    for preset in EyePreset::ALL {
+        for pair in [false, true] {
+            let mut agent = Agent::new("checked-eye");
+            agent.start("checked.svg", json!({"hoop": {"width": 130, "height": 130}}));
+            let name = preset.name().to_lowercase().replace([' ', '-'], "_");
+            let made = agent.said("add_eye", json!({"preset": name, "pair": pair}));
+            assert_eq!(made["preset"], json!(name));
+            let checked = agent.said("check_design", json!({}));
+            assert_eq!(checked["issues"], json!([]), "{name}, a pair {pair}: {checked}");
+        }
+    }
+}
+
+#[test]
+fn an_agent_learns_the_eyes_there_are_from_the_tools_themselves() {
+    use broidy_engine::model::{EyePreset, EyeStyle};
+    let mut agent = Agent::new("eye-tools");
+    let tools = agent.ask("tools/list", json!({}))["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .clone();
+    let tool = |name: &str| {
+        (tools.iter())
+            .find(|tool| tool["name"] == name)
+            .unwrap_or_else(|| panic!("{name} isn't offered"))
+            .clone()
+    };
+    let add = tool("add_eye");
+    let properties = &add["inputSchema"]["properties"];
+    assert_eq!(
+        properties["style"]["enum"],
+        json!(["cute", "animal", "cartoon", "realistic", "anime", "cat", "sleeping"])
+    );
+    assert_eq!(properties["preset"]["enum"].as_array().map(Vec::len), Some(16));
+    assert_eq!(properties["preset"]["enum"][0], "tiny_teddy_bear");
+    for (key, least, most) in [
+        ("lashes", json!(0), json!(30)),
+        ("highlights", json!(0), json!(2)),
+        ("width", json!(1.0), json!(400.0)),
+        ("iris_size", json!(0.1), json!(1.0)),
+        ("separation", json!(1.0), json!(150.0)),
+        ("pair_turn", json!(-360.0), json!(360.0)),
+    ] {
+        assert_eq!(
+            (&properties[key]["minimum"], &properties[key]["maximum"]),
+            (&least, &most),
+            "{key}"
+        );
+    }
+    assert_eq!(properties["look"]["items"]["minimum"], json!(-1.0));
+    // Each style and preset at its size, in the words of the tool.
+    let said = add["description"].as_str().expect("what it's for");
+    for style in EyeStyle::ALL {
+        let name = serde_json::to_value(style).expect("its name");
+        let (wide, high) = style.usual();
+        let size = format!("{} ({wide} x {high} mm", name.as_str().expect("a name"));
+        assert!(said.contains(&size), "{size}: {said}");
+    }
+    for preset in EyePreset::ALL {
+        let name = preset.name().to_lowercase().replace([' ', '-'], "_");
+        let (wide, high) = preset.size();
+        assert!(said.contains(&format!("{name} (")), "{name}: {said}");
+        assert!(said.contains(&format!("{wide} x {high} mm")), "{name}: {said}");
+    }
+    // Every setting an eye keeps is one of its arguments, and
+    // update_eye's; and every one a pair has.
+    let kept = serde_json::to_value(broidy_engine::model::Eye::default()).expect("an eye's settings");
+    let update = tool("update_eye");
+    let keys = (kept.as_object().expect("settings").keys().cloned()).chain(
+        [
+            "pair",
+            "separation",
+            "pair_turn",
+            "mirror",
+            "linked",
+            "shared_gaze",
+            "shared_light",
+        ]
+        .map(String::from),
+    );
+    for key in keys {
+        assert!(properties.get(&key).is_some(), "add_eye: {key}");
+        assert!(
+            update["inputSchema"]["properties"].get(&key).is_some(),
+            "update_eye: {key}"
+        );
+    }
+    assert_eq!(
+        update["inputSchema"]["properties"]["side"]["enum"],
+        json!(["left", "right"])
+    );
+    assert_eq!(update["inputSchema"]["required"], json!(["design", "id"]));
+    let unlink = tool("unlink_eye_pair");
+    assert_eq!(unlink["inputSchema"]["required"], json!(["design", "id"]));
+}
+
+#[test]
+fn an_eye_is_made_in_an_apps_design_as_one_change_in_its_own_words_where_it_holds_groups() {
+    let app = App::default();
+    let holds = crate::Holds {
+        whole: true,
+        files: true,
+        arranged: true,
+        picks: true,
+    };
+    app.0.lock().expect("the shelf").holds = holds;
+    let mut agent = Agent::new("hosted-eye");
+    agent.session = Session::hosted(Box::new(app.clone()), broidy_engine::text::Fonts::new(), &[]);
+    agent.said("new_design", json!({"name": "Bear"}));
+    let revision = || app.0.lock().expect("the shelf").designs[0].2;
+    let before = revision();
+
+    // One change of the app's, the pair and its eyes' parts named as the
+    // app names its own.
+    let made = agent.said(
+        "add_eye",
+        json!({"design": "Bear", "preset": "friendly_cartoon", "pair": true}),
+    );
+    assert_eq!(revision(), before + 1);
+    assert_eq!(made["name"], "Olho 1", "{made}");
+    let names: Vec<&str> = (made["objects"].as_array().expect("its parts").iter())
+        .filter_map(|row| row["name"].as_str())
+        .collect();
+    assert_eq!(
+        names[..6],
+        [
+            "Esclera do olho esquerdo",
+            "Esclera do olho direito",
+            "Íris do olho esquerdo",
+            "Íris do olho direito",
+            "Pupila do olho esquerdo",
+            "Pupila do olho direito",
+        ]
+    );
+    let group = made["group"].clone();
+    agent.said("update_eye", json!({"design": "Bear", "id": group, "lashes": 3}));
+    assert_eq!(revision(), before + 2);
+    // Unlinked: the left keeps the pair's name, the right is a new eye of
+    // the app's.
+    let unlinked = agent.said("unlink_eye_pair", json!({"design": "Bear", "id": group}));
+    assert_eq!(revision(), before + 3);
+    assert_eq!(
+        (&unlinked["eyes"][0]["name"], &unlinked["eyes"][1]["name"]),
+        (&json!("Olho 1"), &json!("Olho 2"))
+    );
+    // Taken back there, one change at a time.
+    agent.said("undo", json!({"design": "Bear"}));
+    assert_eq!(
+        agent.said("get_object", json!({"design": "Bear", "id": group}))["eye"]["pair"],
+        true
+    );
+    agent.said("undo", json!({"design": "Bear"}));
+    agent.said("undo", json!({"design": "Bear"}));
+    assert!(app.0.lock().expect("the shelf").designs[0].1.objects.is_empty());
+
+    // Offered where a design is held whole with its groups; not where it
+    // isn't.
+    let offered = |holds: Option<crate::Holds>| {
+        let names: Vec<&str> = crate::offered_with(holds).iter().map(|tool| tool.name).collect();
+        ["add_eye", "update_eye", "unlink_eye_pair"].map(|name| names.contains(&name))
+    };
+    assert_eq!(offered(None), [true; 3]);
+    assert_eq!(offered(Some(holds)), [true; 3]);
+    assert_eq!(offered(Some(crate::Holds::default())), [false; 3]);
+    assert_eq!(
+        offered(Some(crate::Holds {
+            arranged: false,
+            ..holds
+        })),
+        [false; 3]
+    );
 }

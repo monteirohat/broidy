@@ -25,11 +25,13 @@ use crate::smart_panel::{self, Coloring};
 use crate::stitch::{beside, degrees, note, percent, pick_row, rule, slider_row, titled, toggle_row};
 use crate::theme::{self, MEDIUM};
 use crate::tools::Asked;
+use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Point, pt};
 use broidy_engine::model::{
-    Color, Design, Eye, EyePart, EyePreset, EyeStyle, GroupId, IrisShading, ObjectId, SmartKind, Strand,
+    Color, Design, Eye, EyePair, EyePart, EyePreset, EyeSide, EyeStyle, GroupId, IrisShading, ObjectId, SEPARATION,
+    SmartKind, Strand,
 };
 use eframe::egui::{
     self, Align2, CornerRadius, Key, Margin, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
@@ -112,6 +114,24 @@ enum Wanted {
     Made(Eye),
 }
 
+/// A change asked for of the pair as a whole (since 0.3.17): tried out,
+/// or made; it made a pair, or one eye again; or the pair unlinked.
+enum Paired {
+    Tried(EyePair),
+    Made(EyePair),
+    Generated(SmartKind),
+    Unlinked,
+}
+
+/// One of the person's own presets being renamed, in the list of them:
+/// its place among them, what's typed, and whether it's just begun (its
+/// field to take the keys, all of it chosen).
+struct Renaming {
+    at: usize,
+    typed: String,
+    fresh: bool,
+}
+
 /// The eye's settings, and what they keep from one drawing to the next.
 #[derive(Default)]
 pub struct EyePanel {
@@ -128,6 +148,13 @@ pub struct EyePanel {
     made: Option<(Eye, Made)>,
     /// Where it looks across and down, typed.
     looks: [Typed; 2],
+    /// Which eye of a pair whose eyes are set each by itself the
+    /// sections set (since 0.3.17).
+    side: EyeSide,
+    /// The list of presets is open (since 0.3.17, with the person's own
+    /// in it); and one of theirs is being renamed there.
+    presets_open: bool,
+    renaming: Option<Renaming>,
 }
 
 impl EyePanel {
@@ -138,31 +165,67 @@ impl EyePanel {
 
     /// The color of the person's own that was asked for from a part's
     /// threads has been answered: with a color, it's that part's, in the
-    /// eye picked, one change. False, where it wasn't a part that asked.
+    /// eye picked (in a pair, the eye the panel sets), one change. False,
+    /// where it wasn't a part that asked.
     pub(crate) fn answered(&mut self, document: &mut Document, color: Option<Color>) -> bool {
         let Some(which) = self.coloring.awaited() else {
             return false;
         };
-        if let (Some(color), Some((group, eye))) = (color, picked_eye(document)) {
-            let mut new = eye;
+        if let (Some(color), Some((group, picked))) = (color, picked_eyes(document)) {
+            let mut new = self.shown(&picked);
             *which.of_mut(&mut new) = Strand::of(color);
-            document.change(|design| design.set_smart(group, SmartKind::Eye(new)).then_some(()));
+            let of = self.put(&picked, new);
+            document.change(|design| design.set_smart(group, of).then_some(()));
         }
         true
     }
 
-    /// The eye's settings, for the eye `group` is, set as `eye`.
+    /// Which of a pair's eyes the panel sets: the right, which both are
+    /// set as, while they're linked; the one chosen, while they aren't.
+    fn side(&self, pair: &EyePair) -> EyeSide {
+        match pair.linked {
+            true => EyeSide::Right,
+            false => self.side,
+        }
+    }
+
+    /// The eye the panel sets, of what's picked: the eye; or, of a pair,
+    /// as one of its eyes is set (see [`EyePair::settings`]).
+    fn shown(&self, picked: &Picked) -> Eye {
+        match picked {
+            Picked::Eye(eye) => eye.clone(),
+            Picked::Pair(pair) => pair.settings(self.side(pair)),
+        }
+    }
+
+    /// What's picked, made from `eye` as the panel set it: the eye
+    /// itself; or the pair with the eye the panel sets set so (both of
+    /// them, while they're linked).
+    fn put(&self, picked: &Picked, eye: Eye) -> SmartKind {
+        match picked {
+            Picked::Eye(_) => SmartKind::Eye(eye.sound()),
+            Picked::Pair(pair) => SmartKind::EyePair(pair.with_settings(self.side(pair), &eye)),
+        }
+    }
+
+    /// The eye's settings, for the eye or the pair of eyes `group` is,
+    /// set as `picked` is.
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
         document: &mut Document,
         settings: &mut Settings,
         group: GroupId,
-        eye: &Eye,
+        picked: &Picked,
     ) {
         let said = words();
         let theirs = &said.eye;
         let unit = settings.unit;
+        let eye = &self.shown(picked);
+        let pair = match picked {
+            Picked::Pair(pair) => Some(pair),
+            Picked::Eye(_) => None,
+        };
         let open = eye.style.open();
         let length = |mm: f64| said.setting(mm, 1, unit);
         // (A part's threads are open only as long as its row shows.)
@@ -171,8 +234,15 @@ impl EyePanel {
         let mut convert = false;
         note(ui, theirs.about);
 
+        // Whether it's a pair of eyes, and the pair as it's set; which of
+        // its eyes the sections under it set, where it's the one chosen.
+        let paired = self.pair_section(ui, picked, unit);
+
         // Its style, a preset, its size, how far it's turned and
-        // whether it's turned over.
+        // whether it's turned over. (Of a pair, its eyes' size and how
+        // far each is turned in it, the left the other way; it's turned
+        // over as a whole, as anything is, and not an eye of it by
+        // itself.)
         if self.section(ui, "general", theirs.general, None).0 {
             let style = (EyeStyle::ALL.iter())
                 .position(|style| *style == eye.style)
@@ -180,8 +250,8 @@ impl EyePanel {
             if let Some(style) = pick_row(ui, said.style, &theirs.styles, style) {
                 wanted = Some(Wanted::Made(eye.styled(EyeStyle::ALL[style])));
             }
-            if let Some(preset) = preset_row(ui, eye) {
-                wanted = Some(Wanted::Made(preset.on(eye)));
+            if let Some(preset) = self.preset_row(ui, settings, eye) {
+                wanted = Some(Wanted::Made(preset));
             }
             let (least, most) = SIZES;
             if let Some(width) = slider_row(ui, said.width, eye.width, least..=most, 0.5, &length(eye.width)) {
@@ -193,11 +263,13 @@ impl EyePanel {
             if let Some(turn) = slider_row(ui, said.rotation, eye.turn, -180.0..=180.0, 1.0, &degrees(eye.turn)) {
                 wanted = Some(Wanted::Tried(Eye { turn, ..eye.clone() }));
             }
-            if let Some(flip) = toggle_row(ui, said.flip_horizontal, "", eye.flip) {
-                wanted = Some(Wanted::Made(Eye { flip, ..eye.clone() }));
-            }
-            if let Some(flop) = toggle_row(ui, said.flip_vertical, "", eye.flop) {
-                wanted = Some(Wanted::Made(Eye { flop, ..eye.clone() }));
+            if pair.is_none() {
+                if let Some(flip) = toggle_row(ui, said.flip_horizontal, "", eye.flip) {
+                    wanted = Some(Wanted::Made(Eye { flip, ..eye.clone() }));
+                }
+                if let Some(flop) = toggle_row(ui, said.flip_vertical, "", eye.flop) {
+                    wanted = Some(Wanted::Made(Eye { flop, ..eye.clone() }));
+                }
             }
         }
 
@@ -478,13 +550,50 @@ impl EyePanel {
 
         match wanted {
             Some(Wanted::Tried(new)) => {
+                let of = self.put(picked, new);
                 document.try_out(|design| {
-                    design.set_smart(group, SmartKind::Eye(new.sound()));
+                    design.set_smart(group, of);
                 });
                 self.trying = true;
             }
             Some(Wanted::Made(new)) => {
-                document.change(|design| design.set_smart(group, SmartKind::Eye(new.sound())).then_some(()));
+                let of = self.put(picked, new);
+                document.change(|design| design.set_smart(group, of).then_some(()));
+            }
+            None => {}
+        }
+        match paired {
+            Some(Paired::Tried(pair)) => {
+                document.try_out(|design| {
+                    design.set_smart(group, SmartKind::EyePair(pair.sound()));
+                });
+                self.trying = true;
+            }
+            Some(Paired::Made(pair)) => {
+                document.change(|design| design.set_smart(group, SmartKind::EyePair(pair.sound())).then_some(()));
+            }
+            // Made a pair, or one eye again: its parts all made anew,
+            // named as they are in the language the app speaks (an eye
+            // of a file of 0.3.16 or before is told what a pair's left
+            // and right eyes' parts are called first).
+            Some(Paired::Generated(of)) => {
+                document.change(|design| {
+                    if let Some(smart) = design.group_info_mut(group).and_then(|info| info.smart.as_mut()) {
+                        for (part, name) in part_names() {
+                            smart.names.entry(part).or_insert(name);
+                        }
+                    }
+                    design.set_smart(group, of).then_some(())
+                });
+            }
+            // Unlinked: the pair's left eye, called as the pair was, and
+            // its right, called as a new eye is.
+            Some(Paired::Unlinked) => {
+                document.change(|design| {
+                    let named = design.group_info(group)?.name.clone();
+                    let other = eye_name(design);
+                    design.unlink_pair(group, [&named, &other]).map(|_| ())
+                });
             }
             None => {}
         }
@@ -517,6 +626,205 @@ impl EyePanel {
         made
     }
 
+    /// The section that makes the eye a pair of eyes (since 0.3.17), and
+    /// sets the pair: how far apart its eyes are and how far it's turned
+    /// as a whole, whether its left eye is its right turned over, whether
+    /// they're set alike and whether they share where they look and the
+    /// light; which of them the sections under it set, where each is set
+    /// by itself; and what leaves it two eyes. What's asked of it, if
+    /// anything is.
+    fn pair_section(&mut self, ui: &mut Ui, picked: &Picked, unit: Unit) -> Option<Paired> {
+        let said = words();
+        let theirs = &said.eye;
+        if !self.section(ui, "pair", theirs.pair, None).0 {
+            return None;
+        }
+        let pair = match picked {
+            Picked::Eye(eye) => {
+                // (A pair of it about where it is, as far apart as it's
+                // wide, the eye its right one.)
+                let made = toggle_row(ui, theirs.generate_pair, "", false) == Some(true);
+                return made.then(|| Paired::Generated(SmartKind::EyePair(EyePair::of(eye))));
+            }
+            Picked::Pair(pair) => pair,
+        };
+        let mut asked = None;
+        // (Its right eye again, alone, where its middle is.)
+        if toggle_row(ui, theirs.generate_pair, "", true) == Some(false) {
+            asked = Some(Paired::Generated(SmartKind::Eye(pair.single())));
+        }
+        let (least, most) = SEPARATION;
+        let apart = pair.separation;
+        let shown = said.setting(apart, 1, unit);
+        if let Some(separation) = slider_row(ui, theirs.separation, apart, least..=most, 0.5, &shown) {
+            asked = Some(Paired::Tried(EyePair {
+                separation,
+                ..pair.clone()
+            }));
+        }
+        let turned = degrees(pair.turn);
+        if let Some(turn) = slider_row(ui, theirs.pair_rotation, pair.turn, -180.0..=180.0, 1.0, &turned) {
+            asked = Some(Paired::Tried(EyePair { turn, ..pair.clone() }));
+        }
+        if let Some(mirror) = toggle_row(ui, theirs.mirror, "", pair.mirror) {
+            asked = Some(Paired::Made(EyePair { mirror, ..pair.clone() }));
+        }
+        if let Some(linked) = toggle_row(ui, theirs.linked, "", pair.linked) {
+            asked = Some(Paired::Made(pair.with_linked(linked)));
+        }
+        if let Some(shared_gaze) = toggle_row(ui, theirs.shared_gaze, "", pair.shared_gaze) {
+            asked = Some(Paired::Made(EyePair {
+                shared_gaze,
+                ..pair.clone()
+            }));
+        }
+        if let Some(shared_light) = toggle_row(ui, theirs.shared_light, "", pair.shared_light) {
+            asked = Some(Paired::Made(EyePair {
+                shared_light,
+                ..pair.clone()
+            }));
+        }
+        // Set each by itself: which, of the two.
+        if !pair.linked {
+            let now = usize::from(self.side == EyeSide::Right);
+            if let Some(side) = pick_row(ui, theirs.eye, &theirs.sides, now) {
+                self.side = EyeSide::BOTH[side];
+            }
+        }
+        ui.add_space(4.0);
+        if widgets::capsule(ui, theirs.unlink, false, true).clicked() {
+            asked = Some(Paired::Unlinked);
+        }
+        ui.add_space(6.0);
+        note(ui, theirs.unlink_note);
+        ui.add_space(8.0);
+        asked
+    }
+
+    /// The preset the eye is set as, in a box that opens on them all: the
+    /// app's; then, since 0.3.17, the person's own under a heading of
+    /// their own, each renamed or deleted from its menu; and Save as
+    /// Preset, which keeps the eye as it's set as one of theirs, its name
+    /// to type at once. Custom, where it's none. Gives the eye set as
+    /// another chosen, where it is and as large, when one is.
+    fn preset_row(&mut self, ui: &mut Ui, settings: &mut Settings, eye: &Eye) -> Option<Eye> {
+        let said = words();
+        let theirs = &said.eye;
+        let colors = theme::palette(ui.ctx());
+        let now = EyePreset::of(eye);
+        // (One of theirs it's set as, where it's none of the app's.)
+        let own_now = match now {
+            Some(_) => None,
+            None => (settings.own_eye_presets.iter()).position(|own| eye.set_as(&own.eye) == *eye),
+        };
+        let shown = match (now, own_now) {
+            (Some(preset), _) => preset_name(preset).to_string(),
+            (None, Some(at)) => settings.own_eye_presets[at].name.clone(),
+            (None, None) => said.custom_pattern.to_string(),
+        };
+        let room = titled(ui, said.preset);
+        let mut inside = beside(ui, said.preset, room, true);
+        let button = widgets::choice_box(&mut inside, said.preset, &shown, room.width());
+        if button.clicked() {
+            self.presets_open = !self.presets_open;
+            self.renaming = None;
+        }
+        if !self.presets_open {
+            return None;
+        }
+        let mut open = true;
+        let mut chosen = None;
+        let (mut keep, mut rename, mut delete, mut renamed) = (false, None, None, None);
+        let mut escaped = false;
+        // (A menu opened over one of theirs: a press in it isn't a press
+        // away from the list.)
+        let mut within = false;
+        let own = &settings.own_eye_presets;
+        let renaming = &mut self.renaming;
+        // (A menu, as the list was before there were any of theirs in it;
+        // but open till one's chosen, or a press is away from it, for
+        // their menus and a name typed.)
+        let listed = egui::Popup::from_response(&button)
+            .kind(egui::PopupKind::Menu)
+            .layout(egui::Layout::top_down_justified(egui::Align::Min))
+            .style(egui::containers::menu::menu_style)
+            .open_bool(&mut open)
+            .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+            .align(egui::RectAlign::BOTTOM_END)
+            .gap(4.0)
+            .show(|ui| {
+                for preset in EyePreset::ALL {
+                    if (ui.add(egui::Button::new(preset_name(preset)).selected(now == Some(preset)))).clicked() {
+                        chosen = Some(preset.on(eye));
+                    }
+                }
+                if !own.is_empty() {
+                    ui.separator();
+                    let heading = egui::RichText::new(theirs.my_presets)
+                        .font(theme::font(11.5, MEDIUM))
+                        .color(colors.text_secondary);
+                    ui.label(heading);
+                    for (at, preset) in own.iter().enumerate() {
+                        if let Some(renaming) = renaming.as_mut().filter(|renaming| renaming.at == at) {
+                            renamed = rename_field(ui, renaming).map(|name| (at, name));
+                            continue;
+                        }
+                        let named = ui.add(egui::Button::new(&preset.name).selected(own_now == Some(at)));
+                        if named.clicked() {
+                            chosen = Some(eye.set_as(&preset.eye));
+                        }
+                        within |= egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&named));
+                        named.context_menu(|ui| {
+                            if ui.button(said.rename).clicked() {
+                                rename = Some(at);
+                            }
+                            if ui.button(said.delete).clicked() {
+                                delete = Some(at);
+                            }
+                        });
+                    }
+                }
+                ui.separator();
+                if ui.button(theirs.save_preset).clicked() {
+                    keep = true;
+                }
+                // (Escape shuts the list, and the cloth doesn't hear it:
+                // the eye stays picked. A name being typed is given up.)
+                escaped = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+            });
+        let away = listed.is_some_and(|listed| listed.response.clicked_elsewhere()) && !button.clicked() && !within;
+        if let Some((at, name)) = renamed {
+            if let Some(name) = name {
+                settings.rename_eye_preset(at, &name);
+            }
+            self.renaming = None;
+        }
+        if let Some(at) = rename.filter(|at| *at < settings.own_eye_presets.len()) {
+            self.renaming = Some(Renaming {
+                at,
+                typed: settings.own_eye_presets[at].name.clone(),
+                fresh: true,
+            });
+        }
+        if let Some(at) = delete {
+            settings.remove_eye_preset(at);
+            self.renaming = None;
+        }
+        if keep {
+            let at = settings.keep_eye_preset(theirs.new_preset, eye.clone());
+            self.renaming = Some(Renaming {
+                at,
+                typed: settings.own_eye_presets[at].name.clone(),
+                fresh: true,
+            });
+        }
+        if !open || away || escaped || chosen.is_some() {
+            self.presets_open = false;
+            self.renaming = None;
+        }
+        chosen.filter(|chosen| chosen != eye)
+    }
+
     /// A section's head, which folds it shut and open again; and, of a
     /// part that's sewn or not, its switch (see [`smart_panel::section`]).
     fn section(&mut self, ui: &mut Ui, key: &'static str, title: &str, switch: Option<bool>) -> (bool, Option<bool>) {
@@ -542,27 +850,38 @@ impl EyePanel {
     }
 }
 
-/// The preset an eye is set as, in a box that opens on them all: Custom,
-/// where it's none. Gives another chosen, when one is.
-fn preset_row(ui: &mut Ui, eye: &Eye) -> Option<EyePreset> {
-    let said = words();
-    let now = EyePreset::of(eye);
-    let shown = now.map_or(said.custom_pattern, preset_name);
-    let room = titled(ui, said.preset);
-    let mut inside = beside(ui, said.preset, room, true);
-    let button = widgets::choice_box(&mut inside, said.preset, shown, room.width());
-    let mut chosen = None;
-    egui::Popup::menu(&button)
-        .align(egui::RectAlign::BOTTOM_END)
-        .gap(4.0)
-        .show(|ui| {
-            for preset in EyePreset::ALL {
-                if (ui.add(egui::Button::new(preset_name(preset)).selected(now == Some(preset)))).clicked() {
-                    chosen = Some(preset);
-                }
-            }
-        });
-    chosen.filter(|chosen| now != Some(*chosen))
+/// The field one of the person's own presets is renamed in, in the list
+/// of them: gives what it's called once the keys leave it (Enter, or a
+/// press elsewhere), or nothing where Escape gave it up. None while it's
+/// typed in.
+fn rename_field(ui: &mut Ui, renaming: &mut Renaming) -> Option<Option<String>> {
+    let id = egui::Id::unique(("eye-preset-name", renaming.at));
+    let output = egui::TextEdit::singleline(&mut renaming.typed)
+        .id(id)
+        .font(theme::font(12.5, MEDIUM))
+        .desired_width(ui.available_width())
+        .show(ui);
+    let response = output.response.response.clone();
+    if renaming.fresh {
+        // (It takes the keys, and what's typed takes the place of the
+        // whole name.)
+        if response.has_focus() {
+            let mut state = output.state;
+            let all = egui::text_selection::CCursorRange::select_all_str(&renaming.typed);
+            state.cursor.set_char_range(Some(all));
+            state.store(ui.ctx(), id);
+            renaming.fresh = false;
+        } else {
+            response.request_focus();
+        }
+        ui.ctx().request_repaint();
+        return None;
+    }
+    if !response.lost_focus() {
+        return None;
+    }
+    let escaped = ui.input(|input| input.key_pressed(Key::Escape));
+    Some((!escaped).then(|| renaming.typed.clone()))
 }
 
 /// Where the eye looks one way, as it's asked for: slid, to be tried
@@ -742,16 +1061,27 @@ pub(crate) fn preset_name(preset: EyePreset) -> &'static str {
     words().eye.presets[at]
 }
 
-/// The eye that's picked, where one is and nothing else: its group, and
-/// what it's set as.
-pub(crate) fn picked_eye(document: &Document) -> Option<(GroupId, Eye)> {
+/// What the panel sets: an eye, or a pair of eyes (since 0.3.17).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Picked {
+    Eye(Eye),
+    Pair(EyePair),
+}
+
+/// The eye or the pair of eyes that's picked, where one is and nothing
+/// else: its group, and what it's set as.
+pub(crate) fn picked_eyes(document: &Document) -> Option<(GroupId, Picked)> {
     let design = &document.design;
     let picked = document.selection();
     let group = design.smart_of(*picked.first()?)?;
-    let eye = design.smart(group)?.of.eye()?.clone();
+    let of = match &design.smart(group)?.of {
+        SmartKind::Eye(eye) => Picked::Eye(eye.clone()),
+        SmartKind::EyePair(pair) => Picked::Pair(pair.clone()),
+        SmartKind::Flower(_) => return None,
+    };
     let members = design.smart_members(group);
     let whole = picked.len() == members.len() && members.iter().all(|member| picked.contains(member));
-    (whole && document.picked_references().is_empty()).then_some((group, eye))
+    (whole && document.picked_references().is_empty()).then_some((group, of))
 }
 
 /// Adds an eye to the design, sewn last: a group of its parts, named as
@@ -768,7 +1098,7 @@ pub(crate) fn add_eye(document: &mut Document, eye: Eye) -> Option<GroupId> {
 
 /// What a new eye is called: "Eye" numbered, the first number no group
 /// has.
-fn eye_name(design: &Design) -> String {
+pub(crate) fn eye_name(design: &Design) -> String {
     let eye = words().eye.eye;
     (1..)
         .map(|n| format!("{eye} {n}"))
@@ -777,11 +1107,17 @@ fn eye_name(design: &Design) -> String {
 }
 
 /// What an eye's parts are called, in the language the app speaks, by
-/// what the engine calls them.
-fn part_names() -> BTreeMap<String, String> {
+/// what the engine calls them; and, since 0.3.17, a part of a pair's
+/// left eye and of its right, by the side ("Left {}").
+pub(crate) fn part_names() -> BTreeMap<String, String> {
+    let theirs = &words().eye;
+    let sides = (EyeSide::BOTH.iter())
+        .zip(theirs.side_parts)
+        .map(|(side, named)| (side.key().to_string(), named.to_string()));
     (EyePart::ALL.iter())
-        .zip(words().eye.parts)
+        .zip(theirs.parts)
         .map(|(part, name)| (part.key().to_string(), name.to_string()))
+        .chain(sides)
         .collect()
 }
 

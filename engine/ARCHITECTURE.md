@@ -47,7 +47,7 @@ of the ones below.
 | `raster`  | `Raster` (PNG, JPEG, BMP and GIF read into pixels, EXIF orientation applied; the last two by readers of the engine's own), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject), `Matte` (a segmentation model's answer, how much of each place is the subject: read between its cells, cleaned for sewing, and a picture cut out by it, see Photo), `model_input` (a picture as such a model is given it), a picture resized, fitted within a size and written as a PNG, and the lines in a picture's pixels (`strands`: what's darker than so much, or a border between colors, thinned to chains a cell wide, with how wide the stroke is at each cell) |
 | `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, a tartan's ready-made `Sett`s, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); smart objects, groups made
 from what they're set as and made again when that changes or they're
-moved, turned or resized (`smart`), the first of them an `Eye` (`eye`) and a `Flower` (`flower`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), a picture made shapes to fill and lines to sew (`trace`), and a picture made lines alone, down its drawn strokes or along the borders between its colors (`line_trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
+moved, turned or resized (`smart`), the first of them an `Eye` (`eye`), a `Flower` (`flower`) and, since 0.3.17, an `EyePair` (`eye_pair`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), a picture made shapes to fill and lines to sew (`trace`), and a picture made lines alone, down its drawn strokes or along the borders between its colors (`line_trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
 | `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
@@ -1004,6 +1004,66 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   there where there isn't; `Eye::gaze` is where it looks from and
   `Eye::gaze_reach` the line round where it can, both on the cloth,
   turned and flipped as the eye is. The app's handle is these.
+- **What it's kept between** (since 0.3.17) is named, for what an agent
+  asks of an eye to be held to what `Eye::sound` brings it within:
+  `EYE_LEAST` and `EYE_MOST` across, `EYE_TURNS`, `IRIS_SIZES`,
+  `PUPIL_SIZES`, `LIGHTS`, `HIGHLIGHT_SIZES`, `HIGHLIGHT_2_SIZES`,
+  `OUTLINE_WIDTHS` and `LASH_LENGTHS`. **`Eye::set_as`** is an eye set
+  as another is, where it is, as large and as turned: what a preset of
+  one's own does, the app keeping an eye as it was set under a name (in
+  its own settings, not the engine's; the engine does no file I/O).
+
+### A pair of eyes
+
+Since 0.3.17, `model::eye_pair` makes two eyes as one smart object,
+`SmartKind::EyePair` (an `EyePair`): picked, moved, turned, resized and
+set as one through what any smart object goes through
+(`follow_smart`, `set_smart`), with nothing kept in step between two
+groups, which could come apart. It keeps where the pair is and how it's
+turned and turned over (its middle, half way between its eyes' inner
+corners; `EyePair::frame`), the room between the eyes (`separation`,
+`SEPARATION` 1 to 150 mm, from one's inner corner to the other's), four
+switches (`mirror`, `linked`, `shared_gaze`, `shared_light`) and one
+eye, `EyePair::eye`: the right one, as it's set in the pair's own frame
+(its size, its own lean and all the rest, its `at` nothing, where it is
+being the pair's to say). The left is made from it (`EyePair::placed`):
+turned over left to right where it's mirrored, the inner corners facing,
+else as it is; while they aren't linked, from `EyePair::left`, its own,
+kept as the right would be before it's turned over.
+
+- **What's mirrored** is the eye's own shape: its opening, lids, lines,
+  lashes and its own lean. **Not the light**: an eye's light is the
+  page's, so both are lit from the same place and their highlights are
+  on the same side of each however the pair's turned; not shared, the
+  left's is the right's across the line between them
+  (`180 − 2·turn − light`). **Not where they look**: both look the same
+  way on the cloth (`same_way`, the left's `look` the right's brought
+  over by each one's room to look and its turn), so they're neither
+  crossed nor apart; not shared, each the other's mirror image.
+- `EyePair::settings(side)` is an eye of it as it's set by itself, and
+  `with_settings(side, eye)` sets it: linked, the left set is the right
+  set, where it looks and its light brought back to it; an eye set as it
+  is leaves the pair as it was, where it looks and its light not brought
+  across and back, which could make them a hair otherwise.
+  `with_linked` sets them apart, each beginning as it was, or alike
+  again. `looking_at(side, place)` is either eye's handle on the cloth.
+  `transformed` moves, turns, flips or resizes it whole (the eyes and
+  the room between them alike); `EyePair::of` makes a pair of an eye
+  (about where it is, as far apart as it's wide, the eye its right one)
+  and `single` one eye of it again.
+- **Its parts** are each eye's, keyed by its side ("left/iris",
+  "right/iris-2"), named by `Smart::names`' side templates where it has
+  them ("left": "{} do olho esquerdo") or in English ("Left Iris"), and
+  sewn part by part (`part_by_part`): each of the left's, and with it the
+  right's of the same, so the thread goes through both eyes before the
+  next and two eyes take as many threads as one.
+- `Design::unlink_pair` makes it two eyes, each a `SmartKind::Eye` in a
+  group of its own, set as it was in the pair and where it was, its parts
+  the same members keyed within their eye: the left in the pair's group,
+  the right in a new one beside it.
+- In a file it's the group's smart object as an eye's is, `eye_pair`
+  with its settings; what isn't there is as it comes, and an eye of
+  0.3.16 or before opens as it was.
 
 ### The flower
 

@@ -1486,10 +1486,20 @@ impl App {
     }
 
     /// Where the handle is that an eye picked is made to look by, on
-    /// the cloth of the design that's showing. None, with none.
+    /// the cloth of the design that's showing (of a pair of eyes, its
+    /// left eye's). None, with none.
     pub fn gaze_handle(&self) -> Option<Point> {
+        self.gaze_handles().first().copied()
+    }
+
+    /// Where the handles are that the eye or the pair of eyes picked is
+    /// made to look by, on the cloth of the design that's showing: an
+    /// eye's one; a pair's two (since 0.3.17), its left eye's first.
+    pub fn gaze_handles(&self) -> Vec<Point> {
         let tab = &self.tabs[self.current];
-        (tab.canvas.gaze_handle(&tab.document, self.tools.in_hand())).map(|(_, _, handle)| handle)
+        (tab.canvas.gaze_handles(&tab.document, self.tools.in_hand()).into_iter())
+            .map(|(_, _, handle)| handle)
+            .collect()
     }
 
     /// What's said beside the pointer while the handle an eye picked is
