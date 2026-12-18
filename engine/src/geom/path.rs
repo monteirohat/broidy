@@ -450,6 +450,86 @@ impl Subpath {
             .collect()
     }
 
+    /// How many segments it has all the way round: a closed one's line
+    /// back to its start too, where it doesn't end there already (the
+    /// places on it are counted along these).
+    pub fn round_len(&self) -> usize {
+        self.round().len()
+    }
+
+    /// The subpath in straight pieces, each point with its place on it:
+    /// a straight segment as it is, a curve in pieces no longer than
+    /// about `step` round it. From its start to its end; a closed one's
+    /// back to its start.
+    pub fn placed(&self, step: f64) -> Vec<(Point, Place)> {
+        let segments = self.round();
+        let mut out = vec![(self.start, Place { segment: 0, t: 0.0 })];
+        for (i, segment) in segments.iter().enumerate() {
+            let from = self.from(&segments, i);
+            let n = match segment {
+                Segment::Line(_) => 1,
+                _ => (segment.reach(from) / step.max(1e-6)).ceil().clamp(1.0, 4096.0) as usize,
+            };
+            for k in 1..=n {
+                let t = k as f64 / n as f64;
+                out.push((segment.at(from, t), Place { segment: i, t }));
+            }
+        }
+        out
+    }
+
+    /// The stretch of the subpath from one place on it to another, as
+    /// an open line with its curves as they were: on along it, and on a
+    /// closed one round past its start where `to` comes before `from`
+    /// (from a place round to itself, all the way round). Nothing (no
+    /// segments) of an open one where `to` doesn't come after `from`.
+    pub fn stretch(&self, from: Place, to: Place) -> Subpath {
+        let segments = self.round();
+        let n = segments.len();
+        if n == 0 {
+            return Subpath::new(self.start);
+        }
+        // (The end of a segment is the start of the next.)
+        let settled = |p: Place| {
+            let (segment, t) = (p.segment.min(n - 1), p.t.clamp(0.0, 1.0));
+            match t >= 1.0 - 1e-12 {
+                true if segment + 1 < n => Place {
+                    segment: segment + 1,
+                    t: 0.0,
+                },
+                true if self.closed => Place { segment: 0, t: 0.0 },
+                _ => Place { segment, t },
+            }
+        };
+        let (from, to) = (settled(from), settled(to));
+        let back = to.segment < from.segment || (to.segment == from.segment && to.t <= from.t);
+        if back && !self.closed {
+            return Subpath::new(self.point_at(from).unwrap_or(self.start));
+        }
+        let steps = if back {
+            n - from.segment + to.segment
+        } else {
+            to.segment - from.segment
+        };
+        let mut start: Option<Point> = None;
+        let mut out: Vec<Segment> = Vec::with_capacity(steps + 1);
+        for k in 0..=steps {
+            let i = (from.segment + k) % n;
+            let t0 = if k == 0 { from.t } else { 0.0 };
+            let t1 = if k == steps { to.t } else { 1.0 };
+            if t1 > t0 + 1e-12 {
+                let (begins, part) = segments[i].between(self.from(&segments, i), t0, t1);
+                start.get_or_insert(begins);
+                out.push(part);
+            }
+        }
+        Subpath {
+            start: start.unwrap_or_else(|| self.point_at(from).unwrap_or(self.start)),
+            segments: out,
+            closed: false,
+        }
+    }
+
     /// The subpath with the point at `place` dragged to `to`: the
     /// segment it's on bends into a curve to go through there, its two
     /// ends where they were and the rest of the subpath as it was.

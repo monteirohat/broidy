@@ -26,6 +26,24 @@ pub struct Rails {
     pub sync: Vec<(f64, f64)>,
 }
 
+/// How far along `rail` a line first crosses it, where it does: where a
+/// rung laid across a column says a place on that side is.
+pub fn crossing(rail: &[Point], line: &[Point]) -> Option<f64> {
+    let mut along = 0.0;
+    let mut first: Option<f64> = None;
+    for side in rail.windows(2) {
+        let length = side[0].distance(side[1]);
+        for step in line.windows(2) {
+            if let Some((t, _)) = segment_intersection(side[0], side[1], step[0], step[1]) {
+                let here = along + t * length;
+                first = Some(first.map_or(here, |f| f.min(here)));
+            }
+        }
+        along += length;
+    }
+    first
+}
+
 /// A line with each bend too tight for a column to turn round made the
 /// one corner it looks (a notch drawn as a tiny curve, as an outline's
 /// often is, has many points and none that turns sharply by itself):
@@ -215,22 +233,6 @@ impl Rails {
     /// there lies along the rung. A rung that misses a rail says
     /// nothing, and neither does one that crosses the rungs before it.
     pub fn with_rungs(mut self, rungs: &[Vec<Point>]) -> Rails {
-        // How far along a rail the rung first crosses it.
-        let crossing = |rail: &[Point], rung: &[Point]| -> Option<f64> {
-            let mut along = 0.0;
-            let mut first: Option<f64> = None;
-            for side in rail.windows(2) {
-                let length = side[0].distance(side[1]);
-                for step in rung.windows(2) {
-                    if let Some((t, _)) = segment_intersection(side[0], side[1], step[0], step[1]) {
-                        let here = along + t * length;
-                        first = Some(first.map_or(here, |f| f.min(here)));
-                    }
-                }
-                along += length;
-            }
-            first
-        };
         let mut facing: Vec<(f64, f64)> = rungs
             .iter()
             .filter_map(|rung| Some((crossing(&self.a, rung)?, crossing(&self.b, rung)?)))
@@ -246,6 +248,14 @@ impl Rails {
             self.sync = sync;
         }
         self
+    }
+
+    /// The two places that face each other across the column `at`
+    /// along it (see [`Rails::span`]), one on each side, as its stitches
+    /// lie there; and how far along each side they are.
+    pub fn facing_at(&self, at: f64) -> ([Point; 2], [f64; 2]) {
+        let across = Column::new(self).at(at);
+        ([across.a, across.b], [across.along_a, across.along_b])
     }
 
     /// The column's width, averaged along it.

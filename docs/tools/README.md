@@ -40,7 +40,7 @@ the selection's bar there once something is picked.
 | <img src="images/icons/pen.png" width="32" alt=""> | [Pen](pen.md) | P | Places corners and smooth points for exact lines and shapes. |
 | <img src="images/icons/curvature.png" width="32" alt=""> | [Curvature](curvature.md) | U | Places points with a smooth curve through them all. *Behind Pen.* |
 | <img src="images/icons/eraser.png" width="32" alt=""> | [Eraser](eraser.md) | E | Rubs out of what's picked, or of everything. |
-| <img src="images/icons/scissors.png" width="32" alt=""> | [Scissors](scissors.md) | X | Cuts a line in two at a click. *Behind Eraser.* |
+| <img src="images/icons/scissors.png" width="32" alt=""> | [Scissors](scissors.md) | X | Cuts a line in two at a click, a satin column right across. *Behind Eraser.* |
 | <img src="images/icons/shapes.png" width="32" alt=""> | [Shapes](shapes.md) | A | Adds a ready-made shape, from over a hundred and more to download. |
 | <img src="images/icons/smart-objects.png" width="32" alt=""> | Smart Objects | | Opens the list of generators: shapes made from what they're set as, and made again to suit their size. |
 | <img src="images/icons/eye-generator.png" width="32" alt=""> | [Eye Generator](eye-generator.md) | 1 | Makes an eye in one of four styles or ten presets. *In Smart Objects.* Since 0.3.15. |

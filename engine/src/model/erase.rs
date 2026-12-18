@@ -6,6 +6,7 @@
 //! is cut where the band passes over the line, into so many lines, each
 //! with the curves it had.
 
+use super::column_cut::joins_within;
 use super::design::{Design, Object, ObjectId};
 use super::stitch::{SatinColumn, Stitch};
 use crate::geom::{
@@ -58,8 +59,15 @@ impl Eraser {
         }
     }
 
-    fn half(&self) -> f64 {
+    pub(super) fn half(&self) -> f64 {
         self.size.max(NARROWEST) / 2.0
+    }
+
+    /// How far apart what's looked at to see whether it's under the
+    /// eraser is, mm: near enough that the eraser can't pass between two
+    /// looks.
+    pub(super) fn step(&self) -> f64 {
+        (self.half() / 2.0).clamp(NARROWEST, 0.25)
     }
 
     /// The cloth under the eraser rubbed along `line` (one place is a
@@ -186,9 +194,10 @@ fn outlined(part: &Polygon) -> Path {
 }
 
 impl Object {
-    /// Whether the eraser rubs anything out of the object: not out of
-    /// lettering, a photo, or a satin drawn as its two sides, which stay
-    /// as they are.
+    /// Whether the eraser rubs anything out of the object's outline: not
+    /// out of lettering, a photo, or a satin drawn as its two sides (a
+    /// column, which is rubbed out across it instead: see
+    /// [`Object::erased`]).
     pub fn erasable(&self) -> bool {
         let column = matches!(&self.stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Rails);
         self.lettering.is_none() && !matches!(self.stitch, Stitch::Photo(_)) && !column
@@ -201,12 +210,26 @@ impl Object {
     /// An object left in more pieces than it was in is so many objects,
     /// a piece each: an area in two halves, a line in the lines either
     /// side of the cut. What an area is left as is an outline of
-    /// straight lines, with a hole where the eraser made one.
+    /// straight lines, with a hole where the eraser made one; of a
+    /// shape sewn in satin columns found in it, each join set by hand
+    /// goes with the piece it's across (see [`Design::satin_joins`]).
+    ///
+    /// A satin column between two sides loses each stretch of it the
+    /// eraser goes right across, from one side to the other, both sides
+    /// at once: what's left either side is a column each, with the rungs
+    /// across it (see [`Object::is_column`]). Where it only grazes a
+    /// side, the column is as it was.
     pub fn erased(&self, line: &[Point], eraser: &Eraser) -> Option<Vec<Object>> {
         let line: Vec<Point> = line.iter().copied().filter(|p| p.is_finite()).collect();
         let reach = Rect::of(&line).inflated(eraser.half());
-        if line.is_empty() || !self.erasable() || !reach.intersects(&self.bounds()) {
+        let column = self.is_column();
+        if line.is_empty() || !(self.erasable() || column) || !reach.intersects(&self.bounds()) {
             return None;
+        }
+        if column {
+            let mut left = self.column_rubbed(&line, eraser)?;
+            after_the_last(&mut left);
+            return Some(left);
         }
         let (was, parts): (usize, Vec<Path>) = if self.stitch.covers_area() {
             let whole = self.area();
@@ -217,9 +240,7 @@ impl Object {
             let parts = left.polygons.iter().filter(|part| !slight(part)).map(outlined);
             (whole.polygons.len(), parts.filter(|path| !path.is_empty()).collect())
         } else {
-            // (Looked at closely enough that the eraser can't pass
-            // between two looks.)
-            let step = (eraser.half() / 2.0).clamp(NARROWEST, 0.25);
+            let step = eraser.step();
             let long = |piece: &Subpath| polyline::length(&piece.flatten(FLATTEN_TOLERANCE));
             let mut touched = false;
             let mut was = 0;
@@ -255,13 +276,27 @@ impl Object {
             let subpaths = parts.into_iter().flat_map(|part| part.subpaths).collect();
             vec![remade(Path { subpaths })]
         };
-        // What was asked for after the object comes after the last of it.
-        let last = left.len().saturating_sub(1);
-        for piece in &mut left[..last] {
-            piece.trim_after = false;
-            piece.stop_after = false;
+        // A shape's joins set by hand, each with the piece it's across.
+        for piece in &mut left {
+            let area = piece.area();
+            if let Stitch::Satin(satin) = &mut piece.stitch
+                && !satin.joins.is_empty()
+            {
+                satin.joins = joins_within(&satin.joins, &area);
+            }
         }
+        after_the_last(&mut left);
         Some(left)
+    }
+}
+
+/// What was asked for after an object comes after the last of what's
+/// left of it.
+fn after_the_last(left: &mut [Object]) {
+    let last = left.len().saturating_sub(1);
+    for piece in &mut left[..last] {
+        piece.trim_after = false;
+        piece.stop_after = false;
     }
 }
 
@@ -557,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn lettering_a_photo_and_a_column_stay_as_they_are() {
+    fn lettering_and_a_photo_stay_as_they_are_and_a_column_is_rubbed_across() {
         let across = [pt(-5.0, 5.0), pt(15.0, 5.0)];
         let mut word = fill(square(0.0, 0.0, 10.0));
         word.lettering = Some(Lettering::new("I", "Graduate", 10.0));
@@ -567,10 +602,17 @@ mod tests {
             .subpaths
             .extend(Path::line(pt(10.0, 0.0), pt(10.0, 10.0)).subpaths);
         let column = Object::new(sides, Stitch::Satin(SatinStitch::between_rails()), NAVY);
-        for object in [word, photo, column] {
+        for object in [word, photo] {
             assert!(!object.erasable());
             assert!(object.erased(&across, &Eraser::round(4.0)).is_none());
         }
+        // A column's outline isn't rubbed out: it's rubbed out across it,
+        // both its sides at once (see `column_cut`).
+        assert!(!column.erasable() && column.is_column());
+        assert_eq!(
+            column.erased(&across, &Eraser::round(4.0)).map(|left| left.len()),
+            Some(2)
+        );
         assert!(
             fill(square(0.0, 0.0, 10.0))
                 .erased(&across, &Eraser::round(4.0))

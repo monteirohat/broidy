@@ -566,7 +566,7 @@ impl Session {
         };
         let (left, objects) = self.change(args, |design| {
             let left = design.erase(&line, &eraser, &only).ok_or(
-                "Nothing was rubbed out there: the eraser went over no object that can be (not lettering, a photo, a satin between its two sides, nor what's hidden or locked).",
+                "Nothing was rubbed out there: the eraser went over no object that can be (not lettering, a photo, nor what's hidden or locked; and a satin column between two sides only where it goes right across it, from one side to the other).",
             )?;
             Ok((left, design.objects.len()))
         })?;
@@ -579,16 +579,19 @@ impl Session {
         let first = self.chosen(args, "ids", true)?;
         let near = args::point(args, "at")?.ok_or("`at` is needed: where the scissors cut, [x, y]")?;
         let reach = some(args, "reach")?.unwrap_or(SNIP_REACH);
-        let (pieces, cut) = self.change(args, |design| {
+        let (pieces, cut, across) = self.change(args, |design| {
             let snip = design.snip_at(near, reach, &first).ok_or_else(|| {
-                format!("There's no outline to cut within {reach} mm of there: an object's own line, not at its very end (and not lettering's, a photo's, nor what's hidden or locked).")
+                format!("There's no outline to cut within {reach} mm of there: an object's own line, or a satin column between two sides, not at its very end (and not lettering's, a photo's, nor what's hidden or locked).")
             })?;
-            let cut = snip.at;
+            let (cut, across) = (snip.at, snip.across.map(|across| across.ends));
             let pieces = design.snip(&snip).ok_or("It couldn't be cut there.")?;
-            Ok((pieces, cut))
+            Ok((pieces, cut, across))
         })?;
         let mut rows = self.rows(args, &pieces)?;
         rows["cut_at"] = at(cut);
+        if let Some([one, other]) = across {
+            rows["cut_across"] = json!([at(one), at(other)]);
+        }
         Ok(said(rows))
     }
 

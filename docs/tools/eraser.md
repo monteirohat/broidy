@@ -32,6 +32,18 @@ much it rubs out.
   sewing order. Rubbed into more pieces than it was in, it's so many
   objects, a piece each: a shape cut in two halves, a line in the lines
   either side of the cut.
-- What's hidden or locked isn't rubbed out, nor are lettering, a photo,
-  or a satin column drawn as its two sides.
+- What's hidden or locked isn't rubbed out, nor are lettering or a
+  photo.
+- A satin column sewn between two sides (drawn with
+  [Satin Column](satin-column.md), or made by Split into Columns) is
+  rubbed right across it, both sides at once (since 0.3.16; before, it
+  was left as it was): drawn across it from one side to the other, at
+  any slant, the stretch it went over goes, and what's left either side
+  is a column of its own, sewn as the column was. A rub that only grazes
+  a side, bites into it, or goes along the middle without coming out of
+  it leaves the column as it was; nothing is narrowed. Drawn along it
+  from end to end, it goes whole. A rung drawn across the column goes
+  with the piece it's in.
+- A shape sewn in satin keeps each join set by hand with the piece it's
+  in; those found are found again in each piece.
 - Rubbing out of a [Repeat](repeat.md) copy makes it a copy no more.

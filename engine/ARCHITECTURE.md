@@ -254,8 +254,30 @@ eraser made one. An object sewn along a line is cut where the eraser
 passed over the line (`Subpath::without`), and each piece keeps the
 curves it had. An object left in more pieces than it was in becomes as
 many objects, in its place in the sewing order, its layer and its
-group. Lettering, photos and satins between rails are left as they are,
-and so is what's hidden or locked.
+group. A shape sewn in satin columns found in it keeps each join set by
+hand with the piece its middle is in, an end taken in to the piece's
+edge where the eraser bit it off (`column_cut::joins_within`).
+Lettering and photos are left as they are, and so is what's hidden or
+locked.
+
+A satin column between two sides (`Object::is_column`: `SatinColumn::Rails`,
+two sides, not lettering; until 0.3.16 left as it was) is rubbed across
+it, both sides at once, by `model::column_cut`. The column's stitches are
+laid as `stitch::satin::Rails` lays them (`Rails::facing_at`: the places
+of its two sides that face each other a distance along it, by its rungs
+and then in proportion), and the eraser, looked at every `Eraser::step`
+along each stitch, finds the stretches of it where it touched one. A
+stretch is taken out only where it goes right across: what's left of the
+column's area under the eraser (`Area::difference`) has the stitches
+either side of the stretch in no one piece. A graze, a bite or a rub
+along the middle leaves the column as it was. What's left either side is
+a column of its own, each side cut at the stitch across it there
+(`Subpath::stretch`); a rung goes with the piece it crosses, and one
+within `column_cut::AT_THE_CUT` of an end goes. A ring is opened. The
+scissors cut a column the same way, across it at one place
+(`Object::cut_across`): `Design::snip_at` gives a column's `Snip` its
+`across` (`column_cut::Across`, the place on each side and its two ends),
+anywhere between its sides being on it.
 
 ## Measuring
 

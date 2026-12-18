@@ -215,7 +215,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
         Tool {
             name: "erase",
             title: "Rub out along a line",
-            description: "Rubs out what an eraser goes over, along a line: a shape loses what's under it (and may come apart in pieces), and a line is cut where it passes. What's left of an object is in its place in the sewing order: its first piece is the object still, and the rest are new. Not lettering, a photo, nor what's hidden or locked.".into(),
+            description: "Rubs out what an eraser goes over, along a line: a shape loses what's under it (and may come apart in pieces), and a line is cut where it passes. A satin column between two sides (column \"rails\") loses each stretch of it the eraser goes right across, from one side to the other, both sides at once and every stitch across it the eraser touches there, and what's left either side is a column of its own with the rungs across it; where it only grazes a side, or bites into it, the column is left as it is. A satin shape's joins set by hand each go with the piece they're across (one rubbed out in the middle goes). What's left of an object is in its place in the sewing order: its first piece is the object still, and the rest are new. Not lettering, a photo, nor what's hidden or locked.".into(),
             arguments: json!({
                 "along": line("Where the eraser goes, [[x, y], …] in mm. One place rubs out a dot."),
                 "size": {"type": "number", "description": "How wide it rubs out, mm."},
@@ -234,9 +234,9 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
         Tool {
             name: "snip",
             title: "Cut an outline with scissors",
-            description: "Cuts an object's outline at a place, as scissors do: a closed line is opened there, and an open one becomes two objects, the piece cut off a new one sewn right after. The outline nearest `at` is cut, of the objects named before any other and then of the one in front. Its answer says where it cut.".into(),
+            description: "Cuts an object's outline at a place, as scissors do: a closed line is opened there, and an open one becomes two objects, the piece cut off a new one sewn right after. A satin column between two sides (column \"rails\") is cut across, both sides at once, from a place on one to the place facing it on the other as its stitches lie there: two columns, each with the rungs across it (a rung at the cut goes), or a ring of a column opened there. The outline nearest `at` is cut, of the objects named before any other and then of the one in front. Its answer says where it cut (`cut_at`), and of a column the line it was cut along (`cut_across`, from its first side to its second).".into(),
             arguments: json!({
-                "at": pair("Where to cut, mm: on an outline, or near one."),
+                "at": pair("Where to cut, mm: on an outline, or near one; of a satin column between two sides, anywhere on it."),
                 "reach": {"type": "number", "description": "How near an outline `at` has to be, mm. 1 where it isn't said."},
                 "ids": ids("The objects it cuts before any other. With `group` or `layer`: those too."),
                 "group": group(),

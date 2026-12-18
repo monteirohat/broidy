@@ -1059,6 +1059,13 @@ impl App {
         self.tabs[self.current].canvas.in_line()
     }
 
+    /// Where the scissors in hand show they'd cut, on the cloth of the
+    /// tab that's showing: the object, the point, and of a satin column
+    /// between two sides the line across it, from one side to the other.
+    pub fn scissors_shown(&self) -> Option<(ObjectId, Point, Option<[Point; 2]>)> {
+        self.tabs[self.current].canvas.scissors_shown()
+    }
+
     /// The stretch a press where the pointer is would add to the line
     /// the pen is placing, shown on the cloth of the tab that's showing
     /// before it's pressed: none, with nothing placed yet, the pointer

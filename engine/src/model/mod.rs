@@ -7,6 +7,7 @@
 pub mod arrange;
 mod color;
 pub mod column;
+mod column_cut;
 mod copies;
 mod design;
 mod edited;
@@ -38,6 +39,7 @@ mod trace;
 
 pub use arrange::{GroupId, Layer, LayerId, ObjectGroup};
 pub use color::{Color, Spool};
+pub use column_cut::Across;
 pub use copies::{CopyOf, Placed};
 pub use design::{
     After, AsDrawn, Carry, Design, DesignError, FILE_VERSION, Hoop, Ignored, Lock, LockStyle, Object, ObjectId, Ruled,

@@ -3752,6 +3752,75 @@ fn the_whole_design_is_made_simpler_fitted_and_repeated() {
 }
 
 #[test]
+fn a_satin_column_is_cut_across_by_the_scissors_and_rubbed_across_by_the_eraser() {
+    let mut agent = Agent::new("column-cut");
+    agent.start("column-cut.svg", json!({}));
+    // A column 4 mm wide between two sides, with a rung across it.
+    let column = |agent: &mut Agent, y: f64| -> u64 {
+        let d = format!(
+            "M -20 {} L 20 {} M -20 {} L 20 {} M -10 {} L -10 {}",
+            y - 2.0,
+            y - 2.0,
+            y + 2.0,
+            y + 2.0,
+            y - 2.6,
+            y + 2.6
+        );
+        agent.add(
+            json!({"kind": "path", "d": d}),
+            json!({"kind": "satin", "column": "rails"}),
+        )
+    };
+    let sides = |agent: &mut Agent, id: &Value| -> String {
+        let object = agent.said("get_object", json!({"id": id, "outline": true}));
+        object["path"].as_str().unwrap_or_default().to_string()
+    };
+
+    // The scissors cut it across, both sides at once: two columns.
+    let cut_one = column(&mut agent, -20.0);
+    let cut = agent.said("snip", json!({"at": [5, -19]}));
+    assert_eq!(cut["cut_at"], json!([5.0, -20.0]), "{cut}");
+    assert_eq!(cut["cut_across"], json!([[5.0, -22.0], [5.0, -18.0]]), "{cut}");
+    let pieces = cut["objects"].as_array().expect("the pieces").clone();
+    assert_eq!(pieces.len(), 2, "{cut}");
+    assert_eq!(pieces[0]["id"], cut_one);
+    for piece in &pieces {
+        assert_eq!(piece["kind"], "satin", "{piece}");
+        let got = agent.said("get_object", json!({"id": piece["id"]}));
+        assert_eq!(got["stitch"]["column"], "rails", "{got}");
+    }
+    assert_eq!(pieces[0]["bounds"][2], 5.0, "{cut}");
+    assert_eq!(pieces[1]["bounds"][0], 5.0, "{cut}");
+    // Each piece its two sides, cut at the same place, and the rung
+    // with the first.
+    assert_eq!(
+        sides(&mut agent, &pieces[0]["id"]),
+        "M -20 -22 L 5 -22 M -20 -18 L 5 -18 M -10 -22.6 L -10 -17.4"
+    );
+    assert_eq!(sides(&mut agent, &pieces[1]["id"]), "M 5 -22 L 20 -22 M 5 -18 L 20 -18");
+
+    // The eraser across another: the stretch under it gone from both
+    // sides, a column either side.
+    let rubbed_one = column(&mut agent, 20.0);
+    let rubbed = agent.said(
+        "erase",
+        json!({"along": [[0, 10], [0, 30]], "size": 3, "ids": [rubbed_one]}),
+    );
+    let left = rubbed["objects"].as_array().expect("what's left").clone();
+    assert_eq!(left.len(), 2, "{rubbed}");
+    assert_eq!(left[0]["id"], rubbed_one);
+    assert_eq!(left[0]["bounds"][2], -1.5, "{rubbed}");
+    assert_eq!(left[1]["bounds"][0], 1.5, "{rubbed}");
+    assert!(left.iter().all(|piece| piece["kind"] == "satin"), "{rubbed}");
+    // Only grazing its side: nothing was rubbed out.
+    agent.refused(
+        "erase",
+        json!({"along": [[-15, 17.5], [15, 17.5]], "size": 2, "ids": [rubbed_one]}),
+        "Nothing was rubbed out",
+    );
+}
+
+#[test]
 fn a_fills_rows_are_aimed_and_lines_are_rubbed_out_cut_and_measured() {
     let mut agent = Agent::new("aimed");
     agent.start("aimed.svg", json!({}));

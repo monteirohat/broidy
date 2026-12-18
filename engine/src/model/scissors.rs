@@ -1,5 +1,7 @@
-//! The scissors: an outline cut at one place on it.
+//! The scissors: an outline cut at one place on it, or a satin column
+//! between two sides cut across it (see [`super::column_cut`]).
 
+use super::column_cut::Across;
 use super::design::{Carry, Design, Object, ObjectId};
 use super::stitch::Stitch;
 use crate::geom::{Place, Point};
@@ -14,6 +16,10 @@ pub struct Snip {
     pub place: Place,
     /// The point there, mm.
     pub at: Point,
+    /// Of a satin column between two sides: where it's cut across, from
+    /// one side to the other, both at once. `subpath` and `place` are
+    /// then on its first side, and `at` is the middle of the cut.
+    pub across: Option<Across>,
 }
 
 /// A point of the outline this share of the reach away is where it's
@@ -21,13 +27,13 @@ pub struct Snip {
 const POINT_FIRST: f64 = 0.6;
 
 impl Object {
-    /// Whether the scissors cut the object's outline: not lettering's,
-    /// a photo's, or a satin's drawn as its two sides (see
-    /// [`Object::erasable`]), nor a border that goes round more than one
-    /// thing.
+    /// Whether the scissors cut the object: its outline, but not
+    /// lettering's or a photo's (see [`Object::erasable`]), nor a border
+    /// that goes round more than one thing; and a satin column between
+    /// two sides, across it (see [`Object::is_column`]).
     pub fn snippable(&self) -> bool {
         let borders_more = matches!(self.stitch, Stitch::Border(_)) && self.path.subpaths.len() > 1;
-        self.erasable() && !borders_more
+        (self.erasable() || self.is_column()) && !borders_more
     }
 
     /// Where on the object's outline scissors at `at` would cut, no
@@ -78,7 +84,8 @@ impl Object {
     /// such place or a piece would have no length.
     pub fn snipped(&self, subpath: usize, place: Place) -> Option<Vec<Object>> {
         let line = self.path.subpaths.get(subpath)?;
-        if !self.snippable() || place.segment >= line.segments.len() {
+        // (A column is cut across it: see [`Object::cut_across`].)
+        if !self.snippable() || self.is_column() || place.segment >= line.segments.len() {
             return None;
         }
         let pieces = line.split_at(place);
@@ -106,9 +113,10 @@ impl Object {
 
 impl Design {
     /// Where scissors at `at` would cut, no further than `reach` from
-    /// an outline: of one of the objects in `first` before any other,
-    /// then of the one in front. Not what's hidden or locked, nor what
-    /// [`Object::snippable`] says isn't cut.
+    /// an outline, or from a satin column between two sides (anywhere
+    /// between its sides is on it): of one of the objects in `first`
+    /// before any other, then of the one in front. Not what's hidden or
+    /// locked, nor what [`Object::snippable`] says isn't cut.
     pub fn snip_at(&self, at: Point, reach: f64, first: &[ObjectId]) -> Option<Snip> {
         let picked = self.objects.iter().filter(|object| first.contains(&object.id));
         let rest = (self.objects.iter().rev()).filter(|object| !first.contains(&object.id));
@@ -119,24 +127,42 @@ impl Design {
             if !object.bounds().inflated(reach).contains(at) {
                 continue;
             }
+            if object.is_column() {
+                if let Some((across, _)) = object.across_near(at, reach) {
+                    return Some(Snip {
+                        object: object.id,
+                        subpath: 0,
+                        place: across.places[0],
+                        at: across.middle(),
+                        across: Some(across),
+                    });
+                }
+                continue;
+            }
             if let Some((subpath, place, at, _)) = object.snip_near(at, reach) {
                 return Some(Snip {
                     object: object.id,
                     subpath,
                     place,
                     at,
+                    across: None,
                 });
             }
         }
         None
     }
 
-    /// Cuts where [`Design::snip_at`] found (see [`Object::snipped`]).
-    /// What the object is now, in its place in the sewing order: itself,
-    /// or itself and the piece cut off it, which is new. None, with
-    /// nothing changed, where it's no longer there to cut.
+    /// Cuts where [`Design::snip_at`] found (see [`Object::snipped`],
+    /// and of a column [`Object::cut_across`]). What the object is now,
+    /// in its place in the sewing order: itself, or itself and the piece
+    /// cut off it, which is new. None, with nothing changed, where it's
+    /// no longer there to cut.
     pub fn snip(&mut self, snip: &Snip) -> Option<Vec<ObjectId>> {
-        let pieces = self.object(snip.object)?.snipped(snip.subpath, snip.place)?;
+        let object = self.object(snip.object)?;
+        let pieces = match &snip.across {
+            Some(across) => object.cut_across(across.along)?,
+            None => object.snipped(snip.subpath, snip.place)?,
+        };
         self.put(vec![(snip.object, pieces)]).into_iter().next()
     }
 }
@@ -224,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shapes_outline_is_opened_and_a_column_between_its_sides_is_left() {
+    fn a_shapes_outline_is_opened_and_a_column_between_its_sides_is_cut_across() {
         let mut design = Design::new("");
         let square = Path::rect(Rect::centered(pt(0.0, 0.0), 20.0, 20.0));
         let fill = design.add(Object::new(square, Stitch::Fill(FillStitch::default()), Color::BLACK));
@@ -236,11 +262,17 @@ mod tests {
 
         let mut sides = Path::line(pt(40.0, 0.0), pt(70.0, 0.0));
         sides.subpaths.extend(Path::line(pt(40.0, 4.0), pt(70.0, 4.0)).subpaths);
-        design.add(Object::new(
+        let column = design.add(Object::new(
             sides,
             Stitch::Satin(SatinStitch::between_rails()),
             Color::BLACK,
         ));
-        assert_eq!(design.snip_at(pt(55.0, 0.0), 1.0, &[]), None);
+        // (Pointed at by its first side, it's cut across both: see
+        // `column_cut`.)
+        let snip = design.snip_at(pt(55.0, 0.0), 1.0, &[]).unwrap();
+        let across = snip.across.unwrap();
+        assert_eq!(snip.object, column);
+        assert!(across.ends[0].distance(pt(55.0, 0.0)) < 1e-6 && across.ends[1].distance(pt(55.0, 4.0)) < 1e-6);
+        assert_eq!(design.snip(&snip).map(|pieces| pieces.len()), Some(2));
     }
 }

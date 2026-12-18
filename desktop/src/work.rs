@@ -3777,6 +3777,13 @@ impl Canvas {
         self.work.in_line.clone()
     }
 
+    /// Where the scissors in hand show they'd cut: the object, the
+    /// point, and of a satin column between two sides the line across
+    /// it, from one side to the other.
+    pub(crate) fn scissors_shown(&self) -> Option<(ObjectId, Point, Option<[Point; 2]>)> {
+        (self.work.aim.as_ref()).map(|snip| (snip.object, snip.at, snip.across.map(|across| across.ends)))
+    }
+
     /// The stretch a press where the pointer is would add to the line
     /// the pen is placing, as it's shown before the press.
     pub(crate) fn onward(&self) -> Option<Path> {
@@ -5191,7 +5198,20 @@ impl Canvas {
                     stretches(painter, &points, flat.closed, line);
                 }
             }
-            painter.circle(self.spot(aim.at), 6.0, paper, line);
+            match &aim.across {
+                // A satin column between two sides: the cut right across
+                // it, from one side to the other, as a rung would lie there.
+                Some(across) => {
+                    let ends = across.ends.map(|end| self.spot(end));
+                    painter.line_segment(ends, line);
+                    for end in ends {
+                        painter.circle(end, 6.0, paper, line);
+                    }
+                }
+                None => {
+                    painter.circle(self.spot(aim.at), 6.0, paper, line);
+                }
+            }
         }
 
         // The line words are typed along: the one a click would take,

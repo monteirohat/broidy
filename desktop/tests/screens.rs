@@ -4060,6 +4060,92 @@ fn the_scissors_cut_a_line_in_two_where_theyre_clicked() {
 }
 
 #[test]
+fn the_scissors_cut_a_satin_column_across_and_the_eraser_rubs_one_across() {
+    for (theme, name) in [
+        (egui::Theme::Light, "column-cut"),
+        (egui::Theme::Dark, "column-cut-dark"),
+    ] {
+        let mut harness = harness(theme, MenuBar::Systems);
+        harness.run_steps(3);
+        // A column 6 mm wide, placed pair by pair, a rung across it at 0.
+        app(&mut harness).tools.take(Tool::SatinColumn);
+        harness.run_steps(1);
+        for (x, y) in [
+            (-25.0, -3.0),
+            (-25.0, 3.0),
+            (0.0, -3.0),
+            (0.0, 3.0),
+            (25.0, -3.0),
+            (25.0, 3.0),
+        ] {
+            click_at(&mut harness, x, y);
+        }
+        harness.get_by_label("Finish").click();
+        harness.run_steps(2);
+        let column = objects(&mut harness);
+        assert_eq!(column.len(), 1);
+        let column = column[0].clone();
+        let stitches = app(&mut harness).document().stats.stitches;
+
+        // Pointed at, the scissors show where they'd cut it: across it,
+        // from one side to the other.
+        app(&mut harness).tools.take(Tool::Scissors);
+        harness.run_steps(1);
+        let aim = app(&mut harness).on_screen(pt(10.0, 1.0));
+        harness.hover_at(aim);
+        harness.run_steps(2);
+        let (aimed, at, across) = app(&mut harness).scissors_shown().expect("where they'd cut");
+        assert_eq!(aimed, column.id);
+        let [one, other] = across.expect("a line across the column");
+        assert!(
+            one.distance(pt(10.0, -3.0)) < 0.3 && other.distance(pt(10.0, 3.0)) < 0.3,
+            "{one:?} {other:?}"
+        );
+        assert!(at.distance(pt(10.0, 0.0)) < 0.3, "{at:?}");
+        keep(&mut harness, name);
+
+        // A click cuts it in two columns there, both picked.
+        click_at(&mut harness, 10.0, 1.0);
+        let pieces = objects(&mut harness);
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(pieces[0].id, column.id);
+        for (piece, (from, to)) in pieces.iter().zip([(-25.0, 10.0), (10.0, 25.0)]) {
+            assert_eq!((&piece.stitch, piece.thread), (&column.stitch, column.thread));
+            for (k, y) in [(0, -3.0), (1, 3.0)] {
+                let side = &piece.path.subpaths[k];
+                assert!(side.start.distance(pt(from, y)) < 0.3, "{:?}", side.start);
+                assert!(side.end().distance(pt(to, y)) < 0.3, "{:?}", side.end());
+            }
+        }
+        assert_eq!(picked(&mut harness), [pieces[0].id, pieces[1].id]);
+        let now = app(&mut harness).document().stats.stitches;
+        assert!(now.abs_diff(stitches) * 10 < stitches, "{now} stitches for {stitches}");
+        keep(&mut harness, &format!("{name}-pieces"));
+
+        // Undo: one column again.
+        let ctx = harness.ctx.clone();
+        app(&mut harness).run(Command::Undo, &ctx);
+        harness.run_steps(2);
+        assert_eq!(objects(&mut harness), std::slice::from_ref(&column));
+
+        // The eraser across it takes out the stretch under it from both
+        // sides: a column either side.
+        app(&mut harness).tools.take(Tool::Eraser);
+        harness.run_steps(1);
+        stroke(&mut harness, &[(-10.0, -9.0), (-10.0, 0.0), (-10.0, 9.0)]);
+        let left = objects(&mut harness);
+        assert_eq!(left.len(), 2);
+        assert!(left.iter().all(|piece| piece.stitch == column.stitch));
+        let ends = (left[0].path.subpaths[0].end().x, left[1].path.subpaths[1].start.x);
+        assert!((ends.0 + 11.5).abs() < 0.1 && (ends.1 + 8.5).abs() < 0.1, "{ends:?}");
+        keep(&mut harness, &format!("{name}-erased"));
+        // Only along its side, it's left as it is.
+        stroke(&mut harness, &[(0.0, 3.5), (10.0, 3.5), (20.0, 3.5)]);
+        assert_eq!(objects(&mut harness), left);
+    }
+}
+
+#[test]
 fn a_shape_chosen_from_the_bar_is_added_in_the_middle_of_the_hoop() {
     let mut harness = harness(egui::Theme::Light, MenuBar::Systems);
     harness.run_steps(3);

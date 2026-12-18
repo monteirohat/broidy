@@ -15,6 +15,21 @@ Cuts a line in two at a click.
 
 ![The satin cut in two, both pieces picked](images/scissors.png)
 
+## A satin column
+
+A satin column sewn between two sides (drawn with
+[Satin Column](satin-column.md), or made by Split into Columns) is cut
+right across, both sides at once (since 0.3.16):
+
+- Point anywhere along it, between its sides or on one: the scissors
+  show the cut as a line from one side to the other, lying the way the
+  stitches go there.
+- **A click** cuts it into two columns there, each sewn as the column
+  was, in its thread, with its name, and both are picked. A column
+  that goes round (two closed sides) is opened there instead.
+- A rung drawn across the column goes with the piece it's in; one right
+  at the cut goes.
+
 ## Good to know
 
 - It has nothing to set, and no bar under the cloth.
