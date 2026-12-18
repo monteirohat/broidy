@@ -433,4 +433,51 @@ mod tests {
         pictures.refresh(&document);
         check(&pictures);
     }
+
+    /// A lone upright stroke, a hyphen, in a font of single lines: a
+    /// letter with no width or no height, whose picture is stood upright
+    /// as any letter's is, however the words are turned.
+    #[test]
+    fn a_letter_of_one_straight_stroke_is_stood_upright_in_its_picture() {
+        for (words, letters) in [
+            ("I", &["I"][..]),
+            ("-", &["-"]),
+            ("I-I", &["I", "-", "I"]),
+            ("I I", &["I", "I"]),
+        ] {
+            let mut document = Document::new("strokes");
+            let mut next = Next::usual().expect("the usual font");
+            next.set.font = "Hershey Sans".into();
+            next.set.text = words.into();
+            let mut stroke = next.at(pt(0.0, 0.0), Color::BLACK).expect("words");
+            stroke.transform(Transform::rotate(0.6));
+            assert!(crate::lettering::reset(&mut stroke));
+            let id = document.add(stroke);
+            let mut pictures = Pictures::default();
+            pictures.refresh(&document);
+            let shown = pictures.letters(id);
+            let said: Vec<&str> = shown.iter().map(|letter| letter.said.as_str()).collect();
+            assert_eq!(said, letters, "{words}");
+            let room = LETTER_ACROSS / 2.0 - LETTER_ROOM + 0.01;
+            for letter in shown {
+                let points = || letter.lines.iter().flat_map(|(_, line)| line);
+                assert!(letter.stitches > 0 && points().count() > 1, "{words}: {}", letter.said);
+                assert!(
+                    points().all(|p| p.x.is_finite() && p.y.is_finite() && p.x.abs() <= room && p.y.abs() <= room),
+                    "{words}: {}",
+                    letter.said
+                );
+                let (mut low, mut high) = (pos2(f32::MAX, f32::MAX), pos2(f32::MIN, f32::MIN));
+                for p in points() {
+                    (low, high) = (low.min(*p), high.max(*p));
+                }
+                let (wide, tall) = (high.x - low.x, high.y - low.y);
+                let stood = match letter.said.as_str() {
+                    "-" => wide > 4.0 * tall,
+                    _ => tall > 4.0 * wide,
+                };
+                assert!(stood, "{words}: {} is {wide} × {tall}", letter.said);
+            }
+        }
+    }
 }

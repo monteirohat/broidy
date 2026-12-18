@@ -161,7 +161,9 @@ it in satin, so an H, an E, a K or an X is one length of thread too.
 What you move or resize is taken into line with the
 other objects, with a line showing where their sides or middles meet. Cut,
 Copy and Paste work on what's picked, within a design and from one to
-another, and Paste takes a drawing copied in another program too. Words
+another, and Paste takes a drawing copied in another program too: words
+in it set in a font of single lines are sewn along their strokes, even a
+lone I or hyphen. Words
 picked with the arrow are typed again where they lie at two clicks, an arc
 of them is as gentle as you set it, and what's picked is put in the hoop's
 middle both ways or one way alone.

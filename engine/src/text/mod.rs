@@ -1054,42 +1054,66 @@ fn set_all(lettering: &Lettering, fonts: &Fonts) -> Result<Set, TextError> {
                 lacking.push(stand_in.clone());
             }
         }
+        // A caret, as tall as the font's letters go (as most fonts'
+        // do, of a line with nothing on it to say).
+        let (head, foot) = set.tall.unwrap_or((-0.8 * lettering.size, 0.2 * lettering.size));
         // A letter's box, as tall as the line, put where `stood` puts
-        // the letter.
-        let tall_as = line.tight_bounds();
+        // the letter. A line with next to no height of its own (strokes
+        // along it alone, a hyphen in a font of single lines) is as
+        // tall as a caret on it.
+        let mut tall_as = line.tight_bounds();
+        if tall_as.height() < THIN * lettering.size * tall {
+            (tall_as.min.y, tall_as.max.y) = (head * tall, foot * tall);
+        }
         // Which of the words' characters a letter is: those whose room
         // along the line has its middle in the letter's; or, of a
-        // letter with none (a piece of one that's in pieces), the one
-        // whose room is nearest.
+        // letter with none (a piece of one that's in pieces, an upright
+        // stroke with no width), the one whose room is nearest that
+        // isn't a space (letters set close may reach into its room).
         let (first, rooms) = (before, &set.stops);
+        let said: Vec<char> = lettering.text.split('\n').nth(k).unwrap_or_default().chars().collect();
         let middle = |i: usize| (rooms[i] + rooms[i + 1]) / 2.0 * wide;
         let chars = |letter: &Letter| {
             let count = rooms.len().saturating_sub(1);
             let mut within = (0..count).filter(|&i| (letter.from - SAME..=letter.to + SAME).contains(&middle(i)));
             let nearest = || {
-                (0..count).min_by(|&a, &b| {
-                    let far = |i: usize| (middle(i) - letter.middle()).abs();
-                    far(a).total_cmp(&far(b))
-                })
+                let far = |i: usize| (middle(i) - letter.middle()).abs();
+                let inked = (0..count).filter(|&i| !said.get(i).is_some_and(|c| c.is_whitespace()));
+                (inked.min_by(|&a, &b| far(a).total_cmp(&far(b))))
+                    .or_else(|| (0..count).min_by(|&a, &b| far(a).total_cmp(&far(b))))
             };
             let from = within.next().or_else(nearest).unwrap_or(0);
             let to = within.next_back().unwrap_or(from);
             (first + from, first + to + 1)
         };
-        let boxed = |letter: &Letter, stood: Transform| LetterBox {
-            line: k,
-            chars: chars(letter),
-            corners: [
-                Point::new(letter.from, tall_as.max.y),
-                Point::new(letter.to, tall_as.max.y),
-                Point::new(letter.to, tall_as.min.y),
-                Point::new(letter.from, tall_as.min.y),
-            ]
-            .map(|corner| stood.apply(corner)),
+        // As wide as the letter; one with next to no width (an upright
+        // stroke) as wide as its characters' room along the line, from
+        // the caret before them to the caret after.
+        let across = |letter: &Letter| {
+            if letter.width() >= THIN * lettering.size * wide {
+                return (letter.from, letter.to);
+            }
+            let (from, to) = chars(letter);
+            let room = |i: usize| rooms.get(i - first).map(|stop| stop * wide);
+            match (room(from), room(to)) {
+                (Some(a), Some(b)) => (a.min(b).min(letter.from), a.max(b).max(letter.to)),
+                _ => (letter.from, letter.to),
+            }
         };
-        // A caret, as tall as the font's letters go (as most fonts'
-        // do, of a line with nothing on it to say).
-        let (head, foot) = set.tall.unwrap_or((-0.8 * lettering.size, 0.2 * lettering.size));
+        let boxed = |letter: &Letter, stood: Transform| {
+            let (from, to) = across(letter);
+            LetterBox {
+                line: k,
+                chars: chars(letter),
+                corners: [
+                    Point::new(from, tall_as.max.y),
+                    Point::new(to, tall_as.max.y),
+                    Point::new(to, tall_as.min.y),
+                    Point::new(from, tall_as.min.y),
+                ]
+                .map(|corner| stood.apply(corner)),
+            }
+        };
         let mut caret = |i: usize, stop: f64, stood: Transform| {
             carets.push(Caret {
                 at: before + i,
@@ -1234,6 +1258,13 @@ fn link_up(lettering: &mut Lettering, boxes: &[LetterBox]) {
 
 /// Points of an outline this near each other, mm, are the same point.
 const SAME: f64 = 0.005;
+
+/// A line of lettering whose letters are less tall than this, in sizes
+/// of its font, or a letter less wide, is as thin as a line (a hyphen,
+/// an upright stroke, in a font of single lines): its letters' boxes
+/// are given the room it has, as tall as a caret, or as wide as the
+/// letter's room along the line.
+const THIN: f64 = 0.05;
 
 /// Gives an object the outline its lettering came to.
 ///
@@ -3022,5 +3053,476 @@ mod tests {
         huge.placement = Transform::scale(2.0, 2.0);
         assert!(!huge.take_size());
         assert_eq!((huge.size, huge.placement), (400.0, Transform::scale(2.0, 2.0)));
+    }
+
+    /// Broidy's own fonts drawn in single lines, as the app and agents
+    /// are given them (their licenses are in the repository's
+    /// `fonts/licenses`), with Graduate, a font of outlines: and the
+    /// families of the single-line ones.
+    fn with_line_fonts() -> (Fonts, Vec<String>) {
+        let mut fonts = testing::fonts();
+        let mut lines = Vec::new();
+        for file in [
+            include_bytes!("../../../fonts/hershey-sans.ttf").as_slice(),
+            include_bytes!("../../../fonts/hershey-script.ttf").as_slice(),
+            include_bytes!("../../../fonts/ems-allure.ttf").as_slice(),
+            include_bytes!("../../../fonts/ems-readability.ttf").as_slice(),
+            include_bytes!("../../../fonts/ems-tech.ttf").as_slice(),
+            include_bytes!("../../../fonts/relief-singleline.ttf").as_slice(),
+        ] {
+            lines.extend(fonts.add(file.to_vec()));
+        }
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        (fonts, lines)
+    }
+
+    /// Words of nothing but straight strokes, each of which, alone, has
+    /// no width (an upright stroke) or no height (a level one).
+    const STRAIGHT: [&str; 15] = [
+        "I", "l", "1", "|", "-", "_", ".", "I I", "- -", "l-l", "III", "|||", "---", "I\nI", "-\n-",
+    ];
+
+    /// What's wrong with an object as it's sewn alone in a design: its
+    /// box no box, nothing sewn, a stitch that's no number, what's sewn
+    /// somewhere else than its outline (of what's sewn along its lines),
+    /// or what the checks find that it can't be sewn for.
+    fn faults(object: &Object) -> Vec<String> {
+        use crate::checks::{Problem, Severity, check};
+        let mut faults = Vec::new();
+        let round = object.bounds();
+        let finite = [round.min.x, round.min.y, round.max.x, round.max.y]
+            .iter()
+            .all(|v| v.is_finite());
+        if round.is_empty() || !finite || round.width().max(round.height()) < 0.05 {
+            faults.push(format!("its outline is {round:?}"));
+        }
+        // (In a hoop that holds the largest of them.)
+        let mut design = Design::new("t");
+        design.hoop = crate::model::Hoop {
+            width: 1000.0,
+            height: 1000.0,
+        };
+        let id = design.add(object.clone());
+        let sewn = plan(&design);
+        if sewn.stitch_count() == 0 {
+            faults.push("nothing is sewn".into());
+        }
+        let points = (sewn.blocks.iter().flat_map(|b| &b.runs)).flat_map(|r| &r.points);
+        if points.clone().any(|p| !(p.x.is_finite() && p.y.is_finite())) {
+            faults.push("a stitch is no number".into());
+        }
+        // (A curve is sewn in straight stitches across it.)
+        if matches!(object.stitch, Stitch::Run(_)) && sewn.stitch_count() > 0 {
+            let extent = sewn.extent_of(&[id]);
+            if extent.min.distance(round.min) > 0.75 || extent.max.distance(round.max) > 0.75 {
+                faults.push(format!("sewn over {extent:?}, drawn over {round:?}"));
+            }
+        }
+        for note in &sewn.notes {
+            faults.push(format!("the plan says {note:?}"));
+        }
+        for issue in check(&design, &sewn) {
+            if issue.severity == Severity::Error || matches!(issue.problem, Problem::Planner(_)) {
+                faults.push(format!("{:?}", issue.problem));
+            }
+        }
+        faults
+    }
+
+    #[test]
+    fn a_lone_straight_stroke_in_a_single_line_font_is_lettering_like_any_other() {
+        let (fonts, lines) = with_line_fonts();
+        let mut wrong: Vec<String> = Vec::new();
+        for family in lines.iter().map(String::as_str).chain(["Graduate"]) {
+            let single = family != "Graduate";
+            for words in STRAIGHT {
+                let said = format!("{words:?} in {family}");
+                let words = Lettering::new(words, family, 10.0);
+                // Set in the font itself, or where it hasn't the letter,
+                // in another of the fonts: never left out.
+                match stand_ins(&words, &fonts) {
+                    Ok(stand) if stand.iter().all(|s| s.font.is_some()) => {}
+                    other => wrong.push(format!("{said}: what stands in, {other:?}")),
+                }
+                let object = match object(words.clone(), &fonts, Color::BLACK) {
+                    Ok(object) => object,
+                    Err(e) => {
+                        wrong.push(format!("{said}: not set, {e}"));
+                        continue;
+                    }
+                };
+                // In a single-line font, lines sewn along as one; in
+                // another, a shape to fill.
+                let along = matches!(&object.stitch, Stitch::Run(run) if run.joined)
+                    && object.path.subpaths.iter().all(|s| !s.closed);
+                if single && stand_ins(&words, &fonts).is_ok_and(|s| s.is_empty()) && !along {
+                    wrong.push(format!("{said}: sewn as {:?}", object.stitch.kind()));
+                }
+                if !single && !matches!(object.stitch, Stitch::Fill(_)) {
+                    wrong.push(format!("{said}: sewn as {:?}", object.stitch.kind()));
+                }
+                // (A dot shorter than the shortest stitch isn't sewn, as
+                // no mark that short is: twice the size, it is.)
+                let long = object
+                    .path
+                    .flatten(FINE)
+                    .iter()
+                    .map(|f| polyline::length(&f.points))
+                    .sum::<f64>();
+                let dot = long < Design::new("t").settings.min_stitch;
+                let mut found = faults(&object);
+                if dot {
+                    found.retain(|f| f != "nothing is sewn");
+                    let twice = Lettering {
+                        size: 20.0,
+                        ..words.clone()
+                    };
+                    match super::object(twice, &fonts, Color::BLACK) {
+                        Ok(twice) => found.extend(faults(&twice).into_iter().map(|f| format!("at 20 mm, {f}"))),
+                        Err(e) => found.push(format!("at 20 mm not set, {e}")),
+                    }
+                }
+                wrong.extend(found.into_iter().map(|f| format!("{said}: {f}")));
+                // A box for each letter, as tall as its line and as wide
+                // as the letter, with room both ways (a twentieth of the
+                // size at least); a caret before each character and after
+                // each line.
+                let boxes = letters(&words, &fonts).unwrap_or_default();
+                let marks = words.text.chars().filter(|c| !c.is_whitespace()).count();
+                let roomy = |b: &LetterBox| {
+                    let (across, up) = (b.corners[0].distance(b.corners[1]), b.corners[0].distance(b.corners[3]));
+                    across >= 0.5 - 1e-9
+                        && up >= 0.5 - 1e-9
+                        && b.corners.iter().all(|c| c.x.is_finite() && c.y.is_finite())
+                };
+                if boxes.len() != marks || !boxes.iter().all(roomy) {
+                    wrong.push(format!("{said}: its letters are {boxes:?}"));
+                }
+                let stand = carets(&words, &fonts).unwrap_or_default();
+                if stand.len() != words.text.chars().count() + 1 || !stand.iter().all(|c| c.foot.distance(c.head) > 1.0)
+                {
+                    wrong.push(format!("{said}: its carets are {stand:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn what_the_thread_does_between_straight_strokes_is_done_where_it_crosses_between_them() {
+        let (fonts, lines) = with_line_fonts();
+        let mut wrong: Vec<String> = Vec::new();
+        for family in lines.iter().map(String::as_str).chain(["Graduate"]) {
+            for text in ["- -", "--", "I I", "II", "l-l", "I\nI", "-\n-", "|\n-"] {
+                let said = format!("{text:?} in {family}");
+                // (Sewn straight on from one letter to the next, unless
+                // something else is asked.)
+                let cuts = |link: Option<Link>| {
+                    let mut words = Lettering::new(text, family, 10.0);
+                    words.link(0, link);
+                    let object = object(words, &fonts, Color::BLACK).ok()?;
+                    let mut design = Design::new("t");
+                    design.settings.connect = 30.0;
+                    design.add(object);
+                    let sewn = plan(&design);
+                    Some((sewn.blocks[0].runs.len(), sewn.blocks[0].cuts()))
+                };
+                // Cut after the first letter: in two lengths of thread.
+                match (cuts(None), cuts(Some(Link::Trim))) {
+                    (Some((1, 0)), Some((2, 1))) => {}
+                    other => wrong.push(format!("{said}: without a cut and with one asked for, {other:?}")),
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_lone_straight_stroke_is_set_every_way_lettering_is_and_kept_and_taken_apart() {
+        use crate::formats::{self, Format};
+        use crate::io::{SvgOptions, design_from_svg, design_to_svg};
+        use crate::model::SatinStitch;
+        let (fonts, lines) = with_line_fonts();
+        let mut wrong: Vec<String> = Vec::new();
+        // Set, and sewn alone: what's wrong with it said in `wrong`.
+        fn set_up(wrong: &mut Vec<String>, fonts: &Fonts, said: &str, words: Lettering) -> Option<Object> {
+            match object(words, fonts, Color::BLACK) {
+                Ok(object) => {
+                    wrong.extend(faults(&object).into_iter().map(|f| format!("{said}: {f}")));
+                    Some(object)
+                }
+                Err(e) => {
+                    wrong.push(format!("{said}: not set, {e}"));
+                    None
+                }
+            }
+        }
+        let along = |line: Path, end: Option<f64>| Baseline::Along {
+            line,
+            start: 0.2,
+            end,
+            flip: false,
+        };
+        for family in lines.iter().map(String::as_str).chain(["Graduate"]) {
+            for text in ["I", "-", "l-l", "I I", "I\n-"] {
+                let plain = Lettering::new(text, family, 10.0);
+                let tall = |object: &Object| object.bounds().height();
+                // Of any size: as much larger as it's set.
+                let sizes: Vec<Option<Object>> = [4.0, 10.0, 40.0, 200.0]
+                    .iter()
+                    .map(|&size| {
+                        let words = Lettering { size, ..plain.clone() };
+                        set_up(&mut wrong, &fonts, &format!("{text:?} in {family} at {size} mm"), words)
+                    })
+                    .collect();
+                if let (Some(small), Some(large)) = (&sizes[1], &sizes[2])
+                    && (tall(large) / tall(small) - 4.0).abs() > 0.05
+                {
+                    wrong.push(format!(
+                        "{text:?} in {family}: 40 mm is {} as tall as 10",
+                        tall(large) / tall(small)
+                    ));
+                }
+                // Spaced, slanted, made bolder, stretched, kerned.
+                let mut kerned = plain.clone();
+                kerned.set_kern(1, 1.5);
+                let mut ways = vec![
+                    (
+                        "spaced",
+                        Lettering {
+                            letter_spacing: 2.0,
+                            line_spacing: 2.0,
+                            ..plain.clone()
+                        },
+                    ),
+                    (
+                        "close",
+                        Lettering {
+                            letter_spacing: -1.0,
+                            line_spacing: 0.6,
+                            ..plain.clone()
+                        },
+                    ),
+                    (
+                        "slanted and bold",
+                        Lettering {
+                            italic: true,
+                            bold: true,
+                            ..plain.clone()
+                        },
+                    ),
+                    (
+                        "stretched",
+                        Lettering {
+                            stretch: (2.0, 0.5),
+                            ..plain.clone()
+                        },
+                    ),
+                    ("kerned", kerned),
+                ];
+                // Aligned each way; round an arc over and under; along a
+                // line, spread along it, round a ring.
+                for (name, align) in [("from its start", Align::Start), ("from its end", Align::End)] {
+                    ways.push((name, Lettering { align, ..plain.clone() }));
+                }
+                ways.extend([
+                    (
+                        "over an arc",
+                        Lettering {
+                            baseline: Baseline::Arc { radius: 30.0 },
+                            ..plain.clone()
+                        },
+                    ),
+                    (
+                        "under an arc",
+                        Lettering {
+                            baseline: Baseline::Arc { radius: -30.0 },
+                            ..plain.clone()
+                        },
+                    ),
+                    (
+                        "along a line",
+                        Lettering {
+                            baseline: along(Path::line(pt(0.0, 0.0), pt(60.0, 10.0)), None),
+                            ..plain.clone()
+                        },
+                    ),
+                    (
+                        "spread along a line",
+                        Lettering {
+                            baseline: along(Path::line(pt(0.0, 0.0), pt(60.0, 10.0)), Some(0.8)),
+                            ..plain.clone()
+                        },
+                    ),
+                    (
+                        "round a ring",
+                        Lettering {
+                            baseline: along(Path::circle(pt(0.0, 0.0), 20.0), None),
+                            ..plain.clone()
+                        },
+                    ),
+                ]);
+                for (way, words) in ways {
+                    let said = format!("{text:?} in {family}, {way}");
+                    let Some(set) = set_up(&mut wrong, &fonts, &said, words) else {
+                        continue;
+                    };
+                    // Taken apart, each of its letters is lettering of
+                    // its own letter, stood as it stood.
+                    if !matches!(text, "I" | "-" | "I I") {
+                        continue;
+                    }
+                    match letter_shapes(&set, &fonts) {
+                        Ok(pieces) if pieces.iter().all(|piece| piece.outlined.is_some()) => {}
+                        Ok(pieces) => {
+                            let alone: Vec<bool> = pieces.iter().map(|piece| piece.outlined.is_some()).collect();
+                            wrong.push(format!("{said}: taken apart, its letters lettering {alone:?}"));
+                        }
+                        Err(e) => wrong.push(format!("{said}: not taken apart, {e}")),
+                    }
+                }
+                // Centred, its middle where it's put (an upright stroke
+                // in the middle of its room).
+                let Some(mut set) = sizes[1].clone() else {
+                    continue;
+                };
+                let said = format!("{text:?} in {family}");
+                if text == "I" && set.bounds().center().x.abs() > 1.0 {
+                    wrong.push(format!("{said}: centred at {:?}", set.bounds().center()));
+                }
+
+                // Turned and made twice as large on the cloth: the font
+                // twice the size, set again where it was.
+                let before = set.bounds().height();
+                set.transform(Transform::rotate(0.7).then(Transform::scale(2.0, 2.0)));
+                let taken = set.lettering.as_mut().is_some_and(Lettering::take_size);
+                let again = reset(&mut set, &fonts);
+                let size = set.lettering.as_ref().map_or(0.0, |words| words.size);
+                if !taken || again.is_err() || (size - 20.0).abs() > 1e-6 {
+                    wrong.push(format!("{said}: resized and turned, {taken} {again:?} {size}"));
+                }
+                set.transform(Transform::rotate(-0.7));
+                if text == "I" && (set.bounds().height() / before - 2.0).abs() > 0.05 {
+                    wrong.push(format!("{said}: resized from {before} to {}", set.bounds().height()));
+                }
+                wrong.extend(faults(&set).into_iter().map(|f| format!("{said}, resized: {f}")));
+
+                // Kept in the design's file, and opened again as it was.
+                let mut design = Design::new("t");
+                let id = design.add(set.clone());
+                let kept = design_to_svg(&design);
+                match design_from_svg(kept.as_bytes(), "t", &SvgOptions::default()) {
+                    Ok((back, notes)) => {
+                        let back = back.object(id).cloned();
+                        let same = back.as_ref().is_some_and(|back| {
+                            back.lettering == set.lettering
+                                && back.stitch == set.stitch
+                                && back.path.to_svg(3) == set.path.to_svg(3)
+                        });
+                        if !same || !notes.is_empty() {
+                            wrong.push(format!("{said}: kept and opened, {back:?} {notes:?}"));
+                        }
+                    }
+                    Err(e) => wrong.push(format!("{said}: kept and not opened, {e}")),
+                }
+                // Sewn by a machine from its file.
+                for format in [Format::Dst, Format::Pes] {
+                    let sewn = plan(&design);
+                    let read = (formats::write(&sewn, format, design.settings.lock).ok())
+                        .and_then(|file| formats::read(&file, format).ok());
+                    if read.is_none_or(|read| read.stitch_count() == 0) {
+                        wrong.push(format!("{said}: no stitches in its {format:?}"));
+                    }
+                }
+
+                // A shape: sewn as it was, and lettering again. (Of
+                // several lines, lettering is sewn a line at a time, and
+                // a shape all at once: a stitch or two more or less.)
+                let mut shaped = set.clone();
+                shaped.create_outlines();
+                let count = |object: &Object| {
+                    let mut design = Design::new("t");
+                    design.add(object.clone());
+                    plan(&design).stitch_count()
+                };
+                let near = match text.contains('\n') {
+                    true => count(&set) / 20,
+                    false => 0,
+                };
+                if shaped.lettering.is_some() || count(&shaped).abs_diff(count(&set)) > near {
+                    wrong.push(format!(
+                        "{said}: made a shape, sewn {} not {}",
+                        count(&shaped),
+                        count(&set)
+                    ));
+                }
+                let restored = restore(&mut shaped, &fonts);
+                if restored != Ok(true)
+                    || shaped.lettering != set.lettering
+                    || shaped.path.to_svg(3) != set.path.to_svg(3)
+                {
+                    wrong.push(format!("{said}: made lettering again, {restored:?}"));
+                }
+
+                // Taken apart into its letters: each sews, and each is
+                // lettering of its own letter again.
+                match letter_shapes(&set, &fonts) {
+                    Ok(pieces) => {
+                        let marks = text.chars().filter(|c| !c.is_whitespace()).count();
+                        if pieces.len() != marks {
+                            wrong.push(format!("{said}: {} letters, not {marks}", pieces.len()));
+                        }
+                        for piece in &pieces {
+                            wrong.extend(
+                                faults(piece)
+                                    .into_iter()
+                                    .map(|f| format!("{said}, its {:?}: {f}", piece.name)),
+                            );
+                            let mut alone = piece.clone();
+                            if piece.outlined.is_none() || restore(&mut alone, &fonts) != Ok(true) {
+                                wrong.push(format!("{said}: its {:?} isn't lettering again", piece.name));
+                            }
+                        }
+                    }
+                    Err(e) => wrong.push(format!("{said}: not taken apart, {e}")),
+                }
+
+                // In a satin as thin as one is along lines, or asked to
+                // be a fill (which along lines is the running stitch).
+                let mut satin = set.clone();
+                satin.stitch = Stitch::Satin(SatinStitch::of_width(1.0));
+                if lines.iter().any(|line| line == family) {
+                    wrong.extend(faults(&satin).into_iter().map(|f| format!("{said} in satin: {f}")));
+                    let mut filled = set.clone();
+                    filled.stitch = Stitch::Fill(FillStitch::default());
+                    let again = reset(&mut filled, &fonts);
+                    if again.is_err() || !matches!(&filled.stitch, Stitch::Run(run) if run.joined) {
+                        wrong.push(format!("{said}: asked to fill, {again:?} {:?}", filled.stitch.kind()));
+                    }
+                }
+
+                // Split into its satin columns, in a font of outlines (a
+                // stroke at least a letter: Graduate's I has its serifs);
+                // nothing to split, of one sewn along lines.
+                let mut design = Design::new("t");
+                let id = design.add(set.clone());
+                let columns = design.columns_in(id);
+                let split = design.break_into_columns(id);
+                if family == "Graduate" {
+                    let strokes = text.chars().filter(|c| !c.is_whitespace()).count();
+                    match &split {
+                        Some(pieces) if pieces.len() >= strokes && columns == pieces.len() => {
+                            for piece in pieces.iter().filter_map(|piece| design.object(*piece)) {
+                                wrong.extend(faults(piece).into_iter().map(|f| format!("{said}, a column: {f}")));
+                            }
+                        }
+                        _ => wrong.push(format!("{said}: split into {columns} columns, {split:?}")),
+                    }
+                } else if columns != 0 || split.is_some() {
+                    wrong.push(format!("{said}: split into {columns} columns, {split:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

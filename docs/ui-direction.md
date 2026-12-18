@@ -1256,7 +1256,14 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     letters. While the text is locked the button is at 35% and opens
     nothing. A click on a letter's row picks the text; the rows are
     on the soft accent wash with it, and at 40% while it's off the
-    cloth.
+    cloth. A letter of one straight stroke in a font of single lines
+    (an I, an l, a hyphen) is a letter as any other is: its picture
+    stood upright, and what's said after it done between it and the
+    next (since 0.3.16: such a letter had a box with no width or no
+    height, so a lone I in a text that was turned was pictured
+    leaning, Trim After said between two hyphens or between lines of
+    lone I's wasn't done, and a letter set close after a space could
+    be taken for the space).
   - **Pressed and dragged**, anywhere on it but its buttons, a row is
     taken to be sewn earlier or later, as a row of the sequence is by
     its handle (below): once it's pulled further than 6, with no
@@ -3133,6 +3140,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     and letters made so made lettering again: the Edit menu's two
     ("Lettering made shapes", §12), here because this is where the
     user looked for them, among what makes shapes of what's picked.
+    A letter of one straight stroke in a font of single lines, round
+    an arc or along a line, is a letter made lettering again as any is
+    (since 0.3.16: a lone I so set was made a shape that Restore
+    Lettering didn't take, its letter's box having no width).
   - **Sides and Points** (since 0.3.15; the user, 2026-12-16, of what
     was offered with it: "Sides and Points para os agentes e no painel
     Path"), alone after a last line, with its icon of the selection's
@@ -5447,6 +5458,17 @@ copied from anywhere, is pasted the same way.
 - What a drawing has that isn't sewn (a picture, text in a font that
   isn't there) is left out, and a note says so: "Pasted, with something
   left out", over what was.
+- Words in a drawing set in a font of single lines (Hershey Sans, EMS
+  Tech and the others made for embroidery) are sewn along their
+  strokes, once each, as lettering in that font is: a running stitch
+  from stroke to stroke, or a satin along them where the line round
+  them is as wide as one, in that line's thread or else the fill's,
+  however few and straight the strokes are (since 0.3.16: filled, as a
+  drawing program fills words, a lone I, l, | or hyphen wasn't pasted
+  at all, "there's nothing in the drawing to sew", and other words in
+  such a font came in as fills with nothing in them; drawn round, each
+  stroke was sewn there and back, and in a satin not at all). The same
+  when such a drawing is opened, or made a design of by an agent.
 - Shapes copied in Inkscape from a drawing made with Ink/Stitch are
   pasted sewn as their Ink/Stitch settings say, as such a drawing opens
   (File › Open, above), what has nothing like it here said in the same

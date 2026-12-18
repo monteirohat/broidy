@@ -933,6 +933,44 @@ mod tests {
         assert!(!document.size_selection(false, 80.0, true, Spot::MIDDLE));
     }
 
+    /// A lone upright stroke, a hyphen, in a font of single lines, has no
+    /// width or no height: that side typed is nothing to make so many
+    /// times larger, and isn't done; the other resizes it, whole.
+    #[test]
+    fn a_side_a_lone_stroke_hasnt_isnt_sized_and_the_other_is() {
+        for (words, upright) in [("I", true), ("-", false), ("|", true), ("I\nI", true)] {
+            let mut next = crate::lettering::Next::usual().expect("a font");
+            next.set.font = "Hershey Sans".into();
+            next.set.text = words.into();
+            next.kind = crate::lettering::Kind::Run;
+            let stroke = next.at(pt(0.0, 0.0), Color::BLACK).expect("words");
+            let (mut document, ids) = document(vec![stroke]);
+            document.select(&ids);
+            let round = document.extent().unwrap();
+            let (long, thin) = match upright {
+                true => (round.height(), round.width()),
+                false => (round.width(), round.height()),
+            };
+            assert!(long > 3.0 && thin < 1e-6, "{words}: {round:?}");
+            for whole in [true, false] {
+                assert!(!document.size_selection(!upright, 20.0, whole, Spot::MIDDLE), "{words}");
+                assert!(!document.can_undo(), "{words}");
+            }
+            assert!(
+                document.size_selection(upright, 2.0 * long, true, Spot::MIDDLE),
+                "{words}"
+            );
+            let now = document.extent().unwrap();
+            let (longer, thinner) = match upright {
+                true => (now.height(), now.width()),
+                false => (now.width(), now.height()),
+            };
+            assert!((longer - 2.0 * long).abs() < 0.05 && thinner < 0.01, "{words}: {now:?}");
+            assert!(now.center().length() < 0.05, "{words}: {now:?}");
+            assert!(document.undo() && !document.can_undo());
+        }
+    }
+
     #[test]
     fn what_a_fill_and_a_satin_sew_is_the_size_typed_though_its_not_their_outlines() {
         // A fill's rows are pulled past its outline, and a satin's

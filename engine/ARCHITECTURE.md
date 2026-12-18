@@ -559,7 +559,14 @@ the cloth, and how far the point is off the line, to the letters' side
 (less than nothing, on the other).
 
 `text::letters` gives each letter's box where it stands (`LetterBox`,
-as tall as its line), for picking a letter; each says which of the
+as tall as its line), for picking a letter. A letter of one straight
+stroke in a font of single lines has no width or no height of its own:
+an upright stroke's box is as wide as its characters' room along the
+line (from the caret before them to the caret after), and a line of
+nothing but level strokes (a hyphen) is as tall as a caret on it, so
+every letter's box has room in it, a lone stroke stands upright in its
+picture, and the line the thread crosses between two letters is
+between them. Each says which of the
 words' characters it is (`chars`, counted as a caret's place is, and
 `said` for the characters themselves), and `holds` whether a point of
 the cloth is in it, so an app can list a text's letters and tell its
@@ -632,6 +639,17 @@ cargo run -p linefont -- fonts
 `usvg`, which resolves its transforms, styles and units: a filled shape
 becomes a fill, a stroke a satin of its width or (when thin) a running
 stitch. Pictures inside an SVG are left out, and the import says so.
+Its text is set in the fonts it's given (`SvgOptions::fonts`); words in
+a font of single lines, every outline of their letters going out and
+back along itself, are sewn along their strokes as lettering in such a
+font is, a running stitch from stroke to stroke (`RunStitch::joined`),
+or a satin along them where the line round them is as wide as one, in
+the thread of that line or else of what fills them. `usvg` sets no text
+whose letters have no width or no height (a lone upright stroke, a
+hyphen, filled and not drawn round), so where text in a font that's
+there was left out, the drawing is read again with a line round all
+that has none of its own (`HAIRLINE`, in a color of its own), which is
+read as no line.
 
 A drawing's names can say how it's sewn (`io::names`): `leaf fill a=45
 s=0.35` is a fill at 45° with rows 0.35 mm apart, a layer's settings

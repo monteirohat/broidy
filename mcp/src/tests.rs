@@ -997,6 +997,114 @@ fn lettering_is_set_again_as_its_words_change() {
     );
 }
 
+/// A lone upright stroke, or a hyphen, in a font of single lines: a
+/// letter with no width or no height, words to an agent like any others,
+/// sewn along its stroke, moved, turned, resized, shown, checked, and
+/// written for the machine and as the design.
+#[test]
+fn a_lone_upright_stroke_or_hyphen_in_a_font_of_single_lines_is_words_like_any_other() {
+    let mut agent = Agent::new("lone-stroke");
+    agent.start("lone.svg", json!({}));
+    let size = |bounds: &Value| {
+        let side = |i: usize| bounds[i].as_f64().expect("a number");
+        assert!((0..4).all(|i| side(i).is_finite()), "{bounds}");
+        (side(2) - side(0), side(3) - side(1))
+    };
+    let mut ids = Vec::new();
+    for (words, font, at, upright) in [
+        ("I", "Hershey Sans", [-30, 0], true),
+        ("-", "Hershey Sans", [-15, 0], false),
+        ("|", "EMS Tech", [0, 0], true),
+        ("_", "Relief SingleLine", [15, 0], false),
+        ("I\nI", "Hershey Sans", [30, 0], true),
+    ] {
+        let added = agent.said(
+            "add_text",
+            json!({"text": words, "size": 10, "font": font, "at": at, "thread": "#c8102e"}),
+        );
+        let id = added["objects"][0]["id"].clone();
+        let object = agent.said("get_object", json!({"id": id}));
+        assert_eq!(object["stitch"], json!({"kind": "run", "joined": true}), "{words}");
+        assert_eq!(added["objects"][0]["text"]["text"], words);
+        assert!(object["stitch_count"].as_u64() > Some(3), "{words}: {object}");
+        let (wide, tall) = size(&object["bounds"]);
+        let (long, thin) = if upright { (tall, wide) } else { (wide, tall) };
+        assert!(long > 2.0 && thin < 0.5 * long, "{words}: {wide} × {tall}");
+        // Shown close, alone.
+        let close = agent
+            .call("preview", json!({"around": [id], "pixels": 256}))
+            .expect("a picture");
+        assert_eq!(close[0]["mimeType"], "image/png");
+        // Twice as large, from its words' size: as long again.
+        let larger = agent.said("update_object", json!({"id": id, "text": {"size": 20}}));
+        let (wider, taller) = size(&larger["objects"][0]["bounds"]);
+        let longer = if upright { taller } else { wider };
+        assert!((longer - 2.0 * long).abs() < 0.5, "{words}: {long} to {longer}");
+        // Moved, turned a quarter and made half as large, as anything is.
+        let turned = agent.said(
+            "transform_objects",
+            json!({"ids": [id], "move": [0, 10], "rotate": 90, "scale": 0.5}),
+        );
+        let (wide, tall) = size(&turned["objects"][0]["bounds"]);
+        let (now, across) = if upright { (wide, tall) } else { (tall, wide) };
+        assert!(
+            (now - long).abs() < 0.5 && across < 0.5 * now,
+            "{words}: {wide} × {tall}"
+        );
+        let object = agent.said("get_object", json!({"id": id}));
+        assert!(object["stitch_count"].as_u64() > Some(3), "{words}: {object}");
+        ids.push(id);
+    }
+    // Sewn and checked as any design is; nothing of theirs found wrong.
+    let design = agent.said("get_design", json!({}));
+    let checked = agent.said("check_design", json!({}));
+    assert_eq!(checked["stitches"], design["stitches"]);
+    let issues = checked["issues"].as_array().expect("its issues");
+    assert!(issues.iter().all(|issue| issue["severity"] != "error"), "{checked}");
+    let picture = agent.call("preview", json!({"pixels": 300})).expect("a picture");
+    assert_eq!(picture[0]["mimeType"], "image/png");
+    let written = agent.said("export", json!({"path": agent.path("lone.dst")}));
+    assert_eq!(written["stitches"], design["stitches"]);
+    // The SVG is the design: to another server, it's all there. (Where
+    // they've been turned, their outlines are kept to a ten-thousandth
+    // of a millimetre, and a hundredth may round the other way.)
+    let mut other = Agent::new("lone-stroke-again");
+    let mut again = other.said("get_design", json!({"design": agent.path("lone.svg")}));
+    let (mut was, mut now) = (design.clone(), Vec::new());
+    for (object, kept) in (was["objects"].as_array_mut().expect("its objects").iter_mut())
+        .zip(again["objects"].as_array_mut().expect("its objects"))
+    {
+        let near = (0..4).all(|i| {
+            let (a, b) = (object["bounds"][i].as_f64(), kept["bounds"][i].as_f64());
+            a.zip(b).is_some_and(|(a, b)| (a - b).abs() < 0.011)
+        });
+        now.push(near);
+        object["bounds"] = Value::Null;
+        kept["bounds"] = Value::Null;
+    }
+    assert_eq!(again, was);
+    assert!(now.len() == ids.len() && now.iter().all(|near| *near), "{now:?}");
+
+    // A drawing with words in a font of single lines, filled as a drawing
+    // program fills words, a lone stroke among them: a design of each
+    // stroke sewn along it, in the drawing's thread, nothing left out.
+    let drawing = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40">
+        <text x="10" y="30" font-family="Hershey Sans" font-size="12" fill="#336699">I</text>
+        <text x="30" y="30" font-family="Hershey Sans" font-size="12" fill="#c8102e">-</text>
+    </svg>"##;
+    let (drawn, sewn) = (agent.path("strokes.svg"), agent.path("strokes-sewn.svg"));
+    std::fs::write(&drawn, drawing).expect("the drawing");
+    let made = agent.said("import_design", json!({"from": drawn, "design": sewn}));
+    assert!(made["left_out"].as_array().is_none_or(Vec::is_empty), "{made}");
+    let objects = made["objects"].as_array().expect("its objects");
+    let threads: Vec<&Value> = objects.iter().map(|object| &object["thread"]).collect();
+    assert_eq!(threads, ["#336699", "#c8102e"], "{made}");
+    for object in objects {
+        assert_eq!(object["kind"], "run", "{made}");
+        assert!(object["stitches"].as_u64() > Some(3), "{made}");
+    }
+}
+
 #[test]
 fn joins_set_on_lettering_stay_with_their_letters_as_its_words_change() {
     let mut agent = Agent::new("words-joins");

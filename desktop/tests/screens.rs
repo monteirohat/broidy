@@ -20174,6 +20174,188 @@ fn words_typed_onto_the_cloth_are_set_as_the_panel_has_the_next() {
     assert_eq!(objects(&mut harness).len(), 2);
 }
 
+/// A lone upright stroke, or a hyphen, in a font of single lines: words
+/// whose letter has no width or no height. Typed onto the cloth as any
+/// are, it's sewn, picked in its frame, picked again by a click, moved,
+/// resized by the frame's corner and by the Transform panel's fields,
+/// and its letter shown under its layer; and one in a drawing pasted is
+/// sewn along its stroke.
+#[test]
+fn a_lone_upright_stroke_or_hyphen_in_a_font_of_single_lines_is_typed_picked_moved_and_resized() {
+    for (theme, dark) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        for (words, name, upright) in [("I", "upright", true), ("-", "hyphen", false)] {
+            let mut harness = harness(theme, MenuBar::Systems);
+            harness.run_steps(3);
+            for other in [Panel::Layers, Panel::Sequence, Panel::Stitch] {
+                app(&mut harness).settings.closes_panel(other.name(), true);
+            }
+            app(&mut harness).tools.take(Tool::Type);
+            harness.run_steps(3);
+            // The next words in Hershey Sans, drawn in single lines.
+            let usual = lettering::usual_font().expect("a font");
+            tap_lettering(&mut harness, &format!("Font: {usual}"));
+            font_search(&harness).click();
+            harness.run_steps(2);
+            harness.event(egui::Event::Text("hershey".into()));
+            harness.run_steps(3);
+            in_lettering(&harness, "Hershey Sans")[0].click();
+            harness.run_steps(3);
+            let next = app(&mut harness)
+                .panels
+                .lettering
+                .next()
+                .cloned()
+                .expect("the next words");
+            assert_eq!(next.set.font, "Hershey Sans");
+
+            // Typed where the cloth is clicked: sewn along its stroke.
+            click_at(&mut harness, 0.0, 0.0);
+            harness.run_steps(2);
+            harness.event(egui::Event::Text(words.into()));
+            harness.run_steps(2);
+            keep(&mut harness, &format!("lone-{name}-typed{dark}"));
+            harness.key_press(egui::Key::Enter);
+            harness.run_steps(3);
+            let typed = objects(&mut harness);
+            assert_eq!(typed.len(), 1, "{words}");
+            let id = typed[0].id;
+            assert_eq!(set_of(&mut harness, 0).text, words);
+            assert!(matches!(&typed[0].stitch, Stitch::Run(run) if run.joined), "{words}");
+            let sides = |round: Rect| match upright {
+                true => (round.height(), round.width()),
+                false => (round.width(), round.height()),
+            };
+            let drawn = typed[0].path.tight_bounds();
+            let (long, thin) = sides(drawn);
+            assert!(long > 2.0 && thin < 0.01, "{words}: {drawn:?}");
+            assert_eq!(picked(&mut harness), [id]);
+            assert!(app(&mut harness).document().stats.stitches > 3, "{words}");
+            // The lettering's foot says its font and its capitals' height.
+            harness.get_by_label("Hershey Sans · 8 mm");
+
+            // The fonts' window has it as large as it is on the cloth.
+            tap_lettering(&mut harness, "Browse Fonts");
+            let set = app(&mut harness).fonts_browsed().expect("the fonts' window");
+            assert_eq!((set.text.as_str(), set.font.as_str()), (words, "Hershey Sans"));
+            let (scale, shown) = app(&mut harness).fonts_previewed().expect("the words pictured");
+            assert!(
+                scale.is_finite() && scale > 1.0 && (sides(shown).0 - long).abs() < 0.6,
+                "{words}: {scale} {shown:?}"
+            );
+            keep(&mut harness, &format!("lone-{name}-fonts{dark}"));
+            harness.key_press(egui::Key::Escape);
+            harness.run_steps(3);
+            assert!(app(&mut harness).fonts_browsed().is_none());
+
+            // Picked with the arrow: in its frame, with room round it.
+            app(&mut harness).tools.take(Tool::Select);
+            harness.run_steps(3);
+            let frame = |harness: &mut Harness<'_, App>| {
+                let round = app(harness).document().extent().expect("a frame round it");
+                let (min, max) = (app(harness).on_screen(round.min), app(harness).on_screen(round.max));
+                (egui::Rect::from_min_max(min, max).expand(6.0), round)
+            };
+            let (shown, round) = frame(&mut harness);
+            assert!(
+                shown.is_finite() && shown.width() >= 12.0 && shown.height() >= 12.0,
+                "{words}: {shown:?}"
+            );
+            assert!((sides(round).0 - long).abs() < 0.3, "{words}: {round:?}");
+            keep(&mut harness, &format!("lone-{name}-picked{dark}"));
+            // Let go of, then picked by a click on its stroke.
+            click_at(&mut harness, 40.0, 40.0);
+            assert!(picked(&mut harness).is_empty());
+            let middle = drawn.center();
+            click_at(&mut harness, middle.x, middle.y);
+            assert_eq!(picked(&mut harness), [id], "{words}");
+            // Moved, as anything picked is.
+            let (from, to) = (
+                app(&mut harness).on_screen(middle),
+                app(&mut harness).on_screen(middle + pt(12.0, 8.0)),
+            );
+            pull(&mut harness, from, to);
+            let moved = objects(&mut harness)[0].path.tight_bounds();
+            assert!(
+                moved.center().distance(middle + pt(12.0, 8.0)) < 0.3 && (sides(moved).0 - long).abs() < 0.01,
+                "{words}: {moved:?}"
+            );
+            undo(&mut harness);
+            // Its frame's corner taken out as far again: twice as long,
+            // as thin as it was.
+            let (shown, round) = frame(&mut harness);
+            let to = app(&mut harness).on_screen(pt(round.max.x + round.width(), round.max.y + round.height()));
+            pull(&mut harness, shown.right_bottom(), to + egui::vec2(6.0, 6.0));
+            let grown = objects(&mut harness)[0].path.tight_bounds();
+            let (longer, thinner) = sides(grown);
+            assert!(
+                (longer - 2.0 * long).abs() < 0.3 && thinner < 0.01,
+                "{words}: {grown:?}"
+            );
+            assert_eq!(picked(&mut harness), [id]);
+            undo(&mut harness);
+
+            // The Transform panel says how large it is, and the side it has
+            // none of typed is nothing to resize; the other resizes it.
+            app(&mut harness).settings.closes_panel(Panel::Transform.name(), false);
+            harness.run_steps(3);
+            let said = broidy_desktop::words::words();
+            let mm = |mm: f64| said.setting(mm, 1, Unit::Millimeters);
+            let (along, across) = if upright {
+                ("Height", "Width")
+            } else {
+                ("Width", "Height")
+            };
+            let round = app(&mut harness).document().extent().expect("a frame round it");
+            assert_eq!(transform_says(&harness, along), mm(sides(round).0));
+            assert_eq!(transform_says(&harness, across), mm(sides(round).1));
+            enter_in_transform(&mut harness, across, "20");
+            assert_eq!(objects(&mut harness)[0].path.tight_bounds(), drawn, "{words}");
+            assert!(app(&mut harness).notice().is_none(), "{words}");
+            enter_in_transform(&mut harness, along, &format!("{}", (2.0 * sides(round).0).round()));
+            let sized = objects(&mut harness)[0].path.tight_bounds();
+            let (longer, thinner) = sides(sized);
+            assert!(
+                (longer / long - (2.0 * sides(round).0).round() / sides(round).0).abs() < 0.02 && thinner < 0.01,
+                "{words}: {sized:?}"
+            );
+            keep(&mut harness, &format!("lone-{name}-sized{dark}"));
+            undo(&mut harness);
+            app(&mut harness).settings.closes_panel(Panel::Transform.name(), true);
+
+            // Its letter under its layer, with its picture.
+            app(&mut harness).settings.closes_panel(Panel::Layers.name(), false);
+            harness.run_steps(3);
+            let before = harness.query_all_by_label(words).count();
+            harness.get_by_label(&format!("Show the Letters of {words}")).click();
+            harness.run_steps(3);
+            assert_eq!(harness.query_all_by_label(words).count(), before + 1, "{words}");
+            keep(&mut harness, &format!("lone-{name}-letters{dark}"));
+
+            // In a drawing pasted, filled as a drawing program fills
+            // words: sewn along its stroke, in the drawing's thread.
+            let drawing = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40"><text x="20" y="30" font-family="Hershey Sans" font-size="12" fill="#c80000">{words}</text></svg>"##
+            );
+            app(&mut harness).clipboard = Clipboard::Handed(Some(drawing.into_bytes()));
+            let ctx = harness.ctx.clone();
+            app(&mut harness).run(Command::Paste, &ctx);
+            harness.run_steps(3);
+            let notice = app(&mut harness)
+                .notice()
+                .map(|(title, lines)| (title.to_string(), lines.to_vec()));
+            assert!(notice.is_none(), "{words}: {notice:?}");
+            let now = objects(&mut harness);
+            assert_eq!(now.len(), 2, "{words}");
+            assert!(matches!(&now[1].stitch, Stitch::Run(run) if run.joined), "{words}");
+            assert_eq!(now[1].thread, Color::rgb(0xc8, 0, 0));
+            let (pasted, across) = sides(now[1].path.tight_bounds());
+            assert!(pasted > 2.0 && across < 0.01, "{words}: {pasted} {across}");
+            assert_eq!(picked(&mut harness), [now[1].id]);
+            keep(&mut harness, &format!("lone-{name}-pasted{dark}"));
+        }
+    }
+}
+
 #[test]
 fn type_on_a_path_is_behind_type_and_shows_the_lettering_panel() {
     let mut harness = at_work(Tool::Select);

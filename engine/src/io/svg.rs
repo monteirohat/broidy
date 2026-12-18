@@ -166,17 +166,37 @@ pub fn import_svg(data: &[u8], options: &SvgOptions) -> Result<Imported, SvgErro
     // they're read; else where they're drawn, to be moved afterwards.
     let page_middle = Point::new(page.0 / 2.0, page.1 / 2.0);
     let placed_by_page = hoop.is_some() || options.place == Place::PageCentered;
-    let mut reader = Reader {
+    let by_inkstitch = inkstitch.is_some();
+    let new_reader = |kept, inkstitch, hairline| Reader {
         options,
-        kept: objects_kept,
+        kept,
         placed: placed_by_page.then(|| Transform::translate(Point::ZERO - page_middle)),
         objects: Vec::new(),
         notes: Vec::new(),
         pictures: 0,
         set: 0,
         inkstitch,
+        hairline,
+        in_text: false,
     };
+    let mut reader = new_reader(objects_kept.clone(), inkstitch, false);
     reader.group(tree.root(), &Said::default(), false);
+    // Text left out though its font is there: letters with no width or
+    // no height, read again with a hairline round them (see `HAIRLINE`).
+    let hairlined_text;
+    if written > reader.set
+        && !by_inkstitch
+        && let Some(lined) = hairlined(sized.as_deref().unwrap_or(text), &document)
+    {
+        hairlined_text = lined;
+        let lined = parse(&hairlined_text)?;
+        let tree = usvg::Tree::from_xmltree(&lined, &reading).map_err(|e| bad(e.to_string()))?;
+        let mut again = new_reader(objects_kept, None, true);
+        again.group(tree.root(), &Said::default(), false);
+        if again.set > reader.set {
+            reader = again;
+        }
+    }
     if let Some(inkstitch) = reader.inkstitch.take() {
         inkstitch.finish(&mut reader.objects, &mut reader.notes);
     }
@@ -506,6 +526,43 @@ pub fn design_from_svg(data: &[u8], name: &str, options: &SvgOptions) -> Result<
     Ok((design, imported.notes))
 }
 
+/// The line round everything that has none of its own that a drawing
+/// is read with a second time, where text in a font that's there was
+/// left out the first time: the reader of drawings sets no text whose
+/// letters have no width or no height (a lone upright stroke, a hyphen,
+/// in a font of single lines, filled and not drawn round), and with a
+/// line round them they have some. It's no line of the drawing's: what
+/// has it is read as having none. (A color no drawing is likely to draw
+/// a line in.)
+const HAIRLINE: (u8, u8, u8) = (0x01, 0xfe, 0x03);
+
+/// A drawing's text with a line of `HAIRLINE`'s color given to the
+/// drawing as a whole, which all that has no line of its own takes:
+/// None where the drawing gives itself one.
+fn hairlined(text: &str, document: &usvg::roxmltree::Document) -> Option<String> {
+    let root = document.root_element();
+    if root.has_attribute("stroke") {
+        return None;
+    }
+    // (After the element's name, with whatever prefix it's written with.)
+    let start = root.range().start + 1;
+    let name = start
+        + text
+            .get(start..)?
+            .find(|c: char| c.is_whitespace() || c == '>' || c == '/')?;
+    let (r, g, b) = HAIRLINE;
+    Some(format!(
+        r##"{} stroke="#{r:02x}{g:02x}{b:02x}"{}"##,
+        &text[..name],
+        &text[name..]
+    ))
+}
+
+/// Points of a letter's outline this near each other, mm, are the same
+/// point: where each of its outlines goes out and back along itself,
+/// it's a font of single lines' (see [`crate::geom::Subpath::retraced`]).
+const SAME: f64 = 0.005;
+
 fn count(n: usize, what: &str) -> String {
     if n == 1 {
         format!("1 {what}")
@@ -529,6 +586,11 @@ struct Reader<'a> {
     /// What's learned of a drawing made with Ink/Stitch, read as it says
     /// it's sewn.
     inkstitch: Option<super::inkstitch::File>,
+    /// The drawing is read with a line of `HAIRLINE`'s round what has
+    /// none, which is no line.
+    hairline: bool,
+    /// What's read is a piece of text's letters.
+    in_text: bool,
 }
 
 impl Reader<'_> {
@@ -559,7 +621,9 @@ impl Reader<'_> {
                         Some(_) => said.clone(),
                         None => said.within(&Said::of(text.id())),
                     };
+                    let within = std::mem::replace(&mut self.in_text, true);
                     self.group(text.flattened(), &said, shown);
+                    self.in_text = within;
                     if self.objects.len() > before {
                         self.set += 1;
                     }
@@ -591,6 +655,11 @@ impl Reader<'_> {
             Some(placed) => outline.transformed(placed),
             None => outline,
         };
+        let hairline = |stroke: &&usvg::Stroke| {
+            let (r, g, b) = HAIRLINE;
+            self.hairline && matches!(stroke.paint(), usvg::Paint::Color(c) if (c.red, c.green, c.blue) == (r, g, b))
+        };
+        let stroke = path.stroke().filter(|stroke| !hairline(stroke));
         // A saved design's object: as it was kept, with the outline
         // it's drawn with now; and if its shape has been renamed since,
         // what the new name says.
@@ -601,7 +670,7 @@ impl Reader<'_> {
             if let Ok(mut object) = serde_json::from_value::<Object>(serde_json::Value::Object(whole)) {
                 let name = super::names::unescaped(path.id());
                 if named.as_ref().and_then(|n| n.as_str()) != Some(name.as_str()) {
-                    let part = match (path.fill(), path.stroke()) {
+                    let part = match (path.fill(), stroke) {
                         (None, Some(stroke)) => Part::Line {
                             width: f64::from(stroke.width().get()) * to_mm.mean_scale(),
                             alone: true,
@@ -617,6 +686,31 @@ impl Reader<'_> {
         // Sewn as a shape of its kind usually is, unless its name (or
         // the name of a group it's in) says otherwise.
         let said = said.within(&Said::of(path.id()));
+        let width = |stroke: &usvg::Stroke| f64::from(stroke.width().get()) * to_mm.mean_scale();
+        // Letters in a font of single lines, each of whose strokes is
+        // an outline with nothing in it: sewn along their strokes, once
+        // each, as lettering in such a font is, in the thread they're
+        // drawn round with, or else filled with.
+        let (lines, found) = outline.single_lines(SAME);
+        if self.in_text && found > 0 && found == outline.subpaths.len() {
+            let (thread, width) = match (stroke, path.fill()) {
+                (Some(stroke), _) => (color(stroke.paint()), width(stroke)),
+                (None, Some(fill)) => (color(fill.paint()), 0.0),
+                (None, None) => return,
+            };
+            let stitch = if width >= self.options.satin_from {
+                Stitch::Satin(SatinStitch::of_width(width))
+            } else {
+                Stitch::Run(RunStitch {
+                    joined: true,
+                    ..RunStitch::default()
+                })
+            };
+            let mut object = Object::new(lines, stitch, thread);
+            let place = said.set(&mut object, Part::Line { width, alone: true }, &mut self.notes);
+            self.objects.push((place, object));
+            return;
+        }
         let filled = path.fill().map(|fill| {
             let rule = match fill.rule() {
                 usvg::FillRule::NonZero => FillRule::NonZero,
@@ -631,8 +725,8 @@ impl Reader<'_> {
             (object, Part::Fill)
         });
         let alone = filled.is_none();
-        let stroked = path.stroke().map(|stroke| {
-            let width = f64::from(stroke.width().get()) * to_mm.mean_scale();
+        let stroked = stroke.map(|stroke| {
+            let width = width(stroke);
             let stitch = if width >= self.options.satin_from {
                 Stitch::Satin(SatinStitch::of_width(width))
             } else {
@@ -1648,6 +1742,117 @@ mod tests {
             import_svg(b"not a drawing", &SvgOptions::default()),
             Err(SvgError::Malformed(_))
         ));
+    }
+
+    /// Graduate, a font of outlines, and two drawn in single lines:
+    /// Hershey Sans (`../text/testdata`) and EMS Tech (the repository's
+    /// `fonts/`, its license in `fonts/licenses`).
+    fn with_line_fonts() -> SvgOptions {
+        let mut fonts = crate::text::testing::fonts();
+        fonts.add(include_bytes!("../text/testdata/hershey-sans.ttf").to_vec());
+        fonts.add(include_bytes!("../../../fonts/ems-tech.ttf").to_vec());
+        SvgOptions {
+            fonts,
+            ..SvgOptions::default()
+        }
+    }
+
+    #[test]
+    fn text_in_a_font_of_single_lines_is_sewn_along_its_strokes_however_straight_and_few() {
+        let options = with_line_fonts();
+        let (red, blue) = (Color::rgb(0xc8, 0, 0), Color::rgb(0, 0, 0xff));
+        // Filled; drawn round, thin and wide; both.
+        let paints = [
+            (r##"fill="#c80000""##, red, false),
+            (r##"fill="none" stroke="#0000ff" stroke-width="0.3""##, blue, false),
+            (r##"fill="none" stroke="#0000ff" stroke-width="1.5""##, blue, true),
+            (r##"fill="#c80000" stroke="#0000ff" stroke-width="0.3""##, blue, false),
+        ];
+        let mut wrong: Vec<String> = Vec::new();
+        for (paint, thread, wide) in paints {
+            for font in ["Hershey Sans", "EMS Tech", "Graduate"] {
+                for words in ["I", "-", "_", "|", "l-l", "I I", "HI"] {
+                    let said = format!("{words:?} in {font}, {paint}");
+                    let drawing = format!(
+                        r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40">
+                            <text x="10" y="30" font-family="{font}" font-size="12" {paint}>{words}</text>
+                        </svg>"##
+                    );
+                    let drawn = match import_svg(drawing.as_bytes(), &options) {
+                        Ok(drawn) => drawn,
+                        Err(e) => {
+                            wrong.push(format!("{said}: {e}"));
+                            continue;
+                        }
+                    };
+                    if !drawn.notes.is_empty() {
+                        wrong.push(format!("{said}: {:?}", drawn.notes));
+                    }
+                    let mut design = Design::new("t");
+                    for object in &drawn.objects {
+                        design.add(object.clone());
+                    }
+                    let sewn = crate::plan::plan(&design);
+                    if sewn.stitch_count() == 0 {
+                        wrong.push(format!("{said}: nothing sewn"));
+                    }
+                    // In a font of single lines: its strokes, once each,
+                    // in a running stitch that goes from one to the next
+                    // where they touch, as lettering in it is sewn (a
+                    // satin along them where the line round them is as
+                    // wide as one), in the thread it's drawn in.
+                    let kinds: Vec<String> = (drawn.objects.iter())
+                        .map(|o| format!("{} {:?} {}", o.stitch.kind(), o.thread, o.path.is_closed()))
+                        .collect();
+                    if font != "Graduate" {
+                        let along = match drawn.objects.as_slice() {
+                            [only] => {
+                                let stitch = match &only.stitch {
+                                    Stitch::Run(run) => run.joined && !wide,
+                                    Stitch::Satin(satin) => wide && (satin.width - 1.5).abs() < 1e-3,
+                                    _ => false,
+                                };
+                                stitch && only.path.subpaths.iter().all(|s| !s.closed) && only.thread == thread
+                            }
+                            _ => false,
+                        };
+                        if !along {
+                            wrong.push(format!("{said}: {kinds:?}"));
+                        }
+                        // (EMS Tech's underline leans a little.)
+                        let round = drawn
+                            .objects
+                            .iter()
+                            .fold(Rect::EMPTY, |r, o| r.union(o.path.tight_bounds()));
+                        let upright = matches!(words, "I" | "|");
+                        let level = matches!(words, "-" | "_");
+                        if (upright && !(round.height() > 6.0 && round.width() < 0.2))
+                            || (level && !(round.width() > 2.0 && round.height() < 0.15 * round.width()))
+                        {
+                            wrong.push(format!("{said}: drawn over {round:?}"));
+                        }
+                    } else if drawn.objects.iter().any(|o| o.path.subpaths.iter().any(|s| !s.closed)) {
+                        wrong.push(format!("{said}: {kinds:?}"));
+                    }
+                }
+            }
+        }
+        // Among other things, a lone stroke is one of them, and nothing
+        // is said to be left out.
+        let drawn = import_svg(
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40">
+                <rect x="2" y="2" width="10" height="10" fill="#008000"/>
+                <g fill="#c80000"><text x="30" y="30" font-family="Hershey Sans" font-size="12">I</text></g>
+                <text x="40" y="30" font-family="Hershey Sans" font-size="12" fill="#0000ff">-</text>
+            </svg>"##,
+            &options,
+        )
+        .unwrap();
+        let threads: Vec<Color> = drawn.objects.iter().map(|o| o.thread).collect();
+        if drawn.notes.len() + threads.len() != 3 || threads[1..] != [red, blue] {
+            wrong.push(format!("among others: {threads:?} {:?}", drawn.notes));
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// What Inkscape puts on the clipboard for a 30 × 20 mm box, a
