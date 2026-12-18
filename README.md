@@ -183,10 +183,16 @@ sews cleanly. You'll find them behind **Shapes** in the tools.
   choose. It's listed under **My presets**, where you can rename or
   delete it.
 - The [Flower Generator](docs/tools/flower-generator.md) draws a daisy, a
-  wildflower, a forget-me-not, a cherry blossom or a sunflower, or one of
-  seven presets. Set its petals, center, border, stem and leaves, in your
-  own threads or one of five palettes. Drag its handles on the cloth to
-  change its size, its petals, its center and its stem.
+  wildflower, a forget-me-not, a cherry blossom, a sunflower, a rose, a
+  peony or a tulip, or one of eleven presets. Set its petals, center,
+  border, stem and leaves, in your own threads or one of five palettes.
+  Drag its handles on the cloth to change its size, its petals, its
+  center and its stem.
+- Give a flower rings of petals, or curl them in a spiral or stand them
+  in a cup; wave or scallop their edges, shade them with fibers, sew its
+  center as seeds, stamens or a spiral, and vein its leaves. **One
+  Petal** sets a single petal longer, wider, turned, shaped or in its
+  own thread, and **Reset Petal** makes it like the rest again.
 - **Convert to Editable Paths** turns an eye or a flower into its parts,
   to change one by one.
 

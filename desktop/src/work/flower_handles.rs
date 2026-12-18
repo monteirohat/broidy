@@ -27,8 +27,13 @@
 //!
 //! A flower set by its handles is a flower still: it's set as the panel
 //! sets it, never changed part by part.
+//!
+//! The petal the Stitch panel's One Petal sets by itself (since 0.3.17)
+//! is outlined, under the handles: its line, 1 wide, in the blue that's
+//! told from its thread, with the arrow in hand and the flower picked
+//! whole, the section open and the petal made.
 
-use super::{DRAGGED, GRAB, Gesture, color, dashes, said_beside};
+use super::{DRAGGED, GRAB, Gesture, color, dashes, said_beside, stretches};
 use crate::canvas::Canvas;
 use crate::document::Document;
 use crate::stitch::percent;
@@ -36,8 +41,8 @@ use crate::theme;
 use crate::tools::Tool;
 use crate::unit::Unit;
 use crate::words::words;
-use broidy_engine::geom::Point;
-use broidy_engine::model::{Flower, FlowerHandle, GroupId, SmartKind};
+use broidy_engine::geom::{FLATTEN_TOLERANCE, Point};
+use broidy_engine::model::{Flower, FlowerHandle, GroupId, ObjectId, SmartKind};
 use eframe::egui::{self, Color32, CursorIcon, Painter, Pos2, Shape, Stroke, StrokeKind, Ui, Vec2, vec2};
 
 /// How large on the screen a flower's head is at the least, the smaller
@@ -256,9 +261,24 @@ impl Canvas {
         }
     }
 
+    /// The petal of the flower picked that the Stitch panel sets by
+    /// itself, outlined: its object. None, with no flower picked whole,
+    /// another tool in hand, the nodes showing or words typed, or the
+    /// petal not made (since 0.3.17).
+    pub(crate) fn petal_outlined(&self, document: &Document, tool: Tool) -> Option<ObjectId> {
+        let (group, key) = self.work.petal.as_ref()?;
+        if tool != Tool::Select || self.work.shown.is_some() || self.work.typing.is_some() {
+            return None;
+        }
+        let (picked, _) = crate::flower_panel::picked_flower(document)?;
+        let smart = document.design.smart(*group).filter(|_| picked == *group)?;
+        (smart.parts.iter()).find_map(|part| (part.part == *key).then_some(part.id))
+    }
+
     /// The handles of the flower picked that show; the line the one held
     /// goes along, dashed; and what's said of the one the pointer's over
-    /// or holds, beside it.
+    /// or holds, beside it. Under them, the petal set by itself in the
+    /// panel, outlined.
     pub(super) fn flower_overlay(
         &self,
         painter: &Painter,
@@ -267,6 +287,14 @@ impl Canvas {
         hover: Option<Pos2>,
         unit: Unit,
     ) {
+        let outlined = self.petal_outlined(document, tool);
+        if let Some(petal) = outlined.and_then(|id| document.design.object(id)) {
+            let line = Stroke::new(1.0, theme::over_thread(color(petal.thread)));
+            for flat in petal.path.flatten(FLATTEN_TOLERANCE) {
+                let points: Vec<Pos2> = flat.points.iter().map(|p| self.spot(*p)).collect();
+                stretches(painter, &points, flat.closed, line);
+            }
+        }
         let Some(Shown { flower, handles, .. }) = self.flower_shown(document, tool) else {
             return;
         };

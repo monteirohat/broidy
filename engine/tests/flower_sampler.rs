@@ -38,7 +38,7 @@ fn sampler() -> Design {
     let names: BTreeMap<String, String> = (FlowerPart::ALL.iter())
         .map(|part| (part.key().to_string(), part.name().to_string()))
         .collect();
-    for (row, style) in FlowerStyle::ALL.into_iter().enumerate() {
+    for (row, style) in FlowerStyle::ALL.into_iter().take(5).enumerate() {
         let y = -tall / 2.0 + SIZES[5] / 2.0 + row as f64 * (SIZES[5] + ROW_GAP);
         let mut left = -wide / 2.0;
         for size in SIZES {
@@ -61,6 +61,8 @@ fn style_name(style: FlowerStyle) -> &'static str {
         FlowerStyle::ForgetMeNot => "Forget-me-not",
         FlowerStyle::CherryBlossom => "Cherry Blossom",
         FlowerStyle::Sunflower => "Sunflower",
+        // (The second phase's, in a sampler of their own: flower_sampler_more.rs.)
+        FlowerStyle::Rose | FlowerStyle::Peony | FlowerStyle::Tulip => unreachable!(),
     }
 }
 

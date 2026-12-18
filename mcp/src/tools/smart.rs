@@ -248,5 +248,15 @@ fn schema(setting: &Setting) -> Value {
             "maxItems": 2,
             "description": about,
         }),
+        Takes::Petals => {
+            let petal: Map<String, Value> = (smart::PETAL.iter())
+                .map(|setting| (setting.key.to_string(), schema(setting)))
+                .collect();
+            json!({
+                "type": "array",
+                "items": {"type": "object", "properties": petal, "required": ["petal"]},
+                "description": about,
+            })
+        }
     }
 }

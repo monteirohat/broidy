@@ -55,9 +55,11 @@ pub use eye::{
 pub use eye_pair::{EyePair, EyeSide, PAIR_TURNS, SEPARATION};
 pub use fabric::{Fabric, FabricPreset};
 pub use flower::{
-    CENTER_AWAY, CENTER_SIZES, FLOWER_LEAST, FLOWER_MOST, Flower, FlowerDetail, FlowerHandle, FlowerLeft, FlowerMade,
-    FlowerMode, FlowerPalette, FlowerPart, FlowerPreset, FlowerStyle, LEAVES_MOST, LeafProfile, PETAL_LENGTHS, PETALS,
-    PetalDirection, PetalProfile, STEM_LENGTHS,
+    CENTER_AWAY, CENTER_COUNTS, CENTER_SIZES, CUP_PETALS, CenterStyle, FIBRE_LENGTHS, FLOWER_LEAST, FLOWER_MOST,
+    Flower, FlowerArrangement, FlowerDetail, FlowerHandle, FlowerLeft, FlowerMade, FlowerMode, FlowerPalette,
+    FlowerPart, FlowerPreset, FlowerStyle, LEAF_ANGLES, LEAF_FROM, LEAF_SPREAD, LEAVES_MOST, LeafArrangement,
+    LeafProfile, OWN_LENGTHS, OWN_TURNS, OWN_WIDTHS, PETAL_LENGTHS, PETALS, PetalDirection, PetalOverride,
+    PetalProfile, RING_REACHES, RINGS, SPIRAL_TURNS, STEM_ANGLES, STEM_LENGTHS, VEINS_MOST, petal_key, petal_of,
 };
 pub use history::History;
 pub use image::{Image, ImageId};

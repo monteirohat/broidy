@@ -222,6 +222,16 @@ fn settings_said(kept: serde_json::Result<Value>, table: &'static [Setting]) -> 
                     *value = strand_said(&strand);
                 }
             }
+            // (Each petal's thread as a thread is asked for.)
+            Takes::Petals => {
+                for petal in value.as_array_mut().into_iter().flatten() {
+                    if let Some(thread) = petal.get_mut("thread")
+                        && let Ok(strand) = serde_json::from_value::<Strand>(thread.clone())
+                    {
+                        *thread = strand_said(&strand);
+                    }
+                }
+            }
             Takes::Share(..) | Takes::Whole(..) | Takes::Switch | Takes::Named(_) | Takes::Offset(..) => {}
         }
     }
@@ -269,6 +279,14 @@ fn left_said(left: &[FlowerLeft]) -> Vec<String> {
             FlowerLeft::Notches => "notches: too small to cut at this size".into(),
             FlowerLeft::Variation => "variation: it's made regular at this size".into(),
             FlowerLeft::Satin => "satin: petals too wide or too round for it are filled".into(),
+            FlowerLeft::Rings(count) => format!("rings: {count} made, an inner ring would be too small to sew"),
+            FlowerLeft::PetalSet(ring, petal) => format!(
+                "petal_overrides: {} isn't made at this size or with so few petals, and is kept as it's set",
+                broidy_engine::model::petal_key(*ring, *petal)
+            ),
+            FlowerLeft::Edges => "wave and scallop: too small to show at this size".into(),
+            FlowerLeft::Texture => "texture: petals too narrow for its strokes are sewn as auto has them".into(),
+            FlowerLeft::Branches => "vein_count: leaves too small for veins branching from their middle".into(),
         })
         .collect()
 }
@@ -347,7 +365,42 @@ fn setting_asked(key: &str, takes: Takes, asked: &Value) -> Result<Value, String
             }
             json!([at.x, at.y])
         }
+        Takes::Petals => json!(petals_asked(key, asked)?),
     })
+}
+
+/// Petals set by themselves, as the flower keeps them: each `{"petal":
+/// 3}` with what's set of it, by its row in [`smart::PETAL`]; refused,
+/// saying what it takes, where it's otherwise.
+fn petals_asked(key: &str, asked: &Value) -> Result<Vec<Value>, String> {
+    let list = asked
+        .as_array()
+        .ok_or_else(|| format!("{}.", Takes::Petals.wanted(key)))?;
+    let names: Vec<&str> = smart::PETAL.iter().map(|setting| setting.key).collect();
+    (list.iter())
+        .map(|petal| {
+            let given = (petal.as_object())
+                .filter(|given| given.contains_key("petal"))
+                .ok_or_else(|| {
+                    format!(
+                        "`{key}`: each is a petal's number, `petal`, and what's set of it ({}).",
+                        names.join(", ")
+                    )
+                })?;
+            let mut kept = Map::new();
+            for (name, value) in given {
+                if value.is_null() {
+                    continue;
+                }
+                let setting = smart::setting(&smart::PETAL, name)
+                    .ok_or_else(|| format!("`{key}`: a petal has no `{name}`; it takes {}.", names.join(", ")))?;
+                let value = setting_asked(name, setting.takes, value)
+                    .map_err(|why| format!("`{key}`: a petal's {}", why.trim_start_matches(' ')))?;
+                kept.insert(name.clone(), value);
+            }
+            Ok(Value::Object(kept))
+        })
+        .collect()
 }
 
 /// A smart object's settings as they're `kept`, each of `keys` given

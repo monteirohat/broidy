@@ -1246,6 +1246,9 @@ pub(crate) struct Work {
     cornered: Option<f64>,
     /// The handle of the flower picked the pointer's over.
     flower_hover: Option<broidy_engine::model::FlowerHandle>,
+    /// The petal the Stitch panel sets by itself, to outline: its
+    /// flower's group and its part's key (since 0.3.17).
+    petal: Option<(GroupId, String)>,
     /// The joins of the satin picked as they were last found, with
     /// whether they're set by hand: see [`JoinsSeen`]. (Found where none are set, they're worked
     /// out from its shape: not done again every time it's drawn.)
@@ -3812,6 +3815,12 @@ impl Canvas {
         }
     }
 
+    /// Told which petal the Stitch panel sets by itself, of the flower
+    /// picked: it's outlined (since 0.3.17).
+    pub(crate) fn set_petal(&mut self, petal: Option<(GroupId, String)>) {
+        self.work.petal = petal;
+    }
+
     /// The thread the eyedropper took since this was last asked: its
     /// color, and the spool the design says it is.
     pub(crate) fn thread_taken(&mut self) -> Option<(Color, Option<model::Spool>)> {
@@ -4589,9 +4598,12 @@ impl Canvas {
     /// And a fill whose rows' ends are feathered: they end short of the
     /// outline or go past it, each as far as chance has it.
     /// None while the nodes of what's picked show, which have the line
-    /// through them, or while words are typed.
+    /// through them, or while words are typed. None of the parts of a
+    /// smart object picked whole (since 0.3.17: a flower's fibres are a
+    /// flow, its petals a texture), which is set as itself.
     pub(crate) fn shape_lines<'a>(&self, document: &'a Document) -> impl Iterator<Item = &'a Flat> {
         let shows = self.work.shown.is_none() && self.work.typing.is_none();
+        let whole = document.picked_whole_smart();
         let open = |id: ObjectId| {
             (document.design.object(id)).is_some_and(|object| {
                 // (A flow's strokes end short of it too, each where it
@@ -4603,8 +4615,9 @@ impl Canvas {
                     || matches!(&object.stitch, Stitch::Fill(fill) if fill.feather > 0.0)
             })
         };
-        (document.flat().iter())
-            .filter(move |flat| shows && document.selection().contains(&flat.object) && open(flat.object))
+        (document.flat().iter()).filter(move |flat| {
+            shows && document.selection().contains(&flat.object) && !whole.contains(&flat.object) && open(flat.object)
+        })
     }
 
     /// The balls in the corners of what's picked, to round them by:

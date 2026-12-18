@@ -207,6 +207,13 @@ impl StitchPanel {
         self.editor.is_some()
     }
 
+    /// The petal of the flower picked that the panel sets by itself, to
+    /// outline on the cloth (since 0.3.17): the flower's group and the
+    /// petal's key, as the panel was last shown.
+    pub fn petal_outlined(&self) -> Option<(broidy_engine::model::GroupId, String)> {
+        self.flower.outlined()
+    }
+
     /// What was asked for here that's the app's to do, if anything was.
     pub fn asked(&mut self) -> Option<crate::tools::Asked> {
         (self.asked.take())
@@ -241,6 +248,9 @@ impl StitchPanel {
         // pair of eyes too; a flower as a flower.)
         let eye = crate::eye_panel::picked_eyes(document);
         let flower = crate::flower_panel::picked_flower(document);
+        if flower.is_none() {
+            self.flower.unshown();
+        }
         egui::ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
             egui::Frame::new()
                 .inner_margin(Margin::symmetric(SIDE, 12))

@@ -9,10 +9,12 @@
 //! what it can be ([`Flower::sound`], [`Eye::sound`]).
 
 use broidy_engine::model::{
-    CENTER_AWAY, EYE_LEAST, EYE_MOST, EYE_TURNS, Eye, EyePreset, EyeSide, EyeStyle, FLOWER_LEAST, FLOWER_MOST, Flower,
-    FlowerDetail, FlowerMode, FlowerPalette, FlowerPreset, FlowerStyle, HIGHLIGHT_2_SIZES, HIGHLIGHT_SIZES, IRIS_SIZES,
-    IrisShading, LASH_LENGTHS, LEAVES_MOST, LIGHTS, LeafProfile, OUTLINE_WIDTHS, PAIR_TURNS, PETALS, PUPIL_SIZES,
-    PetalDirection, PetalProfile, SEPARATION,
+    CENTER_AWAY, CENTER_COUNTS, CenterStyle, EYE_LEAST, EYE_MOST, EYE_TURNS, Eye, EyePreset, EyeSide, EyeStyle,
+    FIBRE_LENGTHS, FLOWER_LEAST, FLOWER_MOST, Flower, FlowerArrangement, FlowerDetail, FlowerMode, FlowerPalette,
+    FlowerPreset, FlowerStyle, HIGHLIGHT_2_SIZES, HIGHLIGHT_SIZES, IRIS_SIZES, IrisShading, LASH_LENGTHS, LEAF_ANGLES,
+    LEAF_FROM, LEAF_SPREAD, LEAVES_MOST, LIGHTS, LeafArrangement, LeafProfile, OUTLINE_WIDTHS, OWN_LENGTHS, OWN_TURNS,
+    OWN_WIDTHS, PAIR_TURNS, PETALS, PUPIL_SIZES, PetalDirection, PetalProfile, RING_REACHES, RINGS, SEPARATION,
+    SPIRAL_TURNS, STEM_ANGLES, VEINS_MOST,
 };
 use serde_json::Value;
 
@@ -38,6 +40,10 @@ pub enum Takes {
     /// A pair of shares, across and down, each from the least to the
     /// most: `[0, 0]` where it's nothing.
     Offset(f64, f64),
+    /// A list of petals each set by itself (since 0.3.17): `petal`, its
+    /// number, and `ring`, `length`, `width`, `turn`, `profile` and
+    /// `thread` as [`PETAL`] says.
+    Petals,
 }
 
 /// A setting: the name it's kept under, what it takes, and what it is.
@@ -62,6 +68,7 @@ impl Takes {
             Takes::Offset(least, most) => {
                 format!("`{key}` is a pair of shares from {least} to {most}: [across, down]")
             }
+            Takes::Petals => format!("`{key}` is a list of petals, each `{{\"petal\": 3, …}}`"),
         }
     }
 }
@@ -97,6 +104,18 @@ fn details() -> Vec<String> {
     kept_names(FlowerDetail::ALL.iter().map(serde_json::to_value))
 }
 
+fn arrangements() -> Vec<String> {
+    kept_names(FlowerArrangement::ALL.iter().map(serde_json::to_value))
+}
+
+fn center_styles() -> Vec<String> {
+    kept_names(CenterStyle::ALL.iter().map(serde_json::to_value))
+}
+
+fn leaf_arrangements() -> Vec<String> {
+    kept_names(LeafArrangement::ALL.iter().map(serde_json::to_value))
+}
+
 /// What a name goes by in an agent's call: in small letters, words
 /// joined by `_` ("Forget-me-not": "forget_me_not").
 fn key_of(name: &str) -> String {
@@ -127,11 +146,16 @@ pub fn style_about(style: FlowerStyle) -> &'static str {
         FlowerStyle::ForgetMeNot => "five round petals, a small center",
         FlowerStyle::CherryBlossom => "five broad petals with a notch at the tip",
         FlowerStyle::Sunflower => "many pointed petals round a large dark center with a border",
+        FlowerStyle::Rose => "round petals curled round each other in a spiral, a spiral line over its small center",
+        FlowerStyle::Peony => "broad wavy round petals in two rings, staggered, stamens out from its center",
+        FlowerStyle::Tulip => {
+            "a cup of three pointed petals seen from the side, bent in, the front one sewn last; no center"
+        }
     }
 }
 
 /// A flower's settings, in the order the flower keeps them.
-pub const FLOWER: [Setting; 40] = [
+pub const FLOWER: [Setting; 64] = [
     Setting {
         key: "style",
         takes: Takes::Named(styles),
@@ -331,6 +355,165 @@ pub const FLOWER: [Setting; 40] = [
         key: "margin",
         takes: Takes::Length(0.0, 1.0),
         about: "How far what's cut back still reaches under what's sewn over it, mm.",
+    },
+    Setting {
+        key: "arrangement",
+        takes: Takes::Named(arrangements),
+        about: "How its petals stand: radial (evenly round the middle, in `rings`), spiral (curled round each other, each the golden angle round from the last and a little further in, a rose's) or cup (a cup seen from the side, from two to five petals up from its foot, the middle in front, a tulip's: it has no center).",
+    },
+    Setting {
+        key: "rings",
+        takes: Takes::Whole(RINGS.0, RINGS.1),
+        about: "How many rings of petals, of a radial flower: each inside the last, reaching `ring_reach` as far out, sewn over it. (One whose petals would be too small to sew isn't made: `left_out` says so. Under 20 mm across, one.)",
+    },
+    Setting {
+        key: "ring_reach",
+        takes: Takes::Share(RING_REACHES.0, RING_REACHES.1),
+        about: "How far out an inner ring's petals reach, as a share of the ring round it.",
+    },
+    Setting {
+        key: "ring_stagger",
+        takes: Takes::Share(0.0, 1.0),
+        about: "How far an inner ring is turned from the ring round it, as a share of the way from one petal to the next: 0.5, each between two.",
+    },
+    Setting {
+        key: "inner_thread",
+        takes: Takes::Thread,
+        about: "The inner rings' thread. Where it isn't given, the petals'.",
+    },
+    Setting {
+        key: "curvature",
+        takes: Takes::Share(-1.0, 1.0),
+        about: "How far each petal bends aside along its length: positive the way a clock's hands go, negative the other way (a tulip's, in toward the middle).",
+    },
+    Setting {
+        key: "wave",
+        takes: Takes::Share(0.0, 1.0),
+        about: "How much a petal's edges go in and out, by the seed: 0, smooth.",
+    },
+    Setting {
+        key: "scallop",
+        takes: Takes::Share(0.0, 1.0),
+        about: "How deep the lobes along a petal's sides are, every petal alike: 0, none.",
+    },
+    Setting {
+        key: "fibres",
+        takes: Takes::Switch,
+        about: "Fibres: strokes of Flow Run out from under the center over the petals' roots, in a darker shade of the petals' thread (or `fibre_thread`), shading them.",
+    },
+    Setting {
+        key: "fibre_length",
+        takes: Takes::Share(FIBRE_LENGTHS.0, FIBRE_LENGTHS.1),
+        about: "How far out the fibres reach, as a share of the petals' length.",
+    },
+    Setting {
+        key: "fibre_thread",
+        takes: Takes::Thread,
+        about: "The fibres' thread. Where it isn't given, a darker shade of the petals'.",
+    },
+    Setting {
+        key: "center_style",
+        takes: Takes::Named(center_styles),
+        about: "How its center is sewn: solid, seeds (in spirals over it, each a small loop), stamens (lines out from under it over the petals, each with a loop at its tip), textured (Flow Run curls over it) or spiral (a line round and round over it, a rose's). Its detail is the `detail` part, in `detail_thread`; with the least detail, the center is plain.",
+    },
+    Setting {
+        key: "center_count",
+        takes: Takes::Whole(0, CENTER_COUNTS.1),
+        about: "How many seeds or stamens: 0, as many as suit its size (at least 3, and no more than there's room for).",
+    },
+    Setting {
+        key: "spiral_turns",
+        takes: Takes::Share(SPIRAL_TURNS.0, SPIRAL_TURNS.1),
+        about: "How many times round a spiral center's line goes.",
+    },
+    Setting {
+        key: "detail_thread",
+        takes: Takes::Thread,
+        about: "The center's detail's thread (seeds, stamens, curls, spiral). Where it isn't given, a darker shade of the center's.",
+    },
+    Setting {
+        key: "stem_angle",
+        takes: Takes::Degrees(STEM_ANGLES.0, STEM_ANGLES.1),
+        about: "How far its stem leans from straight down, degrees: positive, its foot to the right.",
+    },
+    Setting {
+        key: "leaf_arrangement",
+        takes: Takes::Named(leaf_arrangements),
+        about: "How its leaves stand on the stem: alternate (one side then the other), opposite (in pairs, across the stem from each other) or random (each near where it would be, on either side, by the seed).",
+    },
+    Setting {
+        key: "leaf_angle",
+        takes: Takes::Degrees(LEAF_ANGLES.0, LEAF_ANGLES.1),
+        about: "How far its leaves lean out from the stem, degrees.",
+    },
+    Setting {
+        key: "leaf_from",
+        takes: Takes::Share(LEAF_FROM.0, LEAF_FROM.1),
+        about: "How far down the stem its first leaf is, as a share of the stem's length.",
+    },
+    Setting {
+        key: "leaf_spread",
+        takes: Takes::Share(LEAF_SPREAD.0, LEAF_SPREAD.1),
+        about: "How much of the stem its leaves spread over below the first, as a share of its length.",
+    },
+    Setting {
+        key: "veins",
+        takes: Takes::Switch,
+        about: "Veins on its leaves: a line along each leaf's middle, and pairs branching from it where the leaf is large enough (`vein_count`), sewn after the stem.",
+    },
+    Setting {
+        key: "vein_count",
+        takes: Takes::Whole(0, VEINS_MOST),
+        about: "How many pairs of veins branch from a leaf's middle line: 0, the middle line alone.",
+    },
+    Setting {
+        key: "vein_thread",
+        takes: Takes::Thread,
+        about: "The veins' thread. Where it isn't given, a darker shade of the leaves'.",
+    },
+    Setting {
+        key: "petal_overrides",
+        takes: Takes::Petals,
+        about: "Petals set by themselves, the flower still a flower: a list, each `{\"petal\": 3}` (its number in its ring, from the first, straight up, the way a clock's hands go: its part is \"petal-3\") with `ring` (1, the outer, where it isn't given; 2, \"inner-petal-3\"; 3, \"innermost-petal-3\") and any of `length` and `width` (shares, from 0.3 to 1.6 and 2.5, of what the flower gives it), `turn` (degrees about its root, from -45 to 45), `profile` (as the flower's) and `thread` (sewn after the rest of its ring, over those beside it). Given, the list is every petal set by itself ([] sets them all alike again); one not made at the flower's size or with fewer petals is kept, and `left_out` says so. A style or a preset sets them all alike again.",
+    },
+];
+
+/// What a petal set by itself takes, by its name in `petal_overrides`.
+pub const PETAL: [Setting; 7] = [
+    Setting {
+        key: "petal",
+        takes: Takes::Whole(1, PETALS.1),
+        about: "Its number in its ring.",
+    },
+    Setting {
+        key: "ring",
+        takes: Takes::Whole(RINGS.0, RINGS.1),
+        about: "Its ring, 1 the outer.",
+    },
+    Setting {
+        key: "length",
+        takes: Takes::Share(OWN_LENGTHS.0, OWN_LENGTHS.1),
+        about: "How long, as a share of what the flower gives it.",
+    },
+    Setting {
+        key: "width",
+        takes: Takes::Share(OWN_WIDTHS.0, OWN_WIDTHS.1),
+        about: "How wide, as a share of what the flower gives it.",
+    },
+    Setting {
+        key: "turn",
+        takes: Takes::Degrees(OWN_TURNS.0, OWN_TURNS.1),
+        about: "How far it's turned about its root.",
+    },
+    Setting {
+        key: "profile",
+        takes: Takes::Named(profiles),
+        about: "Its shape.",
+    },
+    Setting {
+        key: "thread",
+        takes: Takes::Thread,
+        about: "Its thread.",
     },
 ];
 

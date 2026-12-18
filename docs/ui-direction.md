@@ -2000,6 +2000,98 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     first (Leaf 1, Leaf 2, from the top down, the thread run on from
     one to the next along the stem, sewn over it), then the stem, the
     petals, the Center and its Border.
+    **Since 0.3.17** (items 12 and 13 of the user's list for it, "one
+    petal set by itself" and their specification's Phase 2): three styles
+    more, after Sunflower, **Rose** (13 round petals curled round each
+    other in a spiral, 30 mm), **Peony** (two rings of eight broad waved
+    petals round stamens, 32 mm) and **Tulip** (a cup of three pointed
+    petals seen from the side, 18 mm), and four presets, **Botanical
+    Cosmos** (a daisy of eight round pink petals in Flow Run strokes
+    round a textured center, 25 mm), **Soft Poppy** (four broad waved
+    coral petals, filled, round a dark center, 28 × 26), **Garden Rose**
+    (a rose in deep pink, 30) and **Minimalist Tulip** (a tulip as lines,
+    15 × 22). Each new setting is kept in the file only where it isn't
+    as it comes, so a flower of 0.3.15 or 0.3.16 is kept, made and sewn
+    as it was; a style or a preset sets them as it has them.
+    - **Petals**, at its head, **Arrangement**, Radial, Spiral, Cup
+      (segmented): round the middle; curled round each other, each the
+      golden angle round from the last and less far out, the innermost
+      over the rest (a rose's); a cup seen from the side, its petals from
+      its foot up and out, the front one over those behind (a tulip's,
+      2 to 5 petals, Count held to them, and no center, fibers or center
+      handles). Radial has **Rings**, 1 to 3, and with more than one
+      **Ring reach** (40 to 90%: how far out an inner ring reaches, a
+      share of the one round it), **Stagger** (0 to 100%: how far it's
+      turned from the ring round it, of the way from one petal to the
+      next; 50% between them) and **Inner rings**, their thread (the
+      petals' where none's chosen), each ring's petals parts of their own,
+      Inner Petal 1…, Innermost Petal 1…, sewn after the ring round them,
+      over it. But in a spiral, **Curvature** (−100 to 100%, a petal bent
+      to the left or the right from its root to its tip), **Wave** (0 to
+      100%, its edges in and out by the seed) and **Scallop** (0 to 100%,
+      lobes along them); Notch only round the middle.
+    - **One Petal**, a section after Petals, shut to begin with (so no
+      petal's outlined till it's opened): **Petal**, a box of the
+      petals made (Petal 1…, Inner Petal 1…) and those set by themselves,
+      the first to begin with; the petal in it is **outlined on the
+      cloth**, its line 1 wide in the blue told from its thread, under the
+      flower's handles, while the section's open and the petal's made.
+      Then that petal's own **Length** (30 to 160% of what the flower
+      gives it), **Width** (30 to 250%), **Rotation** (−45° to 45°, about
+      its root), **Shape** and **Color**, each in place of the flower's,
+      and **Reset Petal**, a capsule, which makes it as every petal is
+      (dimmed where it's set as they are). A slider taken back to 100% or
+      0°, the flower's shape or the ring's thread isn't its own. It's
+      kept by its ring and number, so it's the same petal however the
+      flower's moved, turned, resized or set otherwise; in a thread of its
+      own it's sewn after the others of its ring, over those beside it. A
+      petal set by itself that isn't made (fewer petals, or no room at
+      this size) says "This petal isn't made at this size or with this
+      many petals; what's set is kept for when it is.", and under the rule
+      "Set by itself and not made at this size: Petal 9."; with more
+      petals it's made so again. A style or a preset makes every petal
+      alike again. The petal's picked here and not by a click on the
+      cloth, which picks the flower whole, as before.
+    - **Center**, under Offset Y: **Style**, Solid, Seeds, Stamens,
+      Textured, Spiral (a box): filled; filled with seeds over it in
+      spirals, the golden angle apart, each a small loop; lines out from
+      under it over the petals' roots, each with a loop at its tip, sewn
+      before it; filled with Flow Run curls over it; filled with a line
+      round and round out from its middle. Seeds and Stamens have their
+      count (named so, 3 to 100, Auto, the least, as many as suit its
+      size), Spiral **Turns** (0.5 to 8), and all but Solid **Center
+      Detail**, the thread of what's over it (a shade of the center's
+      where none's chosen), a part of its own, Center Detail.
+    - **Fibers**, a section with its switch, after Border (not with a
+      cup): strokes of Flow Run out from the petals' roots over them,
+      under the center, shading them: Color (a shade of the petals'
+      where none's chosen) and Length, 20 to 100% of a petal; a part of
+      its own, Fibers.
+    - **Stem**, under Taper: **Angle**, −90° to 90°, how far it leans
+      from straight down. **Leaves**, under Width: **Arrangement**,
+      Alternate, Opposite, Random (segmented: one side then the other, in
+      pairs across the stem, each where the seed puts it); **Angle**, 15°
+      to 85°, how far they lean out; **Start**, 5 to 90% of the stem from
+      the head down, where the first is; **Spread**, 0 to 90%, how much of
+      the stem they spread over; **Veins**, a switch: a line along each
+      leaf's middle, and **Branches**, 0 to 6 pairs from it (on a leaf
+      large enough for them), in their **Veins** thread (a shade of the
+      leaves' where none's chosen), each leaf's a part of its own, Veins
+      1, Veins 2….
+    - **Appearance**: Stitch has **Texture** after Fill: each petal in
+      Flow Run strokes along it, the cloth showing between them (a petal
+      under 1.8 mm wide on the average sewn as Auto has it). With five,
+      Stitch is a box, as Style is, since they no longer fit side by
+      side.
+    - Under the rule, more of what's made simpler: "fewer rings (1)",
+      "plain edges" (on petals under 3 mm long), "narrow petals not
+      textured", "no branching veins". A rose, or a flower with rings
+      inside rings, is made with the least detail under 20 mm across (8
+      for the rest), and what's under its center is cut back however
+      small that is.
+    The flower's sampler of 0.3.16 is as it was; the three new styles at
+    the six sizes are a sheet of their own,
+    `docs/samples/flower-sampler-more.svg`.
     **Agents** (since 0.3.16; item 11 of the user's list for it, "Flower:
     tools for agents (MCP)") make and set flowers as the tool and this
     panel do, through the MCP server, here and on its own: `add_flower`
@@ -2026,7 +2118,20 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     or a part says it's a flower and gives all it's set as in the same
     names, to give back whole, a center dragged off the middle with it;
     the design's groups say which are flowers. They're offered where a design is held whole and shows its
-    groups, as here, and not to the iPad app's server.
+    groups, as here, and not to the iPad app's server. Since 0.3.17 the
+    styles Rose, Peony and Tulip, the four presets after Sunflower and
+    every setting above are theirs too, by the names the flower keeps
+    them under (`arrangement`, `rings`, `ring_reach`, `ring_stagger`,
+    `inner_thread`, `curvature`, `wave`, `scallop`, `fibres`,
+    `fibre_length`, `fibre_thread`, `center_style`, `center_count`,
+    `spiral_turns`, `detail_thread`, `stem_angle`, `leaf_arrangement`,
+    `leaf_angle`, `leaf_from`, `leaf_spread`, `veins`, `vein_count`,
+    `vein_thread`), each checked against what the engine takes; and the
+    petals set by themselves are `petal_overrides`, a list of petals, each
+    `{"petal": 3}` with its `ring` (1 to begin with) and what it's set as
+    (`length` and `width` shares of what the flower gives it, `turn`,
+    `profile`, `thread`), given whole by `update_flower` (an empty list
+    makes every petal alike again) and given back whole by `get_object`.
   - **Use as Motif** (a capsule in the accent, with a line under it
     that says what it does; under a contour's Coverage where that's
     there, never over it), while a line drawn is picked with one or
@@ -5053,7 +5158,11 @@ above it.
     isn't picked whole. It's also in the place, with Select in hand, of the solid
     line a Pattern Fill's, a Flow Run's, an appliqué's and a feathered
     fill's shape shows while it's picked, which is that same line; with
-    another tool in hand those four keep the solid one.
+    another tool in hand those four keep the solid one. The parts of a
+    smart object picked whole don't have the solid line either, with
+    any tool in hand (since 0.3.17: a flower's fibers are a flow of
+    strokes, its petals sewn as a texture a pattern, and they're set as
+    the flower).
   - **Balls in the corners** (since 0.3.14; the user, 2026-12-16, with
     a picture of it elsewhere: balls in an object's corners that
     round them when one's pressed and dragged): with Select in hand,

@@ -50,10 +50,19 @@ use super::copies::Placed;
 use super::design::{Carry, Object};
 use super::eye::{CUT_LEAST, FEATURE, FIT, LINE_STITCH, NARROWEST, OVERLAP, SATIN_LINE, SATIN_MOST, Strand, Turned};
 use super::eye::{cover, line as stroke, spooled, thick, wide_enough};
-use super::stitch::{FillStitch, RunStitch, SatinStitch, Stitch};
+use super::stitch::{FillStitch, FlowDirection, FlowJoin, FlowPattern, FlowStitch, RunStitch, SatinStitch, Stitch};
 use crate::geom::{Area, FillRule, Path, Point, Transform, polyline, pt};
 use crate::stitch::columns::columns;
 use crate::stitch::satin::underlay_for_width;
+
+mod arranged;
+mod center;
+mod leaves;
+mod own;
+
+pub use center::CenterStyle;
+pub use leaves::LeafArrangement;
+pub use own::{OWN_LENGTHS, OWN_TURNS, OWN_WIDTHS, PetalOverride, petal_key, petal_of};
 
 /// The least a flower's head is across, and the most, mm.
 pub const FLOWER_LEAST: f64 = 3.0;
@@ -85,6 +94,9 @@ const ROUND_LONG: f64 = 1.5;
 /// it.
 const SMALL: f64 = 8.0;
 const LARGE: f64 = 40.0;
+/// Under this size across, mm, a rose, or a flower with rings inside
+/// rings, is made with the least detail (since 0.3.17).
+const CROWDED_SMALL: f64 = 20.0;
 /// How many petals a flower made with the least detail has, at most.
 const MINIMAL_PETALS: u32 = 6;
 /// The least a notch is deep to be cut, mm.
@@ -103,6 +115,34 @@ const LEAF_ROOT: f64 = 0.2;
 /// A piece of a part left this small by what's over it, mm², isn't
 /// sewn.
 const SCRAP: f64 = 0.3;
+/// How many rings of petals a flower has, at the most (since 0.3.17);
+/// how far out an inner ring reaches, as a share of the ring round it;
+/// how many petals a cup has; how many seeds or stamens a center has
+/// where they're counted; how many times round a spiral center goes; how
+/// far a stem leans from straight down, degrees; how far a leaf leans out
+/// from its stem, degrees; how far out from their roots fibres reach, as
+/// a share of a petal; and how many pairs of veins branch from a leaf's
+/// middle.
+pub const RINGS: (u32, u32) = (1, 3);
+pub const RING_REACHES: (f64, f64) = (0.4, 0.9);
+pub const CUP_PETALS: (u32, u32) = (2, 5);
+pub const CENTER_COUNTS: (u32, u32) = (3, 100);
+pub const SPIRAL_TURNS: (f64, f64) = (0.5, 8.0);
+pub const STEM_ANGLES: (f64, f64) = (-90.0, 90.0);
+pub const LEAF_ANGLES: (f64, f64) = (15.0, 85.0);
+pub const FIBRE_LENGTHS: (f64, f64) = (0.2, 1.0);
+pub const VEINS_MOST: u32 = 6;
+/// Where on its stem the first leaf is, as a share of the stem from the
+/// head down, and how much of the stem the leaves spread over.
+pub const LEAF_FROM: (f64, f64) = (0.05, 0.9);
+pub const LEAF_SPREAD: (f64, f64) = (0.0, 0.9);
+/// A petal shorter than this, mm, has no wave or scallop on its edges:
+/// they'd be lost in its stitches.
+const EDGES_LEAST: f64 = 3.0;
+/// A petal sewn in Flow Run strokes is at least this wide on the
+/// average, mm: a narrower one is sewn as Auto has it.
+const TEXTURE_LEAST: f64 = 1.8;
+
 /// A center sewn as a dot: how far in from its edge its stitches'
 /// ends are (half a thread's width, so the thread reaches its edge), mm,
 /// and how many points its star has.
@@ -125,26 +165,64 @@ pub enum FlowerStyle {
     CherryBlossom,
     /// Many pointed petals round a large dark center with a border.
     Sunflower,
+    /// Petals curled round each other in a spiral, in from the outside,
+    /// round a spiral center (since 0.3.17).
+    Rose,
+    /// Three rings of broad, waved petals round stamens (since 0.3.17).
+    Peony,
+    /// A cup of three petals seen from the side, the front one over the
+    /// two behind it (since 0.3.17).
+    Tulip,
 }
 
 impl FlowerStyle {
-    pub const ALL: [FlowerStyle; 5] = [
+    pub const ALL: [FlowerStyle; 8] = [
         FlowerStyle::Daisy,
         FlowerStyle::Wildflower,
         FlowerStyle::ForgetMeNot,
         FlowerStyle::CherryBlossom,
         FlowerStyle::Sunflower,
+        FlowerStyle::Rose,
+        FlowerStyle::Peony,
+        FlowerStyle::Tulip,
     ];
 
     /// How large across a head of the style is where none is said, mm.
     pub fn usual(self) -> f64 {
         match self {
-            FlowerStyle::Daisy | FlowerStyle::CherryBlossom => 18.0,
+            FlowerStyle::Daisy | FlowerStyle::CherryBlossom | FlowerStyle::Tulip => 18.0,
             FlowerStyle::Wildflower => 12.0,
             FlowerStyle::ForgetMeNot => 10.0,
-            FlowerStyle::Sunflower => 30.0,
+            FlowerStyle::Sunflower | FlowerStyle::Rose => 30.0,
+            FlowerStyle::Peony => 32.0,
         }
     }
+}
+
+/// How a flower's petals stand (since 0.3.17).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowerArrangement {
+    /// Round the middle, evenly, in one ring or more, the inner over the
+    /// outer and turned half a petal from it (as many rings as
+    /// [`Flower::rings`]).
+    #[default]
+    Radial,
+    /// Curled round each other in a spiral, each the last turned by the
+    /// golden angle and a little further in, the innermost over the rest:
+    /// a rose.
+    Spiral,
+    /// A cup seen from the side, its petals from its foot up and out, the
+    /// front one over those behind it: a tulip. (It has no center.)
+    Cup,
+}
+
+impl FlowerArrangement {
+    pub const ALL: [FlowerArrangement; 3] = [
+        FlowerArrangement::Radial,
+        FlowerArrangement::Spiral,
+        FlowerArrangement::Cup,
+    ];
 }
 
 /// The shapes a petal has, from its root to its tip.
@@ -215,14 +293,19 @@ pub enum FlowerMode {
     Satin,
     /// A fill, its rows as the direction says.
     Fill,
+    /// Open texture (since 0.3.17): strokes of Flow Run along each, the
+    /// cloth showing between them; one too narrow for them, as Auto has
+    /// it.
+    Texture,
 }
 
 impl FlowerMode {
-    pub const ALL: [FlowerMode; 4] = [
+    pub const ALL: [FlowerMode; 5] = [
         FlowerMode::Auto,
         FlowerMode::Outline,
         FlowerMode::Satin,
         FlowerMode::Fill,
+        FlowerMode::Texture,
     ];
 }
 
@@ -271,8 +354,8 @@ impl FlowerDetail {
     ];
 }
 
-/// The parts a flower is sewn as, each an object (a leaf and a petal,
-/// numbered: "petal-3").
+/// The parts a flower is sewn as, each an object (a leaf, a petal and a
+/// leaf's veins, numbered: "petal-3", "vein-2").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FlowerPart {
     Leaf,
@@ -280,19 +363,34 @@ pub enum FlowerPart {
     Petal,
     Center,
     Border,
+    /// A petal of the ring inside the outer one, and of the one inside
+    /// that (since 0.3.17).
+    InnerPetal,
+    InnermostPetal,
+    /// Strokes out from the petals' roots, shading them (since 0.3.17).
+    Fibres,
+    /// The center's seeds, stamens or texture (since 0.3.17).
+    Detail,
+    /// A leaf's veins, numbered as its leaf is (since 0.3.17).
+    Vein,
 }
 
 impl FlowerPart {
-    pub const ALL: [FlowerPart; 5] = [
+    pub const ALL: [FlowerPart; 10] = [
         FlowerPart::Leaf,
         FlowerPart::Stem,
         FlowerPart::Petal,
         FlowerPart::Center,
         FlowerPart::Border,
+        FlowerPart::InnerPetal,
+        FlowerPart::InnermostPetal,
+        FlowerPart::Fibres,
+        FlowerPart::Detail,
+        FlowerPart::Vein,
     ];
 
     /// What it goes by where the flower is kept: numbered after it, of
-    /// a leaf and a petal.
+    /// a leaf, a petal and a leaf's veins.
     pub fn key(self) -> &'static str {
         match self {
             FlowerPart::Leaf => "leaf",
@@ -300,6 +398,11 @@ impl FlowerPart {
             FlowerPart::Petal => "petal",
             FlowerPart::Center => "center",
             FlowerPart::Border => "border",
+            FlowerPart::InnerPetal => "inner-petal",
+            FlowerPart::InnermostPetal => "innermost-petal",
+            FlowerPart::Fibres => "fibres",
+            FlowerPart::Detail => "detail",
+            FlowerPart::Vein => "vein",
         }
     }
 
@@ -311,18 +414,37 @@ impl FlowerPart {
             FlowerPart::Petal => "Petal",
             FlowerPart::Center => "Center",
             FlowerPart::Border => "Border",
+            FlowerPart::InnerPetal => "Inner Petal",
+            FlowerPart::InnermostPetal => "Innermost Petal",
+            FlowerPart::Fibres => "Fibers",
+            FlowerPart::Detail => "Center Detail",
+            FlowerPart::Vein => "Veins",
         }
+    }
+
+    /// Whether it's numbered: one of many.
+    fn numbered(self) -> bool {
+        matches!(
+            self,
+            FlowerPart::Leaf
+                | FlowerPart::Petal
+                | FlowerPart::InnerPetal
+                | FlowerPart::InnermostPetal
+                | FlowerPart::Vein
+        )
     }
 
     /// The part a key is, and its number where it has one.
     pub fn of(key: &str) -> Option<(FlowerPart, Option<u32>)> {
-        let (base, number) = match key.split_once('-') {
+        let numbered = key
+            .rsplit_once('-')
+            .filter(|(_, number)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()));
+        let (base, number) = match numbered {
             Some((base, number)) => (base, Some(number.parse().ok()?)),
             None => (key, None),
         };
         let part = FlowerPart::ALL.into_iter().find(|part| part.key() == base)?;
-        let numbered = matches!(part, FlowerPart::Leaf | FlowerPart::Petal);
-        (numbered == number.is_some()).then_some((part, number))
+        (part.numbered() == number.is_some()).then_some((part, number))
     }
 
     /// The key of the `nth` of them, counted from 1.
@@ -354,6 +476,22 @@ pub enum FlowerLeft {
     Variation,
     /// Satin, of petals too wide or too round for it: they're filled.
     Satin,
+    /// Some of its rings of petals: as many are made as this (since
+    /// 0.3.17).
+    Rings(u32),
+    /// A petal set by itself, of the ring and the number, that isn't made
+    /// at this size or with as few petals: its settings are kept for when
+    /// it is (since 0.3.17).
+    PetalSet(u32, u32),
+    /// The wave and the scallop of its petals' edges, too small to show
+    /// (since 0.3.17).
+    Edges,
+    /// Flow Run strokes, of petals too narrow for them: they're sewn as
+    /// Auto has it (since 0.3.17).
+    Texture,
+    /// The veins that branch from a leaf's middle, of leaves too small
+    /// for them (since 0.3.17).
+    Branches,
 }
 
 /// What a flower is sewn as, and what of it was left out for its size.
@@ -464,6 +602,137 @@ pub struct Flower {
     /// part is sewn whole, as it's drawn.
     pub optimize: bool,
     pub margin: f64,
+    // Since 0.3.17, each kept in a file only where it's set otherwise
+    // than it comes: a flower with none of them set is kept as 0.3.16
+    // kept it.
+    /// How its petals stand.
+    #[serde(skip_serializing_if = "is_default")]
+    pub arrangement: FlowerArrangement,
+    /// How many rings of petals it has, radial (see [`RINGS`]): each
+    /// inside the one round it, as many petals in each, `ring_reach` as far
+    /// out, turned `ring_stagger` of the way from one of its petals to the
+    /// next, and over it; in `inner_thread`, where it has one, else the
+    /// petals'.
+    #[serde(skip_serializing_if = "one_ring")]
+    pub rings: u32,
+    #[serde(skip_serializing_if = "usual_reach")]
+    pub ring_reach: f64,
+    #[serde(skip_serializing_if = "half")]
+    pub ring_stagger: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inner_thread: Option<Box<Strand>>,
+    /// How far a petal bends aside from its root to its tip, -1 to 1 (to
+    /// the left and the right, looking out along it); how much its edges
+    /// wave in and out, by the seed; and how deep the lobes along them
+    /// are, 0 to 1.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub curvature: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub wave: f64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub scallop: f64,
+    /// Fibres: strokes of Flow Run out from the petals' roots over them,
+    /// as far out as `fibre_length` of a petal, shading them; in
+    /// `fibre_thread`, where it's given, else a deeper shade of the
+    /// petals'.
+    #[serde(skip_serializing_if = "is_false")]
+    pub fibres: bool,
+    #[serde(skip_serializing_if = "usual_fibres")]
+    pub fibre_length: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fibre_thread: Option<Box<Strand>>,
+    /// How the center is sewn; how many seeds or stamens it has (none:
+    /// as many as suit its size); how many times round a spiral center
+    /// goes; and the thread its seeds, stamens or texture are sewn in,
+    /// where it's given, else a deeper shade of the center's.
+    #[serde(skip_serializing_if = "is_default")]
+    pub center_style: CenterStyle,
+    #[serde(skip_serializing_if = "is_nought")]
+    pub center_count: u32,
+    #[serde(skip_serializing_if = "two_turns")]
+    pub spiral_turns: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail_thread: Option<Box<Strand>>,
+    /// How far its stem leans from straight down, degrees: more, its foot
+    /// to the right.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub stem_angle: f64,
+    /// How its leaves stand on the stem; how far they lean out from it,
+    /// degrees; where on it the first is, as a share of it from the head
+    /// down, and how much of it they spread over.
+    #[serde(skip_serializing_if = "is_default")]
+    pub leaf_arrangement: LeafArrangement,
+    #[serde(skip_serializing_if = "usual_lean")]
+    pub leaf_angle: f64,
+    #[serde(skip_serializing_if = "usual_from")]
+    pub leaf_from: f64,
+    #[serde(skip_serializing_if = "usual_spread")]
+    pub leaf_spread: f64,
+    /// Veins on its leaves: a line along each one's middle, and as many
+    /// pairs branching from it as `vein_count`; in `vein_thread`, where
+    /// it's given, else a deeper shade of the leaves'.
+    #[serde(skip_serializing_if = "is_false")]
+    pub veins: bool,
+    #[serde(skip_serializing_if = "three")]
+    pub vein_count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vein_thread: Option<Box<Strand>>,
+    /// Petals set by themselves (see [`PetalOverride`]), by their ring and
+    /// number.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub petal_overrides: Vec<PetalOverride>,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+fn one_ring(rings: &u32) -> bool {
+    *rings == 1
+}
+
+fn usual_reach(reach: &f64) -> bool {
+    *reach == 0.7
+}
+
+fn half(share: &f64) -> bool {
+    *share == 0.5
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+fn usual_fibres(share: &f64) -> bool {
+    *share == 0.45
+}
+
+fn is_nought(count: &u32) -> bool {
+    *count == 0
+}
+
+fn two_turns(turns: &f64) -> bool {
+    *turns == 2.0
+}
+
+fn usual_lean(angle: &f64) -> bool {
+    *angle == LEAF_LEAN
+}
+
+fn usual_from(share: &f64) -> bool {
+    *share == 0.3
+}
+
+fn usual_spread(share: &f64) -> bool {
+    *share == 0.55
+}
+
+fn three(count: &u32) -> bool {
+    *count == 3
 }
 
 impl Default for Flower {
@@ -557,6 +826,30 @@ impl Flower {
             detail: FlowerDetail::Auto,
             optimize: true,
             margin: OVERLAP,
+            arrangement: FlowerArrangement::Radial,
+            rings: 1,
+            ring_reach: 0.7,
+            ring_stagger: 0.5,
+            inner_thread: None,
+            curvature: 0.0,
+            wave: 0.0,
+            scallop: 0.0,
+            fibres: false,
+            fibre_length: 0.45,
+            fibre_thread: None,
+            center_style: CenterStyle::Solid,
+            center_count: 0,
+            spiral_turns: 2.0,
+            detail_thread: None,
+            stem_angle: 0.0,
+            leaf_arrangement: LeafArrangement::Alternate,
+            leaf_angle: LEAF_LEAN,
+            leaf_from: 0.3,
+            leaf_spread: 0.55,
+            veins: false,
+            vein_count: 3,
+            vein_thread: None,
+            petal_overrides: Vec::new(),
         };
         let colored = match style {
             FlowerStyle::Daisy => FlowerPalette::ClassicWildflower.on(&base),
@@ -564,8 +857,16 @@ impl Flower {
             FlowerStyle::ForgetMeNot => colored(&base, [0x7FA7DD, 0xF2D04B, 0xC79A1E, 0x8FA77F]),
             FlowerStyle::CherryBlossom => colored(&base, [0xF5B8C9, 0xC8467A, 0x8E2A55, 0x8FA77F]),
             FlowerStyle::Sunflower => colored(&base, [0xF2B300, 0x5C3A1D, 0x38220F, 0x6F7E36]),
+            FlowerStyle::Rose => colored(&base, [0xC8384F, 0x7E1B2E, 0x5E1424, 0x6F7E36]),
+            FlowerStyle::Peony => colored(&base, [0xF0A3B5, 0xE8B92F, 0xB9851A, 0x7B8650]),
+            FlowerStyle::Tulip => colored(&base, [0xE4505A, 0xF2C94C, 0xC79A1E, 0x6F8F4E]),
         };
-        colored.styled(style)
+        let mut flower = colored.styled(style);
+        // (A tulip's cup is taller than it's wide.)
+        if style == FlowerStyle::Tulip {
+            flower.height = across * 1.4;
+        }
+        flower
     }
 
     /// The flower in another style: where it is and as large, in its
@@ -578,6 +879,15 @@ impl Flower {
         flower.notch = 0.0;
         // (Its center in the middle, as every style has it.)
         flower.center_offset = Point::ZERO;
+        // Its petals all alike, in one ring round the middle, their edges
+        // plain, and its center solid, as the styles of 0.3.16 have them
+        // (since 0.3.17): its stem and leaves as they are.
+        flower.arrangement = FlowerArrangement::Radial;
+        (flower.rings, flower.ring_reach, flower.ring_stagger) = (1, 0.7, 0.5);
+        (flower.curvature, flower.wave, flower.scallop) = (0.0, 0.0, 0.0);
+        (flower.fibres, flower.fibre_length) = (false, 0.45);
+        (flower.center_style, flower.center_count, flower.spiral_turns) = (CenterStyle::Solid, 0, 2.0);
+        flower.petal_overrides.clear();
         let petals = |flower: &mut Flower, count: u32, profile: PetalProfile, length: f64, width: f64, root: f64| {
             (flower.petals, flower.profile) = (count, profile);
             (flower.petal_length, flower.petal_width, flower.root_width) = (length, width, root);
@@ -608,6 +918,27 @@ impl Flower {
                 petals(&mut flower, 18, PetalProfile::Pointed, 0.6, 0.95, 0.45);
                 (flower.variation, flower.mode) = (0.1, FlowerMode::Auto);
                 (flower.center, flower.center_size, flower.border) = (true, 0.45, true);
+            }
+            FlowerStyle::Rose => {
+                flower.arrangement = FlowerArrangement::Spiral;
+                petals(&mut flower, 13, PetalProfile::Round, 0.88, 1.0, 0.3);
+                (flower.variation, flower.mode) = (0.12, FlowerMode::Auto);
+                (flower.center, flower.center_size, flower.border) = (true, 0.16, false);
+                flower.center_style = CenterStyle::Spiral;
+            }
+            FlowerStyle::Peony => {
+                petals(&mut flower, 8, PetalProfile::Round, 0.72, 1.0, 0.55);
+                (flower.rings, flower.ring_reach, flower.wave) = (2, 0.62, 0.35);
+                (flower.variation, flower.mode) = (0.2, FlowerMode::Auto);
+                (flower.center, flower.center_size, flower.border) = (true, 0.2, false);
+                flower.center_style = CenterStyle::Stamens;
+            }
+            FlowerStyle::Tulip => {
+                flower.arrangement = FlowerArrangement::Cup;
+                petals(&mut flower, 3, PetalProfile::Pointed, 1.0, 1.0, 0.55);
+                flower.curvature = 0.25;
+                (flower.variation, flower.mode) = (0.04, FlowerMode::Auto);
+                (flower.center, flower.center_size, flower.border) = (false, 0.2, false);
             }
         }
         flower
@@ -642,7 +973,11 @@ impl Flower {
         flower.width = within(flower.width, FLOWER_LEAST, FLOWER_MOST, usual);
         flower.height = within(flower.height, FLOWER_LEAST, FLOWER_MOST, usual);
         flower.turn = within(flower.turn, -360.0, 360.0, 0.0);
-        flower.petals = flower.petals.clamp(PETALS.0, PETALS.1);
+        flower.petals = match flower.arrangement {
+            // (A tulip's cup has from two to five.)
+            FlowerArrangement::Cup => flower.petals.clamp(CUP_PETALS.0, CUP_PETALS.1),
+            _ => flower.petals.clamp(PETALS.0, PETALS.1),
+        };
         let (shortest, longest) = PETAL_LENGTHS;
         flower.petal_length = within(flower.petal_length, shortest, longest, 0.8);
         flower.petal_width = within(flower.petal_width, 0.2, 2.0, 0.8);
@@ -662,6 +997,23 @@ impl Flower {
         flower.leaf_length = within(flower.leaf_length, 1.0, 60.0, 8.0);
         flower.leaf_width = within(flower.leaf_width, 0.15, 1.0, 0.45);
         flower.margin = within(flower.margin, 0.0, 1.0, OVERLAP);
+        flower.rings = flower.rings.clamp(RINGS.0, RINGS.1);
+        flower.ring_reach = within(flower.ring_reach, RING_REACHES.0, RING_REACHES.1, 0.7);
+        flower.ring_stagger = within(flower.ring_stagger, 0.0, 1.0, 0.5);
+        flower.curvature = within(flower.curvature, -1.0, 1.0, 0.0);
+        flower.wave = within(flower.wave, 0.0, 1.0, 0.0);
+        flower.scallop = within(flower.scallop, 0.0, 1.0, 0.0);
+        flower.fibre_length = within(flower.fibre_length, FIBRE_LENGTHS.0, FIBRE_LENGTHS.1, 0.45);
+        if flower.center_count != 0 {
+            flower.center_count = flower.center_count.clamp(CENTER_COUNTS.0, CENTER_COUNTS.1);
+        }
+        flower.spiral_turns = within(flower.spiral_turns, SPIRAL_TURNS.0, SPIRAL_TURNS.1, 2.0);
+        flower.stem_angle = within(flower.stem_angle, STEM_ANGLES.0, STEM_ANGLES.1, 0.0);
+        flower.leaf_angle = within(flower.leaf_angle, LEAF_ANGLES.0, LEAF_ANGLES.1, LEAF_LEAN);
+        flower.leaf_from = within(flower.leaf_from, LEAF_FROM.0, LEAF_FROM.1, 0.3);
+        flower.leaf_spread = within(flower.leaf_spread, LEAF_SPREAD.0, LEAF_SPREAD.1, 0.55);
+        flower.vein_count = flower.vein_count.min(VEINS_MOST);
+        flower.petal_overrides = own::sound(&flower.petal_overrides);
         flower
     }
 
@@ -723,62 +1075,78 @@ impl Flower {
         let level = self.level();
         let minimal = level == FlowerDetail::Minimal;
         let (a, b) = (self.width / 2.0, self.height / 2.0);
-        let petals = self.petals_made(level, made);
+        let (petals, order) = self.petals_of(level, made);
         // The center, where it's large enough to sew; its border, where
-        // it's large enough to have one. (Where it's moved to.)
+        // it's large enough to have one. (Where it's moved to. A cup has
+        // none.)
         let radii = (self.center_size * a, self.center_size * b);
         let across = 2.0 * radii.0.min(radii.1);
         let middle = self.center_middle();
-        let center = (self.center && across >= FEATURE).then(|| oval(middle, radii));
-        if self.center && center.is_none() {
+        let centered = self.center && self.arrangement != FlowerArrangement::Cup;
+        let center = (centered && across >= FEATURE).then(|| oval(middle, radii));
+        if centered && center.is_none() {
             made.leave_out(FlowerLeft::Part(FlowerPart::Center));
         }
         let bordered = center.is_some() && self.border && !minimal && across >= BORDER_LEAST;
-        if self.center && self.border && !bordered {
+        if centered && self.border && !bordered {
             made.leave_out(FlowerLeft::Part(FlowerPart::Border));
         }
         let border_wide = if across >= BORDER_SATIN_FROM { 1.0 } else { 0.6 };
+        // What's sewn over the petals' roots: the center.
+        let base = center.clone();
         // The head: its petals, whole, and its center.
         let head = (petals.iter()).fold(center.clone().unwrap_or_else(Area::empty), |head, petal| {
-            head.union(&petal.area)
+            head.union(&petal.blade.area)
         });
 
-        // 1. The leaves, and 2. the stem.
+        // 1. The leaves, and 2. the stem, and the leaves' veins.
         self.make_stem(&head, made);
 
-        // 3. The petals round the head, each under the next and all of
-        // them under the center: cut back where what's over is large,
-        // and as a line hidden where anything is.
+        // 3. The petals round the head, each under those over it (the
+        // next round, an inner ring's, one in a thread of its own) and
+        // all of them under the center: cut back where what's over is
+        // large, and as a line hidden where anything is.
         let outlined = self.mode == FlowerMode::Outline;
-        let n = petals.len();
         let large = |area: &Area| outlined || thick(area, CUT_LEAST);
+        // (Of a rose, and a flower with rings inside rings, since 0.3.17,
+        // cut back under the center however small it is, to reach half the
+        // margin under it; and under a satin border, the margin under its
+        // outer edge, not the center's: so many roots piled up under it
+        // would be too much thread.)
+        let crowded = self.arrangement == FlowerArrangement::Spiral || petals.iter().any(|petal| petal.ring > 1);
+        let bordering = bordered && border_wide >= SATIN_LINE && crowded;
+        let covering = match (&base, bordering) {
+            (Some(center), true) => Some(center.offset(border_wide / 2.0)),
+            (Some(center), false) if crowded => Some(center.offset(self.margin / 2.0)),
+            _ => base.clone(),
+        };
         let mut round: Vec<(usize, Sewn)> = Vec::new();
-        for (k, petal) in petals.iter().enumerate() {
+        for &i in &order {
+            let petal = &petals[i];
             let over = self.optimize.then(|| {
-                let mut over = center
-                    .clone()
-                    .filter(|center| large(center))
+                let mut over = (covering.clone())
+                    .filter(|center| crowded || large(center))
                     .unwrap_or_else(Area::empty);
-                for step in 1..=(n - 1) / 2 {
-                    let next = &petals[(k + step) % n].area;
-                    if next.bounds().intersects(&petal.area.bounds()) && large(next) {
+                for &j in &petal.over {
+                    let next = &petals[j].blade.area;
+                    if next.bounds().intersects(&petal.blade.area.bounds()) && large(next) {
                         over = over.union(next);
                     }
                 }
                 over
             });
-            let next = &petals[(k + 1) % n];
+            let next = &petals[petal.next];
             // (Next to it, the next petal and the center.)
-            let beside = (self.optimize && n > 1).then_some((&next.area, center.as_ref()));
-            if let Some(sewn) = self.blade_sewn(petal, over.as_ref(), beside, &self.petal_thread, next.root) {
-                round.push((k, sewn));
+            let beside = (self.optimize && petal.beside).then_some((&next.blade.area, base.as_ref()));
+            if let Some(sewn) = self.blade_sewn(&petal.blade, over.as_ref(), beside, &petal.thread, next.blade.root) {
+                round.push((i, sewn));
             }
         }
         // The thread runs on from each to the next where the way between
         // is under the center, sewn over it, or on the petals, in their
         // own thread (the ends of each one's root on its edge), and
         // nowhere on the cloth.
-        let center_over = (center.as_ref()).map(|center| match outlined {
+        let center_over = (base.as_ref()).map(|center| match outlined {
             true => center.offset(0.15),
             false => center.clone(),
         });
@@ -787,10 +1155,15 @@ impl Flower {
             .chain(center_over)
             .fold(Area::empty(), |all, over| all.union(&over));
         // (A fill begins where it can best end at its root, wherever
-        // that is in it: the thread's run to its root, and on over it.)
+        // that is in it: the thread's run to its root, and on over it. In
+        // another thread, or in strokes that end where they end, it's
+        // cut.)
+        let flowing = |sewn: &Sewn| matches!(sewn.object.stitch, Stitch::Flow(_));
         for i in 1..round.len() {
             let from = round[i].1.from;
-            if (round[i - 1].1.to.iter()).all(|to| hidden.contains_segment(*to, from, 0.2)) {
+            let (before, now) = (&round[i - 1].1, &round[i].1);
+            let carried = before.object.thread == now.object.thread && !flowing(before) && !flowing(now);
+            if carried && (before.to.iter()).all(|to| hidden.contains_segment(*to, from, 0.2)) {
                 round[i - 1].1.object.carry_after = Some(match round[i].1.object.stitch {
                     Stitch::Fill(_) => Carry::Along(vec![from]),
                     _ => Carry::Run,
@@ -801,21 +1174,49 @@ impl Flower {
         if self.mode == FlowerMode::Satin && round.iter().any(|(_, sewn)| filled(sewn)) {
             made.leave_out(FlowerLeft::Satin);
         }
-        for (k, sewn) in round {
-            made.parts.push((FlowerPart::Petal.nth(k + 1), sewn.object));
+        if self.mode == FlowerMode::Texture && round.iter().any(|(_, sewn)| !flowing(sewn)) {
+            made.leave_out(FlowerLeft::Texture);
+        }
+        let shown: Vec<Area> = (round.iter()).filter_map(|(_, sewn)| sewn.object.covered()).collect();
+        for (i, sewn) in round {
+            made.parts.push((petal_key(petals[i].ring, petals[i].nth), sewn.object));
+        }
+
+        // Fibres out from the petals' roots, over them and under the
+        // center. (A cup has no middle for them to go out from.)
+        if self.fibres && self.arrangement != FlowerArrangement::Cup {
+            match center::fibres(self, &shown, base.as_ref()) {
+                Some(object) => made.parts.push((FlowerPart::Fibres.key().to_string(), object)),
+                None => made.leave_out(FlowerLeft::Part(FlowerPart::Fibres)),
+            }
         }
 
         // 4. The center, over the petals' roots: within its border where
-        // that's a satin, to reach a little way under it.
+        // that's a satin, to reach a little way under it. Stamens out
+        // from under it, before it; seeds, texture and a spiral over it.
         if let Some(center) = &center {
             let within = match bordered && border_wide >= SATIN_LINE {
                 true => center.offset(-(border_wide / 2.0 - OVERLAP)),
                 false => center.clone(),
             };
+            // (With the least detail, plain.)
+            let detail = |made: &mut FlowerMade, object: Option<Object>| match object.filter(|_| !minimal) {
+                Some(object) => made.parts.push((FlowerPart::Detail.key().to_string(), object)),
+                None => made.leave_out(FlowerLeft::Part(FlowerPart::Detail)),
+            };
+            if self.center_style == CenterStyle::Stamens {
+                detail(made, center::stamens(self, middle, radii));
+            }
             if let Some(object) =
                 cover(&within, &self.center_thread, 45.0).map(|object| dot(object, &within, &self.center_thread))
             {
                 made.parts.push((FlowerPart::Center.key().to_string(), object));
+            }
+            match self.center_style {
+                CenterStyle::Seeds => detail(made, center::seeds(self, middle, &within)),
+                CenterStyle::Textured => detail(made, center::textured(self, &within)),
+                CenterStyle::Spiral => detail(made, center::spiral(self, middle, &within)),
+                _ => {}
             }
         }
         // 5. Its border.
@@ -826,10 +1227,164 @@ impl Flower {
         }
     }
 
-    /// The petals there's room for at this size, round the head, in its
-    /// own frame: the first straight up, and the rest round the way a
-    /// clock's hands go.
+    /// Its petals as they're arranged, and the order they're sewn in:
+    /// each with what's over it, the petal it ends toward, and whether
+    /// that's the next round, whose sliver of cloth between them is
+    /// filled. (A petal set by itself that isn't made is said.)
+    fn petals_of(&self, level: FlowerDetail, made: &mut FlowerMade) -> (Vec<Petal>, Vec<usize>) {
+        let mut petals: Vec<Petal> = Vec::new();
+        let mut order: Vec<usize> = Vec::new();
+        let petal = |ring: u32, nth: u32, blade: Blade| {
+            let ringed = match ring {
+                1 => &self.petal_thread,
+                _ => self.inner_thread.as_deref().unwrap_or(&self.petal_thread),
+            };
+            let own = (self.own(ring, nth).and_then(|own| own.thread.as_ref())).filter(|own| own.color != ringed.color);
+            Petal {
+                blade,
+                ring,
+                nth,
+                thread: own.unwrap_or(ringed).clone(),
+                own: own.is_some(),
+                next: 0,
+                beside: false,
+                over: Vec::new(),
+            }
+        };
+        match self.arrangement {
+            FlowerArrangement::Radial => {
+                let rings = self.rings_made(level, made);
+                let mut starts: Vec<(usize, usize)> = Vec::new();
+                for ring in 1..=rings {
+                    let blades = self.ring_made(level, ring, made);
+                    let (start, n) = (petals.len(), blades.len());
+                    starts.push((start, n));
+                    for (k, blade) in blades.into_iter().enumerate() {
+                        let mut made = petal(ring, k as u32 + 1, blade);
+                        (made.next, made.beside) = (start + (k + 1) % n, n > 1);
+                        petals.push(made);
+                    }
+                }
+                for &(start, n) in &starts {
+                    let inner: Vec<usize> = (start + n..petals.len()).collect();
+                    let owns: Vec<usize> = (start..start + n).filter(|i| petals[*i].own).collect();
+                    for k in 0..n {
+                        let i = start + k;
+                        // Under the next ones round, the way the petals
+                        // go (in the outer ring: an inner one's, sewn
+                        // whole beside each other, aren't cut back so
+                        // near the center); under one in a thread of its
+                        // own; and under the rings inside it.
+                        let turning = if petals[i].ring == 1 { (n - 1) / 2 } else { 0 };
+                        let mut over: Vec<usize> = (1..=turning)
+                            .map(|step| start + (k + step) % n)
+                            .filter(|j| petals[*j].own == petals[i].own)
+                            .collect();
+                        if !petals[i].own {
+                            over.extend(&owns);
+                        }
+                        over.extend(&inner);
+                        petals[i].over = over;
+                    }
+                    // Its petals in its thread, then each thread of their
+                    // own in turn.
+                    order.extend((start..start + n).filter(|i| !petals[*i].own));
+                    let mut threads: Vec<Color> = Vec::new();
+                    for &i in &owns {
+                        if !threads.contains(&petals[i].thread.color) {
+                            threads.push(petals[i].thread.color);
+                        }
+                    }
+                    for color in threads {
+                        order.extend(owns.iter().filter(|i| petals[**i].thread.color == color));
+                    }
+                }
+            }
+            FlowerArrangement::Spiral | FlowerArrangement::Cup => {
+                let (blades, sewn) = match self.arrangement {
+                    FlowerArrangement::Spiral => {
+                        let blades = self.spiral_petals(level, made);
+                        let sewn: Vec<usize> = (0..blades.len()).collect();
+                        (blades, sewn)
+                    }
+                    _ => self.cup_petals(level, made),
+                };
+                for (k, blade) in blades.into_iter().enumerate() {
+                    petals.push(petal(1, k as u32 + 1, blade));
+                }
+                // Each under every one sewn after it, ending toward the
+                // next.
+                for (place, &i) in sewn.iter().enumerate() {
+                    petals[i].over = sewn[place + 1..].to_vec();
+                    petals[i].next = sewn.get(place + 1).copied().unwrap_or(i);
+                }
+                order = sewn;
+            }
+        }
+        for own in &self.petal_overrides {
+            if !petals
+                .iter()
+                .any(|petal| (petal.ring, petal.nth) == (own.ring, own.petal))
+            {
+                made.leave_out(FlowerLeft::PetalSet(own.ring, own.petal));
+            }
+        }
+        (petals, order)
+    }
+
+    /// How many rings of petals it's made with at this much detail: as
+    /// many as are asked for whose petals are long enough to be sewn
+    /// apart, and one with the least detail.
+    fn rings_made(&self, level: FlowerDetail, made: &mut FlowerMade) -> u32 {
+        let reach = (self.width / 2.0).min(self.height / 2.0);
+        // (Long enough, and reaching out from under the center.)
+        let center = if self.center { self.center_size * reach } else { 0.0 };
+        let shows = |ring: u32| {
+            let out = reach * self.ring_scale(ring);
+            out * self.petal_length >= RING_LEAST && out - center >= RING_LEAST
+        };
+        let made_rings = match level {
+            FlowerDetail::Minimal => 1,
+            _ => (1..=self.rings).take_while(|ring| *ring == 1 || shows(*ring)).count() as u32,
+        };
+        if made_rings < self.rings {
+            made.leave_out(FlowerLeft::Rings(made_rings));
+        }
+        made_rings
+    }
+
+    /// Whether anything of it is set otherwise than a flower of 0.3.16
+    /// could be: where nothing is, it's made exactly as it was.
+    fn newer(&self) -> bool {
+        self.arrangement != FlowerArrangement::Radial
+            || self.rings != 1
+            || self.curvature != 0.0
+            || self.wave != 0.0
+            || self.scallop != 0.0
+            || self.mode == FlowerMode::Texture
+            || self.fibres
+            || self.center_style != CenterStyle::Solid
+            || !self.petal_overrides.is_empty()
+    }
+
+    /// How far out a ring's petals reach, as a share of the outer ring's.
+    fn ring_scale(&self, ring: u32) -> f64 {
+        self.ring_reach.powi(ring as i32 - 1)
+    }
+
+    /// The petals of the first ring there's room for at this size, round
+    /// the head, in its own frame: the first straight up, and the rest
+    /// round the way a clock's hands go.
+    #[cfg(test)]
     fn petals_made(&self, level: FlowerDetail, made: &mut FlowerMade) -> Vec<Blade> {
+        self.ring_made(level, 1, made)
+    }
+
+    /// The petals of a ring there's room for at this size: an inner ring's
+    /// reaching out as far as its share of the ring round it, turned its
+    /// stagger of the way from one petal to the next. Each set by itself
+    /// as it's set (see [`PetalOverride`]).
+    fn ring_made(&self, level: FlowerDetail, ring: u32, made: &mut FlowerMade) -> Vec<Blade> {
         use std::f64::consts::TAU;
         let (a, b) = (self.width / 2.0, self.height / 2.0);
         let minimal = level == FlowerDetail::Minimal;
@@ -838,9 +1393,10 @@ impl Flower {
             made.leave_out(FlowerLeft::Variation);
         }
         let shape = self.profile.outline();
-        let reach = a.min(b);
-        let count = self.petal_count(level);
-        if count < self.petals {
+        let scale = self.ring_scale(ring);
+        let reach = a.min(b) * scale;
+        let count = self.ring_count(level, ring);
+        if ring == 1 && count < self.petals {
             made.leave_out(FlowerLeft::Petals(count));
         }
         // A notch, where it's deep enough to show.
@@ -854,11 +1410,14 @@ impl Flower {
         if notched && notch == 0.0 {
             made.leave_out(FlowerLeft::Notches);
         }
+        let edged = self.edged(level, reach * self.petal_length, made);
         let step = TAU / f64::from(count);
         (0..count)
             .map(|k| {
-                let (way, edge) = self.petal_way(k, count, varied);
-                let [shorter, wider] = [1, 2].map(|which| noise(self.seed, k, which));
+                let (way, edge) = self.petal_way(k, count, varied, ring);
+                let edge = edge * scale;
+                let nth = petal_noise(k, ring);
+                let [shorter, wider] = [1, 2].map(|which| noise(self.seed, nth, which));
                 // From as far in as its length says out to the head's
                 // edge (a little short of it, varied).
                 let from = edge * (1.0 - self.petal_length);
@@ -866,9 +1425,54 @@ impl Flower {
                 let long = (tip - from).max(0.1);
                 let room = step * (from + shape.widest * long);
                 let wide = (self.petal_width * room * (1.0 + varied * 0.3 * (2.0 * wider - 1.0))).min(1.3 * long);
-                Blade::new(way * from, way, long, wide, self.root_width, shape, notch)
+                let edges = self.edges(edged, nth);
+                match self.own(ring, k + 1) {
+                    None => Blade::shaped(way * from, way, long, wide, self.root_width, shape, notch, edges),
+                    Some(own) => {
+                        let (long, wide) = (long * own.length.unwrap_or(1.0), wide * own.width.unwrap_or(1.0));
+                        let turned = way.rotated(own.turn.unwrap_or(0.0).to_radians());
+                        let profile = own.profile.unwrap_or(self.profile);
+                        let notch = match profile {
+                            PetalProfile::Notched if self.profile == PetalProfile::Notched => notch,
+                            PetalProfile::Notched => {
+                                let deep = if self.notch > 0.0 { self.notch } else { own::OWN_NOTCH };
+                                if !minimal && deep * long >= NOTCH_LEAST {
+                                    deep
+                                } else {
+                                    0.0
+                                }
+                            }
+                            _ => 0.0,
+                        };
+                        let shape = profile.outline();
+                        Blade::shaped(way * from, turned, long, wide, self.root_width, shape, notch, edges)
+                    }
+                }
             })
             .collect()
+    }
+
+    /// Whether its petals' edges are waved and scalloped at this size,
+    /// petals as long as `long` (said where they're asked for and aren't).
+    fn edged(&self, level: FlowerDetail, long: f64, made: &mut FlowerMade) -> bool {
+        let asked = self.wave > 0.0 || self.scallop > 0.0;
+        let edged = asked && level != FlowerDetail::Minimal && long >= EDGES_LEAST;
+        if asked && !edged {
+            made.leave_out(FlowerLeft::Edges);
+        }
+        edged
+    }
+
+    /// How the `nth` petal's edges are shaped: bent as the curvature
+    /// says, and waved and scalloped where `edged`.
+    fn edges(&self, edged: bool, nth: u32) -> Edges {
+        use std::f64::consts::TAU;
+        Edges {
+            curve: self.curvature,
+            wave: if edged { self.wave } else { 0.0 },
+            scallop: if edged { self.scallop } else { 0.0 },
+            phase: [noise(self.seed, nth, 5) * TAU, noise(self.seed, nth, 6) * TAU],
+        }
     }
 
     /// How much its petals vary with this much detail: not at all, with
@@ -880,11 +1484,12 @@ impl Flower {
         }
     }
 
-    /// How many petals it's made with at this much detail: as many as
-    /// there's room round the head for, at their widest, each with as much
-    /// room as a petal is sewn in with this much detail. (However narrow
-    /// they're asked to be: a petal too narrow for satin is a line.)
-    fn petal_count(&self, level: FlowerDetail) -> u32 {
+    /// How many petals a ring is made with at this much detail: as many
+    /// as there's room round the head for, at their widest, each with as
+    /// much room as a petal is sewn in with this much detail. (However
+    /// narrow they're asked to be: a petal too narrow for satin is a
+    /// line.)
+    fn ring_count(&self, level: FlowerDetail, ring: u32) -> u32 {
         use std::f64::consts::TAU;
         let shape = self.profile.outline();
         let least = match level {
@@ -892,7 +1497,7 @@ impl Flower {
             FlowerDetail::Detailed => 0.9,
             _ => 1.2,
         };
-        let reach = (self.width / 2.0).min(self.height / 2.0);
+        let reach = (self.width / 2.0).min(self.height / 2.0) * self.ring_scale(ring);
         let widest = reach * (1.0 - self.petal_length * (1.0 - shape.widest));
         let room = TAU * widest;
         let count = self.petals.min((room / least).floor().max(f64::from(PETALS.0)) as u32);
@@ -902,18 +1507,21 @@ impl Flower {
         }
     }
 
-    /// Which way the `k`th of `count` petals goes from the head's middle,
-    /// in its own frame, `varied` as much as it is; and how far the head's
-    /// edge is that way.
-    fn petal_way(&self, k: u32, count: u32, varied: f64) -> (Point, f64) {
+    /// Which way the `k`th of `count` petals of a ring goes from the
+    /// head's middle, in its own frame, `varied` as much as it is; and how
+    /// far the head's edge is that way.
+    fn petal_way(&self, k: u32, count: u32, varied: f64, ring: u32) -> (Point, f64) {
         use std::f64::consts::{FRAC_PI_2, TAU};
         let (a, b) = (self.width / 2.0, self.height / 2.0);
         let step = TAU / f64::from(count);
-        let turned = noise(self.seed, k, 0);
-        let angle = -FRAC_PI_2
+        let turned = noise(self.seed, petal_noise(k, ring), 0);
+        let mut angle = -FRAC_PI_2
             + self.petal_turn.to_radians()
             + step * f64::from(k)
             + varied * 0.3 * step * (2.0 * turned - 1.0);
+        if ring > 1 {
+            angle += step * self.ring_stagger * f64::from(ring - 1);
+        }
         let way = Point::from_angle(angle);
         let edge = 1.0 / ((way.x / a).powi(2) + (way.y / b).powi(2)).sqrt();
         (way, edge)
@@ -922,7 +1530,7 @@ impl Flower {
     /// The first petal it's made with, as [`Flower::petal_way`] says it.
     fn first_petal(&self) -> (Point, f64) {
         let level = self.level();
-        self.petal_way(0, self.petal_count(level), self.varied(level))
+        self.petal_way(0, self.ring_count(level, 1), self.varied(level), 1)
     }
 
     /// Where the center's middle is, in its own frame.
@@ -938,10 +1546,36 @@ impl Flower {
     /// [`Flower::stem_line`]): `t` of the way along it, it's `(1 - t)` of
     /// the way down to its foot, and `2t(1 - t)` of `bow` across.
     fn stem_middle(&self) -> (f64, f64) {
-        let (b, long) = (self.height / 2.0, self.stem_length);
+        let (b, long) = (self.stem_reach(), self.stem_length);
         let down = b + long / 2.0;
         let t = 1.0 - down / (b + long);
         (down, 2.0 * t * (1.0 - t) * STEM_BOW * long)
+    }
+
+    /// How far the head's edge is from its middle the way the stem goes.
+    fn stem_reach(&self) -> f64 {
+        if self.stem_angle == 0.0 {
+            return self.height / 2.0;
+        }
+        let (a, b) = (self.width / 2.0, self.height / 2.0);
+        let (s, c) = self.stem_angle.to_radians().sin_cos();
+        1.0 / ((s / a).powi(2) + (c / b).powi(2)).sqrt()
+    }
+
+    /// A point of the stem worked out as if it went straight down, where
+    /// it is as the stem leans (since 0.3.17); and back.
+    fn leaned(&self, p: Point) -> Point {
+        match self.stem_angle {
+            0.0 => p,
+            angle => p.rotated(-angle.to_radians()),
+        }
+    }
+
+    fn unleaned(&self, p: Point) -> Point {
+        match self.stem_angle {
+            0.0 => p,
+            angle => p.rotated(angle.to_radians()),
+        }
     }
 
     /// A petal or a leaf sewn as the mode asks and its size allows, in
@@ -964,6 +1598,11 @@ impl Flower {
         if self.mode == FlowerMode::Outline {
             return outline_sewn(blade, over, thread, toward);
         }
+        if self.mode == FlowerMode::Texture
+            && let Some(sewn) = self.textured(blade, over, thread)
+        {
+            return Some(sewn);
+        }
         let under = over.map(|over| match self.margin > 0.0 {
             true => over.offset(-self.margin),
             false => over.clone(),
@@ -973,6 +1612,16 @@ impl Flower {
         let shown = match &under {
             Some(under) => without_scraps(blade.area.difference(under)),
             None => blade.area.clone(),
+        };
+        // (Of a rose, an island of it left between those over it too small
+        // to sew on its own is left under them.)
+        let shown = match self.arrangement == FlowerArrangement::Spiral && shown.polygons.len() > 1 {
+            true => Area {
+                polygons: (shown.polygons.into_iter())
+                    .filter(|piece| piece.area() >= ISLAND_LEAST)
+                    .collect(),
+            },
+            false => shown,
         };
         if sections.len() < 2 || shown.is_empty() {
             return None;
@@ -992,6 +1641,10 @@ impl Flower {
         let most = match self.mode {
             _ if blade.notched => NOTCHED_SATIN_MOST,
             FlowerMode::Satin if !round => SATIN_WIDEST,
+            // (Of a flower with something set since 0.3.17, a round one
+            // as narrow as a notched one's strokes: its round end piles
+            // up less.)
+            _ if round && self.newer() => NOTCHED_SATIN_MOST,
             _ => SATIN_MOST,
         };
         let along = blade.way.angle().to_degrees();
@@ -1024,7 +1677,19 @@ impl Flower {
         let spine = || spine(&middles, thread);
         // (A fill, where it's wide enough to be sewn well as one.)
         let fill = || Some(filled()).filter(fills_well);
-        let rails = || rails_satin(&sections, thread, widest).unwrap_or_else(spine);
+        // (Of a flower with something set since 0.3.17, what shows of it
+        // narrowing to a point along one side, the satin's stitches would
+        // fan out from there and pile up: a fill, where it fills well. And
+        // of a tulip's petal behind another, what shows is a strip beside
+        // it that its sections cut across: a fill, or satins along it.)
+        let fanned = self.newer() && (fans(&sections) || self.arrangement == FlowerArrangement::Spiral);
+        let strip = self.arrangement == FlowerArrangement::Cup && shown.area() < 0.5 * blade.area.area();
+        let rails = || match (strip, fanned) {
+            (true, _) => (fill().or_else(|| auto_satin(&shown, thread, most)))
+                .unwrap_or_else(|| rails_satin(&sections, thread, widest, true).unwrap_or_else(spine)),
+            (_, true) => fill().unwrap_or_else(|| rails_satin(&sections, thread, widest, true).unwrap_or_else(spine)),
+            _ => rails_satin(&sections, thread, widest, false).unwrap_or_else(spine),
+        };
         let mut object = match self.mode {
             // (Too narrow for a fill: as Auto has it.)
             FlowerMode::Fill if let Some(fill) = fill() => fill,
@@ -1034,6 +1699,11 @@ impl Flower {
             // enough for one; and between them a satin across it as if
             // it had no notch.
             _ if blade.notched => auto_satin(&shown, thread, most).or_else(fill).unwrap_or_else(rails),
+            // (Too wide for satin: a fill. Of a flower with something set
+            // since 0.3.17, a satin after all where a fill wouldn't be
+            // sewn well, as narrow as what shows of it is; a flower set as
+            // 0.3.16 could be is sewn as it was.)
+            _ if widest > most && self.newer() => fill().unwrap_or_else(rails),
             _ if widest > most => filled(),
             // (Too narrow on the average for satin, as a satin's sides
             // have it: a line.)
@@ -1044,6 +1714,48 @@ impl Flower {
             object,
             from: root,
             to: [sections[0].0, sections[0].1],
+        })
+    }
+
+    /// A petal or a leaf in open texture (since 0.3.17): strokes of Flow
+    /// Run in it, along its middle line from its root out, the cloth
+    /// showing between them, where it shows from under `over` (cut back
+    /// to the margin under it). None, where it's too narrow for them.
+    fn textured(&self, blade: &Blade, over: Option<&Area>, thread: &Strand) -> Option<Sewn> {
+        let shown = match over {
+            Some(over) if self.margin > 0.0 => without_scraps(blade.area.difference(&over.offset(-self.margin))),
+            Some(over) => without_scraps(blade.area.difference(over)),
+            None => blade.area.clone(),
+        };
+        let middles: Vec<Point> = (blade.sections.iter()).map(|(l, r)| l.midpoint(*r)).collect();
+        let long = polyline::length(&middles);
+        if shown.is_empty() || shown.area() / long.max(1e-6) < TEXTURE_LEAST {
+            return None;
+        }
+        let stroke = (long * 0.3).clamp(1.5, 4.0);
+        let flow = FlowStitch {
+            pattern: FlowPattern::Fur,
+            seed: self.seed,
+            stroke: Some(stroke),
+            spacing: Some(0.65),
+            // (Sewn on from stroke to stroke within it, none cut off alone.)
+            connection: FlowJoin::Connected,
+            jump: Some(stroke),
+            direction: FlowDirection::Guides,
+            guides: vec![Path::polyline(&middles, false)],
+            ..FlowStitch::default()
+        };
+        let mut object = Object::new(FIT.outline(&shown), Stitch::Flow(flow), thread.color);
+        object.fill_rule = FillRule::EvenOdd;
+        if !flows_well(&object) {
+            return None;
+        }
+        let root = blade.root;
+        (object.start, object.end) = (Some(root), Some(root));
+        Some(Sewn {
+            object: spooled(object, thread),
+            from: root,
+            to: [root, root],
         })
     }
 
@@ -1064,18 +1776,27 @@ impl Flower {
         };
         let measured = polyline::Measured::new(&middle);
         let long = measured.length();
+        let mut veins: Vec<(usize, Object)> = Vec::new();
+        // (In open texture, its leaves as Auto has them: the texture's the
+        // petals', and a leaf's strokes would leave the thread across the
+        // cloth between them.)
+        let auto = (self.mode == FlowerMode::Texture).then(|| Flower {
+            mode: FlowerMode::Auto,
+            ..self.clone()
+        });
+        let sewer = auto.as_ref().unwrap_or(self);
         if self.leaves {
-            let count = self.leaf_count;
             let mut sewn: Vec<(usize, Object, f64)> = Vec::new();
-            for k in 0..count {
-                // Down the stem from under the head, one side then the
-                // other, leaning up and out.
-                let from_top = long * (0.3 + 0.55 * (f64::from(k) + 0.5) / f64::from(count));
+            let mut branched = true;
+            for (k, (share, side, lean)) in self.leaf_places().into_iter().enumerate() {
+                // Down the stem from under the head, as they're arranged
+                // (one side then the other, as 0.3.16 had them), leaning
+                // up and out.
+                let from_top = long * (self.leaf_from + self.leaf_spread * share);
                 let along = long - from_top;
                 let base = measured.at(along);
                 let up = measured.tangent(along);
-                let side = if k % 2 == 0 { 1.0 } else { -1.0 };
-                let way = up.rotated(side * LEAF_LEAN.to_radians());
+                let way = up.rotated(side * lean.to_radians());
                 let wide = self.leaf_length * self.leaf_width;
                 let leaf = Blade::new(
                     base,
@@ -1087,14 +1808,26 @@ impl Flower {
                     0.0,
                 );
                 let over = (self.optimize && head.bounds().intersects(&leaf.area.bounds())).then_some(head);
-                if let Some(mut leaf) = self.blade_sewn(&leaf, over, None, &self.leaf_thread, base) {
-                    (leaf.object.start, leaf.object.end) = (Some(base), Some(base));
-                    sewn.push((k as usize, leaf.object, along));
+                if let Some(mut sewn_leaf) = sewer.blade_sewn(&leaf, over, None, &self.leaf_thread, base) {
+                    (sewn_leaf.object.start, sewn_leaf.object.end) = (Some(base), Some(base));
+                    if self.veins {
+                        let (vein, all) = leaves::veins(self, &leaf, over);
+                        branched &= all;
+                        veins.extend(vein.map(|vein| (k, vein)));
+                    }
+                    sewn.push((k, sewn_leaf.object, along));
                 }
             }
             if sewn.is_empty() {
                 made.leave_out(FlowerLeft::Part(FlowerPart::Leaf));
             }
+            if self.veins && !sewn.is_empty() && veins.is_empty() {
+                made.leave_out(FlowerLeft::Part(FlowerPart::Vein));
+            } else if self.veins && !branched {
+                made.leave_out(FlowerLeft::Branches);
+            }
+            // (From the top down, the thread run on along the stem.)
+            sewn.sort_by(|one, other| other.2.total_cmp(&one.2));
             let last = sewn.len();
             for i in 0..last {
                 let to = if i + 1 < last { sewn[i + 1].2 } else { 0.0 };
@@ -1106,22 +1839,27 @@ impl Flower {
         }
         made.parts
             .push((FlowerPart::Stem.key().to_string(), self.stem_sewn(&middle)));
+        // The veins over the leaves, last of the green: each leaf's from
+        // its root out and back.
+        for (k, vein) in veins {
+            made.parts.push((FlowerPart::Vein.nth(k + 1), vein));
+        }
     }
 
     /// The stem's middle line, from its foot up to where it goes under
     /// the head (the margin under it): or, sewn whole, up to the middle
     /// of the head. None, where too little of it shows to sew.
     fn stem_line(&self, head: &Area) -> Option<Vec<Point>> {
-        let b = self.height / 2.0;
+        let b = self.stem_reach();
         let foot = pt(0.0, b + self.stem_length);
         let bow = pt(self.stem_curve * self.stem_length * STEM_BOW, foot.y / 2.0);
-        let on = |t: f64| foot.lerp(bow, t).lerp(bow.lerp(Point::ZERO, t), t);
+        let on = |t: f64| self.leaned(foot.lerp(bow, t).lerp(bow.lerp(Point::ZERO, t), t));
         let steps = (foot.y / 0.5).ceil().clamp(16.0, 400.0) as usize;
         let under = self.optimize.then(|| match self.margin > 0.0 {
             true => head.offset(-self.margin),
             false => head.clone(),
         });
-        let mut line = vec![foot];
+        let mut line = vec![self.leaned(foot)];
         for i in 1..=steps {
             let t = i as f64 / steps as f64;
             if let Some(under) = &under
@@ -1196,7 +1934,11 @@ impl Flower {
         match self.detail {
             FlowerDetail::Auto => {
                 let across = self.width.min(self.height);
-                if across < SMALL {
+                // (A rose, and a flower with rings inside rings, since 0.3.17,
+                // is sewn simpler up to a larger size: its petals crowd its
+                // middle.)
+                let crowded = self.arrangement == FlowerArrangement::Spiral || self.rings > 1;
+                if across < if crowded { CROWDED_SMALL } else { SMALL } {
                     FlowerDetail::Minimal
                 } else if across > LARGE {
                     FlowerDetail::Detailed
@@ -1292,12 +2034,15 @@ impl Flower {
                 vec![pt(-x, -y), pt(x, -y), pt(x, y), pt(-x, y)]
             }
             FlowerHandle::StemEnd => {
-                let (shortest, longest) = STEM_LENGTHS;
-                vec![pt(0.0, b + shortest), pt(0.0, b + longest)]
+                let ((shortest, longest), b) = (STEM_LENGTHS, flower.stem_reach());
+                vec![
+                    flower.leaned(pt(0.0, b + shortest)),
+                    flower.leaned(pt(0.0, b + longest)),
+                ]
             }
             FlowerHandle::StemCurve => {
                 let (down, bow) = flower.stem_middle();
-                vec![pt(-bow, down), pt(bow, down)]
+                vec![flower.leaned(pt(-bow, down)), flower.leaned(pt(bow, down))]
             }
         };
         let frame = flower.frame();
@@ -1343,12 +2088,13 @@ impl Flower {
             }
             FlowerHandle::StemEnd => {
                 let (shortest, longest) = STEM_LENGTHS;
-                set.stem_length = (to.y - b).clamp(shortest, longest);
+                let to = flower.unleaned(to);
+                set.stem_length = (to.y - flower.stem_reach()).clamp(shortest, longest);
             }
             FlowerHandle::StemCurve => {
                 let (_, bow) = flower.stem_middle();
                 if bow > 1e-9 {
-                    set.stem_curve = (to.x / bow).clamp(-1.0, 1.0);
+                    set.stem_curve = (flower.unleaned(to).x / bow).clamp(-1.0, 1.0);
                 }
             }
         }
@@ -1360,8 +2106,13 @@ impl Flower {
     fn has(&self, handle: FlowerHandle) -> bool {
         match handle {
             FlowerHandle::StemEnd | FlowerHandle::StemCurve => self.stem,
-            FlowerHandle::CenterSize | FlowerHandle::CenterAt => self.center,
-            FlowerHandle::Head | FlowerHandle::Petal => true,
+            // (A cup has no center; a rose's and a tulip's petals are
+            // where their arrangement puts them.)
+            FlowerHandle::CenterSize | FlowerHandle::CenterAt => {
+                self.center && self.arrangement != FlowerArrangement::Cup
+            }
+            FlowerHandle::Petal => self.arrangement == FlowerArrangement::Radial,
+            FlowerHandle::Head => true,
         }
     }
 
@@ -1379,10 +2130,10 @@ impl Flower {
                 self.center_middle() - way * (edge * self.center_size)
             }
             FlowerHandle::CenterAt => self.center_middle(),
-            FlowerHandle::StemEnd => pt(0.0, b + self.stem_length),
+            FlowerHandle::StemEnd => self.leaned(pt(0.0, self.stem_reach() + self.stem_length)),
             FlowerHandle::StemCurve => {
                 let (down, bow) = self.stem_middle();
-                pt(bow * self.stem_curve, down)
+                self.leaned(pt(bow * self.stem_curve, down))
             }
         }
     }
@@ -1419,23 +2170,51 @@ impl Blade {
     /// `notch` of its length deep cut into its tip. Its points, and where
     /// it grows from and which way, on the grain (see [`grained`]).
     fn new(root: Point, way: Point, long: f64, wide: f64, root_share: f64, shape: Shape, notch: f64) -> Blade {
-        let across = way.perp();
-        // (Closer together toward its tip, where its sides turn.)
-        let count = ((long / 0.35).ceil() as usize).clamp(16, 64);
-        let sections: Vec<(Point, Point)> = (0..=count)
-            .map(|k| {
-                let t = (std::f64::consts::FRAC_PI_2 * k as f64 / count as f64).sin();
-                let middle = root + way * (t * long);
-                let half = wide / 2.0 * shape.swell(t, root_share);
-                (grained(middle + across * half), grained(middle - across * half))
-            })
-            .collect();
+        Blade::shaped(root, way, long, wide, root_share, shape, notch, Edges::default())
+    }
+
+    /// As [`Blade::new`] makes it, its middle line bent and its edges
+    /// waved and scalloped as `edges` says (since 0.3.17): plain, as it
+    /// was.
+    #[allow(clippy::too_many_arguments)]
+    fn shaped(
+        root: Point,
+        way: Point,
+        long: f64,
+        wide: f64,
+        root_share: f64,
+        shape: Shape,
+        notch: f64,
+        edges: Edges,
+    ) -> Blade {
+        let plain = edges.curve == 0.0 && edges.wave == 0.0 && edges.scallop == 0.0;
+        let (sections, tip, at_tip) = match plain {
+            true => {
+                let across = way.perp();
+                // (Closer together toward its tip, where its sides turn.)
+                let count = ((long / 0.35).ceil() as usize).clamp(16, 64);
+                let sections: Vec<(Point, Point)> = (0..=count)
+                    .map(|k| {
+                        let t = (std::f64::consts::FRAC_PI_2 * k as f64 / count as f64).sin();
+                        let middle = root + way * (t * long);
+                        let half = wide / 2.0 * shape.swell(t, root_share);
+                        (grained(middle + across * half), grained(middle - across * half))
+                    })
+                    .collect();
+                (sections, root + way * long, way)
+            }
+            false => edges.sections(root, way, long, wide, root_share, shape),
+        };
+        // (Which way it goes: from its root to its tip; and the notch
+        // into its tip, which way it goes there.)
+        let chord = if plain { way } else { (tip - root).normalized() };
+        let (across, way) = (at_tip.perp(), at_tip);
         let mut ring: Vec<Point> = sections.iter().map(|section| section.0).collect();
         ring.extend(sections.iter().rev().skip(1).map(|section| section.1));
         let mut area = Area::from_rings(&[ring], FillRule::NonZero);
         let notched = notch > 0.0;
         if notched {
-            let (tip, deep) = (root + way * long, notch * long);
+            let deep = notch * long;
             let v = vec![
                 grained(tip - way * deep),
                 grained(tip + way * deep + across * (wide * 0.3)),
@@ -1445,13 +2224,108 @@ impl Blade {
         }
         Blade {
             root: grained(root),
-            way: grained(way),
+            way: grained(chord),
             sections,
             area,
             notched,
         }
     }
 }
+
+/// How far a petal bent all the way goes aside at its tip, as a share
+/// of its length; how far its edges wave in and out at most, and how
+/// deep its lobes are, as shares of how wide it is there; and how many
+/// lobes are along each side.
+const BEND: f64 = 0.3;
+const WAVE: f64 = 0.3;
+const SCALLOP: f64 = 0.35;
+const LOBES: f64 = 3.0;
+
+/// How a petal's middle line bends and its edges go (since 0.3.17).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Edges {
+    /// -1 to 1: to the left, to the right, looking out along it.
+    curve: f64,
+    wave: f64,
+    scallop: f64,
+    /// Where each side's wave begins, by the seed.
+    phase: [f64; 2],
+}
+
+impl Edges {
+    /// A blade's sections across it from its root to its tip, its middle
+    /// line bent and its edges shaped; where its tip is, and which way it
+    /// goes there.
+    fn sections(
+        self,
+        root: Point,
+        way: Point,
+        long: f64,
+        wide: f64,
+        root_share: f64,
+        shape: Shape,
+    ) -> (Vec<(Point, Point)>, Point, Point) {
+        use std::f64::consts::{FRAC_PI_2, PI, TAU};
+        let across = way.perp();
+        // (Closer together, for the waves and lobes along it.)
+        let count = ((long / 0.25).ceil() as usize).clamp(24, 96);
+        let bend = self.curve * BEND;
+        let along = |t: f64| {
+            let middle = root + way * (t * long) + across * (bend * long * t * t);
+            (middle, (way + across * (2.0 * bend * t)).normalized())
+        };
+        let side = |t: f64, which: usize| {
+            let phase = self.phase[which];
+            let waved = 0.6 * (TAU * 2.3 * t + phase).sin() + 0.4 * (TAU * 4.1 * t + 1.7 * phase).sin();
+            let lobed = match t > 0.2 {
+                true => 1.0 - (PI * LOBES * (t - 0.2) / 0.8).sin().abs().sqrt(),
+                false => 0.0,
+            };
+            (1.0 + self.wave * WAVE * waved * t.sqrt() - self.scallop * SCALLOP * lobed).max(0.2)
+        };
+        let sections = (0..=count)
+            .map(|k| {
+                let t = (FRAC_PI_2 * k as f64 / count as f64).sin();
+                let (middle, going) = along(t);
+                let normal = going.perp();
+                let half = wide / 2.0 * shape.swell(t, root_share);
+                (
+                    grained(middle + normal * (half * side(t, 0))),
+                    grained(middle - normal * (half * side(t, 1))),
+                )
+            })
+            .collect();
+        let (tip, going) = along(1.0);
+        (sections, tip, going)
+    }
+}
+
+/// A petal as it's arranged: its shape; its ring and its number in it,
+/// from 1; its thread, and whether that's its own (see
+/// [`PetalOverride`]); the petal it ends toward, and whether that's the
+/// next round, its sliver of cloth between them filled; and the petals
+/// over it, cut back under where they're large.
+struct Petal {
+    blade: Blade,
+    ring: u32,
+    nth: u32,
+    thread: Strand,
+    own: bool,
+    next: usize,
+    beside: bool,
+    over: Vec<usize>,
+}
+
+/// The number a petal's variation is made from: a petal of the first
+/// ring by its number in it, as 0.3.16 had it, and of the others a
+/// thousand on for each ring further in.
+fn petal_noise(k: u32, ring: u32) -> u32 {
+    k + 1000 * (ring - 1)
+}
+
+/// The least a ring's petals are long, mm, to be made: an inner ring
+/// whose petals are shorter is left out.
+const RING_LEAST: f64 = 2.0;
 
 /// What a millimetre is cut into where a flower's petals, its leaves
 /// and its center are worked out (see [`grained`]).
@@ -1633,6 +2507,10 @@ fn without_scraps(area: Area) -> Area {
     }
 }
 
+/// The least a piece of a rose's petal, mm², is sewn where it's one of
+/// several (since 0.3.17).
+const ISLAND_LEAST: f64 = 3.0;
+
 /// How far in from its edges a sliver is wider than two edges touching
 /// (twice this, a tenth of a millimetre), and as much of it as there
 /// has to be that far in to be a sliver at all.
@@ -1668,7 +2546,7 @@ fn slivers(petal: &Area, next: &Area, center: Option<&Area>) -> Area {
 /// A satin across a blade, between its two sides, from its root to its
 /// tip, with an underlay that takes it out to its tip and the satin back:
 /// it ends where it began. None, where it isn't wide enough for satin.
-fn rails_satin(sections: &[(Point, Point)], thread: &Strand, widest: f64) -> Option<Object> {
+fn rails_satin(sections: &[(Point, Point)], thread: &Strand, widest: f64, even: bool) -> Option<Object> {
     let one: Vec<Point> = sections.iter().map(|section| section.0).collect();
     let other: Vec<Point> = sections.iter().map(|section| section.1).collect();
     let sides = Path {
@@ -1679,9 +2557,35 @@ fn rails_satin(sections: &[(Point, Point)], thread: &Strand, widest: f64) -> Opt
     }
     let satin = SatinStitch {
         underlay: Some(underlay_for_width(widest, 0.0)),
+        even,
         ..SatinStitch::between_rails()
     };
     Some(spooled(Object::new(sides, Stitch::Satin(satin), thread.color), thread))
+}
+
+/// Whether a Flow Run sews in an object as the planner sews it, each
+/// length of it long enough to hold (as many stitches, and as long, as a
+/// run between two cuts should be): where it's too small for one, an
+/// object is sewn otherwise or left out (since 0.3.17).
+pub(super) fn flows_well(object: &Object) -> bool {
+    let Stitch::Flow(flow) = &object.stitch else {
+        return true;
+    };
+    let sewn = crate::stitch::flow::flow(&object.area(), &flow.params());
+    !sewn.pieces.is_empty()
+        && (sewn.pieces.iter()).all(|piece| {
+            piece.len() > crate::checks::SHORT_RUN_STITCHES
+                && polyline::length(piece) >= crate::checks::SHORT_RUN_LENGTH
+        })
+}
+
+/// Whether one side of a blade's sections is much shorter than the
+/// other, so a satin between them fans out from it (since 0.3.17).
+fn fans(sections: &[(Point, Point)]) -> bool {
+    let one: Vec<Point> = sections.iter().map(|section| section.0).collect();
+    let other: Vec<Point> = sections.iter().map(|section| section.1).collect();
+    let (one, other) = (polyline::length(&one), polyline::length(&other));
+    one.min(other) < 0.4 * one.max(other)
 }
 
 /// A satin along each stroke the engine finds in an area (a notched
@@ -1832,6 +2736,42 @@ fn colored(flower: &Flower, [petals, center, border, green]: [u32; 4]) -> Flower
     }
 }
 
+/// A deeper shade of a thread, or a lighter one of a dark thread, as far
+/// from it to the eye either way: what fibres, a center's seeds, stamens
+/// and texture, and a leaf's veins are sewn in where they have no thread
+/// of their own (since 0.3.17).
+fn shade(thread: &Strand) -> Strand {
+    let [light, a, b] = thread.color.lab();
+    let light = if light >= 45.0 { light - 22.0 } else { light + 22.0 };
+    Strand::of(Color::from_lab([light, a, b]))
+}
+
+impl Flower {
+    /// The thread its inner rings of petals are sewn in: their own, where
+    /// they have one, else the petals' (since 0.3.17).
+    pub fn inner_strand(&self) -> Strand {
+        (self.inner_thread.as_deref().cloned()).unwrap_or_else(|| self.petal_thread.clone())
+    }
+
+    /// The thread its fibres are sewn in: their own, else a shade of the
+    /// petals' (since 0.3.17).
+    pub fn fibre_strand(&self) -> Strand {
+        (self.fibre_thread.as_deref().cloned()).unwrap_or_else(|| shade(&self.petal_thread))
+    }
+
+    /// The thread its center's seeds, stamens or texture are sewn in:
+    /// their own, else a shade of the center's (since 0.3.17).
+    pub fn detail_strand(&self) -> Strand {
+        (self.detail_thread.as_deref().cloned()).unwrap_or_else(|| shade(&self.center_thread))
+    }
+
+    /// The thread its leaves' veins are sewn in: their own, else a shade
+    /// of the leaves' (since 0.3.17).
+    pub fn vein_strand(&self) -> Strand {
+        (self.vein_thread.as_deref().cloned()).unwrap_or_else(|| shade(&self.leaf_thread))
+    }
+}
+
 /// Threads ready to pick for a flower: its petals', its center's and
 /// its border's, and its stem's and leaves'.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1899,10 +2839,15 @@ pub enum FlowerPreset {
     ForgetMeNot,
     CherryBlossom,
     Sunflower,
+    /// Since 0.3.17.
+    BotanicalCosmos,
+    SoftPoppy,
+    GardenRose,
+    MinimalistTulip,
 }
 
 impl FlowerPreset {
-    pub const ALL: [FlowerPreset; 7] = [
+    pub const ALL: [FlowerPreset; 11] = [
         FlowerPreset::TinyBabyFlower,
         FlowerPreset::ClassicDaisy,
         FlowerPreset::DelicateWildflower,
@@ -1910,6 +2855,10 @@ impl FlowerPreset {
         FlowerPreset::ForgetMeNot,
         FlowerPreset::CherryBlossom,
         FlowerPreset::Sunflower,
+        FlowerPreset::BotanicalCosmos,
+        FlowerPreset::SoftPoppy,
+        FlowerPreset::GardenRose,
+        FlowerPreset::MinimalistTulip,
     ];
 
     /// What it goes by, where it's said in no other language.
@@ -1922,16 +2871,23 @@ impl FlowerPreset {
             FlowerPreset::ForgetMeNot => "Forget-me-not",
             FlowerPreset::CherryBlossom => "Cherry Blossom",
             FlowerPreset::Sunflower => "Sunflower",
+            FlowerPreset::BotanicalCosmos => "Botanical Cosmos",
+            FlowerPreset::SoftPoppy => "Soft Poppy",
+            FlowerPreset::GardenRose => "Garden Rose",
+            FlowerPreset::MinimalistTulip => "Minimalist Tulip",
         }
     }
 
     pub fn style(self) -> FlowerStyle {
         match self {
             FlowerPreset::TinyBabyFlower | FlowerPreset::ForgetMeNot => FlowerStyle::ForgetMeNot,
-            FlowerPreset::ClassicDaisy | FlowerPreset::Chamomile => FlowerStyle::Daisy,
+            FlowerPreset::ClassicDaisy | FlowerPreset::Chamomile | FlowerPreset::BotanicalCosmos => FlowerStyle::Daisy,
             FlowerPreset::DelicateWildflower => FlowerStyle::Wildflower,
             FlowerPreset::CherryBlossom => FlowerStyle::CherryBlossom,
             FlowerPreset::Sunflower => FlowerStyle::Sunflower,
+            FlowerPreset::SoftPoppy => FlowerStyle::Peony,
+            FlowerPreset::GardenRose => FlowerStyle::Rose,
+            FlowerPreset::MinimalistTulip => FlowerStyle::Tulip,
         }
     }
 
@@ -1945,6 +2901,10 @@ impl FlowerPreset {
             FlowerPreset::ForgetMeNot => 10.0,
             FlowerPreset::CherryBlossom => 18.0,
             FlowerPreset::Sunflower => 35.0,
+            FlowerPreset::BotanicalCosmos => 25.0,
+            FlowerPreset::SoftPoppy => return (28.0, 26.0),
+            FlowerPreset::GardenRose => 30.0,
+            FlowerPreset::MinimalistTulip => return (15.0, 22.0),
         };
         (across, across)
     }
@@ -2003,6 +2963,29 @@ impl FlowerPreset {
             FlowerPreset::Sunflower => {
                 set = colored(&set, [0xF5B400, 0x5A381B, 0x33200E, 0x6F7E36]);
                 (set.center_size, set.petal_length) = (0.42, 0.62);
+            }
+            // Eight broad petals in open texture, a textured center.
+            FlowerPreset::BotanicalCosmos => {
+                set = colored(&set, [0xE58FB5, 0xE8B92F, 0xB9851A, 0x7B8650]);
+                set.petals = 8;
+                (set.petal_width, set.petal_length, set.profile) = (1.0, 0.76, PetalProfile::Round);
+                (set.mode, set.center_style, set.center_size) = (FlowerMode::Texture, CenterStyle::Textured, 0.24);
+            }
+            // Four broad waved petals, filled, round a dark center.
+            FlowerPreset::SoftPoppy => {
+                set = colored(&set, [0xE8705F, 0x3B2A33, 0x2A1C22, 0x7B8650]);
+                (set.rings, set.petals, set.petal_width, set.petal_length) = (1, 4, 1.3, 0.8);
+                (set.wave, set.mode, set.center_style, set.center_size) =
+                    (0.45, FlowerMode::Fill, CenterStyle::Solid, 0.22);
+            }
+            // A rose in deep pink, curled round its spiral center.
+            FlowerPreset::GardenRose => {
+                set = colored(&set, [0xD9506A, 0x9E2A44, 0x7A1F33, 0x6F7E36]);
+            }
+            // Three cup petals as lines.
+            FlowerPreset::MinimalistTulip => {
+                set = colored(&set, [0xE4626F, 0xF2C94C, 0xC79A1E, 0x7B8650]);
+                set.mode = FlowerMode::Outline;
             }
         }
         set.sound()
@@ -2542,7 +3525,17 @@ mod tests {
             }
             seen.push(flower.clone());
             let made = flower.made();
-            assert!(petals(&made).len() >= 5 && made.part("center").is_some(), "{preset:?}");
+            // (Since 0.3.17: a poppy has four petals, and a tulip's cup
+            // three and no center.)
+            let (fewest, centered) = match preset {
+                FlowerPreset::SoftPoppy => (4, true),
+                FlowerPreset::MinimalistTulip => (3, false),
+                _ => (5, true),
+            };
+            assert!(
+                petals(&made).len() >= fewest && made.part("center").is_some() == centered,
+                "{preset:?}"
+            );
             let design = design(made);
             let sewn = plan::plan(&design);
             assert!(sewn.notes.is_empty(), "{preset:?}: {:?}", sewn.notes);
@@ -3045,3 +4038,6 @@ mod tests {
         assert!(center.distance(by.apply(there)) < 0.05, "{center:?}");
     }
 }
+
+#[cfg(test)]
+mod more_tests;

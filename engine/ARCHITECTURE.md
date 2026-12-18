@@ -1152,6 +1152,88 @@ a handle taken to a place, as far as it's gone along its line, held to
 its range. The ranges are the Stitch panel's: the engine's constants
 are what both hold to.
 
+Since 0.3.17 (the Flower Generator's Phase 2, and a petal set by
+itself) the flower is in five files, `flower.rs` and, beside it in
+`flower/`, `arranged.rs` (a rose's spiral and a tulip's cup),
+`center.rs` (the center's styles and the fibers), `leaves.rs` (where
+the leaves are, and their veins) and `own.rs` (a petal set by itself).
+Every setting it has since is kept in a file only where it isn't as it
+comes (`skip_serializing_if`), and what it adds to what's made, or how,
+is asked for by it (`Flower::newer`, else as 0.3.16 made it), so a
+flower of 0.3.15 or 0.3.16 is kept, made and sewn as it was, byte for
+byte (its file the same, and its sampler: it was checked, as it was
+made, on 894 flowers of every style at sizes and settings, each made
+just as 0.3.16 made it).
+
+- **How the petals stand** (`FlowerArrangement`). `Radial`, round the
+  middle as before, in up to three rings (`rings`, `RINGS`): each inner
+  one `ring_reach` as far out as the ring round it, turned
+  `ring_stagger` of the way from one of its petals to the next, sewn
+  after it and over it, in `inner_thread` where it has one; its petals
+  are parts of their own (`FlowerPart::InnerPetal`,
+  `InnermostPetal`: "inner-petal-3"). `Spiral` (`spiral_petals`, a
+  rose's): each petal the golden angle round from the last and less far
+  out, curled round the middle from its root to its tip, the innermost
+  over the rest, as many as leave each a rim as wide as a petal is sewn
+  at this detail. `Cup` (`cup_petals`, a tulip's): `CUP_PETALS`, 2 to 5,
+  from the cup's foot up and out, the outer ones bent in toward the
+  middle by `curvature`, sewn from the outside in, the middle one in
+  front last; a cup has no center, fibers or center handles. A rose, or
+  a flower with rings inside rings, is made with the least detail under
+  20 mm (`CROWDED_SMALL`), and what's under its center is cut back
+  however small that is, half the margin under it; its petals are each
+  a fill where they fill well, else an even satin (`rails_satin`), and a
+  rose's petal left in small islands keeps only those of 3 mm² or more.
+- **Edges** (`Edges`): `curvature` bends a petal aside from its root to
+  its tip, `wave` moves its edges in and out by the seed and `scallop`
+  lobes them; not on a petal under 3 mm long (`FlowerLeft::Edges`).
+- **Texture** (`FlowerMode::Texture`): each petal in strokes of Flow
+  Run along it, the cloth between them; one narrower than 1.8 mm on the
+  average, or whose strokes would be too short to sew cleanly
+  (`flows_well`), is sewn as Auto (`FlowerLeft::Texture`), and the
+  leaves are sewn as Auto too.
+- **Fibers** (`fibres`, `center::fibres`): a Flow Run radiating from the
+  middle over the petals' roots, out to `fibre_length` of a petal, under
+  the center, in `fibre_thread` or a shade of the petals' (`shade`:
+  lighter or darker by 22 in CIELAB's lightness).
+- **The center's style** (`CenterStyle`): `Solid`; `Seeds`, seeds in
+  spirals the golden angle apart, each a small loop, over the fill
+  (`center_count`, none as many as suit it, `CENTER_COUNTS`); `Stamens`,
+  lines out from under it over the petals with a loop at each tip, sewn
+  before it; `Textured`, Flow Run curls over it; `Spiral`, a running
+  line out round and round from its middle (`spiral_turns`). What's over
+  it (`FlowerPart::Detail`) is in `detail_thread` or a shade of the
+  center's, and left out where it would be too small to sew cleanly.
+- **The stem and leaves**: `stem_angle` leans the stem; the leaves stand
+  `Alternate`, `Opposite` or `Random` (`LeafArrangement`), leaning
+  `leaf_angle` from it, the first `leaf_from` of the way down and
+  spread over `leaf_spread` of it; `veins` puts a line down each leaf's
+  middle and `vein_count` pairs branching from it, on a leaf large
+  enough (`FlowerLeft::Branches`), a part for each leaf
+  (`FlowerPart::Vein`, "vein-2"), in `vein_thread` or a shade of the
+  leaves'.
+- **A petal set by itself** (`PetalOverride`, in `petal_overrides`):
+  its `ring` and number (`petal`), and any of its `length` and `width`
+  (shares of what the flower gives it, `OWN_LENGTHS`, `OWN_WIDTHS`),
+  `turn` about its root (`OWN_TURNS`), `profile` and `thread`, each in
+  place of the flower's. It's kept by its ring and number, the key of
+  its part (`petal_key`, `petal_of`), so it's the same petal however
+  the flower is set; in a thread of its own it's sewn after the others
+  of its ring, over those beside it. One that isn't made (fewer petals,
+  too small) is kept and said (`FlowerLeft::PetalSet`).
+  `Flower::with_petal` sets one (what's as every petal of its ring is
+  isn't its own, and one with nothing of its own isn't kept);
+  `Flower::without_petal` is Reset Petal; a style or a preset clears
+  them all.
+
+The styles are eight (`Rose`, `Peony`, `Tulip` after `Sunflower`) and
+the presets eleven (`BotanicalCosmos`, `SoftPoppy`, `GardenRose`,
+`MinimalistTulip` after `Sunflower`). `engine/tests/flower_sampler.rs`
+keeps the five styles of before, its sheet as it was;
+`engine/tests/flower_sampler_more.rs` keeps the three new ones at the
+same six sizes, `docs/samples/flower-sampler-more.svg`, sewing with
+nothing to tell of.
+
 ## Thread sewn over a fill
 
 From one piece of an object to the next the planner sews straight

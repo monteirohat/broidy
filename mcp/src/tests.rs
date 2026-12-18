@@ -5196,7 +5196,7 @@ fn a_flower_is_made_by_its_preset_or_its_style_read_changed_and_made_ordinary() 
         ),
         (json!({"id": group, "stem": "yes"}), "`stem` is true or false"),
         (
-            json!({"id": group, "style": "rose"}),
+            json!({"id": group, "style": "lily"}),
             "`style` is one of: daisy, wildflower, forget_me_not",
         ),
         (
@@ -5315,6 +5315,123 @@ fn a_flower_made_by_an_agent_is_checked_with_nothing_to_tell_of() {
 }
 
 #[test]
+fn an_agent_sets_a_flowers_rings_edges_center_leaves_and_one_petal_by_itself() {
+    // The Flower Generator's second phase and a petal set by itself
+    // (since 0.3.17), each by the name the flower keeps it under, checked
+    // against what the engine takes.
+    let mut agent = Agent::new("flower-more");
+    agent.start("more.svg", json!({"hoop": {"width": 130, "height": 180}}));
+    let rose = agent.said("add_flower", json!({"style": "rose", "width": 30}));
+    let set = &rose["flower"];
+    assert_eq!(
+        (&set["style"], &set["arrangement"], &set["center_style"]),
+        (&json!("rose"), &json!("spiral"), &json!("spiral")),
+        "{set}"
+    );
+    assert_eq!(rose["objects"].as_array().unwrap().last().unwrap()["part"], "detail");
+    let daisy = agent.said("add_flower", json!({"style": "daisy", "at": [0, 50], "width": 30}));
+    let group = daisy["group"].as_u64().expect("its group");
+    let set = agent.said(
+        "update_flower",
+        json!({
+            "id": group, "rings": 2, "ring_reach": 0.6, "inner_thread": "#c02030", "wave": 0.5,
+            "curvature": -0.3, "scallop": 0.2, "center_style": "seeds", "center_count": 40,
+            "detail_thread": "#202020", "fibres": true, "fibre_length": 0.6, "stem": true,
+            "leaves": true, "stem_angle": 20, "leaf_arrangement": "opposite", "leaf_angle": 50,
+            "leaf_from": 0.2, "leaf_spread": 0.5, "veins": true, "vein_count": 2,
+        }),
+    );
+    let flower = &set["flower"];
+    for (key, value) in [
+        ("rings", json!(2)),
+        ("ring_reach", json!(0.6)),
+        ("inner_thread", json!("#c02030")),
+        ("wave", json!(0.5)),
+        ("curvature", json!(-0.3)),
+        ("center_style", json!("seeds")),
+        ("center_count", json!(40)),
+        ("fibres", json!(true)),
+        ("stem_angle", json!(20.0)),
+        ("leaf_arrangement", json!("opposite")),
+        ("veins", json!(true)),
+        ("vein_count", json!(2)),
+    ] {
+        assert_eq!(flower[key], value, "{key}: {flower}");
+    }
+    let parts: Vec<String> = (set["objects"].as_array().expect("its parts").iter())
+        .map(|row| row["part"].as_str().expect("a part").to_string())
+        .collect();
+    for part in ["inner-petal-1", "fibres", "detail", "vein-1"] {
+        assert!(parts.contains(&part.to_string()), "{part}: {parts:?}");
+    }
+    let inner = (set["objects"].as_array().unwrap().iter())
+        .find(|row| row["part"] == "inner-petal-1")
+        .unwrap()
+        .clone();
+    assert_eq!(inner["name"], "Inner Petal 1", "{inner}");
+    // One petal by itself: longer, turned, in a thread of its own.
+    let one = agent.said(
+        "update_flower",
+        json!({"id": group, "petal_overrides": [{"petal": 3, "length": 1.3, "turn": 10, "thread": "#2040c0"}]}),
+    );
+    assert_eq!(
+        one["flower"]["petal_overrides"],
+        json!([{"petal": 3, "length": 1.3, "turn": 10.0, "thread": "#2040c0"}]),
+        "{one}"
+    );
+    let third = (one["objects"].as_array().unwrap().iter())
+        .find(|row| row["part"] == "petal-3")
+        .unwrap()
+        .clone();
+    assert_eq!(third["thread"], "#2040c0", "{third}");
+    // What's said of it given back whole is the same flower.
+    let again = agent.said(
+        "update_flower",
+        json!({"id": group, "petal_overrides": one["flower"]["petal_overrides"]}),
+    );
+    assert_eq!(again["flower"], one["flower"]);
+    // Every petal alike again.
+    let reset = agent.said("update_flower", json!({"id": group, "petal_overrides": []}));
+    assert!(reset["flower"].get("petal_overrides").is_none(), "{reset}");
+    for (asked, why) in [
+        (
+            json!({"id": group, "rings": 4}),
+            "`rings` is a whole number from 1 to 3",
+        ),
+        (
+            json!({"id": group, "curvature": 2}),
+            "`curvature` is a share from -1 to 1",
+        ),
+        (
+            json!({"id": group, "center_style": "fuzzy"}),
+            "`center_style` is one of: solid, seeds, stamens",
+        ),
+        (
+            json!({"id": group, "arrangement": "heap"}),
+            "`arrangement` is one of: radial, spiral, cup",
+        ),
+        (
+            json!({"id": group, "stem_angle": 100}),
+            "`stem_angle` is degrees from -90 to 90",
+        ),
+        (
+            json!({"id": group, "petal_overrides": [{"petal": 3, "length": 5}]}),
+            "`petal_overrides`: a petal's `length` is a share from 0.3 to 1.6",
+        ),
+        (
+            json!({"id": group, "petal_overrides": [{"length": 1.2}]}),
+            "`petal_overrides`: each is a petal's number, `petal`",
+        ),
+        (
+            json!({"id": group, "petal_overrides": {"petal": 2}}),
+            "`petal_overrides` is a list",
+        ),
+    ] {
+        agent.refused("update_flower", asked, why);
+    }
+}
+
+#[test]
 fn an_agent_learns_the_flowers_there_are_from_the_tools_themselves() {
     use broidy_engine::model::{FlowerPreset, FlowerStyle};
     let mut agent = Agent::new("flower-tools");
@@ -5332,7 +5449,16 @@ fn an_agent_learns_the_flowers_there_are_from_the_tools_themselves() {
     let properties = &add["inputSchema"]["properties"];
     assert_eq!(
         properties["style"]["enum"],
-        json!(["daisy", "wildflower", "forget_me_not", "cherry_blossom", "sunflower"])
+        json!([
+            "daisy",
+            "wildflower",
+            "forget_me_not",
+            "cherry_blossom",
+            "sunflower",
+            "rose",
+            "peony",
+            "tulip"
+        ])
     );
     assert_eq!(
         properties["preset"]["enum"],
@@ -5343,7 +5469,11 @@ fn an_agent_learns_the_flowers_there_are_from_the_tools_themselves() {
             "chamomile",
             "forget_me_not",
             "cherry_blossom",
-            "sunflower"
+            "sunflower",
+            "botanical_cosmos",
+            "soft_poppy",
+            "garden_rose",
+            "minimalist_tulip"
         ])
     );
     assert_eq!(properties["petals"]["minimum"], json!(3));

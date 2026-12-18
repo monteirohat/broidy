@@ -1543,6 +1543,14 @@ impl App {
         tab.canvas.flower_handles(&tab.document, self.tools.in_hand())
     }
 
+    /// The petal of the flower picked that the Stitch panel sets by
+    /// itself, outlined on the cloth of the design that's showing (since
+    /// 0.3.17): its object. None, with none outlined.
+    pub fn petal_outlined(&self) -> Option<ObjectId> {
+        let tab = &self.tabs[self.current];
+        tab.canvas.petal_outlined(&tab.document, self.tools.in_hand())
+    }
+
     /// What's said beside the pointer over a handle of the flower picked,
     /// or while one's dragged: what it sets, and, dragged, what to. None,
     /// over none.
@@ -3077,6 +3085,11 @@ impl App {
                 self.panels.stitch.marking = None;
                 self.panels.stitch.ordering = false;
             }
+            // The petal the Stitch panel sets by itself, to outline on
+            // the cloth, while the panel shows (since 0.3.17).
+            let petal = (!self.clean && self.panel_shown(Panel::Stitch))
+                .then(|| self.panels.stitch.petal_outlined())
+                .flatten();
             // The Lettering panel's own: the thread chosen there is the
             // app's to sew with, as one chosen in the tools' bar is; and
             // lettering told to wait for its path is clicked onto it
@@ -3207,6 +3220,7 @@ impl App {
                 lettering.path_picked();
             }
             tab.canvas.set_lettering(lettering.on_cloth());
+            tab.canvas.set_petal(petal);
             egui::CentralPanel::default()
                 .frame(egui::Frame::new())
                 .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, seen));

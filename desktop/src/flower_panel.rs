@@ -14,6 +14,14 @@
 //! however far it's dragged. Under them, what of it is made simpler at
 //! its size, and Convert to Editable Paths, which leaves its parts
 //! ordinary objects in an ordinary group.
+//!
+//! Since 0.3.17: how its petals stand (round the middle in rings, in a
+//! spiral, a cup), how they bend and their edges, in the Petals section;
+//! One Petal, after it, which sets a petal picked from a list by itself
+//! (its length, width, turn, shape and thread), outlined on the cloth
+//! while the section's open, and Reset Petal; the center's style and its
+//! detail; fibers over the petals, a section with its switch; the stem's
+//! lean; and how the leaves stand, lean and spread, and their veins.
 
 use crate::document::Document;
 use crate::settings::Settings;
@@ -23,9 +31,11 @@ use crate::tools::Asked;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::{
-    CENTER_AWAY, CENTER_SIZES, Color, Design, FLOWER_LEAST, FLOWER_MOST, Flower, FlowerDetail, FlowerLeft, FlowerMode,
-    FlowerPalette, FlowerPart, FlowerPreset, FlowerStyle, GroupId, LEAVES_MOST, LeafProfile, PETAL_LENGTHS, PETALS,
-    PetalDirection, PetalProfile, STEM_LENGTHS, SmartKind, Strand,
+    CENTER_AWAY, CENTER_COUNTS, CENTER_SIZES, CUP_PETALS, CenterStyle, Color, Design, FIBRE_LENGTHS, FLOWER_LEAST,
+    FLOWER_MOST, Flower, FlowerArrangement, FlowerDetail, FlowerLeft, FlowerMode, FlowerPalette, FlowerPart,
+    FlowerPreset, FlowerStyle, GroupId, LEAF_ANGLES, LEAF_FROM, LEAF_SPREAD, LEAVES_MOST, LeafArrangement, LeafProfile,
+    OWN_LENGTHS, OWN_TURNS, OWN_WIDTHS, PETAL_LENGTHS, PETALS, PetalDirection, PetalOverride, PetalProfile,
+    RING_REACHES, RINGS, SPIRAL_TURNS, STEM_ANGLES, STEM_LENGTHS, SmartKind, Strand, VEINS_MOST, petal_key, petal_of,
 };
 use eframe::egui::{self, Ui};
 use std::collections::BTreeMap;
@@ -38,7 +48,10 @@ const STEM_WIDTHS: (f64, f64) = (0.2, 5.0);
 const LEAF_LENGTHS: (f64, f64) = (1.0, 40.0);
 const SEEDS: f64 = 999.0;
 
-/// Which of a flower's threads.
+/// Which of a flower's threads: since 0.3.17, its inner rings', its
+/// fibers', its center's detail's, its leaves' veins' (each, where it
+/// has none of its own, as the flower has it: the shade it's sewn in is
+/// the one shown), and a petal's set by itself, by its ring and number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Strands {
     Petal,
@@ -46,27 +59,57 @@ enum Strands {
     Border,
     Stem,
     Leaf,
+    Inner,
+    Fiber,
+    Detail,
+    Vein,
+    Own(u32, u32),
 }
 
 impl Strands {
-    fn of(self, flower: &Flower) -> &Strand {
+    /// The thread it's sewn in.
+    fn of(self, flower: &Flower) -> Strand {
         match self {
-            Strands::Petal => &flower.petal_thread,
-            Strands::Center => &flower.center_thread,
-            Strands::Border => &flower.border_thread,
-            Strands::Stem => &flower.stem_thread,
-            Strands::Leaf => &flower.leaf_thread,
+            Strands::Petal => flower.petal_thread.clone(),
+            Strands::Center => flower.center_thread.clone(),
+            Strands::Border => flower.border_thread.clone(),
+            Strands::Stem => flower.stem_thread.clone(),
+            Strands::Leaf => flower.leaf_thread.clone(),
+            Strands::Inner => flower.inner_strand(),
+            Strands::Fiber => flower.fibre_strand(),
+            Strands::Detail => flower.detail_strand(),
+            Strands::Vein => flower.vein_strand(),
+            Strands::Own(ring, petal) => (flower.petal_set(ring, petal))
+                .and_then(|own| own.thread.clone())
+                .unwrap_or_else(|| match ring {
+                    1 => flower.petal_thread.clone(),
+                    _ => flower.inner_strand(),
+                }),
         }
     }
 
-    fn of_mut(self, flower: &mut Flower) -> &mut Strand {
+    /// The flower with it sewn in `strand`.
+    fn set(self, flower: &Flower, strand: Strand) -> Flower {
+        let mut new = flower.clone();
         match self {
-            Strands::Petal => &mut flower.petal_thread,
-            Strands::Center => &mut flower.center_thread,
-            Strands::Border => &mut flower.border_thread,
-            Strands::Stem => &mut flower.stem_thread,
-            Strands::Leaf => &mut flower.leaf_thread,
+            Strands::Petal => new.petal_thread = strand,
+            Strands::Center => new.center_thread = strand,
+            Strands::Border => new.border_thread = strand,
+            Strands::Stem => new.stem_thread = strand,
+            Strands::Leaf => new.leaf_thread = strand,
+            Strands::Inner => new.inner_thread = Some(Box::new(strand)),
+            Strands::Fiber => new.fibre_thread = Some(Box::new(strand)),
+            Strands::Detail => new.detail_thread = Some(Box::new(strand)),
+            Strands::Vein => new.vein_thread = Some(Box::new(strand)),
+            Strands::Own(ring, petal) => {
+                let own = (flower.petal_set(ring, petal).cloned()).unwrap_or_else(|| PetalOverride::of(ring, petal));
+                return flower.with_petal(PetalOverride {
+                    thread: Some(strand),
+                    ..own
+                });
+            }
         }
+        new
     }
 }
 
@@ -79,9 +122,9 @@ enum Wanted {
 
 /// The flower's settings, and what they keep from one drawing to the
 /// next.
-#[derive(Default)]
 pub struct FlowerPanel {
-    /// The sections folded shut, by what they go by.
+    /// The sections folded shut, by what they go by: One Petal, to begin
+    /// with, so no petal's outlined on the cloth until it's opened.
     shut: Vec<&'static str>,
     /// The threads a part's thread is chosen from, and what's asked
     /// there.
@@ -92,7 +135,30 @@ pub struct FlowerPanel {
     /// What was left out of the flower as it was last shown, for its
     /// size.
     left_out: Option<(Flower, Vec<FlowerLeft>)>,
+    /// The petal One Petal sets by itself, of the flower it's of: its
+    /// ring and number (since 0.3.17). Another flower's, the first petal.
+    petal: Option<(GroupId, u32, u32)>,
+    /// The petal to outline on the cloth, as the panel was last shown:
+    /// whose it is and its part's key. None, with One Petal shut, or the
+    /// petal not made.
+    outlined: Option<(GroupId, String)>,
 }
+
+impl Default for FlowerPanel {
+    fn default() -> Self {
+        FlowerPanel {
+            shut: vec![ONE_PETAL],
+            coloring: Coloring::default(),
+            trying: false,
+            left_out: None,
+            petal: None,
+            outlined: None,
+        }
+    }
+}
+
+/// What One Petal's section goes by.
+const ONE_PETAL: &str = "one-petal";
 
 impl FlowerPanel {
     /// What was asked for here that's the app's to do, if anything was.
@@ -109,11 +175,21 @@ impl FlowerPanel {
             return false;
         };
         if let (Some(color), Some((group, flower))) = (color, picked_flower(document)) {
-            let mut new = flower;
-            *which.of_mut(&mut new) = Strand::of(color);
+            let new = which.set(&flower, Strand::of(color));
             document.change(|design| design.set_smart(group, SmartKind::Flower(new)).then_some(()));
         }
         true
+    }
+
+    /// The petal One Petal sets by itself, to outline on the cloth: the
+    /// flower's group and the petal's key, as the panel was last shown.
+    pub(crate) fn outlined(&self) -> Option<(GroupId, String)> {
+        self.outlined.clone()
+    }
+
+    /// No flower's picked: no petal of one is outlined.
+    pub(crate) fn unshown(&mut self) {
+        self.outlined = None;
     }
 
     /// The flower's settings, for the flower `group` is, set as `flower`.
@@ -179,11 +255,26 @@ impl FlowerPanel {
             }
         }
 
-        // Its petals: how many, their shape, how long, how wide, how
-        // wide at the root, a notch's depth, and how far round they're
-        // turned.
+        // Its petals: how they stand (since 0.3.17), how many, their
+        // shape, how long, how wide, how wide at the root, a notch's
+        // depth, and how far round they're turned; round the middle, in
+        // how many rings, how far out an inner one reaches, how far it's
+        // turned and its thread; and, but in a spiral, how they bend and
+        // their edges.
         if self.section(ui, "petals", theirs.petals, None).0 {
-            let (least, most) = PETALS;
+            let arrangement = (FlowerArrangement::ALL.iter())
+                .position(|each| *each == flower.arrangement)
+                .unwrap_or(0);
+            if let Some(arrangement) = pick_row(ui, theirs.arrangement, &theirs.arrangements, arrangement) {
+                wanted = Some(Wanted::Made(Flower {
+                    arrangement: FlowerArrangement::ALL[arrangement],
+                    ..flower.clone()
+                }));
+            }
+            let (least, most) = match flower.arrangement {
+                FlowerArrangement::Cup => CUP_PETALS,
+                _ => PETALS,
+            };
             let count = f64::from(flower.petals);
             let range = f64::from(least)..=f64::from(most);
             if let Some(count) = slider_row(ui, said.count, count, range, 1.0, &flower.petals.to_string()) {
@@ -226,7 +317,7 @@ impl FlowerPanel {
                     wanted = Some(Wanted::Tried(new));
                 }
             }
-            if flower.profile == PetalProfile::Notched {
+            if flower.profile == PetalProfile::Notched && flower.arrangement == FlowerArrangement::Radial {
                 let now = flower.notch * 100.0;
                 if let Some(now) = slider_row(ui, theirs.notch, now, 0.0..=50.0, 1.0, &percent(now)) {
                     wanted = Some(Wanted::Tried(Flower {
@@ -245,12 +336,86 @@ impl FlowerPanel {
                     ..flower.clone()
                 }));
             }
+            if flower.arrangement == FlowerArrangement::Radial {
+                let (least, most) = RINGS;
+                let rings = f64::from(flower.rings);
+                let range = f64::from(least)..=f64::from(most);
+                if let Some(rings) = slider_row(ui, theirs.rings, rings, range, 1.0, &flower.rings.to_string()) {
+                    wanted = Some(Wanted::Tried(Flower {
+                        rings: rings.round() as u32,
+                        ..flower.clone()
+                    }));
+                }
+                if flower.rings > 1 {
+                    let (least, most) = RING_REACHES;
+                    let reach = flower.ring_reach * 100.0;
+                    let range = least * 100.0..=most * 100.0;
+                    if let Some(reach) = slider_row(ui, theirs.ring_reach, reach, range, 1.0, &percent(reach)) {
+                        wanted = Some(Wanted::Tried(Flower {
+                            ring_reach: reach / 100.0,
+                            ..flower.clone()
+                        }));
+                    }
+                    let stagger = flower.ring_stagger * 100.0;
+                    if let Some(stagger) = slider_row(ui, theirs.stagger, stagger, 0.0..=100.0, 1.0, &percent(stagger))
+                    {
+                        wanted = Some(Wanted::Tried(Flower {
+                            ring_stagger: stagger / 100.0,
+                            ..flower.clone()
+                        }));
+                    }
+                    self.color_row_called(
+                        ui,
+                        settings,
+                        theirs.inner,
+                        flower,
+                        Strands::Inner,
+                        coloring,
+                        &mut wanted,
+                    );
+                }
+            }
+            // (A rose's petals curl round each other: their edges are
+            // their own.)
+            if flower.arrangement != FlowerArrangement::Spiral {
+                let bent = flower.curvature * 100.0;
+                let row = ui.push_id("petal-curvature", |ui| {
+                    slider_row(ui, theirs.curvature, bent, -100.0..=100.0, 1.0, &percent(bent))
+                });
+                if let Some(bent) = row.inner {
+                    wanted = Some(Wanted::Tried(Flower {
+                        curvature: bent / 100.0,
+                        ..flower.clone()
+                    }));
+                }
+                let edges = [(theirs.wave, flower.wave), (theirs.scallop, flower.scallop)];
+                for (which, (title, share)) in edges.into_iter().enumerate() {
+                    let now = share * 100.0;
+                    let row = ui.push_id(("petal-edge", which), |ui| {
+                        slider_row(ui, title, now, 0.0..=100.0, 1.0, &percent(now))
+                    });
+                    if let Some(now) = row.inner {
+                        let mut new = flower.clone();
+                        *[&mut new.wave, &mut new.scallop][which] = now / 100.0;
+                        wanted = Some(Wanted::Tried(new));
+                    }
+                }
+            }
         }
+
+        // One petal set by itself (since 0.3.17).
+        self.one_petal(ui, document, settings, group, flower, coloring, &mut wanted);
 
         // The center: its thread, how large and how far off the head's
         // middle (since 0.3.16: across and down, a share of the head's
-        // half width and height); and the line round it.
-        let (shown, on) = self.section(ui, "center", part(FlowerPart::Center), Some(flower.center));
+        // half width and height); how it's sewn, how many seeds or
+        // stamens or how many times round, and their thread (since
+        // 0.3.17); and the line round it. (A cup has none.)
+        let cup = flower.arrangement == FlowerArrangement::Cup;
+        let (shown, on) = match cup {
+            true => (false, None),
+            false => self.section(ui, "center", part(FlowerPart::Center), Some(flower.center)),
+        };
         if let Some(center) = on {
             wanted = Some(Wanted::Made(Flower {
                 center,
@@ -284,8 +449,56 @@ impl FlowerPanel {
                     wanted = Some(Wanted::Tried(new));
                 }
             }
+            let style = (CenterStyle::ALL.iter())
+                .position(|each| *each == flower.center_style)
+                .unwrap_or(0);
+            let row = ui.push_id("center-style", |ui| {
+                pick_row(ui, said.style, &theirs.center_styles, style)
+            });
+            if let Some(style) = row.inner {
+                wanted = Some(Wanted::Made(Flower {
+                    center_style: CenterStyle::ALL[style],
+                    ..flower.clone()
+                }));
+            }
+            match flower.center_style {
+                // How many, or as many as suit it (none).
+                CenterStyle::Seeds | CenterStyle::Stamens => {
+                    let title = theirs.center_styles[style];
+                    let (least, most) = CENTER_COUNTS;
+                    let count = f64::from(flower.center_count);
+                    let shown = match flower.center_count {
+                        0 => theirs.details[0].to_string(),
+                        count => count.to_string(),
+                    };
+                    let range = f64::from(least - 1)..=f64::from(most);
+                    if let Some(count) = slider_row(ui, title, count, range, 1.0, &shown) {
+                        let count = count.round() as u32;
+                        wanted = Some(Wanted::Tried(Flower {
+                            center_count: if count < least { 0 } else { count },
+                            ..flower.clone()
+                        }));
+                    }
+                }
+                CenterStyle::Spiral => {
+                    let (least, most) = SPIRAL_TURNS;
+                    let turns = flower.spiral_turns;
+                    let shown = format!("{turns:.1}");
+                    if let Some(turns) = slider_row(ui, theirs.turns, turns, least..=most, 0.5, &shown) {
+                        wanted = Some(Wanted::Tried(Flower {
+                            spiral_turns: turns,
+                            ..flower.clone()
+                        }));
+                    }
+                }
+                CenterStyle::Solid | CenterStyle::Textured => {}
+            }
+            if flower.center_style != CenterStyle::Solid {
+                let title = part(FlowerPart::Detail);
+                self.color_row_called(ui, settings, title, flower, Strands::Detail, coloring, &mut wanted);
+            }
         }
-        if flower.center {
+        if flower.center && !cup {
             let (shown, on) = self.section(ui, "border", part(FlowerPart::Border), Some(flower.border));
             if let Some(border) = on {
                 wanted = Some(Wanted::Made(Flower {
@@ -295,6 +508,32 @@ impl FlowerPanel {
             }
             if shown && flower.border {
                 self.color_row(ui, settings, flower, Strands::Border, coloring, &mut wanted);
+            }
+        }
+
+        // Fibers out from the petals' roots over them (since 0.3.17): how
+        // far out, and their thread. (A cup has no middle for them.)
+        if !cup {
+            let (shown, on) = self.section(ui, "fibres", part(FlowerPart::Fibres), Some(flower.fibres));
+            if let Some(fibres) = on {
+                wanted = Some(Wanted::Made(Flower {
+                    fibres,
+                    ..flower.clone()
+                }));
+            }
+            if shown && flower.fibres {
+                self.color_row(ui, settings, flower, Strands::Fiber, coloring, &mut wanted);
+                let (least, most) = FIBRE_LENGTHS;
+                let long = flower.fibre_length * 100.0;
+                let row = ui.push_id("fibre-length", |ui| {
+                    slider_row(ui, said.length, long, least * 100.0..=most * 100.0, 1.0, &percent(long))
+                });
+                if let Some(long) = row.inner {
+                    wanted = Some(Wanted::Tried(Flower {
+                        fibre_length: long / 100.0,
+                        ..flower.clone()
+                    }));
+                }
             }
         }
 
@@ -339,6 +578,18 @@ impl FlowerPanel {
             if let Some(taper) = slider_row(ui, theirs.taper, taper, 0.0..=100.0, 1.0, &percent(taper)) {
                 wanted = Some(Wanted::Tried(Flower {
                     stem_taper: taper / 100.0,
+                    ..flower.clone()
+                }));
+            }
+            // How far it leans (since 0.3.17).
+            let (least, most) = STEM_ANGLES;
+            let lean = flower.stem_angle;
+            let row = ui.push_id("stem-angle", |ui| {
+                slider_row(ui, theirs.angle, lean, least..=most, 1.0, &degrees(lean))
+            });
+            if let Some(stem_angle) = row.inner {
+                wanted = Some(Wanted::Tried(Flower {
+                    stem_angle,
                     ..flower.clone()
                 }));
             }
@@ -398,6 +649,7 @@ impl FlowerPanel {
                         ..flower.clone()
                     }));
                 }
+                self.leaves_placed(ui, settings, flower, coloring, &mut wanted);
             }
         }
 
@@ -561,12 +813,247 @@ impl FlowerPanel {
         coloring: Option<Strands>,
         wanted: &mut Option<Wanted>,
     ) {
-        if let Some(chosen) = self.coloring.row(ui, settings, which, which.of(flower), coloring) {
-            let mut new = flower.clone();
-            *which.of_mut(&mut new) = chosen;
-            *wanted = Some(Wanted::Made(new));
+        self.color_row_called(ui, settings, words().color, flower, which, coloring, wanted);
+    }
+
+    /// A part's thread as [`FlowerPanel::color_row`] has it, under a
+    /// title of its own.
+    #[allow(clippy::too_many_arguments)]
+    fn color_row_called(
+        &mut self,
+        ui: &mut Ui,
+        settings: &mut Settings,
+        title: &str,
+        flower: &Flower,
+        which: Strands,
+        coloring: Option<Strands>,
+        wanted: &mut Option<Wanted>,
+    ) {
+        let now = which.of(flower);
+        if let Some(chosen) = self.coloring.row_called(ui, settings, title, which, &now, coloring) {
+            *wanted = Some(Wanted::Made(which.set(flower, chosen)));
         }
     }
+
+    /// One Petal (since 0.3.17): a petal picked from a list, the flower's
+    /// first to begin with, outlined on the cloth while the section's
+    /// open, set by itself: how long and how wide, as a share of what the
+    /// flower gives it, how far it's turned about its root, its shape and
+    /// its thread, each in place of the flower's; and Reset Petal, which
+    /// makes it as every petal is. A petal that isn't made, there being
+    /// fewer or the flower too small, is said to be so; what it's set as
+    /// is kept.
+    #[allow(clippy::too_many_arguments)]
+    fn one_petal(
+        &mut self,
+        ui: &mut Ui,
+        document: &Document,
+        settings: &mut Settings,
+        group: GroupId,
+        flower: &Flower,
+        coloring: Option<Strands>,
+        wanted: &mut Option<Wanted>,
+    ) {
+        let said = words();
+        let theirs = &said.flower;
+        self.outlined = None;
+        if !self.section(ui, ONE_PETAL, theirs.one_petal, None).0 {
+            return;
+        }
+        // The petals made, by their parts; and those set by themselves.
+        let made: Vec<(u32, u32)> = (document.design.smart(group).into_iter())
+            .flat_map(|smart| &smart.parts)
+            .filter_map(|part| petal_of(&part.part))
+            .collect();
+        let mut listed = made.clone();
+        let own = (flower.petal_overrides.iter()).map(|own| (own.ring, own.petal));
+        let mut chosen = match self.petal {
+            Some((of, ring, petal)) if of == group => (ring, petal),
+            _ => made.iter().min().copied().unwrap_or((1, 1)),
+        };
+        for petal in own.chain([chosen]) {
+            if !listed.contains(&petal) {
+                listed.push(petal);
+            }
+        }
+        listed.sort();
+        if let Some(picked) = petal_row(ui, &listed, chosen) {
+            chosen = picked;
+        }
+        self.petal = Some((group, chosen.0, chosen.1));
+        let (ring, petal) = chosen;
+        if made.contains(&chosen) {
+            self.outlined = Some((group, petal_key(ring, petal)));
+        } else {
+            ui.add_space(4.0);
+            note(ui, theirs.petal_not_made);
+            ui.add_space(4.0);
+        }
+        let own = (flower.petal_set(ring, petal).cloned()).unwrap_or_else(|| PetalOverride::of(ring, petal));
+        let shares = [
+            (said.length, own.length, OWN_LENGTHS, 0),
+            (said.width, own.width, OWN_WIDTHS, 1),
+        ];
+        for (title, share, (least, most), which) in shares {
+            let now = share.unwrap_or(1.0) * 100.0;
+            let row = ui.push_id(("own-share", which), |ui| {
+                slider_row(ui, title, now, least * 100.0..=most * 100.0, 1.0, &percent(now))
+            });
+            if let Some(now) = row.inner {
+                let mut set = own.clone();
+                *[&mut set.length, &mut set.width][which] = Some(now / 100.0);
+                *wanted = Some(Wanted::Tried(flower.with_petal(set)));
+            }
+        }
+        let (least, most) = OWN_TURNS;
+        let turn = own.turn.unwrap_or(0.0);
+        let row = ui.push_id("own-turn", |ui| {
+            slider_row(ui, said.rotation, turn, least..=most, 1.0, &degrees(turn))
+        });
+        if let Some(turn) = row.inner {
+            *wanted = Some(Wanted::Tried(flower.with_petal(PetalOverride {
+                turn: Some(turn),
+                ..own.clone()
+            })));
+        }
+        let profile = own.profile.unwrap_or(flower.profile);
+        let shape = (PetalProfile::ALL.iter())
+            .position(|each| *each == profile)
+            .unwrap_or(0);
+        let row = ui.push_id("own-shape", |ui| pick_row(ui, theirs.shape, &theirs.profiles, shape));
+        if let Some(shape) = row.inner {
+            *wanted = Some(Wanted::Made(flower.with_petal(PetalOverride {
+                profile: Some(PetalProfile::ALL[shape]),
+                ..own.clone()
+            })));
+        }
+        self.color_row(ui, settings, flower, Strands::Own(ring, petal), coloring, wanted);
+        ui.add_space(4.0);
+        if widgets::capsule(ui, theirs.reset_petal, false, !own.is_empty()).clicked() {
+            *wanted = Some(Wanted::Made(flower.without_petal(ring, petal)));
+        }
+        ui.add_space(6.0);
+        note(ui, theirs.petal_note);
+        ui.add_space(6.0);
+    }
+
+    /// How its leaves stand on the stem, how far they lean out from it,
+    /// where the first is and how far down they spread; and their veins,
+    /// switched on, how many pairs branch from each one's middle and
+    /// their thread (since 0.3.17).
+    fn leaves_placed(
+        &mut self,
+        ui: &mut Ui,
+        settings: &mut Settings,
+        flower: &Flower,
+        coloring: Option<Strands>,
+        wanted: &mut Option<Wanted>,
+    ) {
+        let said = words();
+        let theirs = &said.flower;
+        let placed = (LeafArrangement::ALL.iter())
+            .position(|each| *each == flower.leaf_arrangement)
+            .unwrap_or(0);
+        let row = ui.push_id("leaf-arrangement", |ui| {
+            pick_row(ui, theirs.arrangement, &theirs.leaf_arrangements, placed)
+        });
+        if let Some(placed) = row.inner {
+            *wanted = Some(Wanted::Made(Flower {
+                leaf_arrangement: LeafArrangement::ALL[placed],
+                ..flower.clone()
+            }));
+        }
+        let (least, most) = LEAF_ANGLES;
+        let lean = flower.leaf_angle;
+        let row = ui.push_id("leaf-angle", |ui| {
+            slider_row(ui, theirs.angle, lean, least..=most, 1.0, &degrees(lean))
+        });
+        if let Some(leaf_angle) = row.inner {
+            *wanted = Some(Wanted::Tried(Flower {
+                leaf_angle,
+                ..flower.clone()
+            }));
+        }
+        let shares = [
+            (theirs.from, flower.leaf_from, LEAF_FROM, 0),
+            (theirs.spread, flower.leaf_spread, LEAF_SPREAD, 1),
+        ];
+        for (title, share, (least, most), which) in shares {
+            let now = share * 100.0;
+            let row = ui.push_id(("leaf-place", which), |ui| {
+                slider_row(ui, title, now, least * 100.0..=most * 100.0, 1.0, &percent(now))
+            });
+            if let Some(now) = row.inner {
+                let mut new = flower.clone();
+                *[&mut new.leaf_from, &mut new.leaf_spread][which] = now / 100.0;
+                *wanted = Some(Wanted::Tried(new));
+            }
+        }
+        let veins = theirs.parts[FlowerPart::ALL
+            .iter()
+            .position(|each| *each == FlowerPart::Vein)
+            .unwrap_or(0)];
+        if let Some(on) = toggle_row(ui, veins, "", flower.veins) {
+            *wanted = Some(Wanted::Made(Flower {
+                veins: on,
+                ..flower.clone()
+            }));
+        }
+        if flower.veins {
+            let count = f64::from(flower.vein_count);
+            let shown = flower.vein_count.to_string();
+            let range = 0.0..=f64::from(VEINS_MOST);
+            if let Some(count) = slider_row(ui, theirs.branches, count, range, 1.0, &shown) {
+                *wanted = Some(Wanted::Tried(Flower {
+                    vein_count: count.round() as u32,
+                    ..flower.clone()
+                }));
+            }
+            self.color_row_called(ui, settings, veins, flower, Strands::Vein, coloring, wanted);
+        }
+    }
+}
+
+/// What a petal is called, by its ring and number, in the language the
+/// app speaks: "Petal 3", "Inner Petal 3" (since 0.3.17).
+fn petal_name(ring: u32, petal: u32) -> String {
+    let key = petal_key(ring, petal);
+    let names = part_names();
+    match FlowerPart::of(&key) {
+        Some((part, Some(number))) => {
+            let name = names.get(part.key()).map_or(part.name(), String::as_str);
+            format!("{name} {number}")
+        }
+        _ => key,
+    }
+}
+
+/// Which petal One Petal sets, in a box that opens on the petals listed.
+/// Gives another chosen, when one is.
+fn petal_row(ui: &mut Ui, listed: &[(u32, u32)], now: (u32, u32)) -> Option<(u32, u32)> {
+    let title = words().flower.parts[FlowerPart::ALL
+        .iter()
+        .position(|each| *each == FlowerPart::Petal)
+        .unwrap_or(0)];
+    let room = titled(ui, title);
+    let mut inside = beside(ui, "one-petal", room, true);
+    let shown = petal_name(now.0, now.1);
+    let button = widgets::choice_box(&mut inside, title, &shown, room.width());
+    let mut chosen = None;
+    egui::Popup::menu(&button)
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(4.0)
+        .show(|ui| {
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                for petal in listed {
+                    let name = petal_name(petal.0, petal.1);
+                    if (ui.add(egui::Button::new(name).selected(*petal == now))).clicked() {
+                        chosen = Some(*petal);
+                    }
+                }
+            });
+        });
+    chosen.filter(|chosen| *chosen != now)
 }
 
 /// What's said of what was left out of a flower: the parts not sewn,
@@ -576,6 +1063,7 @@ fn left_said(left: &[FlowerLeft]) -> Vec<String> {
     let part = |part: FlowerPart| theirs.parts[FlowerPart::ALL.iter().position(|each| *each == part).unwrap_or(0)];
     let mut parts: Vec<&str> = Vec::new();
     let mut simpler: Vec<String> = Vec::new();
+    let mut own: Vec<String> = Vec::new();
     for each in left {
         match each {
             FlowerLeft::Part(FlowerPart::Leaf) => parts.push(words().leaves),
@@ -584,6 +1072,11 @@ fn left_said(left: &[FlowerLeft]) -> Vec<String> {
             FlowerLeft::Notches => simpler.push(theirs.no_notches.to_string()),
             FlowerLeft::Variation => simpler.push(theirs.no_variation.to_string()),
             FlowerLeft::Satin => simpler.push(theirs.filled.to_string()),
+            FlowerLeft::Rings(count) => simpler.push(theirs.fewer_rings.replace("{}", &count.to_string())),
+            FlowerLeft::Edges => simpler.push(theirs.plain_edges.to_string()),
+            FlowerLeft::Texture => simpler.push(theirs.untextured.to_string()),
+            FlowerLeft::Branches => simpler.push(theirs.no_branches.to_string()),
+            FlowerLeft::PetalSet(ring, petal) => own.push(petal_name(*ring, *petal)),
         }
     }
     let mut said = Vec::new();
@@ -592,6 +1085,9 @@ fn left_said(left: &[FlowerLeft]) -> Vec<String> {
     }
     if !simpler.is_empty() {
         said.push(theirs.simplified.replace("{}", &simpler.join(", ")));
+    }
+    if !own.is_empty() {
+        said.push(theirs.not_made.replace("{}", &own.join(", ")));
     }
     said
 }

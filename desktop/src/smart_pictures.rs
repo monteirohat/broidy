@@ -229,6 +229,7 @@ pub(crate) fn preset_button(ui: &mut Ui, which: Drawn, label: &str, name: &str, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use broidy_engine::model::FlowerArrangement;
 
     /// How much of a picture has thread in it.
     fn inked(image: &ColorImage) -> usize {
@@ -249,6 +250,14 @@ mod tests {
         reach(|at| at.1) / reach(|at| at.0)
     }
 
+    /// How tall what's drawn is sewn for how wide.
+    fn sewn_shape(which: Drawn) -> f64 {
+        let mut design = Design::default();
+        design.add_smart(which.smart(), "", BTreeMap::new()).expect("made");
+        let bounds = plan::plan(&design).bounds();
+        bounds.height() / bounds.width()
+    }
+
     #[test]
     fn each_flower_style_and_preset_is_drawn_as_its_flower_and_no_two_alike() {
         let size = (104, 72);
@@ -261,9 +270,15 @@ mod tests {
         for (which, image) in all.iter().zip(&drawn) {
             assert_eq!(image.size, [104, 72]);
             // Thread in it, cloth round it; a head as tall as it's wide.
+            // (A tulip's cup, seen from the side, as tall for how wide as
+            // it's sewn: since 0.3.17.)
             let share = inked(image) as f64 / (104.0 * 72.0);
             assert!(share > 0.05 && share < 0.9, "{which:?} {share}");
-            assert!((shape(image) - 1.0).abs() < 0.2, "{which:?} {}", shape(image));
+            let cupped =
+                matches!(which.smart(), SmartKind::Flower(flower) if flower.arrangement == FlowerArrangement::Cup);
+            let like = if cupped { sewn_shape(*which) } else { 1.0 };
+            assert!(cupped == (like > 1.2), "{which:?} {like}");
+            assert!((shape(image) / like - 1.0).abs() < 0.2, "{which:?} {}", shape(image));
         }
         for (k, image) in drawn.iter().enumerate() {
             for other in &drawn[..k] {

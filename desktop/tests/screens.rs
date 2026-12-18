@@ -38604,7 +38604,7 @@ fn a_flower_picked_is_set_in_the_stitch_panel_and_made_again_as_its_set() {
     // Sewn as lines round its petals: each a running stitch, and which
     // way the stitches lie (Along, Across) isn't to set.
     harness.get_by_label("Across");
-    press_rightmost(&mut harness, "Outline");
+    choose_from(&mut harness, "Stitch: Auto", "Outline");
     let set = flower_set(&mut harness, group);
     assert_eq!(set.mode, FlowerMode::Outline);
     for object in objects(&mut harness)
@@ -38656,6 +38656,322 @@ fn a_flower_picked_is_set_in_the_stitch_panel_and_made_again_as_its_set() {
     stroke(&mut dark, &[(-12.0, -26.0), (0.0, -14.0), (12.0, -2.0)]);
     dark.run_steps(2);
     keep(&mut dark, "flower-panel-dark");
+}
+
+/// A flower of a style drawn out 40 mm across, its head's middle 14 mm
+/// over the hoop's, with the Layers and Sequence panels shut; then the
+/// arrow in hand, the flower picked whole. Its group.
+fn flower_drawn_large(
+    harness: &mut Harness<'_, App>,
+    style: broidy_engine::model::FlowerStyle,
+) -> broidy_engine::model::GroupId {
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(harness).settings.collapses(over.name(), true);
+    }
+    app(harness).tools.take(Tool::Flower);
+    app(harness).tools.set.flower_style = style;
+    harness.run_steps(2);
+    stroke(harness, &[(-20.0, -34.0), (0.0, -14.0), (20.0, 6.0)]);
+    app(harness).tools.take(Tool::Select);
+    harness.run_steps(3);
+    let first = objects(harness)[0].id;
+    flower_of(harness, first).0
+}
+
+/// Chooses from the list a box in the Stitch panel opens, the box said
+/// as it says now ("Style: Solid"), scrolled to where it is.
+fn choose_from(harness: &mut Harness<'_, App>, now: &str, choice: &str) {
+    harness.get_by_label(now).scroll_to_me();
+    harness.run_steps(6);
+    harness.get_by_label(now).click();
+    harness.run_steps(2);
+    // (The list's own, over the rest: scrolled to, where it's a long one.)
+    let id = (harness.query_all_by_label(choice).last())
+        .map(|node| node.accesskit_node().id())
+        .unwrap_or_else(|| panic!("{choice}"));
+    harness.get_by(move |node| node.id() == id).scroll_to_me();
+    harness.run_steps(4);
+    harness.get_by(move |node| node.id() == id).click();
+    harness.run_steps(3);
+}
+
+/// Folds a section of the Stitch panel shut by its head, or open again.
+fn fold(harness: &mut Harness<'_, App>, section: &str) {
+    let head = || egui::accesskit::Role::Button;
+    harness.get_by_role_and_label(head(), section).scroll_to_me();
+    harness.run_steps(6);
+    harness.get_by_role_and_label(head(), section).click();
+    harness.run_steps(3);
+}
+
+#[test]
+fn a_flowers_rings_edges_center_fibres_and_leaves_are_set_in_the_stitch_panel() {
+    use broidy_engine::model::{CenterStyle, FlowerArrangement, FlowerMode, FlowerStyle, LeafArrangement};
+    let mut harness = at_work(Tool::Select);
+    let group = flower_drawn_large(&mut harness, FlowerStyle::Daisy);
+    let names = |harness: &mut Harness<'_, App>| -> Vec<String> {
+        objects(harness).iter().map(|object| object.name.clone()).collect()
+    };
+    // (All of it picked, in whatever order: a cup's are sewn from the
+    // outside in.)
+    let whole = |harness: &mut Harness<'_, App>| {
+        let mut members = app(harness).document().design.smart_members(group);
+        assert!(!members.is_empty());
+        let mut picked = picked(harness);
+        members.sort();
+        picked.sort();
+        assert_eq!(picked, members);
+    };
+
+    // Its petals stand round its middle: how they stand, in how many
+    // rings, how they bend and their edges, to set; with one ring,
+    // nothing of an inner one.
+    harness.get_by_label("Radial");
+    for setting in ["Rings", "Curvature", "Wave", "Scallop"] {
+        assert!(has_slider(&harness, setting), "{setting}");
+    }
+    for inner in ["Ring reach", "Stagger"] {
+        assert!(!has_slider(&harness, inner), "{inner}");
+    }
+    assert!(harness.query_by_label_contains("Inner rings: ").is_none());
+    // Two rings: the inner one's petals each a part of their own, named
+    // so, over the outer ones; and how far out it reaches, how far it's
+    // turned from the ring round it and its thread to set.
+    slide(&mut harness, "Rings", 0.6);
+    assert_eq!(flower_set(&mut harness, group).rings, 2);
+    assert!(names(&mut harness).iter().any(|name| name == "Inner Petal 1"));
+    for inner in ["Ring reach", "Stagger"] {
+        assert!(has_slider(&harness, inner), "{inner}");
+    }
+    harness.get_by_label_contains("Inner rings: ");
+    whole(&mut harness);
+    keep(&mut harness, "flower-panel-rings");
+    // Waved and lobed edges, each a change to go back over; bent.
+    slide(&mut harness, "Wave", 0.5);
+    let waved = flower_set(&mut harness, group);
+    assert!((waved.wave - 0.5).abs() < 0.05, "{}", waved.wave);
+    slide(&mut harness, "Scallop", 0.4);
+    assert!(flower_set(&mut harness, group).scallop > 0.3);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(flower_set(&mut harness, group), waved);
+    slide(&mut harness, "Curvature", 0.75);
+    let bent = flower_set(&mut harness, group).curvature;
+    assert!((bent - 0.5).abs() < 0.05, "{bent}");
+
+    // Fibers, switched on at their head: a part of their own, over the
+    // petals.
+    press_rightmost(&mut harness, "Fibers");
+    assert!(flower_set(&mut harness, group).fibres);
+    assert!(names(&mut harness).iter().any(|name| name == "Fibers"));
+    whole(&mut harness);
+    // Sewn as a flow of strokes, they'd show their own line as a shape
+    // of their own does; a part of a flower picked whole shows none.
+    assert!(app(&mut harness).shape_lines_shown().is_empty());
+
+    // The center (the petals' section shut, whose sliders come first):
+    // sewn as seeds, as many as suit it to begin with, a part of their
+    // own over it; as a spiral, how many times round.
+    fold(&mut harness, "Petals");
+    choose_from(&mut harness, "Style: Solid", "Seeds");
+    assert_eq!(flower_set(&mut harness, group).center_style, CenterStyle::Seeds);
+    assert_eq!(set_to(&harness, "Seeds"), "Auto");
+    assert!(names(&mut harness).iter().any(|name| name == "Center Detail"));
+    assert!(!has_slider(&harness, "Turns"));
+    choose_from(&mut harness, "Style: Seeds", "Spiral");
+    assert_eq!(flower_set(&mut harness, group).center_style, CenterStyle::Spiral);
+    assert!(has_slider(&harness, "Turns") && !has_slider(&harness, "Seeds"));
+    harness.get_by_label_contains("Center Detail: ");
+    whole(&mut harness);
+    keep(&mut harness, "flower-panel-center");
+
+    // The stem leans; its leaves stand in pairs, with veins, each leaf's a
+    // part of their own.
+    press_rightmost(&mut harness, "Stem");
+    slide(&mut harness, "Angle", 0.75);
+    let leaning = flower_set(&mut harness, group).stem_angle;
+    assert!((leaning - 45.0).abs() < 6.0, "{leaning}");
+    press_rightmost(&mut harness, "Leaves");
+    press_rightmost(&mut harness, "Opposite");
+    assert_eq!(
+        flower_set(&mut harness, group).leaf_arrangement,
+        LeafArrangement::Opposite
+    );
+    assert!(!has_slider(&harness, "Branches"));
+    press_rightmost(&mut harness, "Veins");
+    assert!(flower_set(&mut harness, group).veins);
+    assert!(names(&mut harness).iter().any(|name| name == "Veins 1"));
+    assert!(has_slider(&harness, "Branches"));
+    whole(&mut harness);
+    keep(&mut harness, "flower-panel-leaves");
+
+    // Sewn as an open texture of Flow Run strokes.
+    choose_from(&mut harness, "Stitch: Auto", "Texture");
+    assert_eq!(flower_set(&mut harness, group).mode, FlowerMode::Texture);
+
+    // A spiral, as a rose's: no rings, and no edges to set.
+    fold(&mut harness, "Petals");
+    press_rightmost(&mut harness, "Spiral");
+    assert_eq!(flower_set(&mut harness, group).arrangement, FlowerArrangement::Spiral);
+    for none in ["Rings", "Ring reach", "Wave", "Scallop", "Curvature"] {
+        assert!(!has_slider(&harness, none), "{none}");
+    }
+    // A cup, as a tulip's: no center, no fibres, and five petals at most.
+    press_rightmost(&mut harness, "Cup");
+    let cup = flower_set(&mut harness, group);
+    assert_eq!(cup.arrangement, FlowerArrangement::Cup);
+    assert!(cup.petals <= 5, "{}", cup.petals);
+    for none in ["Center", "Border", "Fibers"] {
+        assert!(harness.query_by_label(none).is_none(), "{none}");
+    }
+    whole(&mut harness);
+    assert!(app(&mut harness).shape_lines_shown().is_empty());
+    keep(&mut harness, "flower-panel-cup");
+
+    // In the dark look.
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let group = flower_drawn_large(&mut dark, FlowerStyle::Daisy);
+    slide(&mut dark, "Rings", 0.6);
+    assert_eq!(flower_set(&mut dark, group).rings, 2);
+    keep(&mut dark, "flower-panel-rings-dark");
+}
+
+#[test]
+fn one_petal_of_a_flower_is_set_by_itself_and_outlined_on_the_cloth() {
+    use broidy_engine::model::{FlowerStyle, PetalProfile};
+    let mut harness = at_work(Tool::Select);
+    let group = flower_drawn_large(&mut harness, FlowerStyle::Daisy);
+    let part = |harness: &mut Harness<'_, App>, name: &str| {
+        (objects(harness).into_iter())
+            .find(|object| object.name == name)
+            .unwrap_or_else(|| panic!("{name}"))
+    };
+    // How far out a petal reaches from the head's middle, mm.
+    let reach = |harness: &mut Harness<'_, App>, name: &str| {
+        let at = flower_set(harness, group).at;
+        (part(harness, name).path.flatten(0.05).iter())
+            .flat_map(|flat| flat.points.clone())
+            .map(|p| p.distance(at))
+            .fold(0.0, f64::max)
+    };
+    let whole = |harness: &mut Harness<'_, App>| {
+        let members = app(harness).document().design.smart_members(group);
+        assert_eq!(picked(harness), members);
+        assert!(app(harness).document().design.smart(group).is_some());
+    };
+
+    // A section of its own, after the petals', shut to begin with: no
+    // petal's outlined. Opened, which petal, from a list, the first to
+    // begin with, outlined on the cloth.
+    harness.get_by_role_and_label(egui::accesskit::Role::Button, "One Petal");
+    assert!(harness.query_by_label("Petal: Petal 1").is_none());
+    assert_eq!(app(&mut harness).petal_outlined(), None);
+    fold(&mut harness, "One Petal");
+    harness.get_by_label("Petal: Petal 1");
+    let first = part(&mut harness, "Petal 1").id;
+    assert_eq!(app(&mut harness).petal_outlined(), Some(first));
+    choose_from(&mut harness, "Petal: Petal 1", "Petal 9");
+    let ninth = part(&mut harness, "Petal 9").id;
+    assert_eq!(app(&mut harness).petal_outlined(), Some(ninth));
+    assert!(flower_set(&mut harness, group).petal_overrides.is_empty());
+    whole(&mut harness);
+    keep(&mut harness, "flower-one-petal");
+
+    // Longer by itself (the sections whose Length, Width and Rotation are
+    // the whole flower's shut): it alone is, and the flower's a flower
+    // still, picked whole; wider, turned and pointed, each a change.
+    fold(&mut harness, "General");
+    fold(&mut harness, "Petals");
+    let was = reach(&mut harness, "Petal 9");
+    let first = reach(&mut harness, "Petal 1");
+    slide(&mut harness, "Length", 0.9);
+    let set = flower_set(&mut harness, group);
+    let own = set.petal_set(1, 9).expect("petal 9 set by itself").clone();
+    assert!(own.length.is_some_and(|long| long > 1.3), "{own:?}");
+    assert!(reach(&mut harness, "Petal 9") > was + 1.0);
+    assert!((reach(&mut harness, "Petal 1") - first).abs() < 0.01);
+    assert_eq!(set.petal_overrides.len(), 1);
+    whole(&mut harness);
+    slide(&mut harness, "Width", 0.8);
+    slide(&mut harness, "Rotation", 0.75);
+    let turned = flower_set(&mut harness, group);
+    let own = turned.petal_set(1, 9).unwrap();
+    assert!(own.width.is_some_and(|wide| wide > 1.0), "{own:?}");
+    assert!(own.turn.is_some_and(|turn| (turn - 22.5).abs() < 2.0), "{own:?}");
+    press_rightmost(&mut harness, "Pointed");
+    let pointed = flower_set(&mut harness, group);
+    assert_eq!(pointed.petal_set(1, 9).unwrap().profile, Some(PetalProfile::Pointed));
+    assert_eq!(pointed.profile, PetalProfile::Oval);
+    harness.get_by_role_and_label(egui::accesskit::Role::Button, "Reset Petal");
+    whole(&mut harness);
+    keep(&mut harness, "flower-one-petal-set");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(flower_set(&mut harness, group), turned);
+
+    // Fewer petals: the ninth isn't made, and it's said; what it's set as
+    // is kept, and it's made so again with more.
+    fold(&mut harness, "Petals");
+    slide(&mut harness, "Count", 0.0);
+    let fewer = flower_set(&mut harness, group);
+    assert!(fewer.petals < 9, "{}", fewer.petals);
+    assert_eq!(fewer.petal_set(1, 9), turned.petal_set(1, 9));
+    assert!(!names_of(&mut harness).iter().any(|name| name == "Petal 9"));
+    harness.get_by_label_contains("isn't made").scroll_to_me();
+    harness.run_steps(6);
+    assert_eq!(app(&mut harness).petal_outlined(), None);
+    keep(&mut harness, "flower-one-petal-not-made");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(flower_set(&mut harness, group), turned);
+    assert!(reach(&mut harness, "Petal 9") > was + 1.0);
+    fold(&mut harness, "Petals");
+
+    // Reset Petal: as every petal is again, one change.
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Reset Petal")
+        .scroll_to_me();
+    harness.run_steps(6);
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Reset Petal")
+        .click();
+    harness.run_steps(3);
+    assert!(flower_set(&mut harness, group).petal_overrides.is_empty());
+    assert!((reach(&mut harness, "Petal 9") - was).abs() < 0.01);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(flower_set(&mut harness, group), turned);
+
+    // With two rings, an inner ring's petals are in the list too, and one
+    // picked is outlined.
+    fold(&mut harness, "Petals");
+    slide(&mut harness, "Rings", 0.6);
+    choose_from(&mut harness, "Petal: Petal 9", "Inner Petal 2");
+    let inner = part(&mut harness, "Inner Petal 2").id;
+    assert_eq!(app(&mut harness).petal_outlined(), Some(inner));
+    keep(&mut harness, "flower-one-petal-inner");
+
+    // The section shut, no petal's outlined.
+    fold(&mut harness, "One Petal");
+    assert_eq!(app(&mut harness).petal_outlined(), None);
+
+    // In the dark look.
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let group = flower_drawn_large(&mut dark, FlowerStyle::Daisy);
+    fold(&mut dark, "One Petal");
+    choose_from(&mut dark, "Petal: Petal 1", "Petal 4");
+    fold(&mut dark, "General");
+    fold(&mut dark, "Petals");
+    slide(&mut dark, "Length", 0.9);
+    assert!(flower_set(&mut dark, group).petal_set(1, 4).is_some());
+    keep(&mut dark, "flower-one-petal-dark");
+}
+
+/// What the objects of the design are called, in order.
+fn names_of(harness: &mut Harness<'_, App>) -> Vec<String> {
+    objects(harness).iter().map(|object| object.name.clone()).collect()
 }
 
 /// Where a handle of the flower picked is on the cloth, where it shows.

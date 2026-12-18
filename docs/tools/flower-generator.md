@@ -5,8 +5,9 @@
 0.3.16), under the [Eye Generator](eye-generator.md) in its list · since
 0.3.15
 
-Makes a flower, in one of five styles or seven presets, each petal a
-layer of its own, made to sew cleanly at its size, from 5 mm to 35 mm and
+Makes a flower, in one of eight styles or eleven presets (three styles
+and four presets since 0.3.17), each petal a layer of its own, made to
+sew cleanly at its size, from 5 mm to 35 mm and
 more. Like the eye, it's a **Smart Object**: it stays a flower, made
 again whenever it's set otherwise or resized.
 
@@ -20,8 +21,9 @@ again whenever it's set otherwise or resized.
   the box drawn. **Shift** keeps it as wide as it's high; **Option**
   (Alt) draws it about the press. It's shown sewn while it's drawn.
 - **A click** makes one at its usual size, its head's middle there: a
-  Daisy or a Cherry Blossom 18 × 18 mm, a Wildflower 12, a Forget-me-not
-  10, a Sunflower 30, or the preset's own size.
+  Daisy, a Cherry Blossom or a Tulip 18 × 18 mm, a Wildflower 12, a
+  Forget-me-not 10, a Sunflower or a Rose 30, a Peony 32, or the preset's
+  own size.
 - Let go, it's a new group of the flower's parts, each petal an object of
   its own: Leaf 1, Leaf 2…, Stem, Petal 1, Petal 2…, Center, Border,
   sewn in that order, the group named "Flower 1", "Flower 2"…, all of it
@@ -36,14 +38,21 @@ again whenever it's set otherwise or resized.
   **Daisy** (a dozen white petals round a yellow center; to begin with),
   **Wildflower** (six pointed petals as lines, in lavender),
   **Forget-me-not** (five round blue petals, a yellow center), **Cherry
-  Blossom** (five pink petals notched at their tips) and **Sunflower**
+  Blossom** (five pink petals notched at their tips), **Sunflower**
   (eighteen pointed yellow petals round a large brown center with its
-  border).
+  border), and since 0.3.17 **Rose** (thirteen round petals curled round
+  each other in a spiral, round a spiral center), **Peony** (two rings of
+  eight broad waved petals round stamens) and **Tulip** (a cup of three
+  pointed petals seen from the side, the front one over the two behind).
 - **Preset**: a button with the flower it makes drawn in it. Pressed, it
   shows them all drawn: None, and Tiny Baby Flower (6 mm), Classic Daisy
   (20), Delicate Wildflower (12), Chamomile (15), Forget-me-not (10),
-  Cherry Blossom (18) and Sunflower (35). A preset chosen lights its
-  style; a style pressed is that style with no preset.
+  Cherry Blossom (18), Sunflower (35), and since 0.3.17 Botanical Cosmos
+  (25, eight round pink petals in Flow Run strokes round a textured
+  center), Soft Poppy (28 × 26, four broad waved coral petals round a
+  dark center), Garden Rose (30, a rose in deep pink) and Minimalist
+  Tulip (15 × 22, a tulip as lines). A preset chosen lights its style; a
+  style pressed is that style with no preset.
 - Under it, the size a click makes: "Drag out a flower, or click for one
   of 18 × 18 mm."
 
@@ -63,6 +72,35 @@ Neutral), Optimization (detail, cutting back what's hidden, overlap) and
 Variation (a seed that varies the petals). What's left out or simplified
 at its size is said there. **Convert to Editable Paths** leaves the
 flower as its parts, an ordinary group.
+
+Since 0.3.17:
+
+- **Petals**: **Arrangement**, Radial, Spiral or Cup. Radial petals
+  stand round the middle in 1 to 3 **Rings**, each inner ring reaching
+  as far out as **Ring reach** says, turned by **Stagger** from the ring
+  round it and sewn over it, in its own thread (**Inner rings**) if you
+  like. Spiral curls them round each other, as a rose's; Cup stands 2 to
+  5 of them in a cup seen from the side, as a tulip's, with no center.
+  **Curvature** bends each petal to one side, **Wave** makes its edges
+  wavy and **Scallop** lobes them (not in a spiral).
+- **One Petal**: pick a petal from the list (Petal 1, Inner Petal 2…) and
+  it's outlined on the cloth; set its own **Length**, **Width**,
+  **Rotation**, **Shape** and **Color**. The flower stays a flower: the
+  petal keeps what's set when the flower is moved, resized or set
+  otherwise, and where it isn't made (fewer petals, too small) the panel
+  says so and keeps it for when it is. **Reset Petal** makes it like the
+  rest again; choosing a style or a preset does that for every petal.
+- **Center**: its **Style**, Solid, Seeds, Stamens, Textured or Spiral,
+  how many seeds or stamens (Auto, as many as suit it) or how many
+  **Turns**, and the thread they're sewn in.
+- **Fibers**, a section with its switch: Flow Run strokes out from the
+  petals' roots, shading them, with their length and thread.
+- **Stem**: its **Angle**. **Leaves**: how they stand (Alternate,
+  Opposite, Random), their **Angle**, where they **Start** and how far
+  they **Spread** down the stem, and **Veins** with their **Branches**
+  and thread.
+- **Appearance**: **Texture** sews each petal in Flow Run strokes, the
+  cloth showing between them.
 
 <img src="images/flower-generator-panel.png" width="300" alt="A flower picked, set in the Stitch panel">
 
@@ -101,8 +139,9 @@ else on the flower moves it, as before.
 - **Made again to suit its size**: moved, turned or resized as a whole,
   it's made again there. Petals too many for the room are fewer, a notch
   too small to show isn't cut; under 8 mm across a flower has the least
-  detail; a center under a millimetre isn't sewn, and one under 1.5 mm
-  is a star of stitches across it, twice round, so it holds.
+  detail (a rose, or a flower with rings, under 20 mm since 0.3.17); a
+  center under a millimetre isn't sewn, and one under 1.5 mm is a star
+  of stitches across it, twice round, so it holds.
 - **Sewn to sew cleanly**: what's under a part is cut back to the
   overlap under it; a petal is a satin from its root to its tip where
   it's up to 6 mm wide, a fill where it's wider; each petal begins and
@@ -116,4 +155,6 @@ else on the flower moves it, as before.
 - Copied and pasted, it's a flower still.
 - A sampler of every style at 5, 8, 12, 18, 25 and 35 mm, to sew on a
   machine, is in
-  [`docs/samples/flower-sampler.svg`](../samples/flower-sampler.svg).
+  [`docs/samples/flower-sampler.svg`](../samples/flower-sampler.svg), and
+  the rose, the peony and the tulip at the same sizes (since 0.3.17) in
+  [`docs/samples/flower-sampler-more.svg`](../samples/flower-sampler-more.svg).
