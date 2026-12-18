@@ -346,6 +346,21 @@ pub const PICTURED: f32 = 48.0;
 /// A capsule with a word in it: solid accent for the one that goes
 /// ahead, quiet grey for any other.
 pub fn capsule(ui: &mut Ui, word: &str, goes_ahead: bool, enabled: bool) -> Response {
+    capsule_told(ui, word, word, goes_ahead, enabled)
+}
+
+/// A [`capsule`] whose word is short for what it does: it's told (read
+/// aloud, and found) by `told`, which has the word in it, and says it
+/// when hovered.
+pub fn capsule_told(ui: &mut Ui, word: &str, told: &str, goes_ahead: bool, enabled: bool) -> Response {
+    let response = capsule_drawn(ui, word, told, goes_ahead, enabled);
+    match told == word {
+        true => response,
+        false => response.on_hover_text(told),
+    }
+}
+
+fn capsule_drawn(ui: &mut Ui, word: &str, told: &str, goes_ahead: bool, enabled: bool) -> Response {
     let colors = theme::palette(ui.ctx());
     let ink = if goes_ahead { colors.on_accent } else { colors.text };
     let words = ui
@@ -354,7 +369,7 @@ pub fn capsule(ui: &mut Ui, word: &str, goes_ahead: bool, enabled: bool) -> Resp
     let size = vec2(capsule_wide(ui, word), 28.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(size, sense);
-    named(&response, enabled, word);
+    named(&response, enabled, told);
     if ui.is_rect_visible(rect) {
         let corners = CornerRadius::same(14);
         let fill = match (goes_ahead, response.is_pointer_button_down_on(), response.hovered()) {

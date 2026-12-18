@@ -144,7 +144,9 @@ downloaded once (224 MB) the first time it's asked for.
 
 The list of fonts says each font's name in the font itself, and **Browse
 Fonts** tries your words out in one, at their true size against the hoop,
-before you use it. A design keeps the shape of its lettering, so it opens
+before you use it, leaving out the fonts missing letters of your words
+(an ã, a ł) with a button to show them, each marked with the letters it
+hasn't. A design keeps the shape of its lettering, so it opens
 and sews on a computer that hasn't the font; **Create Outlines** makes
 lettering its letters, each a shape of its own in a group, to reshape by
 its nodes as any other, and **Restore Lettering** makes a letter of one

@@ -1040,6 +1040,13 @@ impl App {
         self.panels.lettering.fonts_browsed().cloned()
     }
 
+    /// The fonts the fonts' window finds missing letters of the words
+    /// tried there, each with the letters it's missing: none, with the
+    /// window shut, or until that's found for the words as they are.
+    pub fn fonts_lacking(&mut self) -> Option<Vec<(String, Vec<String>)>> {
+        self.panels.lettering.fonts_lacking()
+    }
+
     /// The words the fonts' window pictures: how many points of the
     /// screen to the millimetre, and the box round the words, mm.
     pub fn fonts_previewed(&self) -> Option<(f64, broidy_engine::geom::Rect)> {

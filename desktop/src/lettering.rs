@@ -134,6 +134,14 @@ const NAMED: usize = 24;
 pub(crate) const FONTS_WIDE: f32 = 248.0;
 const FONTS_TALL: f32 = 300.0;
 const FONT_ROW: f32 = 28.0;
+/// How tall the row under the fonts' window's list is that says how
+/// many fonts are missing letters of the words tried; and how many of
+/// the letters a font's missing its row says, the rest left at "…".
+const LACKING_ROW: f32 = 28.0;
+const LETTERS_SAID: usize = 4;
+/// How much of its words' color a font's name is in where it's missing
+/// letters of the words tried.
+const QUIETER: f32 = 0.45;
 
 /// A font to set words in: its family, and whether it's made for
 /// embroidery (drawn in single lines, to be sewn along them).
@@ -716,6 +724,14 @@ fn found<'a>(fonts: &'a [Font], kinds: FontKinds, search: &str) -> Vec<&'a Font>
         .collect()
 }
 
+/// What the fonts' window leaves out of its list: the fonts missing
+/// letters of the words tried (each with the ones it's missing), unless
+/// they're `shown`. The one tried is listed either way.
+pub(crate) struct Lacking<'a> {
+    pub fonts: &'a HashMap<String, Vec<String>>,
+    pub shown: &'a mut bool,
+}
+
 /// The popover of fonts, under the font's button: found by typing some
 /// of a family's name, all of them or only those of a kind. Each is
 /// named in the font itself, once its name is set in it (see
@@ -778,7 +794,7 @@ impl FontPicker {
             .align(egui::RectAlign::BOTTOM_END)
             .gap(4.0)
             .frame(frame)
-            .show(|ui| picked = self.contents(ui, chosen, None, false));
+            .show(|ui| picked = self.contents(ui, chosen, None, false, None));
         let away = shown.is_some_and(|shown| shown.response.clicked_elsewhere()) && !button.clicked();
         if !open || away || picked.is_some() {
             self.open = false;
@@ -797,6 +813,12 @@ impl FontPicker {
         (self.keyed, self.focused) = (false, None);
         let all = fonts().iter().map(|font| (font.family.as_str(), font.lines));
         font_samples::ask(ctx, all, FONT_ROW);
+    }
+
+    /// The font in use is to be brought in sight again, in the middle:
+    /// where the fonts listed are others than they were.
+    pub(crate) fn settle_again(&mut self) {
+        self.settle = true;
     }
 
     /// Shut, it keeps none of the pictures it painted.
@@ -844,7 +866,21 @@ impl FontPicker {
     /// fonts' window has them so, where a press only tries a font out;
     /// under the font's box, where a font given is the font chosen and
     /// the list goes, they're not.
-    pub(crate) fn contents(&mut self, ui: &mut Ui, chosen: &str, tall: Option<f32>, arrows: bool) -> Option<String> {
+    /// With `lacking` (the fonts' window's), the fonts missing letters
+    /// of the words tried are left out of the list, but for the one
+    /// chosen, unless they're shown; under the list, while there are
+    /// some besides that one, a row says how many and has the button
+    /// that shows them, marked, or leaves them out again. The list is
+    /// that much shorter then, and the arrows go through the ones
+    /// listed.
+    pub(crate) fn contents(
+        &mut self,
+        ui: &mut Ui,
+        chosen: &str,
+        tall: Option<f32>,
+        arrows: bool,
+        lacking: Option<Lacking<'_>>,
+    ) -> Option<String> {
         let colors = theme::palette(ui.ctx());
         let said = words();
         // (Taken before the search has them: in a field of one line
@@ -892,12 +928,32 @@ impl FontPicker {
         ui.painter()
             .hline(line.x_range(), line.center().y, Stroke::new(1.0, colors.divider));
 
-        let listed = found(fonts(), self.kinds, &self.search);
+        // Of the ones searched for and of the kind, the ones missing
+        // letters of the words tried are listed only where they're shown
+        // (or it's the one chosen); how many there are besides that one
+        // is said under the list.
+        let (missing, shown) = match lacking {
+            Some(lacking) => (Some(lacking.fonts), Some(lacking.shown)),
+            None => (None, None),
+        };
+        let lacks = |font: &Font| missing.and_then(|missing| missing.get(&font.family));
+        let showing = shown.as_deref().is_some_and(|shown| *shown);
+        let is_chosen = |font: &Font| font.family.eq_ignore_ascii_case(chosen);
+        let mut listed = found(fonts(), self.kinds, &self.search);
+        let besides = (listed.iter())
+            .filter(|font| lacks(font).is_some() && !is_chosen(font))
+            .count();
+        listed.retain(|font| showing || lacks(font).is_none() || is_chosen(font));
+        let said_under = besides > 0 && shown.is_some();
         let tall = tall.unwrap_or_else(|| {
             FONTS_TALL
                 .min(ui.ctx().content_rect().height() - 200.0)
                 .max(3.0 * FONT_ROW)
-        });
+        }) - if said_under {
+            LACKING_ROW + ui.spacing().item_spacing.y
+        } else {
+            0.0
+        };
         let mut area = egui::ScrollArea::vertical()
             .id_salt("fonts")
             .max_height(tall)
@@ -954,7 +1010,13 @@ impl FontPicker {
                     if name.is_some() {
                         self.own.push(font.family.clone());
                     }
-                    let row = font_row(ui, font, on, name.as_ref(), arrows && on, !self.keyed);
+                    let shows = Shows {
+                        chosen: on,
+                        lit: arrows && on,
+                        pointed: !self.keyed,
+                        missing: lacks(font).map(Vec::as_slice),
+                    };
+                    let row = font_row(ui, font, name.as_ref(), shows);
                     if row.has_focus() {
                         self.focused = Some(row.id);
                     }
@@ -965,26 +1027,83 @@ impl FontPicker {
             });
             self.scrolled = shown.state.clamped_offset().y;
         });
+        if let Some(shown) = shown.filter(|_| said_under)
+            && lacking_row(ui, besides, *shown)
+        {
+            *shown = !*shown;
+            self.settle = true;
+        }
         picked
     }
+}
+
+/// Under the fonts' window's list, while some of the fonts there are
+/// missing letters of the words tried: how many (quiet, at the left),
+/// and at the right a quiet capsule that shows them in the list, or
+/// leaves them out again, as they're `shown`. Gives whether it was
+/// pressed.
+fn lacking_row(ui: &mut Ui, count: usize, shown: bool) -> bool {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let (row, _) = ui.allocate_exact_size(vec2(FONTS_WIDE, LACKING_ROW), Sense::hover());
+    let (word, told) = match shown {
+        false => (said.show_lacking, said.show_fonts_lacking),
+        true => (said.hide_lacking, said.hide_fonts_lacking),
+    };
+    let mut right = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(row)
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    let pressed = widgets::capsule_told(&mut right, word, told, false, true).clicked();
+    let room = right.min_rect().left() - row.left() - 8.0;
+    let line = said.fonts_lacking(count);
+    let galley = widgets::fitted(ui, &line, theme::regular(12.0), colors.text_secondary, room);
+    let at = pos2(row.left() + 2.0, row.center().y - galley.size().y / 2.0);
+    let words_rect = Rect::from_min_size(at, galley.size());
+    ui.painter().galley(at, galley, colors.text_secondary);
+    let told = ui.interact(words_rect, ui.scope_id().with("fonts-lacking"), Sense::hover());
+    told.widget_info(|| WidgetInfo::labeled(Role::Label, true, &line));
+    pressed
+}
+
+/// The letters of the words tried a font's missing, as its row says
+/// them: the first few, apart, and "…" for the rest.
+fn letters_said(missing: &[String]) -> String {
+    let mut said: Vec<&str> = missing.iter().map(String::as_str).collect();
+    if said.len() > LETTERS_SAID {
+        said.truncate(LETTERS_SAID - 1);
+        said.push("…");
+    }
+    said.join(" ")
+}
+
+/// How a font's row in the list is shown: `chosen`, it's the one in use
+/// and checked; `lit`, it's on the accent's wash (the one tried in the
+/// fonts' window, where the arrows go from row to row); not `pointed`,
+/// the pointer over it doesn't darken it; and with `missing`, the
+/// letters of the words tried in the fonts' window it hasn't got.
+struct Shows<'a> {
+    chosen: bool,
+    lit: bool,
+    pointed: bool,
+    missing: Option<&'a [String]>,
 }
 
 /// A font, to pick: its family, in the font itself where `own` has it
 /// so (a picture of its name as tall as the row, painted in the color
 /// of the words; made narrower, whole, where it's wider than its room);
 /// after it, a line of stitches where it's one made for embroidery; and
-/// at the row's right, a check where it's the one in use. `lit`, it's
-/// on the accent's wash: the one tried in the fonts' window, where the
-/// arrows go from row to row. Not `pointed`, the pointer over it
-/// doesn't darken it.
-fn font_row(
-    ui: &mut Ui,
-    font: &Font,
-    chosen: bool,
-    own: Option<&egui::TextureHandle>,
-    lit: bool,
-    pointed: bool,
-) -> Response {
+/// at the row's right, a check where it's the one in use. One missing
+/// letters of the words tried has its name quieter, and the letters it
+/// hasn't at its right, before any check.
+fn font_row(ui: &mut Ui, font: &Font, own: Option<&egui::TextureHandle>, shows: Shows<'_>) -> Response {
+    let Shows {
+        chosen,
+        lit,
+        pointed,
+        missing,
+    } = shows;
     let colors = theme::palette(ui.ctx());
     let said = words();
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), FONT_ROW), Sense::click());
@@ -1003,7 +1122,21 @@ fn font_row(
         ui.painter().rect_filled(rect, corners, colors.quiet_fill());
     }
     let weight = if chosen { SEMIBOLD } else { MEDIUM };
-    let room = rect.width() - 8.0 - if font.lines { 30.0 } else { 0.0 } - if chosen { 24.0 } else { 0.0 };
+    // The letters it's missing, at the right before any check, and its
+    // name the quieter for them.
+    let end = rect.right() - if chosen { 24.0 } else { 0.0 };
+    let letters = missing.map(|missing| {
+        let shown = letters_said(missing);
+        let galley = (ui.painter()).layout_no_wrap(shown, theme::font(12.0, MEDIUM), colors.text_secondary);
+        let at = pos2(end - 8.0 - galley.size().x, rect.center().y - galley.size().y / 2.0);
+        (galley, at)
+    });
+    let ink = match missing {
+        Some(_) => colors.text.gamma_multiply(QUIETER),
+        None => colors.text,
+    };
+    let room =
+        (letters.as_ref()).map_or(end, |(_, at)| at.x - 4.0) - rect.left() - 8.0 - if font.lines { 30.0 } else { 0.0 };
     let after = if let Some(own) = own {
         let sharp = ui.ctx().pixels_per_point();
         let whole = own.size_vec2() / sharp;
@@ -1017,15 +1150,24 @@ fn font_row(
         );
         let name = Rect::from_min_size(at, whole * fits);
         let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        ui.painter().image(own.id(), name, all, colors.text);
+        ui.painter().image(own.id(), name, all, ink);
         name.right() - edge
     } else {
-        let name = widgets::fitted(ui, &font.family, theme::font(13.0, weight), colors.text, room - 8.0);
+        let name = widgets::fitted(ui, &font.family, theme::font(13.0, weight), ink, room - 8.0);
         let at = pos2(rect.left() + 8.0, rect.center().y - name.size().y / 2.0);
         let after = at.x + name.size().x;
-        ui.painter().galley(at, name, colors.text);
+        ui.painter().galley(at, name, ink);
         after
     };
+    if let (Some((galley, at)), Some(missing)) = (letters, missing) {
+        let told = said.missing_letters(&missing.join(" "));
+        let place = Rect::from_min_size(at, galley.size()).expand2(vec2(3.0, 4.0));
+        ui.painter().galley(at, galley, colors.text_secondary);
+        let note = ui.interact(place, response.id.with("missing"), Sense::hover());
+        let named = told.clone();
+        note.widget_info(move || WidgetInfo::labeled(Role::Label, true, &named));
+        note.on_hover_text(told);
+    }
     if font.lines {
         // A line of stitches: each a dash, with a gap before the next.
         let mark = Rect::from_min_size(pos2(after + 8.0, rect.center().y - 6.0), vec2(20.0, 12.0));
@@ -1386,6 +1528,14 @@ impl LetteringPanel {
     /// The lettering as the fonts' window has it set, while it's open.
     pub fn fonts_browsed(&self) -> Option<&Lettering> {
         self.browser.as_ref().map(FontBrowser::set)
+    }
+
+    /// The fonts the fonts' window finds missing letters of the words
+    /// tried there, by family in the order of their names, each with
+    /// the letters it's missing. None, with the window shut, or until
+    /// that's found for the words as they are.
+    pub fn fonts_lacking(&mut self) -> Option<Vec<(String, Vec<String>)>> {
+        self.browser.as_mut().and_then(FontBrowser::lacking)
     }
 
     /// The words the fonts' window pictures, as it last did: how many

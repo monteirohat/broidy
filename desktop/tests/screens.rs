@@ -18687,7 +18687,7 @@ fn the_systems_view_menu_does_the_same_by_its_commands() {
 }
 
 // The Lettering panel.
-use broidy_desktop::lettering;
+use broidy_desktop::{document, lettering};
 use broidy_engine::model::{Align, Baseline, Lettering};
 
 /// A harness in the work area with the Type tool in hand, which shows
@@ -19411,11 +19411,6 @@ fn the_fonts_window_tries_words_out_in_a_font_and_applies_what_was_set_when_its_
 fn the_fonts_window_goes_through_its_list_with_the_up_and_down_arrows() {
     let mut harness = at_lettering();
     let usual = lettering::usual_font().expect("a font");
-    let fonts: Vec<&str> = lettering::fonts().iter().map(|font| font.family.as_str()).collect();
-    let place = fonts
-        .iter()
-        .position(|family| *family == usual)
-        .expect("the usual font listed");
     let tried = |harness: &mut Harness<'_, App>| app(harness).fonts_browsed().expect("the fonts' window").font;
     let key = |harness: &mut Harness<'_, App>, key: egui::Key| {
         harness.key_press(key);
@@ -19428,6 +19423,13 @@ fn the_fonts_window_goes_through_its_list_with_the_up_and_down_arrows() {
     };
     tap_lettering(&mut harness, "Browse Fonts");
     assert_eq!(tried(&mut harness), usual);
+    lacking_found(&mut harness);
+    // (The fonts listed: not those missing letters of the words.)
+    let fonts = fonts_listed(&mut harness);
+    let place = fonts
+        .iter()
+        .position(|family| *family == usual)
+        .expect("the usual font listed");
 
     // Down is the font under the one tried, and Up the one over it: the
     // picture and the check follow, and nothing's set by it.
@@ -19507,12 +19509,6 @@ fn the_fonts_window_goes_through_its_list_with_the_up_and_down_arrows() {
 fn the_font_tried_in_the_fonts_window_is_lit_and_the_light_follows_the_arrows() {
     let mut harness = at_lettering();
     let usual = lettering::usual_font().expect("a font");
-    let fonts: Vec<&str> = lettering::fonts().iter().map(|font| font.family.as_str()).collect();
-    let place = fonts
-        .iter()
-        .position(|family| *family == usual)
-        .expect("the usual font listed");
-    assert!(place + 3 < fonts.len());
     let key = |harness: &mut Harness<'_, App>, key: egui::Key| {
         harness.key_press(key);
         harness.run_steps(2);
@@ -19532,6 +19528,14 @@ fn the_font_tried_in_the_fonts_window_is_lit_and_the_light_follows_the_arrows() 
     let lit = |color: [u8; 4]| i32::from(color[2]) > i32::from(color[0]) + 8;
     tap_lettering(&mut harness, "Browse Fonts");
     harness.run_steps(2);
+    lacking_found(&mut harness);
+    // (The fonts listed: not those missing letters of the words.)
+    let fonts = fonts_listed(&mut harness);
+    let place = fonts
+        .iter()
+        .position(|family| *family == usual)
+        .expect("the usual font listed");
+    assert!(place + 3 < fonts.len());
     let (first, second, third) = (fonts[place + 1], fonts[place + 2], fonts[place + 3]);
 
     // The font tried has the wash behind its row, and no other has.
@@ -19574,6 +19578,401 @@ fn the_font_tried_in_the_fonts_window_is_lit_and_the_light_follows_the_arrows() 
     assert_eq!(app(&mut harness).fonts_browsed().unwrap().font, second);
     assert!(lit(ground(&mut harness, second)));
     assert_eq!(ground(&mut harness, third), plain);
+}
+
+/// What the fonts' window finds the fonts missing of the words tried
+/// there, by family, each with the letters it's missing: waited for, as
+/// it's found off to one side, and then drawn.
+fn lacking_found(harness: &mut Harness<'_, App>) -> Vec<(String, Vec<String>)> {
+    for _ in 0..1_000 {
+        harness.run_steps(1);
+        if let Some(found) = app(harness).fonts_lacking() {
+            harness.run_steps(3);
+            return found;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("what the fonts are missing of the words, found");
+}
+
+/// The fonts there are to pick from that the engine says are missing
+/// letters of a lettering's words, set bold and italic as it is, by
+/// family, each with the letters it's missing.
+fn missing_letters_of(set: &Lettering) -> Vec<(String, Vec<String>)> {
+    let mut missing: Vec<(String, Vec<String>)> = (lettering::fonts().iter())
+        .map(|font| {
+            let lacks = broidy_engine::text::lacking(&set.text, &font.family, set.bold, set.italic, document::fonts());
+            (font.family.clone(), lacks)
+        })
+        .filter(|(_, lacks)| !lacks.is_empty())
+        .collect();
+    missing.sort();
+    missing
+}
+
+/// The fonts the fonts' window lists, all of a kind, with nothing
+/// searched: every one but those missing letters of the words as they're
+/// set there, and the one tried whatever it's missing.
+fn fonts_listed(harness: &mut Harness<'_, App>) -> Vec<&'static str> {
+    let set = app(harness).fonts_browsed().expect("the fonts' window");
+    let missing = missing_letters_of(&set);
+    (lettering::fonts().iter())
+        .map(|font| font.family.as_str())
+        .filter(|family| *family == set.font || missing.iter().all(|(lacks, _)| lacks != family))
+        .collect()
+}
+
+/// Types words in the fonts' window's field, in place of the ones
+/// there, and leaves the keys in it.
+fn words_tried(harness: &mut Harness<'_, App>, words: &str) {
+    let field = (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .rfind(|node| node.accesskit_node().label().as_deref() == Some("Text"))
+        .expect("the window's field of words");
+    field.click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(1);
+    harness.event(egui::Event::Text(words.into()));
+    harness.run_steps(3);
+}
+
+/// Searches the fonts' window's list for what's typed, in place of what
+/// was, and leaves the keys in the search. (Something searched is let
+/// go of first with its button, the search saying what it's for only
+/// while it's empty.)
+fn fonts_searched(harness: &mut Harness<'_, App>, search: &str) {
+    let searching = (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+        .all(|node| node.accesskit_node().placeholder() != Some("Search fonts"));
+    if searching {
+        (harness.query_all_by_label("Clear").last())
+            .expect("the search's button that clears it")
+            .click();
+        harness.run_steps(2);
+    }
+    font_search(harness).click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(1);
+    harness.event(egui::Event::Text(search.into()));
+    harness.run_steps(3);
+}
+
+/// How many rows of the fonts' window's list are of this family.
+fn rows_of(harness: &Harness<'_, App>, family: &str) -> usize {
+    (harness.query_all_by_label(family))
+        .filter(|node| node.accesskit_node().role() == egui::accesskit::Role::Button)
+        .count()
+}
+
+/// Presses what's called so in the fonts' window: the last of what's
+/// called so, on top of what's behind it.
+fn in_fonts_window(harness: &mut Harness<'_, App>, name: &str) {
+    (harness.query_all_by_label(name).last())
+        .unwrap_or_else(|| panic!("{name} in the fonts' window"))
+        .click();
+    harness.run_steps(3);
+}
+
+/// Broidy's own fonts drawn in single lines that have none of Polish's
+/// letters of their own.
+const NO_POLISH: [&str; 5] = [
+    "EMS Allure",
+    "EMS Readability",
+    "EMS Tech",
+    "Hershey Sans",
+    "Hershey Script",
+];
+
+#[test]
+fn the_fonts_window_leaves_out_the_fonts_missing_letters_of_the_words_and_says_how_many() {
+    let mut harness = at_lettering();
+    let usual = lettering::usual_font().expect("a font");
+    tap_lettering(&mut harness, "Browse Fonts");
+    // Portuguese and Polish: ç and ã, Ł and ź.
+    let words = "Ação em Łódź";
+    words_tried(&mut harness, words);
+    let found = lacking_found(&mut harness);
+    // As the engine finds them, font by font, for the words as they're
+    // set (bold, as the next words are to begin with): each font missing
+    // ç, ã or any other of the letters; of Broidy's own, the five drawn
+    // in single lines that have no Polish, each missing Ł and ź; not one
+    // that has them all, the one tried among those.
+    let set = app(&mut harness).fonts_browsed().expect("the fonts' window");
+    assert_eq!(set.text, words);
+    assert_eq!(found, missing_letters_of(&set));
+    for family in NO_POLISH {
+        let missing = (found.iter())
+            .find(|(lacks, _)| lacks == family)
+            .map(|(_, missing)| missing.clone());
+        assert_eq!(missing, Some(vec!["Ł".to_string(), "ź".to_string()]), "{family}");
+    }
+    let has = |family: &str| found.iter().all(|(lacks, _)| lacks != family);
+    for family in ["Relief SingleLine", "Graduate", "Oswald", "Sacramento", usual] {
+        assert!(has(family), "{family}: {found:?}");
+    }
+    // (Whatever fonts the computer has: each that's missing ç is among
+    // them, missing it.)
+    for font in lettering::fonts() {
+        let cedilla = broidy_engine::text::lacking("ç", &font.family, set.bold, set.italic, document::fonts());
+        let found_missing = |letter: &str| {
+            (found.iter()).any(|(lacks, missing)| lacks == &font.family && missing.iter().any(|m| m == letter))
+        };
+        assert_eq!(cedilla.is_empty(), !found_missing("ç"), "{}", font.family);
+    }
+    // Under the list, how many there are, and the button that shows them.
+    let count = found.len();
+    assert!(count >= NO_POLISH.len());
+    harness.get_by_label(&format!("{count} fonts missing letters"));
+    harness.get_by_label("Show fonts missing letters");
+    keep(&mut harness, "fonts-window-lacking");
+
+    // Searched, none of them is listed, and how many of those found are
+    // missing letters is said.
+    fonts_searched(&mut harness, "hershey");
+    assert_eq!(
+        (rows_of(&harness, "Hershey Sans"), rows_of(&harness, "Hershey Script")),
+        (0, 0)
+    );
+    harness.get_by_label("2 fonts missing letters");
+    keep(&mut harness, "fonts-window-lacking-searched");
+    // Of a search that finds none missing letters, nothing's said.
+    fonts_searched(&mut harness, "relief");
+    assert_eq!(rows_of(&harness, "Relief SingleLine"), 1);
+    assert_eq!(harness.query_all_by_label("Show fonts missing letters").count(), 0);
+    // Nor of words with letters every font listed has.
+    fonts_searched(&mut harness, "hershey");
+    words_tried(&mut harness, "Broidy");
+    lacking_found(&mut harness);
+    assert_eq!(
+        (rows_of(&harness, "Hershey Sans"), rows_of(&harness, "Hershey Script")),
+        (1, 1)
+    );
+    assert_eq!(harness.query_all_by_label("Show fonts missing letters").count(), 0);
+}
+
+#[test]
+fn the_fonts_missing_letters_are_shown_marked_and_left_out_again() {
+    for (theme, dark) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        let mut harness = harness(theme, MenuBar::Systems);
+        harness.run_steps(3);
+        for other in [Panel::Layers, Panel::Sequence, Panel::Stitch] {
+            app(&mut harness).settings.closes_panel(other.name(), true);
+        }
+        app(&mut harness).tools.take(Tool::Type);
+        harness.run_steps(3);
+        tap_lettering(&mut harness, "Browse Fonts");
+        words_tried(&mut harness, "Łódź");
+        lacking_found(&mut harness);
+        fonts_searched(&mut harness, "hershey");
+        assert_eq!(
+            (rows_of(&harness, "Hershey Sans"), rows_of(&harness, "Hershey Script")),
+            (0, 0)
+        );
+        harness.get_by_label("2 fonts missing letters");
+        keep(&mut harness, &format!("fonts-window-lacking-hidden{dark}"));
+
+        // Shown, each is listed with the letters it's missing.
+        in_fonts_window(&mut harness, "Show fonts missing letters");
+        assert_eq!(
+            (rows_of(&harness, "Hershey Sans"), rows_of(&harness, "Hershey Script")),
+            (1, 1)
+        );
+        assert_eq!(harness.query_all_by_label("Missing letters: Ł ź").count(), 2);
+        harness.get_by_label("2 fonts missing letters");
+        harness.get_by_label("Hide fonts missing letters");
+        // Its name is quieter than a font's that has them all.
+        let ink = |harness: &mut Harness<'_, App>, family: &str| {
+            let row = (harness.query_all_by_label(family).last()).expect("the row").rect();
+            let picture = harness.render().expect("the screen is drawn");
+            let ground = picture
+                .get_pixel((row.right() * 2.0 - 4.0) as u32, (row.center().y * 2.0) as u32)
+                .0;
+            let far = |p: [u8; 4]| {
+                (0..3)
+                    .map(|k| (i32::from(p[k]) - i32::from(ground[k])).abs())
+                    .sum::<i32>()
+            };
+            let mut farthest = 0;
+            for x in (row.left() * 2.0) as u32 + 16..(row.left() * 2.0) as u32 + 140 {
+                for y in (row.top() * 2.0) as u32 + 4..(row.bottom() * 2.0) as u32 - 4 {
+                    farthest = farthest.max(far(picture.get_pixel(x, y).0));
+                }
+            }
+            farthest
+        };
+        // (Of the fonts in single lines, all six listed now.)
+        fonts_searched(&mut harness, "");
+        in_fonts_window(&mut harness, "Run");
+        let (missing, whole) = (
+            ink(&mut harness, "Hershey Sans"),
+            ink(&mut harness, "Relief SingleLine"),
+        );
+        assert!(missing * 3 < whole * 2, "{missing} {whole}");
+        in_fonts_window(&mut harness, "All");
+        fonts_searched(&mut harness, "hershey");
+        keep(&mut harness, &format!("fonts-window-lacking-shown{dark}"));
+
+        // Pressed again, they're left out again.
+        in_fonts_window(&mut harness, "Hide fonts missing letters");
+        assert_eq!(
+            (rows_of(&harness, "Hershey Sans"), rows_of(&harness, "Hershey Script")),
+            (0, 0)
+        );
+        harness.get_by_label("Show fonts missing letters");
+        // And so they are each time the window opens.
+        in_fonts_window(&mut harness, "Show fonts missing letters");
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        assert!(app(&mut harness).fonts_browsed().is_none());
+        tap_lettering(&mut harness, "Browse Fonts");
+        words_tried(&mut harness, "Łódź");
+        lacking_found(&mut harness);
+        fonts_searched(&mut harness, "hershey");
+        assert_eq!(
+            (rows_of(&harness, "Hershey Sans"), rows_of(&harness, "Hershey Script")),
+            (0, 0)
+        );
+        harness.get_by_label("Show fonts missing letters");
+    }
+}
+
+#[test]
+fn the_font_tried_in_the_fonts_window_stays_listed_and_marked_though_its_missing_letters() {
+    let mut harness = at_lettering();
+    tap_lettering(&mut harness, "Browse Fonts");
+    fonts_searched(&mut harness, "hershey");
+    in_fonts_window(&mut harness, "Hershey Sans");
+    assert_eq!(app(&mut harness).fonts_browsed().unwrap().font, "Hershey Sans");
+    words_tried(&mut harness, "Łódź");
+    let found = lacking_found(&mut harness);
+    assert!(found.iter().any(|(family, _)| family == "Hershey Sans"));
+    // Hershey Sans, which is tried, is listed, checked, with the letters
+    // it's missing; Hershey Script isn't, and it's the one said.
+    assert_eq!(
+        (rows_of(&harness, "Hershey Sans"), rows_of(&harness, "Hershey Script")),
+        (1, 0)
+    );
+    assert!(ringed(&harness.query_all_by_label("Hershey Sans").last().unwrap()));
+    assert_eq!(harness.query_all_by_label("Missing letters: Ł ź").count(), 1);
+    harness.get_by_label("1 font missing letters");
+    keep(&mut harness, "fonts-window-lacking-tried");
+    // Applied, the words are set in it all the same.
+    in_fonts_window(&mut harness, "Apply");
+    assert!(app(&mut harness).fonts_browsed().is_none());
+    let next = app(&mut harness)
+        .panels
+        .lettering
+        .next()
+        .expect("the next words")
+        .clone();
+    assert_eq!(
+        (next.set.font.as_str(), next.set.text.as_str()),
+        ("Hershey Sans", "Łódź")
+    );
+    // Cancelled, nothing is.
+    tap_lettering(&mut harness, "Browse Fonts");
+    words_tried(&mut harness, "Doğa");
+    lacking_found(&mut harness);
+    in_fonts_window(&mut harness, "Cancel");
+    assert!(app(&mut harness).fonts_browsed().is_none());
+    let next = app(&mut harness)
+        .panels
+        .lettering
+        .next()
+        .expect("the next words")
+        .clone();
+    assert_eq!(next.set.text, "Łódź");
+}
+
+#[test]
+fn the_arrows_go_through_the_fonts_listed_past_the_ones_missing_letters() {
+    let mut harness = at_lettering();
+    let usual = lettering::usual_font().expect("a font");
+    let tried = |harness: &mut Harness<'_, App>| app(harness).fonts_browsed().expect("the fonts' window").font;
+    let key = |harness: &mut Harness<'_, App>, key: egui::Key| {
+        harness.key_press(key);
+        harness.run_steps(2);
+    };
+    tap_lettering(&mut harness, "Browse Fonts");
+    words_tried(&mut harness, "Łódź");
+    lacking_found(&mut harness);
+    // The fonts made for embroidery, with the keys in the search: of the
+    // six, Relief SingleLine alone has Polish's letters, and the arrows
+    // go to it and no further either way.
+    in_fonts_window(&mut harness, "Run");
+    harness.get_by_label("5 fonts missing letters");
+    fonts_searched(&mut harness, "");
+    key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(tried(&mut harness), "Relief SingleLine");
+    for arrow in [egui::Key::ArrowDown, egui::Key::ArrowUp, egui::Key::ArrowUp] {
+        key(&mut harness, arrow);
+        assert_eq!(tried(&mut harness), "Relief SingleLine", "{arrow:?}");
+    }
+    // Shown, they go through them all.
+    in_fonts_window(&mut harness, "Show fonts missing letters");
+    fonts_searched(&mut harness, "");
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(tried(&mut harness), "Hershey Script");
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(tried(&mut harness), "Hershey Sans");
+    // Left out again, but for the one tried: Down goes on from it past
+    // Hershey Script, and Up comes back to it no more.
+    in_fonts_window(&mut harness, "Hide fonts missing letters");
+    fonts_searched(&mut harness, "");
+    assert_eq!(rows_of(&harness, "Hershey Sans"), 1);
+    key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(tried(&mut harness), "Relief SingleLine");
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(tried(&mut harness), "Relief SingleLine");
+    // Of all the fonts, the arrows go from one listed to the next.
+    in_fonts_window(&mut harness, "All");
+    fonts_searched(&mut harness, "");
+    let listed = fonts_listed(&mut harness);
+    let place = listed.iter().position(|family| *family == "Relief SingleLine").unwrap();
+    key(&mut harness, egui::Key::ArrowDown);
+    assert_eq!(tried(&mut harness), listed[(place + 1).min(listed.len() - 1)]);
+    key(&mut harness, egui::Key::ArrowUp);
+    key(&mut harness, egui::Key::ArrowUp);
+    assert_eq!(tried(&mut harness), listed[place.saturating_sub(1)]);
+    assert!(listed.contains(&usual));
+}
+
+#[test]
+fn plain_words_leave_out_none_of_the_fonts_that_have_their_letters() {
+    let mut harness = at_lettering();
+    tap_lettering(&mut harness, "Browse Fonts");
+    words_tried(&mut harness, "Broidy");
+    let found = lacking_found(&mut harness);
+    // None of Broidy's own fonts is missing any, nor the ones that have
+    // them: those that are (of other scripts, of symbols) are the ones
+    // the engine finds so.
+    let set = app(&mut harness).fonts_browsed().expect("the fonts' window");
+    assert_eq!(set.text, "Broidy");
+    assert_eq!(found, missing_letters_of(&set));
+    for family in [
+        "Bebas Neue",
+        "Graduate",
+        "Oswald",
+        "Sacramento",
+        "Hershey Sans",
+        "Relief SingleLine",
+    ] {
+        assert!(found.iter().all(|(lacks, _)| lacks != family), "{family}");
+    }
+    // Of a kind with none missing them, all are listed and nothing's said.
+    in_fonts_window(&mut harness, "Run");
+    for family in [
+        "EMS Allure",
+        "EMS Readability",
+        "EMS Tech",
+        "Hershey Sans",
+        "Hershey Script",
+        "Relief SingleLine",
+    ] {
+        assert_eq!(rows_of(&harness, family), 1, "{family}");
+    }
+    assert_eq!(harness.query_all_by_label("Show fonts missing letters").count(), 0);
+    keep(&mut harness, "fonts-window-plain");
 }
 
 #[test]

@@ -135,6 +135,26 @@ impl Fonts {
             .unwrap_or(false)
     }
 
+    /// The face lettering in `family` is set in, `own` saying whether
+    /// it's bold and italic of the family's own: as the text layout
+    /// asks for it.
+    fn face(&self, family: &str, own: (bool, bool)) -> Option<fontdb::ID> {
+        self.faces.query(&fontdb::Query {
+            families: &[fontdb::Family::Name(family), fontdb::Family::Serif],
+            weight: if own.0 {
+                fontdb::Weight::BOLD
+            } else {
+                fontdb::Weight::NORMAL
+            },
+            stretch: fontdb::Stretch::Normal,
+            style: if own.1 {
+                fontdb::Style::Italic
+            } else {
+                fontdb::Style::Normal
+            },
+        })
+    }
+
     /// Whether a family has bold of its own, and italic of its own, for
     /// lettering that's to be `bold` and `italic`: in a face drawn so,
     /// or one that can be varied to it. What it hasn't got is made from
@@ -343,7 +363,7 @@ fn lines(lettering: &Lettering, fonts: &Fonts, own: (bool, bool), spacing: f64, 
         rooms.push(room);
         first += letters + 1;
     }
-    let mut lines = lay(lettering, fonts, own, spacing, &said, &rooms);
+    let mut lines = lay(lettering, fonts, own, spacing, &said, &rooms, false);
     let gone: Vec<char> = (lines.iter().flat_map(|line| &line.lacking))
         .filter(|lacking| lacking.font.is_none())
         .flat_map(|lacking| lacking.text.chars())
@@ -368,7 +388,7 @@ fn lines(lettering: &Lettering, fonts: &Fonts, own: (bool, bool), spacing: f64, 
         kept_rooms.push(rooms);
     }
     let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
-    let again = lay(lettering, fonts, own, spacing, &kept, &kept_rooms);
+    let again = lay(lettering, fonts, own, spacing, &kept, &kept_rooms, false);
     for ((line, again), said) in lines.iter_mut().zip(again).zip(&said) {
         let mut at = 0;
         let mut stops: Vec<f64> = Vec::with_capacity(line.stops.len());
@@ -385,7 +405,9 @@ fn lines(lettering: &Lettering, fonts: &Fonts, own: (bool, bool), spacing: f64, 
 }
 
 /// Lays out lines of words, `said`, with `rooms` before their
-/// characters.
+/// characters. `alone`, in the lettering's font with no other standing
+/// in for what it hasn't got: that's left out, as no font's having it
+/// would be.
 fn lay(
     lettering: &Lettering,
     fonts: &Fonts,
@@ -393,6 +415,7 @@ fn lay(
     spacing: f64,
     said: &[&str],
     rooms: &[Vec<f64>],
+    alone: bool,
 ) -> Vec<Line> {
     // Laid out by the SVG reader, a unit to the millimetre. (The hairline
     // round the letters is for a single-line font's upright strokes: the
@@ -428,11 +451,14 @@ fn lay(
     );
     // (Another of the fonts stands in for letters this one hasn't got,
     // where one has them: see `Line::lacking`.)
-    let reading = usvg::Options {
+    let mut reading = usvg::Options {
         fontdb: fonts.database(),
         font_family: lettering.font.clone(),
         ..usvg::Options::default()
     };
+    if alone {
+        reading.font_resolver.select_fallback = Box::new(|_, _, _| None);
+    }
     let mut lines = vec![Line::default(); count];
     for (line, said) in lines.iter_mut().zip(said) {
         // (Until it's laid out: an empty line isn't.)
@@ -909,6 +935,81 @@ pub fn caret_near(carets: &[Caret], p: Point) -> Option<usize> {
 /// (and which), or left out.
 pub fn stand_ins(lettering: &Lettering, fonts: &Fonts) -> Result<Vec<StandIn>, TextError> {
     Ok(set_all(lettering, fonts)?.lacking)
+}
+
+/// The letters of `words` that `family` has none of its own for, set
+/// `bold` and `italic` as lettering is: each letter (or the letters set
+/// as one) once, in the order the words have them. They're the ones
+/// lettering in that font has another of the fonts stand in for, or
+/// leaves out where none has them (see [`stand_ins`]); spaces and the
+/// breaks between lines aren't letters. Of a family that isn't among
+/// `fonts`, all of them.
+///
+/// Quick enough to ask of every font there is: the letters are looked
+/// up in the map of characters of the face they'd be set in, as the
+/// layout looks them up, and the words are set (in that face alone)
+/// only where it hasn't one of them, for what setting makes of that: an
+/// accent typed after its letter is set with it as one letter, which
+/// the font may have.
+pub fn lacking(words: &str, family: &str, bold: bool, italic: bool, fonts: &Fonts) -> Vec<String> {
+    let mut letters: Vec<char> = Vec::new();
+    for letter in words.chars().filter(|c| !c.is_whitespace()) {
+        if !letters.contains(&letter) {
+            letters.push(letter);
+        }
+    }
+    if letters.is_empty() {
+        return Vec::new();
+    }
+    if !fonts.has(family) {
+        return letters.iter().map(char::to_string).collect();
+    }
+    let own = fonts.own(family, bold, italic);
+    // Which of them the face has in its map: none, where it can't be
+    // read (and nothing's set in it).
+    let mapped: Vec<bool> = (fonts.face(family, own))
+        .and_then(|face| {
+            (fonts.faces)
+                .with_face_data(face, |data, index| {
+                    let font = skrifa::FontRef::from_index(data, index).ok()?;
+                    let map = skrifa::charmap::Charmap::new(&font);
+                    Some(letters.iter().map(|letter| map.map(*letter).is_some()).collect())
+                })
+                .flatten()
+        })
+        .unwrap_or_else(|| vec![false; letters.len()]);
+    if mapped.iter().all(|has| *has) {
+        return Vec::new();
+    }
+    // Set as lettering is, a line at a time, but with no other font.
+    let lettering = Lettering {
+        bold,
+        italic,
+        ..Lettering::new(words, family, 10.0)
+    };
+    let said: Vec<&str> = words.split('\n').collect();
+    let rooms: Vec<Vec<f64>> = said.iter().map(|line| vec![0.0; line.chars().count()]).collect();
+    let mut lacking: Vec<String> = Vec::new();
+    let mut lacks = |text: String| {
+        if !lacking.contains(&text) {
+            lacking.push(text);
+        }
+    };
+    for (line, said) in lay(&lettering, fonts, own, 0.0, &said, &rooms, true)
+        .into_iter()
+        .zip(&said)
+    {
+        if line.tall.is_some() {
+            line.lacking.into_iter().for_each(|stand_in| lacks(stand_in.text));
+            continue;
+        }
+        // A line with nothing of it set at all, none of its letters
+        // having anything to draw: the ones the map hasn't.
+        let hasnt =
+            |letter: &char| !letter.is_whitespace() && letters.iter().zip(&mapped).any(|(l, has)| l == letter && !has);
+        said.chars().filter(hasnt).for_each(|letter| lacks(letter.to_string()));
+    }
+    lacking
 }
 
 /// How tall a family's capital letters are, as a share of the font's
@@ -1786,6 +1887,181 @@ mod tests {
             (plain[1].foot, plain[1].foot, plain[2].foot)
         );
         assert_eq!(outline(&set("ש", 10.0), &fonts), Err(TextError::Blank));
+    }
+
+    /// A font file's character map cut to the capitals A to Z alone and
+    /// the space, as many fonts made for embroidery have it: the file is
+    /// otherwise as it was. (Its map is one of segments, each a run of
+    /// characters to glyphs: it's written again over where it was, the
+    /// space, a run of A to Z and the end every such map has, its glyphs
+    /// where they were.)
+    fn capitals_alone(file: &[u8]) -> Vec<u8> {
+        let short = |at: usize| u16::from_be_bytes([file[at], file[at + 1]]);
+        let long = |at: usize| u32::from_be_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]]) as usize;
+        let table = (0..usize::from(short(4)))
+            .map(|i| 12 + 16 * i)
+            .find(|record| &file[*record..*record + 4] == b"cmap")
+            .map(|record| long(record + 8))
+            .expect("a character map");
+        let count = usize::from(short(table + 2));
+        let maps: Vec<usize> = (0..count).map(|i| table + long(table + 4 + 8 * i + 4)).collect();
+        let map = maps[0];
+        assert!(maps.iter().all(|other| *other == map), "one map for every encoding");
+        assert_eq!(short(map), 4, "a map of segments");
+        let segments = usize::from(short(map + 6)) / 2;
+        let field = |k: usize, i: usize| short(map + 14 + k * 2 * segments + if k > 0 { 2 } else { 0 } + 2 * i);
+        // How far on from a character its glyph is, in the run it's in.
+        let delta = |from: u8, to: u8| {
+            let holding = (0..segments)
+                .find(|i| field(1, *i) <= u16::from(from) && u16::from(to) <= field(0, *i))
+                .expect("a run with them in it");
+            assert_eq!(field(3, holding), 0, "its glyphs counted on from its first's");
+            field(2, holding)
+        };
+        let mut cut = file.to_vec();
+        let words: [u16; 20] = [
+            4,
+            40,
+            0,
+            6,
+            4,
+            1,
+            2,
+            0x20,
+            0x5A,
+            0xFFFF,
+            0,
+            0x20,
+            0x41,
+            0xFFFF,
+            delta(b' ', b' '),
+            delta(b'A', b'Z'),
+            1,
+            0,
+            0,
+            0,
+        ];
+        for (i, word) in words.iter().enumerate() {
+            cut[map + 2 * i..map + 2 * i + 2].copy_from_slice(&word.to_be_bytes());
+        }
+        cut
+    }
+
+    #[test]
+    fn the_letters_of_words_a_font_lacks_are_found_in_its_map_as_lettering_finds_them() {
+        let (mut fonts, _) = with_line_fonts();
+        for file in [
+            include_bytes!("../../../fonts/satisfy.ttf").as_slice(),
+            include_bytes!("../../../fonts/relief-singleline.ttf").as_slice(),
+        ] {
+            fonts.add(file.to_vec());
+        }
+        let lacks = |words: &str, family: &str, fonts: &Fonts| lacking(words, family, false, false, fonts);
+        let said = |letters: &[&str]| letters.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+
+        // A font of single lines made for embroidery with the capitals A to
+        // Z alone: Portuguese, Polish and Turkish letters lacking, each
+        // once, in the order the words have them.
+        let mut capitals = testing::fonts();
+        let cut = capitals_alone(include_bytes!("testdata/hershey-sans.ttf"));
+        assert_eq!(capitals.add(cut), vec!["Hershey Sans"]);
+        assert_eq!(lacks("AÇÃO", "Hershey Sans", &capitals), said(&["Ç", "Ã"]));
+        assert_eq!(
+            lacks("ç ã ł ğ ç", "Hershey Sans", &capitals),
+            said(&["ç", "ã", "ł", "ğ"])
+        );
+        assert_eq!(
+            lacks("ŁÓDŹ DOĞA", "Hershey Sans", &capitals),
+            said(&["Ł", "Ó", "Ź", "Ğ"])
+        );
+        // Spaces and the breaks between lines aren't letters: a space
+        // that can't be broken, which it hasn't, is set as its space.
+        assert_eq!(lacks("A B\nC\u{a0}D", "Hershey Sans", &capitals), said(&[]));
+        assert_eq!(lacks(" \n \n", "Hershey Sans", &capitals), said(&[]));
+        assert_eq!(lacks("", "Hershey Sans", &capitals), said(&[]));
+        assert_eq!(lacks("Ação", "Graduate", &capitals), said(&[]));
+
+        // Hershey Sans as it is has Portuguese's and Turkish's letters and
+        // lacks Polish's; Satisfy lacks Turkish's ğ; Relief SingleLine and
+        // Graduate have them all.
+        assert_eq!(lacks("Ação", "Hershey Sans", &fonts), said(&[]));
+        assert_eq!(lacks("Ação em Łódź", "Hershey Sans", &fonts), said(&["Ł", "ź"]));
+        assert_eq!(lacks("ç ã ł ğ", "Hershey Sans", &fonts), said(&["ł"]));
+        assert_eq!(lacks("Doğa", "Satisfy", &fonts), said(&["ğ"]));
+        for family in ["Relief SingleLine", "Graduate"] {
+            assert_eq!(lacks("ç ã ł ğ Ç Ã Ł Ğ", family, &fonts), said(&[]), "{family}");
+        }
+        // One that isn't there has none of them.
+        assert_eq!(lacks("Ab", "Nowhere Sans", &fonts), said(&["A", "b"]));
+
+        // An accent typed after its letter is set with it where the font
+        // has the two as one (Graduate and Hershey Sans have Ã, and only
+        // Graduate has the tilde alone), as lettering sets it.
+        for family in ["Graduate", "Hershey Sans"] {
+            assert_eq!(lacks("A\u{303}O", family, &fonts), said(&[]), "{family}");
+        }
+        assert!(!lacks("A\u{303}O", "Hershey Sans", &capitals).is_empty());
+
+        // And it's what lettering set in the font says: a font lacks
+        // letters of the words where another stands in for them, or none
+        // does; each it lacks is one stood in for. (Words with no letter
+        // in them that any font has, in a font whose empty box has
+        // nothing to draw, aren't set at all: none is said to stand in,
+        // and none is sewn.) Bold and italic, it's the face they're set
+        // in that's asked.
+        let words = [
+            "Text",
+            "Ação",
+            "Łódź",
+            "Doğa",
+            "A B\nC",
+            "C\u{a0}D",
+            "ç ã ł ğ",
+            "A\u{303}O",
+            "日本",
+            "AÇÃO\nŁÓDŹ",
+        ];
+        for (fonts, families) in [
+            (
+                &fonts,
+                vec![
+                    "Graduate",
+                    "Hershey Sans",
+                    "Hershey Script",
+                    "EMS Allure",
+                    "EMS Tech",
+                    "Satisfy",
+                    "Relief SingleLine",
+                ],
+            ),
+            (&capitals, vec!["Hershey Sans", "Graduate"]),
+        ] {
+            for family in families {
+                for text in words {
+                    for (bold, italic) in [(false, false), (true, true)] {
+                        let lettering = Lettering {
+                            bold,
+                            italic,
+                            ..Lettering::new(text, family, 10.0)
+                        };
+                        let stood = stand_ins(&lettering, fonts).unwrap();
+                        let unsewn = outline(&lettering, fonts) == Err(TextError::Blank);
+                        let lacked = lacking(text, family, bold, italic, fonts);
+                        assert_eq!(
+                            lacked.is_empty(),
+                            stood.is_empty() && !unsewn,
+                            "{family} {text:?}: {lacked:?} {stood:?}"
+                        );
+                        for letter in &lacked {
+                            assert!(
+                                unsewn || stood.iter().any(|stand_in| &stand_in.text == letter),
+                                "{family} {text:?}: {letter} isn't among {stood:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

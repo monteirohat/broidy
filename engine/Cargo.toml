@@ -34,3 +34,6 @@ vectorcraft-trace = { path = "../vendor/vectorcraft-trace" }
 kurbo = "0.13"
 # Reading SVG drawings, and laying out text in a font.
 usvg = { version = "0.50", default-features = false, features = ["text"] }
+# Looking characters up in a font's map of them, as the text layout
+# does (the one usvg uses, at its version).
+skrifa = { version = "0.49", default-features = false, features = ["std"] }

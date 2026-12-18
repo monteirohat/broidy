@@ -277,6 +277,16 @@ pub struct Words {
     pub all_fonts: &'static str,
     /// What marks a font drawn in single lines, to be sewn along them.
     pub made_for_embroidery: &'static str,
+    /// Under the fonts' window's list: the button that shows the fonts
+    /// missing letters of the words tried, which it leaves out, and the
+    /// one that leaves them out again, as each reads and as each is
+    /// told; and what a font that's missing some says of them, after
+    /// "{letters}" in it.
+    pub show_lacking: &'static str,
+    pub hide_lacking: &'static str,
+    pub show_fonts_lacking: &'static str,
+    pub hide_fonts_lacking: &'static str,
+    missing_letters: &'static str,
     pub bold: &'static str,
     pub italic: &'static str,
     /// How tall the capitals are.
@@ -1150,6 +1160,8 @@ pub struct Words {
     object_found: Counted,
     issue: Counted,
     color_block: Counted,
+    /// Fonts missing letters of the words tried in the fonts' window.
+    font_lacking: Counted,
     /// How so many of a thing are said.
     pub counting: Counting,
     /// What sets a number's thousands apart. (Where it's a comma, a
@@ -1355,6 +1367,11 @@ const ENGLISH: Words = Words {
     browse_fonts: "Browse Fonts",
     all_fonts: "All",
     made_for_embroidery: "Made for embroidery",
+    show_lacking: "Show",
+    hide_lacking: "Hide",
+    show_fonts_lacking: "Show fonts missing letters",
+    hide_fonts_lacking: "Hide fonts missing letters",
+    missing_letters: "Missing letters: {letters}",
     bold: "Bold",
     italic: "Italic",
     capital_height: "Height",
@@ -2285,6 +2302,7 @@ const ENGLISH: Words = Words {
     object_found: ["object", "objects", "objects"],
     issue: ["issue", "issues", "issues"],
     color_block: ["color", "colors", "colors"],
+    font_lacking: ["font missing letters", "fonts missing letters", "fonts missing letters"],
     counting: Counting::Two,
     thousands: ',',
     help: "Help",
@@ -2449,6 +2467,11 @@ const PORTUGUESE: Words = Words {
     browse_fonts: "Explorar fontes",
     all_fonts: "Todas",
     made_for_embroidery: "Feita para bordado",
+    show_lacking: "Mostrar",
+    hide_lacking: "Ocultar",
+    show_fonts_lacking: "Mostrar fontes com letras faltando",
+    hide_fonts_lacking: "Ocultar fontes com letras faltando",
+    missing_letters: "Letras que faltam: {letters}",
     bold: "Negrito",
     italic: "Itálico",
     capital_height: "Altura",
@@ -3391,6 +3414,11 @@ const PORTUGUESE: Words = Words {
     object_found: ["objeto", "objetos", "objetos"],
     issue: ["problema", "problemas", "problemas"],
     color_block: ["cor", "cores", "cores"],
+    font_lacking: [
+        "fonte com letras faltando",
+        "fontes com letras faltando",
+        "fontes com letras faltando",
+    ],
     counting: Counting::Two,
     thousands: '.',
     help: "Ajuda",
@@ -3590,6 +3618,18 @@ impl Words {
     /// "4 colors", of the color blocks a design is sewn in.
     pub fn color_count(&self, n: usize) -> String {
         self.counted(n, self.color_block)
+    }
+
+    /// "12 fonts missing letters", of the words tried in the fonts'
+    /// window.
+    pub fn fonts_lacking(&self, n: usize) -> String {
+        self.counted(n, self.font_lacking)
+    }
+
+    /// What a font in the fonts' window says of the letters of the
+    /// words tried it's missing: "Missing letters: ł ź".
+    pub fn missing_letters(&self, letters: &str) -> String {
+        self.missing_letters.replace("{letters}", letters)
     }
 
     /// What the button that says what the thread does after an object
@@ -4144,6 +4184,7 @@ mod tests {
                 whole(said.layer_count(n));
                 whole(said.object_count(n));
                 whole(said.color_count(n));
+                has(said.fonts_lacking(n), &said.number(n));
                 whole(said.files_found(n));
                 whole(said.designs_found(n));
                 has(said.export_files(n), &said.counted(n, said.file_found));
@@ -4170,6 +4211,15 @@ mod tests {
             }
             has(said.ago(5 * 60), "5");
             has(said.after_object("Rose"), "Rose");
+            has(said.missing_letters("ł ź"), "ł ź");
+            // The buttons under the fonts' window's list say what they're
+            // told by, whatever its letters' case.
+            for (told, word) in [
+                (said.show_fonts_lacking, said.show_lacking),
+                (said.hide_fonts_lacking, said.hide_lacking),
+            ] {
+                has(told.to_lowercase(), &word.to_lowercase());
+            }
             has(said.after_letter(2), "2");
             has(said.version_is("1.2.3"), "1.2.3");
             has(said.whats_new_in("1.2.3"), "1.2.3");

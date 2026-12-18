@@ -613,6 +613,17 @@ that has it; one that no font has isn't sewn (the font's empty box
 would be), and the words are as they'd be without it.
 `text::stand_ins` says which letters those are and what stood in for
 each, so an app can say so before the words are sewn.
+`text::lacking` says which letters of some words a font is missing,
+bold and italic as they'd be set, without setting them in it: each is
+looked up in the map of characters of the face the words would be set
+in (skrifa's, the one the text layout reads, so it agrees with it), and
+only where one isn't there are the words shaped in that face alone, to
+let letters put together from two (an A and a tilde) count as the
+shaping does. Spaces and line breaks aren't letters. It opens no file
+of its own (the faces are read through the fonts' database, as setting
+words reads them), and it's quick enough to ask of every font: the
+fonts' window does so to leave out the ones missing letters of the
+words tried.
 
 `Lettering::set_case` puts the words in capitals, small letters, or a
 capital to each word or sentence, keeping the room given before single

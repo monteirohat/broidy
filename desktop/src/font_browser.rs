@@ -14,10 +14,18 @@
 //! Nothing of it is the design's until Apply is pressed: then the
 //! lettering in hand is set so, one change. Cancel, Escape or a press
 //! outside the window leaves it as it was.
+//!
+//! The fonts missing letters of the words (that would set them in
+//! another font, or not sew them) are left out of the list, the one
+//! tried still in it: a row under the list says how many there are, and
+//! shows them, marked, or leaves them out again. What each font is
+//! missing is found off to one side, once for each change of the words,
+//! as the names in their own fonts are set; until it's found, the list
+//! leaves out what it last did.
 
 use crate::document;
 use crate::font_samples;
-use crate::lettering::{self, FontPicker, mark};
+use crate::lettering::{self, FontPicker, Lacking, mark};
 use crate::stitch::{beside, slider_row, titled};
 use crate::theme::{self, BOLD};
 use crate::unit::Unit;
@@ -30,6 +38,8 @@ use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Key, Layout, Modifiers, Sense, Stroke, StrokeKind, Ui, Vec2,
     WidgetInfo, pos2, vec2,
 };
+use std::collections::HashMap;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
 /// How wide the picture and what's set under it are, and how far they
 /// are from the list of fonts.
@@ -69,6 +79,172 @@ pub(crate) struct FontBrowser {
     fonts: FontPicker,
     /// The picture of the words, for as long as it's of what's set.
     shown: Option<Shown>,
+    /// What the fonts are missing of the words, as it's found; whether
+    /// the ones missing some are shown in the list (not, as it opens);
+    /// and the fonts the list last left out for it.
+    finder: Finder,
+    showing_lacking: bool,
+    left_out: Option<Vec<String>>,
+}
+
+/// Words tried, as what the fonts are missing of them goes by: bold and
+/// italic may be set in faces of their own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Tried {
+    text: String,
+    bold: bool,
+    italic: bool,
+}
+
+impl Tried {
+    fn of(set: &Lettering) -> Tried {
+        Tried {
+            text: set.text.clone(),
+            bold: set.bold,
+            italic: set.italic,
+        }
+    }
+}
+
+/// The fonts missing letters of words tried, each with the ones it's
+/// missing (see [`text::lacking`]).
+struct Lacked {
+    of: Tried,
+    fonts: HashMap<String, Vec<String>>,
+}
+
+/// What finds what the fonts are missing of the words tried, off to one
+/// side: the words it's asked for last, and what it shares with the
+/// finding.
+struct Finder {
+    asked: Option<Tried>,
+    shared: Arc<(Mutex<Finding>, Condvar)>,
+}
+
+#[derive(Default)]
+struct Finding {
+    /// The words to find it for next.
+    wanted: Option<Tried>,
+    /// The words the window has now: what's found of others, finished
+    /// after them, isn't its any more.
+    now: Option<Tried>,
+    /// What was found last, for this window.
+    found: Option<Arc<Lacked>>,
+    /// The window's shut: nothing's found for it any more.
+    gone: bool,
+}
+
+/// What was found last, of any words, in any fonts' window: all a
+/// window opened again on the same words needs, at once. (Of other
+/// words, it's no use to one: another lettering's.)
+fn last_found() -> MutexGuard<'static, Option<Arc<Lacked>>> {
+    static LAST: OnceLock<Mutex<Option<Arc<Lacked>>>> = OnceLock::new();
+    let last = LAST.get_or_init(Default::default);
+    last.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Finder {
+    /// Ready to find, for a window drawn on `ctx`: what it finds, it
+    /// has drawn again.
+    fn new(ctx: &egui::Context) -> Finder {
+        let shared: Arc<(Mutex<Finding>, Condvar)> = Arc::default();
+        let (finding, ctx) = (shared.clone(), ctx.clone());
+        // (Where it can't be begun, nothing's left out of the list.)
+        let _ = std::thread::Builder::new()
+            .name("fonts' letters".into())
+            .spawn(move || find(&finding, &ctx));
+        Finder { asked: None, shared }
+    }
+
+    /// What the fonts are missing of `tried`, where it's been found;
+    /// else, while it's found, what was found last for this window (of
+    /// the words before, or none as it opens on new ones). And whether
+    /// it's of these words.
+    fn found(&mut self, tried: &Tried) -> (Option<Arc<Lacked>>, bool) {
+        let mut finding = self.shared.0.lock().unwrap_or_else(|e| e.into_inner());
+        if finding.now.as_ref() != Some(tried) {
+            finding.now = Some(tried.clone());
+        }
+        let of_these = |found: &Option<Arc<Lacked>>| found.as_ref().is_some_and(|found| found.of == *tried);
+        if !of_these(&finding.found) {
+            let last = last_found().clone();
+            if of_these(&last) {
+                finding.found = last;
+            }
+        }
+        let known = of_these(&finding.found);
+        if !known && self.asked.as_ref() != Some(tried) {
+            finding.wanted = Some(tried.clone());
+            self.asked = Some(tried.clone());
+            self.shared.1.notify_all();
+        }
+        (finding.found.clone(), known)
+    }
+}
+
+impl Drop for Finder {
+    fn drop(&mut self) {
+        self.shared.0.lock().unwrap_or_else(|e| e.into_inner()).gone = true;
+        self.shared.1.notify_all();
+    }
+}
+
+/// Finds what the fonts are missing of the words wanted, one change of
+/// them after another, until the window's shut: each font looked at in
+/// turn, given up for newer words as soon as there are some.
+fn find(shared: &(Mutex<Finding>, Condvar), ctx: &egui::Context) {
+    let (finding, changed) = shared;
+    let lock = || finding.lock().unwrap_or_else(|e| e.into_inner());
+    'words: loop {
+        let tried = {
+            let mut finding = lock();
+            loop {
+                if finding.gone {
+                    return;
+                }
+                if let Some(tried) = finding.wanted.take() {
+                    break tried;
+                }
+                finding = changed.wait(finding).unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        let mut fonts = HashMap::new();
+        for font in lettering::fonts() {
+            {
+                let finding = lock();
+                if finding.gone {
+                    return;
+                }
+                if finding.wanted.is_some() {
+                    continue 'words;
+                }
+            }
+            // (A font file that can't be read through is one missing
+            // nothing that's said, and the rest are still looked at.)
+            let missing = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                text::lacking(&tried.text, &font.family, tried.bold, tried.italic, document::fonts())
+            }))
+            .unwrap_or_default();
+            if !missing.is_empty() {
+                fonts.insert(font.family.clone(), missing);
+            }
+        }
+        let found = Arc::new(Lacked { of: tried, fonts });
+        *last_found() = Some(found.clone());
+        {
+            let mut finding = lock();
+            if finding.gone {
+                return;
+            }
+            // (Not where the window has other words by now, whose own
+            // it may have already, from another window.)
+            if finding.now.as_ref() != Some(&found.of) {
+                continue;
+            }
+            finding.found = Some(found);
+        }
+        ctx.request_repaint();
+    }
 }
 
 /// What a picture is of: the words as they're set, for a picture so
@@ -100,6 +276,14 @@ fn level(set: &Lettering) -> Lettering {
     level
 }
 
+/// The fonts missing letters of words, by family in the order of their
+/// names: what a list leaves out for them.
+fn left_out(found: &Lacked) -> Vec<String> {
+    let mut out: Vec<String> = found.fonts.keys().cloned().collect();
+    out.sort();
+    out
+}
+
 /// What the field of words is known by.
 fn words_id() -> egui::Id {
     egui::Id::unique("font-browser-words")
@@ -110,16 +294,34 @@ impl FontBrowser {
     pub(crate) fn new(set: &Lettering, ctx: &egui::Context) -> FontBrowser {
         let mut fonts = FontPicker::default();
         fonts.opened(ctx);
+        let mut finder = Finder::new(ctx);
+        let (found, _) = finder.found(&Tried::of(set));
         FontBrowser {
             set: set.clone(),
             fonts,
             shown: None,
+            finder,
+            showing_lacking: false,
+            left_out: found.map(|found| left_out(&found)),
         }
     }
 
     /// The lettering as it's set here.
     pub(crate) fn set(&self) -> &Lettering {
         &self.set
+    }
+
+    /// The fonts missing letters of the words as they're set here, by
+    /// family in the order of their names, each with the letters it's
+    /// missing: none, until that's found.
+    pub(crate) fn lacking(&mut self) -> Option<Vec<(String, Vec<String>)>> {
+        let (found, known) = self.finder.found(&Tried::of(&self.set));
+        let found = found.filter(|_| known)?;
+        let mut lacking: Vec<_> = (found.fonts.iter())
+            .map(|(family, missing)| (family.clone(), missing.clone()))
+            .collect();
+        lacking.sort();
+        Some(lacking)
     }
 
     /// What the picture last showed: how many points of the screen to
@@ -206,7 +408,25 @@ impl FontBrowser {
                         // (The arrows are the list's, but for the
                         // field of words while the keys are in it.)
                         let wording = ui.memory(|memory| memory.has_focus(words_id()));
-                        if let Some(family) = self.fonts.contents(ui, &self.set.font, Some(LIST), !wording) {
+                        // The fonts missing letters of the words, as
+                        // far as that's found: where the ones left out
+                        // are others than they were, the one tried is
+                        // brought in sight again.
+                        let (found, _) = self.finder.found(&Tried::of(&self.set));
+                        let out = found.as_deref().map(left_out);
+                        if out.is_some() && out != self.left_out {
+                            self.fonts.settle_again();
+                            self.left_out = out;
+                        }
+                        let none = HashMap::new();
+                        let lacking = Lacking {
+                            fonts: found.as_ref().map_or(&none, |found| &found.fonts),
+                            shown: &mut self.showing_lacking,
+                        };
+                        let tried = self
+                            .fonts
+                            .contents(ui, &self.set.font, Some(LIST), !wording, Some(lacking));
+                        if let Some(family) = tried {
                             lettering::set_font(&mut self.set, &family);
                         }
                     });

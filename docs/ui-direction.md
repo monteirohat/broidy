@@ -3098,6 +3098,39 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       over isn't darker for it until the pointer moves again, and the
       row last pressed, which had the keys, gives them up. (Under the
       font's box the font in use has its check alone, as before.)
+    - **Fonts missing letters** (since 0.3.16): a font that hasn't a
+      letter of the words tried (one the engine would set in another
+      font, or not sew) is left out of the list, of the search and of
+      All, Run and Satin alike; spaces and line breaks aren't letters,
+      and with words every font has, as plain letters are in most,
+      nothing is. Under the list, while some of the ones searched or of
+      the kind are left out, a row 28 tall (the list 36 shorter, the
+      column ending where it did) says how many, "160 fonts missing
+      letters" (12, secondary, at its left), and at its right a quiet
+      capsule, **Show** ("Show fonts missing letters" to hover and read
+      aloud), lists them in their places, marked: the name at 45% of
+      its color, and at the row's right, before any check, the letters
+      it's missing (12 medium, secondary; four at most, or the first
+      three and "…"), "Missing letters: Ł ź" to hover and read aloud.
+      Pressed again, **Hide** leaves them out again; the count says the
+      same either way, the button saying what it does. It's for the
+      words in hand, so it isn't kept: the window opens with them left
+      out each time, as it opens with nothing searched. The font tried
+      is never left out, whatever it's missing (a window that hid the
+      font it's showing the words in would leave its check and the
+      arrows nowhere): it stays in its place, marked, and isn't counted;
+      once the arrows or a press have gone on from it, it's left out as
+      the others are. The arrows go through the ones listed alone. A
+      font's letters are looked for in its map of them (the face the
+      words would be set in, bold and italic as they are, the letters
+      put together as the words would be shaped), off to one side once
+      for each change of the words, a newer change taking over at once;
+      until it's found for them, the list leaves out what it did for
+      the words before (nothing, as the window opens on words new to
+      it; at once, opened again on the same words). Where what's left
+      out changes, or they're shown or left out again, the one tried is
+      brought into the middle of the list again. (The font's box's own
+      list leaves none out.)
     - Right, 560 wide, **the picture** (256 tall, corners of 12, on the
       table's color): the hoop, its middle in the picture's, its width
       across the picture all but 16 either side, so what's taller of it
