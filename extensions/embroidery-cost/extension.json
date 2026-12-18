@@ -1,7 +1,7 @@
 {
   "name": "Embroidery Cost",
-  "description": "Works out what the design costs to sew in thread, from the price of a spool: the thread it takes, what every thousand stitches come to, and the total. Needs Python 3.",
-  "version": "1.0",
+  "description": "Works out what the design costs to sew in thread, bobbin and all: one piece, and an order of them. Needs Python 3.",
+  "version": "1.1",
   "author": "The Broidy authors",
   "run": ["python3", "cost.py"],
   "button": {"place": "bar", "icon": "cost.svg"},
@@ -9,6 +9,9 @@
   "params": [
     {"id": "spool_price", "label": "Price of a spool of thread", "kind": "number", "default": 10, "min": 0, "max": 1000000},
     {"id": "spool_metres", "label": "Metres of thread in a spool", "kind": "number", "default": 5000, "min": 1, "max": 1000000},
-    {"id": "currency", "label": "Currency", "kind": "choice", "options": ["Automatic", "Dollar ($)", "Euro (€)", "Real (R$)", "Pound (£)", "Yen (¥)", "Franc (CHF)", "Rupee (₹)", "Złoty (zł)", "Lira (₺)"]}
+    {"id": "currency", "label": "Currency", "kind": "choice", "options": ["Automatic", "Dollar ($)", "Euro (€)", "Real (R$)", "Pound (£)", "Yen (¥)", "Franc (CHF)", "Rupee (₹)", "Złoty (zł)", "Lira (₺)"]},
+    {"id": "bobbin", "label": "Bobbin thread, % of the top thread", "kind": "number", "default": 0, "min": 0, "max": 100},
+    {"id": "pieces", "label": "Number of pieces", "kind": "number", "default": 1, "min": 1, "max": 1000000},
+    {"id": "fixed_costs", "label": "Fixed costs per order", "kind": "number", "default": 0, "min": 0, "max": 1000000}
   ]
 }

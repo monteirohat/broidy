@@ -5631,7 +5631,8 @@ again.
   it does (13 pt, quiet), then a row for each thing it asks, its name at
   the left and at the right what it's set by: a switch, a field for a
   number (110 wide) or for words (220), a box of choices (220). What was
-  set is kept for its next run, until the app is closed. A number that
+  set is kept for its next run, until the app is closed (of one that
+  keeps its window, for good: "A window that's kept", below). A number that
   isn't one, or is outside what the extension takes, is said under the
   rows in the warning color ("“How many” takes a number from 1 to 5."),
   and Run waits meanwhile. At the right of the foot, Cancel and Run (the
@@ -5710,6 +5711,24 @@ again.
     fainter until it's run again. The line of the first time is gone
     once it has been run. Chosen again later, it asks what it was last
     set to, with no card.
+  - **What it's set to is kept** (since 0.3.16), as it's set: in the
+    settings, by the extension's folder name and, in it, by what each
+    thing it asks goes by (its `id`), with its kind. So it's set as it
+    was left when the app is opened again, however it was closed. Only
+    what's set otherwise than the extension has it at first is kept
+    (set back, nothing is), so a later version's new default is taken
+    where it wasn't touched. Updated, it's set as it was wherever it
+    still asks the same: by the same `id`, of the same kind, and taking
+    what was kept (a number between those it may be now, an option it
+    still has, wherever that is in its list); what isn't so, and what's
+    new, is as the extension has it at first, and what it no longer
+    asks is dropped. Removed in the Extensions window, what it was set
+    to goes with it, as its being let run does. There's no button that
+    sets it all back as it is at first: each thing is typed or chosen
+    again. (Kept as `{"number": "12,5"}`, as it was typed: a kind a
+    later version knows is passed over, not the settings. An extension
+    that keeps no window keeps what it was set to until the app is
+    closed, as before.)
   - Its program is told so (`BROIDY_WINDOW=1`); one that changes the
     design changes it by one change a run, as ever.
 - **What it can reach.** It works through the app's MCP server (§7, the
@@ -5845,31 +5864,53 @@ run, as any is.)
   - **Embroidery Cost**, which reads it: what the design costs to sew
     in thread. Its button is in the bar after Player, a price tag (its
     own `cost.svg`) over its name. It keeps its window ("A window that's
-    kept", above), with Calculate for its button, and is asked three
+    kept", above), with Calculate for its button, and is asked six
     things: "Price of a spool of thread" (10), "Metres of thread in a
     spool" (5000) and "Currency", a list of ten: Automatic (the one
     it's set to, the currency of the language Broidy speaks), Dollar
     ($), Euro (€), Real (R$), Pound (£), Yen (¥), Franc (CHF), Rupee
-    (₹), Złoty (zł) and Lira (₺). What a thousand
-    stitches cost isn't asked: it's worked out. Calculate shows three
-    rows: "Thread", the metres the design takes ("5.70 m"), with the
-    price they're worked out at under it ("$10.00 / 5,000 m");
-    "Stitches", how many ("2,172"), with what a thousand of them come
-    to in thread under it, to the hundredth of a cent ("$0.0052 /
-    1,000"; none where there are no stitches); and, past the line,
-    "Total", what the thread costs, to the cent ("$0.01"). The
+    (₹), Złoty (zł) and Lira (₺); and, since 0.3.16 (its version 1.1),
+    "Bobbin thread, % of the top thread" (0, up to 100), "Number of
+    pieces" (1) and "Fixed costs per order" (0). The bobbin's thread is
+    a share of the top thread at the spool's own price, not a price of
+    its own: that would be two rows more (its price and its metres) for
+    a thread that costs much the same by the metre, and a cheaper one
+    can be had by a smaller share. It's none at first, so whoever sets
+    nothing new is told what they were told before. The fixed costs
+    are the order's, once however many pieces it has (setting up,
+    say); the label says so. What a thousand stitches cost isn't asked:
+    it's worked out. Calculate shows a row for each thing found that
+    says something: "Thread", the metres the design takes ("5.70 m"),
+    with the price they're worked out at under it ("$10.00 / 5,000 m");
+    since 0.3.16, where there's some, "Bobbin", the metres of bobbin
+    thread under them ("2.28 m"), with its share under it ("40% of the
+    thread"); "Stitches", how many ("2,172"), with what a thousand of
+    them come to in thread, the bobbin's with it, under it, to the
+    hundredth of a cent ("$0.0052 / 1,000"; none where there are no
+    stitches); since 0.3.16, where there are several pieces, "One
+    piece", what one costs, to the cent: the total shared between them,
+    with "with its share of the fixed costs" under it where there are
+    some; and, past the line, "Total", the thread of every piece and the
+    fixed costs once, to the cent ("$0.01"), with under it how many
+    pieces, where there are several, and the fixed costs, where there
+    are some ("12 pieces · fixed costs $5.00"). Set as it is at first,
+    it's the three rows and the figures it ever was. The
     stitches and the thread are the design's own figures (the server's
     `check_design`; the thread is the length sewn, as the worksheet has
     it, without the bobbin's). The words, the numbers and the money are
     those of the language Broidy speaks ("Linha", "5,70 m", "R$ 10,00 /
     5.000 m"; a space between thousands in French and Polish; the
     money after the amount in German, Spanish, French, Italian and
-    Polish), with the currency that's chosen in place of the language's
+    Polish; a share with a space before its sign in German, Spanish and
+    French, its sign first in Turkish, "ipliğe göre %40"; Polish's two
+    words for so many pieces, "3 sztuki", "12 sztuk"), with the currency that's chosen in place of the language's
     own ($, R$, €, zł, ₺) where one is, its sign being what the list
     has between brackets; one written in letters stands clear of the
     amount where the language writes them together ("CHF 51.30"). In a Broidy from before
     extensions kept a window it's run with Run and says the same in a
     notice, a sentence a row ("Thread: 5.70 m ($10.00 / 5,000 m)").
+    The window at its tallest (all six asked and five rows found) is
+    about 710 tall.
 
 **Adding and removing extensions.** Add Extension… (in the menu, and
 in the window's head) asks for one file with the system's dialog: the

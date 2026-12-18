@@ -172,6 +172,14 @@ pub struct Settings {
     /// One that's another since is asked about again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extensions_trusted: BTreeMap<String, String>,
+    /// What the window of each extension that keeps its window was last
+    /// set to, by its folder's name, and in it by what each thing asked
+    /// goes by, with its kind: `{"number": "12,5"}`. Only what's set
+    /// otherwise than at first (see `Typed::kept` in
+    /// [`crate::extensions`]). Kept as JSON, so that what a later
+    /// version keeps is passed over here, not the settings.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extension_values: BTreeMap<String, BTreeMap<String, serde_json::Value>>,
     /// Everything for AI agents is put away: the Agent panel, its
     /// button, and the MCP server with its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -517,9 +525,31 @@ impl Settings {
         }
     }
 
-    /// An extension that's gone: it's asked about again, added again.
-    pub fn distrusts(&mut self, extension: &str) {
-        if self.extensions_trusted.remove(extension).is_some() {
+    /// What an extension's window that's kept is set to, from now on:
+    /// what's set otherwise than at first, by what each thing asked
+    /// goes by (none: it's all as it is at first).
+    pub fn keeps_values(&mut self, extension: &str, values: BTreeMap<String, serde_json::Value>) {
+        if self
+            .extension_values
+            .get(extension)
+            .map_or(values.is_empty(), |kept| *kept == values)
+        {
+            return;
+        }
+        if values.is_empty() {
+            self.extension_values.remove(extension);
+        } else {
+            self.extension_values.insert(extension.to_string(), values);
+        }
+        self.save();
+    }
+
+    /// An extension that's gone: it's asked about again, added again,
+    /// and its window is as it is at first.
+    pub fn forgets_extension(&mut self, extension: &str) {
+        let trusted = self.extensions_trusted.remove(extension).is_some();
+        let set = self.extension_values.remove(extension).is_some();
+        if trusted || set {
             self.save();
         }
     }

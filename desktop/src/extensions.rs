@@ -32,7 +32,7 @@ pub use broidy_engine::extensions::{Button, Kind, MANIFEST, Manifest, Param, Pla
 use broidy_engine::io::zip;
 use eframe::egui::{self, Align, Key, Layout, Modifiers, Sense, Stroke, vec2};
 use serde_json::{Map, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -527,6 +527,46 @@ impl Typed {
             _ => None,
         }
     }
+
+    /// How it's kept in the settings, where it's set otherwise than it
+    /// is at first and is what's asked: by its kind, as it was typed or
+    /// chosen (`{"number": "12,5"}`, `{"choice": "Euro (€)"}`,
+    /// `{"toggle": true}`, `{"text": "…"}`). None: there's nothing to
+    /// keep of it.
+    fn kept(&self, param: &Param) -> Option<Value> {
+        if *self == Typed::at_first(&param.kind) {
+            return None;
+        }
+        // (Only what's of its kind is given anything.)
+        let given = self.given(&param.kind)?;
+        let (kind, value) = match (self, &param.kind) {
+            (Typed::On(on), _) => ("toggle", Value::Bool(*on)),
+            (Typed::Text(typed), Kind::Number { .. }) => ("number", Value::String(typed.clone())),
+            (Typed::Text(typed), _) => ("text", Value::String(typed.clone())),
+            (Typed::Chosen(_), _) => ("choice", given),
+        };
+        Some(Value::Object(Map::from_iter([(kind.to_string(), value)])))
+    }
+
+    /// What was kept of something asked, as it's set in the window: where
+    /// it's of the kind that's asked now and is something it takes (a
+    /// number between those it may be, an option it has still). None:
+    /// it isn't, as it isn't where the extension was changed since, and
+    /// it's as it is at first.
+    fn from_kept(param: &Param, kept: &Value) -> Option<Typed> {
+        let (kind, value) = kept.as_object().filter(|kept| kept.len() == 1)?.iter().next()?;
+        let typed = match (kind.as_str(), &param.kind) {
+            ("toggle", Kind::Toggle { .. }) => Typed::On(value.as_bool()?),
+            ("number", Kind::Number { .. }) | ("text", Kind::Text { .. }) => Typed::Text(value.as_str()?.to_string()),
+            ("choice", Kind::Choice { options, .. }) => Typed::Chosen(
+                options
+                    .iter()
+                    .position(|option| Some(option.as_str()) == value.as_str())?,
+            ),
+            _ => return None,
+        };
+        typed.given(&param.kind).map(|_| typed)
+    }
 }
 
 /// An extension about to be run, while what it asks is set.
@@ -718,6 +758,14 @@ impl Asking {
             .map(|(param, value)| Some((param.id.clone(), value.given(&param.kind)?)))
             .collect()
     }
+
+    /// What it's set to, as it's kept in the settings: by what each
+    /// thing asked goes by, of those set otherwise than at first.
+    fn kept(&self) -> BTreeMap<String, Value> {
+        (self.manifest.params.iter().zip(&self.values))
+            .filter_map(|(param, value)| Some((param.id.clone(), value.kept(param)?)))
+            .collect()
+    }
 }
 
 /// An extension to run, with what it was asked.
@@ -838,7 +886,9 @@ pub struct Extensions {
     looked: Option<Instant>,
     asking: Option<Asking>,
     running: Option<Running>,
-    /// What each was last asked, for the next time it's run.
+    /// What each that keeps no window was last asked, for the next time
+    /// it's run until the app is closed. (What one that keeps its
+    /// window is set to is kept in the settings, for good.)
     values: HashMap<String, Vec<Typed>>,
     terminal: Terminal,
     /// The terminal's folders are being asked for.
@@ -1218,15 +1268,33 @@ impl Extensions {
         let manifest = extension.manifest.clone().ok()?;
         let print = extension.print();
         let first = (settings.extensions_trusted.get(id) != Some(&print)).then_some(print);
-        let kept = self.values.get(id);
-        let values: Vec<Typed> = (manifest.params.iter().enumerate())
-            .map(|(place, param)| {
-                (kept.and_then(|kept| kept.get(place)))
-                    .filter(|kept| kept.fits(&param.kind))
-                    .cloned()
-                    .unwrap_or_else(|| Typed::at_first(&param.kind))
-            })
-            .collect();
+        let values: Vec<Typed> = match manifest.window {
+            // (One that keeps its window is set as it was left, the app
+            // opened anew since or not: each thing asked by what it goes
+            // by, where it's of the kind it was and is something it
+            // takes; one that isn't, or is new, as it is at first.)
+            Some(_) => {
+                let kept = settings.extension_values.get(id);
+                (manifest.params.iter())
+                    .map(|param| {
+                        (kept.and_then(|kept| kept.get(&param.id)))
+                            .and_then(|kept| Typed::from_kept(param, kept))
+                            .unwrap_or_else(|| Typed::at_first(&param.kind))
+                    })
+                    .collect()
+            }
+            None => {
+                let kept = self.values.get(id);
+                (manifest.params.iter().enumerate())
+                    .map(|(place, param)| {
+                        (kept.and_then(|kept| kept.get(place)))
+                            .filter(|kept| kept.fits(&param.kind))
+                            .cloned()
+                            .unwrap_or_else(|| Typed::at_first(&param.kind))
+                    })
+                    .collect()
+            }
+        };
         let asking = Asking {
             extension,
             manifest,
@@ -1392,12 +1460,17 @@ impl Extensions {
                     }
                 });
             });
+        // (What a window that's kept is set to is kept as it's set: it's
+        // so the next time the app is opened, however it was closed.)
+        if kept.is_some() {
+            self.remember(settings);
+        }
         // (Escape, or a press away, that puts a list away isn't the
         // window's too.)
         let escaped = ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         let entered = ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
         if cancel || ((escaped || shown.should_close()) && !listed_before) {
-            self.remember();
+            self.remember(settings);
             self.asking = None;
             // (One at work for the window that's put away is stopped.)
             self.stopping = busy;
@@ -1407,7 +1480,7 @@ impl Extensions {
             return None;
         }
         let params = self.asking.as_ref()?.given()?;
-        self.remember();
+        self.remember(settings);
         if kept.is_some() {
             let asking = self.asking.as_mut()?;
             asking.ran = asking.values.clone();
@@ -1478,10 +1551,19 @@ impl Extensions {
         Some((answer.well, answer.stale, &answer.lines))
     }
 
-    /// Keeps what the one being asked was set to, for its next run.
-    fn remember(&mut self) {
-        if let Some(asking) = &self.asking {
-            self.values.insert(asking.extension.id.clone(), asking.values.clone());
+    /// Keeps what the one being asked was set to, for its next run: in
+    /// the settings, by the extension, where it keeps its window, so
+    /// it's set so when the app is opened again; otherwise until the
+    /// app is closed.
+    fn remember(&mut self, settings: &mut Settings) {
+        let Some(asking) = &self.asking else {
+            return;
+        };
+        match asking.manifest.window {
+            Some(_) => settings.keeps_values(&asking.extension.id, asking.kept()),
+            None => {
+                self.values.insert(asking.extension.id.clone(), asking.values.clone());
+            }
         }
     }
 
@@ -1837,6 +1919,153 @@ mod tests {
         assert!(Typed::On(true).fits(&manifest.params[2].kind));
         assert!(!Typed::On(true).fits(&manifest.params[0].kind));
         assert!(!Typed::Chosen(2).fits(&manifest.params[3].kind));
+    }
+
+    /// An extension that keeps its window, and what it asks there.
+    const KEEPS: &str = r##"{
+        "name": "Cost",
+        "run": ["python3", "cost.py"],
+        "window": {"button": "Calculate"},
+        "params": [
+            {"id": "price", "kind": "number", "default": 10, "min": 0, "max": 1000},
+            {"id": "metres", "kind": "number", "default": 5000, "min": 1},
+            {"id": "note", "kind": "text"},
+            {"id": "spare", "kind": "toggle"},
+            {"id": "currency", "kind": "choice", "options": ["Automatic", "Euro (€)", "Pound (£)"]}
+        ]
+    }"##;
+
+    #[test]
+    fn what_a_kept_window_was_set_to_is_there_when_the_app_opens_again() {
+        use serde_json::json;
+        let folder = std::env::temp_dir().join(format!("broidy-extensions-set-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let file = folder.join("settings.json");
+        let own = folder.join("extensions/cost");
+        std::fs::create_dir_all(&own).unwrap();
+        // What its window asks as it's chosen, with the settings read
+        // anew from their file, as they are when the app is opened.
+        let asked = |manifest: &str| -> Vec<Typed> {
+            std::fs::write(own.join(MANIFEST), manifest).unwrap();
+            let mut extensions = Extensions::default();
+            assert!(extensions.choose("cost", &Settings::kept_in(file.clone())).is_none());
+            extensions.asking.expect("its window").values
+        };
+        let written = || -> Value { serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap() };
+        let text = |text: &str| Typed::Text(text.to_string());
+
+        // At first, as the extension has it; and nothing's kept of it.
+        let at_first = vec![text("10"), text("5000"), text(""), Typed::On(false), Typed::Chosen(0)];
+        assert_eq!(asked(KEEPS), at_first);
+
+        // Set otherwise in its window, what it's set to is kept in the
+        // settings, by the extension and by what each thing asked goes
+        // by, with its kind: what's as it is at first isn't.
+        let mut settings = Settings::kept_in(file.clone());
+        let mut extensions = Extensions::default();
+        extensions.choose("cost", &settings);
+        let set = vec![
+            text("12,5"),
+            text("5000"),
+            text("For Ana"),
+            Typed::On(true),
+            Typed::Chosen(1),
+        ];
+        extensions.asking.as_mut().unwrap().values = set.clone();
+        extensions.remember(&mut settings);
+        assert_eq!(
+            written()["extension_values"],
+            json!({"cost": {
+                "price": {"number": "12,5"},
+                "note": {"text": "For Ana"},
+                "spare": {"toggle": true},
+                "currency": {"choice": "Euro (€)"}
+            }})
+        );
+        // The app opened again, it asks what it was left at.
+        assert_eq!(asked(KEEPS), set);
+
+        // Updated, it asks otherwise: what's kept is matched by what each
+        // goes by and its kind, whatever their order. A choice is its
+        // option wherever that is now; one asked as another kind, or as
+        // a number the kept one is outside of, is at first; what's new is
+        // at first; and what's no longer asked isn't.
+        let updated = r##"{
+            "name": "Cost",
+            "run": ["python3", "cost.py"],
+            "window": {"button": "Calculate"},
+            "params": [
+                {"id": "currency", "kind": "choice", "options": ["Automatic", "Pound (£)", "Euro (€)"]},
+                {"id": "price", "kind": "number", "default": 8, "min": 0, "max": 10},
+                {"id": "note", "kind": "number", "default": 3},
+                {"id": "spare", "kind": "toggle"},
+                {"id": "pieces", "kind": "number", "default": 1, "min": 1}
+            ]
+        }"##;
+        assert_eq!(
+            asked(updated),
+            [Typed::Chosen(2), text("8"), text("3"), Typed::On(true), text("1")]
+        );
+        // (And as it was, as it was.)
+        assert_eq!(asked(KEEPS), set);
+
+        // What can't be gone by is at first: an option it no longer has,
+        // a kind a later version knows, a number that isn't one. The rest
+        // of the settings is read as ever.
+        let mut later = written();
+        later["extension_values"]["cost"] = json!({
+            "currency": {"choice": "Yen (¥)"},
+            "spare": {"switch": "on"},
+            "price": {"number": "a lot"},
+            "metres": "100",
+            "note": {"text": "Kept"}
+        });
+        later["extensions_trusted"] = json!({"cost": "0123456789abcdef"});
+        std::fs::write(&file, later.to_string()).unwrap();
+        assert_eq!(
+            asked(KEEPS),
+            [
+                text("10"),
+                text("5000"),
+                text("Kept"),
+                Typed::On(false),
+                Typed::Chosen(0)
+            ]
+        );
+        assert!(Settings::kept_in(file.clone()).extensions_trusted.contains_key("cost"));
+
+        // Set back to what it is at first, nothing's kept of it.
+        let mut settings = Settings::kept_in(file.clone());
+        let mut extensions = Extensions::default();
+        extensions.choose("cost", &settings);
+        extensions.asking.as_mut().unwrap().values = at_first.clone();
+        extensions.remember(&mut settings);
+        assert_eq!(written().get("extension_values"), None);
+        extensions.asking.as_mut().unwrap().values = set.clone();
+        extensions.remember(&mut settings);
+        assert_eq!(asked(KEEPS), set);
+
+        // Removed, it takes what it was set to with it, as it does its
+        // being let run: added again, it's at first.
+        settings.forgets_extension("cost");
+        assert_eq!(written().get("extension_values"), None);
+        assert_eq!(written().get("extensions_trusted"), None);
+        assert_eq!(asked(KEEPS), at_first);
+
+        // One that keeps no window keeps what it was set to for its next
+        // run until the app is closed, as ever: not in the settings.
+        let plain = KEEPS.replace(r#""window": {"button": "Calculate"},"#, "");
+        std::fs::write(own.join(MANIFEST), &plain).unwrap();
+        let mut extensions = Extensions::default();
+        extensions.choose("cost", &settings);
+        extensions.asking.as_mut().unwrap().values = set.clone();
+        extensions.remember(&mut settings);
+        assert_eq!(written().get("extension_values"), None);
+        extensions.asking = None;
+        extensions.choose("cost", &settings);
+        assert_eq!(extensions.asking.expect("its window").values, set);
+        assert_eq!(asked(&plain), at_first);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

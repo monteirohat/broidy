@@ -29836,6 +29836,492 @@ fn the_cost_extension_says_what_the_embroidery_comes_to() {
     assert!(objects(&mut harness).is_empty() && !app(&mut harness).document().can_undo());
 }
 
+/// Whether there's a Python to run the catalog's extensions with.
+#[cfg(unix)]
+fn python_found() -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join("python3").is_file()))
+}
+
+/// A stand-in for the app's MCP server, for an extension's program run
+/// on its own: at an address of its own on this computer, it answers
+/// every call as a tool answers, with `said`. Gives the address, and
+/// what it was asked, a call each.
+#[cfg(unix)]
+fn standing_in(said: &serde_json::Value) -> (String, std::sync::mpsc::Receiver<serde_json::Value>) {
+    use std::io::{BufRead as _, Read as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/", listener.local_addr().unwrap());
+    let answer = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {"content": [{"type": "text", "text": said.to_string()}]}
+    })
+    .to_string();
+    let (asked, calls) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else {
+                continue;
+            };
+            let mut reading = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reading.read_line(&mut line).unwrap_or(0) == 0 || line.trim_end().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':')
+                    && name.trim().eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0; length];
+            let _ = reading.read_exact(&mut body);
+            let _ = asked.send(serde_json::from_slice(&body).unwrap_or_default());
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    (address, calls)
+}
+
+/// What the catalog's Embroidery Cost prints, run on its own as Broidy
+/// runs it from the window it keeps (or, not `windowed`, as a Broidy
+/// from before extensions kept a window does), in a language and with
+/// what's set in its window, of a design of so many stitches and metres
+/// of thread: a line each. (Its server is a stand-in, which is asked
+/// for the design's figures alone.)
+#[cfg(unix)]
+fn cost_printed(code: &str, set: serde_json::Value, (stitches, metres): (u64, f64), windowed: bool) -> Vec<String> {
+    let (address, calls) = standing_in(&serde_json::json!({"stitches": stitches, "thread_metres": metres}));
+    let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("../extensions/embroidery-cost/cost.py");
+    let mut command = std::process::Command::new("python3");
+    command
+        .arg(program)
+        .env("BROIDY_MCP_URL", address)
+        .env("BROIDY_DESIGN", "design-7")
+        .env("BROIDY_PARAMS", set.to_string())
+        .env("BROIDY_LANGUAGE", code)
+        .env_remove("BROIDY_WINDOW");
+    if windowed {
+        command.env("BROIDY_WINDOW", "1");
+    }
+    let run = command.output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let call = calls.try_recv().expect("the design asked for");
+    assert_eq!(call["params"]["name"], "check_design");
+    assert_eq!(call["params"]["arguments"]["design"], "design-7");
+    String::from_utf8(run.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// (Where there's a Python to run it with.) What Embroidery Cost works
+/// out, to the cent, of a design of 12,345 stitches and 54.32 m of
+/// thread: what it ever did where nothing but the spool is set; the
+/// bobbin's thread as a share of the top thread, at the spool's price,
+/// in a row of its own and in what it all comes to; so many pieces, what
+/// one costs and what they all do; and fixed costs, once for the order,
+/// in the total and a share of them in each piece. In the words, the
+/// numbers and the money of the language Broidy speaks.
+#[cfg(unix)]
+#[test]
+fn the_cost_extension_works_out_the_bobbin_the_pieces_and_the_fixed_costs() {
+    use serde_json::json;
+    if !python_found() {
+        return;
+    }
+    let design = (12_345, 54.32);
+    let set = |more: serde_json::Value| {
+        let mut set = json!({"spool_price": 10, "spool_metres": 5000, "currency": "Automatic"});
+        set.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        set
+    };
+
+    // Nothing set but the spool (as a Broidy that knows only what it
+    // asked before gives it), or the rest as it is at first: the three
+    // rows there ever were, and the same figures.
+    let before = [
+        "Thread\t54.32 m\t$10.00 / 5,000 m",
+        "Stitches\t12,345\t$0.0088 / 1,000",
+        "=Total\t$0.11",
+    ];
+    assert_eq!(cost_printed("en", set(json!({})), design, true), before);
+    let at_first = json!({"bobbin": 0, "pieces": 1, "fixed_costs": 0});
+    assert_eq!(cost_printed("en", set(at_first), design, true), before);
+
+    // The bobbin's thread, 40% of the top thread, at the spool's price:
+    // a row of its own, and in what a thousand stitches come to and in
+    // the total. (76.048 m at $0.002: $0.152096.)
+    assert_eq!(
+        cost_printed("en", set(json!({"bobbin": 40})), design, true),
+        [
+            "Thread\t54.32 m\t$10.00 / 5,000 m",
+            "Bobbin\t21.73 m\t40% of the thread",
+            "Stitches\t12,345\t$0.0123 / 1,000",
+            "=Total\t$0.15",
+        ]
+    );
+
+    // Twelve pieces: what one costs, and what all of them do. ($1.825152
+    // in all, and a twelfth of what's said of it.)
+    assert_eq!(
+        cost_printed("en", set(json!({"bobbin": 40, "pieces": 12})), design, true),
+        [
+            "Thread\t54.32 m\t$10.00 / 5,000 m",
+            "Bobbin\t21.73 m\t40% of the thread",
+            "Stitches\t12,345\t$0.0123 / 1,000",
+            "One piece\t$0.15",
+            "=Total\t$1.83\t12 pieces",
+        ]
+    );
+
+    // Fixed costs, once for the order: in the total, said under it, and
+    // a share of them in what a piece costs.
+    let order = set(json!({"bobbin": 40, "pieces": 12, "fixed_costs": 5}));
+    assert_eq!(
+        cost_printed("en", order.clone(), design, true),
+        [
+            "Thread\t54.32 m\t$10.00 / 5,000 m",
+            "Bobbin\t21.73 m\t40% of the thread",
+            "Stitches\t12,345\t$0.0123 / 1,000",
+            "One piece\t$0.57\twith its share of the fixed costs",
+            "=Total\t$6.83\t12 pieces · fixed costs $5.00",
+        ]
+    );
+    // (Of one piece, no row for it: the total is what it costs.)
+    assert_eq!(
+        cost_printed("en", set(json!({"fixed_costs": 5})), design, true),
+        [
+            "Thread\t54.32 m\t$10.00 / 5,000 m",
+            "Stitches\t12,345\t$0.0088 / 1,000",
+            "=Total\t$5.11\tfixed costs $5.00",
+        ]
+    );
+    // In a Broidy from before extensions kept a window: a sentence each.
+    assert_eq!(
+        cost_printed("en", order, design, false),
+        [
+            "Thread: 54.32 m ($10.00 / 5,000 m)",
+            "Bobbin: 21.73 m (40% of the thread)",
+            "Stitches: 12,345 ($0.0123 / 1,000)",
+            "One piece: $0.57 (with its share of the fixed costs)",
+            "Total: $6.83 (12 pieces · fixed costs $5.00)",
+        ]
+    );
+
+    // In Portuguese, of a larger order, at another spool: its words, its
+    // numbers and its money. ($1.8491886 a piece, $4,622.97 for 2,500,
+    // and $120.75 more.)
+    let order = json!({
+        "spool_price": 25.5,
+        "spool_metres": 1000,
+        "bobbin": 33.5,
+        "pieces": 2500,
+        "fixed_costs": 120.75,
+        "currency": "Automatic"
+    });
+    assert_eq!(
+        cost_printed("pt", order, design, true),
+        [
+            "Linha\t54,32 m\tR$ 25,50 / 1.000 m",
+            "Bobina\t18,20 m\t33,5% da linha",
+            "Pontos\t12.345\tR$ 0,1498 / 1.000",
+            "Uma peça\tR$ 1,90\tcom sua parte dos custos fixos",
+            "=Total\tR$ 4.743,72\t2.500 peças · custos fixos R$ 120,75",
+        ]
+    );
+
+    // And as each other language says a share and so many pieces: German
+    // with a space before its sign, Turkish with its sign first, Polish
+    // with two words for pieces.
+    let order = set(json!({"bobbin": 40, "pieces": 12, "fixed_costs": 5}));
+    let said = cost_printed("de", order.clone(), design, true);
+    assert_eq!(said[1], "Unterfaden\t21,73 m\t40 % des Garns");
+    assert_eq!(said[3], "Ein Stück\t0,57 €\tmit seinem Anteil an den Fixkosten");
+    assert_eq!(said[4], "=Gesamt\t6,83 €\t12 Stück · Fixkosten 5,00 €");
+    let said = cost_printed("tr", order, design, true);
+    assert_eq!(said[1], "Alt iplik\t21,73 m\tipliğe göre %40");
+    assert_eq!(said[4], "=Toplam\t₺6,83\t12 parça · sabit maliyetler ₺5,00");
+    for (pieces, total) in [
+        (3, "=Razem\t0,46 zł\t3 sztuki"),
+        (12, "=Razem\t1,83 zł\t12 sztuk"),
+        (22, "=Razem\t3,35 zł\t22 sztuki"),
+    ] {
+        let said = cost_printed("pl", set(json!({"bobbin": 40, "pieces": pieces})), design, true);
+        assert_eq!(said.last().unwrap(), total);
+    }
+}
+
+/// The field something an extension asks is typed in, by what it's
+/// asked as.
+#[cfg(unix)]
+fn field_called<'a>(harness: &'a Harness<'_, App>, label: &'a str) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_label(label))
+        .find(|node| node.accesskit_node().role() == egui::accesskit::Role::TextInput)
+        .unwrap_or_else(|| panic!("the field “{label}”"))
+}
+
+/// What's typed in that field.
+#[cfg(unix)]
+fn in_field(harness: &Harness<'_, App>, label: &str) -> String {
+    field_called(harness, label)
+        .accesskit_node()
+        .value()
+        .unwrap_or_default()
+}
+
+/// The app opened again with the settings kept in `folder` (another
+/// app, as it is when it's opened anew), in the work area, its
+/// extensions' programs where the tests' are.
+#[cfg(unix)]
+fn opened_again<'a>(folder: &Path, theme: egui::Theme) -> Harness<'a, App> {
+    let settings = Settings::kept_in(folder.join("settings.json"));
+    let mut harness = harness_remembering(theme, MenuBar::InWindow, 0.25, settings);
+    harness.run_steps(3);
+    app(&mut harness).agents.listen_at(0);
+    app(&mut harness).extensions.search_in(None);
+    harness
+}
+
+/// (Where there's a Python to run it with.) Embroidery Cost asks too
+/// the bobbin's thread as a share of the top thread, how many pieces
+/// and the fixed costs of the order, and Calculate shows what they come
+/// to under what it asks: the bobbin's row, what one piece costs, and
+/// the total of them all with the fixed costs said under it. What its
+/// window was set to is there again once the app is closed and opened
+/// anew, each extension's its own; and it's run as it was left.
+#[cfg(unix)]
+#[test]
+fn the_cost_extension_works_out_an_order_and_is_set_as_it_was_left_when_the_app_opens_again() {
+    use std::os::unix::fs::PermissionsExt as _;
+    if !python_found() {
+        return;
+    }
+    let (mut harness, folder) = extended("extension-cost-order", &[]);
+    let catalog = Path::new(env!("CARGO_MANIFEST_DIR")).join("../extensions/embroidery-cost");
+    let own = folder.join("extensions/embroidery-cost");
+    std::fs::create_dir_all(&own).unwrap();
+    for file in ["extension.json", "cost.py", "cost.svg"] {
+        std::fs::copy(catalog.join(file), own.join(file)).unwrap();
+    }
+    // (And the same, told it's in Portuguese: another extension, whose
+    // window is set apart from the other's.)
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(catalog.join("extension.json")).unwrap()).unwrap();
+    manifest["name"] = "Cost in pt".into();
+    manifest["run"] = serde_json::json!(["./run.sh"]);
+    manifest.as_object_mut().unwrap().remove("button");
+    let told = folder.join("extensions/cost-in-pt");
+    std::fs::create_dir_all(&told).unwrap();
+    std::fs::write(told.join("extension.json"), manifest.to_string()).unwrap();
+    std::fs::write(
+        told.join("run.sh"),
+        "#!/bin/sh\nBROIDY_LANGUAGE=pt exec python3 ../embroidery-cost/cost.py\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(told.join("run.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+
+    let click = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        harness.hover_at(at);
+        harness.run_steps(2);
+        harness.drag_at(at);
+        harness.run_steps(2);
+        harness.drop_at(at);
+        harness.run_steps(3);
+    };
+    let set = |harness: &mut Harness<'_, App>, label: &str, to: &str| {
+        let at = field_called(harness, label).rect().center();
+        click(harness, at);
+        field_called(harness, label).type_text(to);
+        harness.run_steps(3);
+        assert_eq!(in_field(harness, label), to);
+    };
+    let chosen = |harness: &mut Harness<'_, App>, was: &str, money: &str| {
+        harness.get_by_label(&format!("Currency: {was}")).click();
+        harness.run_steps(3);
+        harness.get_by_label(money).click();
+        harness.run_steps(3);
+        harness.get_by_label(&format!("Currency: {money}"));
+    };
+    let calculated = |harness: &mut Harness<'_, App>, picture: &str| -> Vec<String> {
+        window_button(harness, "Calculate").click();
+        harness.run_steps(2);
+        until(harness, "its end", |harness| !app(harness).extensions.is_running());
+        let (well, stale, lines) = app(harness).extensions.answer().expect("what it found");
+        assert!(well && !stale, "{lines:?}");
+        let lines = lines.to_vec();
+        harness.run_steps(2);
+        keep(harness, &format!("extension-cost-order-{picture}"));
+        lines
+    };
+    let closed = |harness: &mut Harness<'_, App>| {
+        close_button(harness).click();
+        harness.run_steps(3);
+        assert!(!app(harness).extensions.is_asking());
+    };
+    // A box filled, and what's sewn of it, as the server says it.
+    let boxed = |harness: &mut Harness<'_, App>| -> (usize, f64) {
+        app(harness).tools.take(Tool::Fill);
+        harness.run_steps(1);
+        stroke(
+            harness,
+            &[
+                (-20.0, -15.0),
+                (20.0, -15.0),
+                (20.0, 15.0),
+                (-20.0, 15.0),
+                (-20.0, -15.0),
+            ],
+        );
+        let stats = app(harness).document().plan.stats();
+        (stats.stitches, (stats.thread_length / 1000.0 * 100.0).round() / 100.0)
+    };
+    // (The whole window is in the app's, its name at the top and its
+    // buttons at the foot, with every row there is.)
+    let in_sight = |harness: &Harness<'_, App>, name: &str| {
+        let top = (harness.query_all_by_label(name))
+            .find(|node| node.accesskit_node().role() == egui::accesskit::Role::Label)
+            .expect("the window's name")
+            .rect();
+        let foot = close_button(harness).rect();
+        assert!(top.top() > 0.0 && foot.bottom() < 760.0, "{top:?} to {foot:?}");
+    };
+    let sewn = boxed(&mut harness);
+    assert!(sewn.0 > 1000 && sewn.1 > 1.0, "{sewn:?}");
+
+    // It asks the bobbin's share, the pieces and the fixed costs as well,
+    // each at what's as it ever was: no bobbin, one piece, nothing more.
+    extension_chosen(&mut harness, "Embroidery Cost…");
+    let asked = [
+        ("Price of a spool of thread", "10"),
+        ("Metres of thread in a spool", "5000"),
+        ("Bobbin thread, % of the top thread", "0"),
+        ("Number of pieces", "1"),
+        ("Fixed costs per order", "0"),
+    ];
+    for (label, at_first) in asked {
+        assert_eq!(in_field(&harness, label), at_first, "{label}");
+    }
+    harness.get_by_label("Currency: Automatic");
+    // (Set so, it says what it ever said.)
+    let found = calculated(&mut harness, "at-first");
+    assert_eq!(found, cost_found("en", None, sewn, (10.0, 5000.0)));
+
+    // Set: 40% of bobbin, twelve pieces, 5 of fixed costs, in euros.
+    set(&mut harness, "Bobbin thread, % of the top thread", "40");
+    set(&mut harness, "Number of pieces", "12");
+    set(&mut harness, "Fixed costs per order", "5");
+    chosen(&mut harness, "Automatic", "Euro (€)");
+    keep(&mut harness, "extension-cost-order-set");
+    let found = calculated(&mut harness, "found");
+    // (Worked out as the extension says it does: the bobbin's thread at
+    // the spool's price, so much a piece, the fixed costs once.)
+    let (stitches, top) = (sewn.0 as f64, sewn.1);
+    let bobbin = top * 40.0 / 100.0;
+    let piece = (top + bobbin) * 10.0 / 5000.0;
+    let total = (piece * 12.0 * 100.0 + 0.5).floor() + 500.0;
+    let one = ((2.0 * total + 12.0) / 24.0).floor();
+    let money = |cents: f64| format!("€{:.2}", cents / 100.0);
+    assert_eq!(
+        found,
+        [
+            format!("Thread\t{top:.2} m\t€10.00 / 5,000 m"),
+            format!("Bobbin\t{bobbin:.2} m\t40% of the thread"),
+            format!(
+                "Stitches\t{}\t€{:.4} / 1,000",
+                number_written(stitches, 0, ",", "."),
+                piece * 1000.0 / stitches
+            ),
+            format!("One piece\t{}\twith its share of the fixed costs", money(one)),
+            format!("=Total\t{}\t12 pieces · fixed costs €5.00", money(total)),
+        ]
+    );
+    // Each a row of the card, under what's asked: the bobbin's, one
+    // piece's, and the total's, with what's in it under it.
+    for said in [
+        "Bobbin",
+        "40% of the thread",
+        "One piece",
+        "with its share of the fixed costs",
+        "12 pieces · fixed costs €5.00",
+    ] {
+        harness.get_by_label(said);
+    }
+    let (bobbin_row, total_row) = (
+        harness.get_by_label("Bobbin").rect(),
+        harness.get_by_label("Total").rect(),
+    );
+    assert!(bobbin_row.top() > field_called(&harness, "Fixed costs per order").rect().bottom());
+    assert!(total_row.top() > harness.get_by_label("One piece").rect().bottom());
+    in_sight(&harness, "Embroidery Cost");
+    closed(&mut harness);
+
+    // The other, in Portuguese, set otherwise, at a spool of its own.
+    extension_chosen(&mut harness, "Cost in pt…");
+    assert_eq!(in_field(&harness, "Number of pieces"), "1");
+    set(&mut harness, "Price of a spool of thread", "25,5");
+    set(&mut harness, "Metres of thread in a spool", "1000");
+    set(&mut harness, "Bobbin thread, % of the top thread", "33,5");
+    set(&mut harness, "Number of pieces", "2500");
+    set(&mut harness, "Fixed costs per order", "120,75");
+    let found_in_pt = calculated(&mut harness, "found-in-pt");
+    let rows: Vec<&str> = found_in_pt.iter().map(|row| row.split('\t').next().unwrap()).collect();
+    assert_eq!(rows, ["Linha", "Bobina", "Pontos", "Uma peça", "=Total"]);
+    assert!(
+        found_in_pt[4].ends_with("\t2.500 peças · custos fixos R$ 120,75"),
+        "{found_in_pt:?}"
+    );
+    in_sight(&harness, "Cost in pt");
+    closed(&mut harness);
+    drop(harness);
+
+    // The app closed and opened again, with the same settings (and in
+    // the dark): each window is set as it was left, with nothing found
+    // yet, and nothing to ask of a program let run before.
+    let mut harness = opened_again(&folder, egui::Theme::Dark);
+    assert_eq!(boxed(&mut harness), sewn);
+    extension_chosen(&mut harness, "Embroidery Cost…");
+    let left = [
+        ("Price of a spool of thread", "10"),
+        ("Metres of thread in a spool", "5000"),
+        ("Bobbin thread, % of the top thread", "40"),
+        ("Number of pieces", "12"),
+        ("Fixed costs per order", "5"),
+    ];
+    for (label, was) in left {
+        assert_eq!(in_field(&harness, label), was, "{label}");
+    }
+    harness.get_by_label("Currency: Euro (€)");
+    assert!(app(&mut harness).extensions.answer().is_none());
+    assert!(harness.query_by_label_contains(FIRST_TIME).is_none());
+    keep(&mut harness, "extension-cost-order-again-dark");
+    // Calculated as it was left, it finds what it found then.
+    assert_eq!(calculated(&mut harness, "again-found-dark"), found);
+    in_sight(&harness, "Embroidery Cost");
+    closed(&mut harness);
+    extension_chosen(&mut harness, "Cost in pt…");
+    for (label, was) in [
+        ("Price of a spool of thread", "25,5"),
+        ("Bobbin thread, % of the top thread", "33,5"),
+        ("Number of pieces", "2500"),
+        ("Fixed costs per order", "120,75"),
+    ] {
+        assert_eq!(in_field(&harness, label), was, "{label}");
+    }
+    harness.get_by_label("Currency: Automatic");
+    assert_eq!(calculated(&mut harness, "again-found-in-pt-dark"), found_in_pt);
+    closed(&mut harness);
+}
+
 #[cfg(unix)]
 #[test]
 fn extensions_are_added_listed_run_and_removed_in_their_window() {
@@ -29973,9 +30459,13 @@ fn extensions_are_added_listed_run_and_removed_in_their_window() {
     harness.key_press(egui::Key::Enter);
     harness.run_steps(3);
     assert!(app(&mut harness).settings.extensions_trusted.contains_key("stars"));
+    // (And what its window was set to, were it one that kept it.)
+    let set = std::collections::BTreeMap::from([("count".to_string(), serde_json::json!({"number": "3"}))]);
+    app(&mut harness).settings.keeps_values("stars", set);
 
     // Removed, it's asked first, under its row; then its folder is
-    // gone, it's out of the list, and it's no longer one let run.
+    // gone, it's out of the list, and it's no longer one let run, nor
+    // is what its window was set to kept.
     extension_chosen(&mut harness, "Manage Extensions…");
     let at = beside(&harness, "Remove", "Stars");
     click(&mut harness, at);
@@ -29992,6 +30482,12 @@ fn extensions_are_added_listed_run_and_removed_in_their_window() {
     assert!(!kept.join("stars").exists() && kept.join("circles").exists());
     assert!(harness.query_by_label("Stars").is_none());
     assert!(!app(&mut harness).settings.extensions_trusted.contains_key("stars"));
+    assert!(!app(&mut harness).settings.extension_values.contains_key("stars"));
+    assert!(
+        !std::fs::read_to_string(folder.join("settings.json"))
+            .unwrap()
+            .contains("\"stars\"")
+    );
 
     // Done puts it away. Add Extension in the menu takes the file in
     // an extension's folder too, and shows the window with it there.

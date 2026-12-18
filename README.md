@@ -247,8 +247,9 @@ yours or someone else's, that works on the design that's open: from the
 **Extensions** menu, or from a button of its own. **Get Extensions** lists
 the ones there are to download: one scatters stars over the hoop, another
 works out what a design costs to sew, from the price of thread and how
-many stitches it has. Writing one takes a text editor and a quarter of an
-hour:
+many stitches it has, with the bobbin's thread, for one piece or an order
+of them with its fixed costs, and is set as it was left the next time.
+Writing one takes a text editor and a quarter of an hour:
 [Writing an extension for Broidy](docs/writing-an-extension.md).
 
 ![An extension that scatters stars, after it ran on a butterfly; its button is in the bar](docs/images/extension-ran.png)

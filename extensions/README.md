@@ -14,10 +14,14 @@ first one step by step. There are two here now:
   already. It changes the design, and is a finished example: something to
   download, and to start from.
 - `embroidery-cost` works out what the design costs to sew in thread, from
-  the price of a spool: the thread it takes, what every thousand stitches
-  come to, and the total. It only reads the design, keeps its window, with
-  a Calculate button and the answer under what it asks, and says it in the
-  language Broidy is speaking.
+  the price of a spool: the thread it takes, the bobbin's as a share of it,
+  what every thousand stitches come to, and, for an order of so many
+  pieces with its fixed costs, what one piece and all of them come to. It
+  only reads the design, keeps its window, with a Calculate button and the
+  answer under what it asks, and says it in the language Broidy is
+  speaking. Broidy remembers what its window was set to from one launch
+  to the next, by each param's `id` and `kind`: keep those when you change
+  what it asks.
 
 ## Adding an extension
 

@@ -2285,14 +2285,15 @@ impl App {
                     }
                 }
                 // Into the Trash, its folder and all: and it's no
-                // longer one that was let run.
+                // longer one that was let run, nor is what its window
+                // was set to kept.
                 Managed::Remove(id) => {
                     let Some(folder) = extensions::folder(&self.settings) else {
                         continue;
                     };
                     match (self.discards)(&folder.join(&id)) {
                         Ok(()) => {
-                            self.settings.distrusts(&id);
+                            self.settings.forgets_extension(&id);
                             self.extensions.relist();
                         }
                         Err(why) => {

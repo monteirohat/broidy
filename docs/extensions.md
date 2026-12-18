@@ -233,6 +233,13 @@ extension with Run, says what's printed in a notice, and doesn't set
 `BROIDY_WINDOW`; print plain sentences there if you want it to read well
 in both.
 
+What the person sets in a window that stays is remembered from one launch
+of Broidy to the next (since 0.3.16), each of your `params` by its `id` and
+its `kind`. When you change the extension, keep the `id` and the `kind` of
+what you still ask, and they'll find it as they left it; a param that's
+new, or has another `id` or `kind`, starts at its `default`, and so does a
+number now outside its `min` and `max`, or a choice whose option is gone.
+
 ### What your program is told
 
 Broidy starts the program in the extension's own folder, with these in its
