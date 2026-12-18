@@ -22415,6 +22415,296 @@ fn the_gantt_chart_under_the_cloth_shows_the_sequence_against_the_time_it_takes(
     keep(&mut harness, "gantt-empty");
 }
 
+/// Two lines in one thread, then one in another, and the Gantt chart
+/// shown under the cloth.
+fn charted<'a>(theme: egui::Theme) -> Harness<'a, App> {
+    let mut harness = harness(theme, MenuBar::InWindow);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
+    stroke(&mut harness, &[(-30.0, 0.0), (30.0, 0.0)]);
+    let red = (broidy_desktop::threads::basic().iter())
+        .find(|thread| thread.name == "Red")
+        .expect("a red among the app's own")
+        .clone();
+    app(&mut harness).tools.set_thread(red);
+    stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    in_head(&harness, "Sequence", "Gantt Chart").click();
+    harness.run_steps(3);
+    harness
+}
+
+/// Where the Gantt chart's bars are, in the order they're sewn.
+fn bars_drawn(harness: &mut Harness<'_, App>) -> Vec<egui::Rect> {
+    (app(harness).gantt.drawn().iter()).map(|(_, bar)| *bar).collect()
+}
+
+/// The wheel turned (or a trackpad's fingers moved) by so much, over a
+/// place of the screen, with keys held.
+fn wheel(harness: &mut Harness<'_, App>, at: egui::Pos2, by: egui::Vec2, held: egui::Modifiers) {
+    harness.hover_at(at);
+    harness.run_steps(1);
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: by,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: held,
+    });
+    harness.run_steps(5);
+}
+
+#[test]
+fn the_gantt_charts_time_is_zoomed_about_the_pointer_moved_along_and_fitted_again() {
+    let mut harness = charted(egui::Theme::Light);
+    let schedule = app(&mut harness).gantt.schedule().clone();
+    let whole = bars_drawn(&mut harness);
+    assert_eq!(whole.len(), 3);
+    // To begin with, the whole of the sewing fits, and its head says
+    // nothing of a zoom.
+    assert_eq!(app(&mut harness).gantt.zoom(), 1.0);
+    assert!(harness.query_by_label("Fit the whole sewing").is_none());
+    let a_second = f64::from(whole[2].right() - whole[0].left()) / schedule.seconds;
+    let step = |marks: &[(f64, f32)]| marks[1].0 - marks[0].0;
+    let apart = |marks: &[(f64, f32)]| (marks.windows(2).map(|pair| pair[1].1 - pair[0].1)).fold(f32::MAX, f32::min);
+    let marks = app(&mut harness).gantt.marks().to_vec();
+    assert!(marks.len() >= 3, "{marks:?}");
+    assert!(apart(&marks) >= 72.0, "{marks:?}");
+    let first = step(&marks);
+
+    // Command (Control) and the wheel over the chart: nearer, about the
+    // pointer. The time under it stays under it; the bars are as many
+    // times as wide; the marks are finer, and no nearer than before.
+    let at = egui::pos2(whole[1].center().x, whole[1].center().y);
+    let under = app(&mut harness).gantt.time_at(at.x).expect("the chart's line of time");
+    wheel(&mut harness, at, egui::vec2(0.0, 200.0), egui::Modifiers::COMMAND);
+    let zoom = app(&mut harness).gantt.zoom();
+    assert!((zoom - std::f64::consts::E).abs() < 0.05, "{zoom}");
+    let near = app(&mut harness).gantt.time_at(at.x).unwrap();
+    assert!((near - under).abs() < 0.02, "{under} then {near}");
+    let zoomed = bars_drawn(&mut harness);
+    for (before, after) in whole.iter().zip(&zoomed) {
+        let wider = f64::from(after.width()) / f64::from(before.width());
+        assert!((wider - zoom).abs() < 0.1, "{before:?} then {after:?}");
+    }
+    assert!(zoomed[1].x_range().contains(at.x), "{:?}", zoomed[1]);
+    let marks = app(&mut harness).gantt.marks().to_vec();
+    assert!(step(&marks) < first && apart(&marks) >= 72.0, "{marks:?}");
+    // Its head says how near, and has what fits the whole again.
+    harness.get_by_label("2.7×");
+    let fit = harness.get_by_label("Fit the whole sewing").rect();
+    let close = harness.get_by_label("Close Gantt Chart").rect();
+    assert!(fit.right() < close.left() && (fit.center().y - close.center().y).abs() < 2.0);
+    keep(&mut harness, "gantt-zoomed");
+
+    // A pinch of the trackpad: twice as near again, about the pointer.
+    harness.hover_at(at);
+    harness.event(egui::Event::Zoom(2.0));
+    harness.run_steps(2);
+    let zoom = app(&mut harness).gantt.zoom();
+    assert!((zoom - 2.0 * std::f64::consts::E).abs() < 0.1, "{zoom}");
+    let near = app(&mut harness).gantt.time_at(at.x).unwrap();
+    assert!((near - under).abs() < 0.02, "{under} then {near}");
+
+    // Shift and the wheel move it along: the bars go left, later times
+    // are in sight, as far as the wheel went.
+    let before = bars_drawn(&mut harness);
+    wheel(&mut harness, at, egui::vec2(0.0, -120.0), egui::Modifiers::SHIFT);
+    let after = bars_drawn(&mut harness);
+    for (before, after) in before.iter().zip(&after) {
+        assert!(
+            (before.left() - after.left() - 120.0).abs() < 1.0,
+            "{before:?} then {after:?}"
+        );
+    }
+    let later = app(&mut harness).gantt.time_at(at.x).unwrap();
+    let moved = 120.0 / (a_second * zoom);
+    assert!((later - under - moved).abs() < 0.05, "{under} then {later}");
+    // And so does a trackpad's sideways scroll, back the other way.
+    wheel(&mut harness, at, egui::vec2(60.0, 0.0), egui::Modifiers::NONE);
+    let back = bars_drawn(&mut harness);
+    assert!(
+        (back[1].left() - after[1].left() - 60.0).abs() < 1.0,
+        "{after:?} then {back:?}"
+    );
+    // Up and down, the wheel neither zooms nor moves it along.
+    let (zoom, here) = (app(&mut harness).gantt.zoom(), app(&mut harness).gantt.time_at(at.x));
+    wheel(&mut harness, at, egui::vec2(0.0, -80.0), egui::Modifiers::NONE);
+    assert_eq!(app(&mut harness).gantt.zoom(), zoom);
+    assert_eq!(app(&mut harness).gantt.time_at(at.x), here);
+
+    // No further out than the whole, however far the wheel goes: as it
+    // was, with nothing said of a zoom.
+    wheel(&mut harness, at, egui::vec2(0.0, -3000.0), egui::Modifiers::COMMAND);
+    assert_eq!(app(&mut harness).gantt.zoom(), 1.0);
+    assert_eq!(bars_drawn(&mut harness), whole);
+    assert!(harness.query_by_label("Fit the whole sewing").is_none());
+
+    // No further in than a tenth of a second (a stitch, at 600 a minute)
+    // as wide as the marks may be near: a mark at each.
+    wheel(&mut harness, at, egui::vec2(0.0, 3000.0), egui::Modifiers::COMMAND);
+    let most = app(&mut harness).gantt.zoom();
+    assert!((most * a_second - 720.0).abs() < 4.0, "{most} at {a_second} a second");
+    let marks = app(&mut harness).gantt.marks().to_vec();
+    assert!((step(&marks) - 0.1).abs() < 1e-6, "{marks:?}");
+    assert!((72.0..73.0).contains(&apart(&marks)), "{marks:?}");
+    let near = app(&mut harness).gantt.time_at(at.x).unwrap();
+    assert!((near - under).abs() < 0.02, "{under} then {near}");
+    keep(&mut harness, "gantt-zoomed-most");
+
+    // The head's button fits the whole again.
+    harness.get_by_label("Fit the whole sewing").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).gantt.zoom(), 1.0);
+    assert_eq!(bars_drawn(&mut harness), whole);
+    assert!(harness.query_by_label("Fit the whole sewing").is_none());
+}
+
+#[test]
+fn the_players_needle_is_on_the_gantt_chart_while_the_player_is_open() {
+    for (theme, called) in [(egui::Theme::Dark, "dark"), (egui::Theme::Light, "light")] {
+        needle_on_the_chart(theme, called);
+    }
+}
+
+fn needle_on_the_chart(theme: egui::Theme, called: &str) {
+    let mut harness = charted(theme);
+    let schedule = app(&mut harness).gantt.schedule().clone();
+    let whole = bars_drawn(&mut harness);
+    let a_second = f64::from(whole[2].right() - whole[0].left()) / schedule.seconds;
+    let x = |seconds: f64| whole[0].left() + (seconds * a_second) as f32;
+    let (chart, right) = (
+        whole[0].left() - 10.0,
+        harness.ctx.content_rect().right() - panels::WIDE,
+    );
+    // No needle while the player is shut.
+    assert_eq!(app(&mut harness).gantt.needle(), None);
+
+    // Opened, and paused: a needle at the time the stitch it's at is
+    // sewn, as the chart reckons it.
+    view_button(&harness, "Player").click();
+    harness.run_steps(2);
+    harness.get_by_label("Pause").click();
+    harness.run_steps(2);
+    let at = played(&mut harness);
+    assert!(at > 0);
+    let (when, across) = app(&mut harness).gantt.needle().expect("the needle");
+    assert!((when - schedule.when_sewn(at)).abs() < 1e-9, "{when} for {at}");
+    assert!((across - x(when)).abs() < 1.0, "{across} for {when}");
+    // It runs down the whole chart in the accent, the line of time too.
+    let ink = |harness: &mut Harness<'_, App>, at: egui::Pos2| {
+        let picture = harness.render().expect("the screen is drawn");
+        picture.get_pixel((at.x * 2.0) as u32, (at.y * 2.0) as u32).0
+    };
+    let close = harness.get_by_label("Close Gantt Chart").rect();
+    let foot = harness.get_by_label("Fit the hoop").rect();
+    let accent = |pixel: [u8; 4]| {
+        let [red, green, blue, _] = pixel.map(i32::from);
+        blue > red + 60 && blue > green + 25
+    };
+    let (axis, low) = (close.bottom() + 16.0, foot.top() - 6.0);
+    for y in [axis, low] {
+        let pixel = ink(&mut harness, egui::pos2(across, y));
+        assert!(accent(pixel), "{pixel:?} at {y}");
+    }
+    keep(&mut harness, &format!("gantt-needle-{called}"));
+
+    // Back to the first stitch: at the start of the line of time; a
+    // stitch on, a tenth of a second on; three more, four tenths.
+    harness.get_by_label("Back to start").click();
+    harness.run_steps(2);
+    let (when, across) = app(&mut harness).gantt.needle().unwrap();
+    assert_eq!(when, 0.0);
+    assert!((across - whole[0].left()).abs() < 1.0, "{across} {whole:?}");
+    harness.get_by_label("Next stitch").click();
+    harness.run_steps(2);
+    let (when, across) = app(&mut harness).gantt.needle().unwrap();
+    assert!(
+        (when - 0.1).abs() < 1e-9 && (across - x(0.1)).abs() < 1.0,
+        "{when} {across}"
+    );
+    for _ in 0..3 {
+        harness.get_by_label("Next stitch").click();
+        harness.run_steps(1);
+    }
+    harness.run_steps(1);
+    assert_eq!(played(&mut harness), 4);
+    let (when, across) = app(&mut harness).gantt.needle().unwrap();
+    assert!(
+        (when - 0.4).abs() < 1e-9 && (across - x(0.4)).abs() < 1.0,
+        "{when} {across}"
+    );
+    // On to the next thread: where the first block's sewing ends.
+    harness.get_by_label("Next color").click();
+    harness.run_steps(2);
+    let (when, across) = app(&mut harness).gantt.needle().unwrap();
+    assert!((when - schedule.stretches[1].to).abs() < 1e-9, "{when}");
+    assert!((across - whole[1].right()).abs() < 1.0, "{across} {whole:?}");
+    // A stitch back by the arrow's key: once the window settles, the
+    // needle is where the player is.
+    harness.key_press(egui::Key::ArrowLeft);
+    harness.run();
+    let (when, _) = app(&mut harness).gantt.needle().unwrap();
+    assert_eq!(when, schedule.when_sewn(played(&mut harness)));
+    assert_eq!(played(&mut harness), 51);
+
+    // Zoomed in at the start, playing: the chart goes along with the
+    // needle, which stays in sight as it's sewn.
+    harness.get_by_label("Back to start").click();
+    harness.run_steps(2);
+    let near = egui::pos2(chart + 2.0, whole[0].center().y);
+    wheel(&mut harness, near, egui::vec2(0.0, 600.0), egui::Modifiers::COMMAND);
+    assert!(app(&mut harness).gantt.zoom() > 10.0);
+    assert_eq!(app(&mut harness).gantt.needle().unwrap().1, whole[0].left());
+    harness.get_by_label("Play").click();
+    let mut went_along = false;
+    for _ in 0..12 {
+        harness.run_steps(1);
+        let (when, across) = app(&mut harness).gantt.needle().unwrap();
+        assert!(
+            across >= chart && across <= right,
+            "{when} at {across}, out of {chart}..{right}"
+        );
+        went_along |= app(&mut harness).gantt.time_at(chart).unwrap() > 1.0;
+    }
+    assert!(went_along);
+    // Paused, it's where the player's bar says.
+    harness.get_by_label("Pause").click();
+    harness.run_steps(2);
+    let (when, across) = app(&mut harness).gantt.needle().unwrap();
+    assert_eq!(when, schedule.when_sewn(played(&mut harness)));
+    assert!(across >= chart && across <= right, "{when} at {across}");
+    keep(&mut harness, &format!("gantt-needle-zoomed-{called}"));
+    // Moved along away from it on purpose, it's left out of sight as it
+    // goes on.
+    let middle = egui::pos2((chart + right) / 2.0, whole[0].center().y);
+    for _ in 0..4 {
+        wheel(&mut harness, middle, egui::vec2(0.0, 400.0), egui::Modifiers::SHIFT);
+    }
+    let looked = app(&mut harness).gantt.time_at(chart).unwrap();
+    assert!(
+        app(&mut harness).gantt.time_at(right).unwrap() < when,
+        "{looked} for {when}"
+    );
+    harness.get_by_label("Next stitch").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).gantt.time_at(chart).unwrap(), looked);
+    let (_, across) = app(&mut harness).gantt.needle().unwrap();
+    assert!(across > right, "{across}");
+
+    // Closed, the needle is gone.
+    harness.get_by_label("Close player").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).gantt.needle(), None);
+    harness.get_by_label("Fit the whole sewing").click();
+    harness.run_steps(2);
+    let pixel = ink(&mut harness, egui::pos2(whole[1].right(), axis));
+    assert!(!accent(pixel), "{pixel:?}");
+}
+
 #[test]
 fn the_density_heatmap_shows_over_the_stitches_where_a_design_is_heavy_with_thread() {
     use broidy_desktop::heat;

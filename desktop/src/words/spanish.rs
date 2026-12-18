@@ -501,6 +501,7 @@ pub(super) const WORDS: Words = Words {
     close_gantt: "Cerrar el diagrama de Gantt",
     resize_gantt: "Redimensionar el diagrama de Gantt",
     gantt_cut: "Corte de hilo",
+    fit_gantt: "Ajustar a todo el bordado",
     realistic_thread: "Hilo realista",
     preview_on: "Vista previa sobre",
     fabric_color: "Color de la tela",

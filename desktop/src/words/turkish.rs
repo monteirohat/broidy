@@ -495,6 +495,7 @@ pub(super) const WORDS: Words = Words {
     close_gantt: "Gantt Grafiğini Kapat",
     resize_gantt: "Gantt Grafiğini Boyutlandır",
     gantt_cut: "İplik kesme",
+    fit_gantt: "Tüm işlemeyi sığdır",
     realistic_thread: "Gerçekçi iplik",
     preview_on: "Önizleme zemini",
     fabric_color: "Kumaş rengi",

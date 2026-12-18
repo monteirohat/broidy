@@ -171,15 +171,16 @@ middle both ways or one way alone.
 **You see what will be sewn.** The cloth shows the design as shapes, as
 thread (plainly, or as yarn with its plies) or as stitch lines with every
 needle point. The **Sequence** panel is the order it's sewn in, color by
-color, and can be seen as a chart against time. A heatmap shows where the
-thread piles up. The **Issues** list says what's likely to go wrong at the
-machine, and where: stitches too long or too short, a satin too narrow, a
-design bigger than its hoop. One you don't mind is ignored, and a gap
-between two fills is closed, from the list itself; with an AI assistant
-set up (below), it's asked from there to put one right, or with **Fix
-All** every one the list tells of at once. **Guides** are dragged
-out of the rulers and turned with Shift, and what's moved or resized is
-taken to them.
+color, and can be seen as a chart against time, zoomed in as near as a
+stitch, with the player's needle on it while the player is open. A
+heatmap shows where the thread piles up. The **Issues** list says what's
+likely to go wrong at the machine, and where: stitches too long or too
+short, a satin too narrow, a design bigger than its hoop. One you don't
+mind is ignored, and a gap between two fills is closed, from the list
+itself; with an AI assistant set up (below), it's asked from there to put
+one right, or with **Fix All** every one the list tells of at once.
+**Guides** are dragged out of the rulers and turned with Shift, and
+what's moved or resized is taken to them.
 
 **The player sews it for you first**, a stitch at a time, as fast or as
 slow as you like, with the jumps, trims, stops and color changes marked.

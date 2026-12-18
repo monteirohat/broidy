@@ -1496,6 +1496,28 @@ pub struct Schedule {
     pub seconds: f64,
 }
 
+impl Schedule {
+    /// When `sewn` needle points have been sewn, seconds from the first
+    /// stitch: when the last of them is, a stitch's time after the one
+    /// before it in its stretch, the waits before it gone by, as the
+    /// stretches reckon it. None sewn, none gone by; all of them or
+    /// more, the whole of it. (Where the player's needle is on a chart
+    /// of the schedule.)
+    pub fn when_sewn(&self, sewn: usize) -> f64 {
+        let (mut left, mut when) = (sewn, 0.0);
+        for stretch in &self.stretches {
+            if left == 0 {
+                return when;
+            }
+            let here = left.min(stretch.stitches);
+            let share = here as f64 / stretch.stitches.max(1) as f64;
+            when = stretch.from + (stretch.to - stretch.from) * share;
+            left -= here;
+        }
+        if left > 0 { self.seconds } else { when }
+    }
+}
+
 /// A stretch of one object's stitches, sewn without a break.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stretch {
@@ -2422,6 +2444,41 @@ mod tests {
         assert_eq!(faster.waits[0].to - faster.waits[0].from, 8.0);
         // Nothing sewn, nothing scheduled.
         assert_eq!(plan(&Design::new("t")).schedule(600.0), Schedule::default());
+    }
+
+    #[test]
+    fn a_schedule_says_when_so_many_needle_points_are_sewn() {
+        let mut d = Design::new("t");
+        d.add(Object::new(rect(0.0, 0.0, 20.0, 10.0), fill(), RED));
+        d.add(Object::new(Path::line(pt(80.0, 0.0), pt(95.0, 0.0)), run(), RED));
+        d.add(Object::new(Path::line(pt(0.0, 30.0), pt(10.0, 30.0)), run(), BLUE));
+        let p = plan(&d);
+        let schedule = p.schedule(600.0);
+        let total = p.stitch_count();
+        let [first, second, third] = schedule.stretches[..] else {
+            panic!("three stretches: {:?}", schedule.stretches);
+        };
+        // None sewn: nothing has gone by; a stitch takes a tenth of a
+        // second at 600 a minute.
+        let when = |sewn: usize| schedule.when_sewn(sewn);
+        assert_eq!(when(0), 0.0);
+        assert!((when(1) - 0.1).abs() < 1e-9);
+        assert!((when(5) - 0.5).abs() < 1e-9);
+        // The last of a stretch is sewn when the stretch ends; the first
+        // of the next, a stitch after the wait between them.
+        assert!((when(first.stitches) - first.to).abs() < 1e-9);
+        assert!((when(first.stitches + 1) - (second.from + 0.1)).abs() < 1e-9);
+        let two = first.stitches + second.stitches;
+        assert!((when(two) - second.to).abs() < 1e-9);
+        assert!((when(two + 1) - (third.from + 0.1)).abs() < 1e-9);
+        // All of them, or more: the whole of it, the time the foot says.
+        assert_eq!(first.stitches + second.stitches + third.stitches, total);
+        assert!((when(total) - schedule.seconds).abs() < 1e-9);
+        assert_eq!(when(total + 40), schedule.seconds);
+        // Never earlier for more sewn.
+        assert!((0..total).all(|sewn| when(sewn) < when(sewn + 1)));
+        // With nothing scheduled, nothing goes by.
+        assert_eq!(Schedule::default().when_sewn(12), 0.0);
     }
 
     #[test]

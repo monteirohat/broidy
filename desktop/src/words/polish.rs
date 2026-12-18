@@ -497,6 +497,7 @@ pub(super) const WORDS: Words = Words {
     close_gantt: "Zamknij wykres Gantta",
     resize_gantt: "Zmień rozmiar wykresu Gantta",
     gantt_cut: "Obcięcie nici",
+    fit_gantt: "Pokaż całe haftowanie",
     realistic_thread: "Realistyczna nić",
     preview_on: "Podgląd na",
     fabric_color: "Kolor materiału",

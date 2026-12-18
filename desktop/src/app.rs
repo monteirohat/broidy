@@ -2662,6 +2662,9 @@ impl App {
         self.tend_assistant(&ctx);
         let mut commands = Vec::new();
         let mut adding = None;
+        // Where the Gantt chart is drawn: how far the player had sewn
+        // then, for its needle (none, while it's shut).
+        let mut charted = None;
         if self.menu_bar == MenuBar::InWindow {
             // Where the menu is the system's, the keys are its too.
             let pressed = |shortcut: &KeyboardShortcut| ctx.input_mut(|input| input.consume_shortcut(shortcut));
@@ -2826,13 +2829,16 @@ impl App {
             (self.panels).docked(ui, document, &mut self.settings, self.clean);
             self.tab_strip(ui);
             // Under the cloth, over the foot, between the tools and the
-            // panels: the Gantt chart, while it's shown. The clean view
-            // hasn't it.
+            // panels: the Gantt chart, while it's shown, with the
+            // player's needle on it while the player's open. The clean
+            // view hasn't it.
             if self.settings.gantt && !self.clean {
-                let document = &mut self.tabs[self.current].document;
-                if self.gantt.show(ui, document, &mut self.settings) {
+                let tab = &mut self.tabs[self.current];
+                let needle = tab.player.map(|player| player.at);
+                if self.gantt.show(ui, &mut tab.document, &mut self.settings, needle) {
                     self.settings.shows_gantt(false);
                 }
+                charted = Some(needle);
             }
             let document = &mut self.tabs[self.current].document;
             (self.panels).floating(ui, document, &mut self.settings, self.clean);
@@ -3201,6 +3207,14 @@ impl App {
         match adding {
             Some(Addition::ReferenceImage) => self.ask_for_reference_image(),
             None => {}
+        }
+        // The Gantt chart is drawn before the player sews on, or is
+        // stepped, or opened or closed: where it's gone since, the chart
+        // is drawn again, its needle there.
+        if let Some(drawn) = charted
+            && drawn != self.tabs[self.current].player.map(|player| player.at)
+        {
+            ctx.request_repaint();
         }
         // The pictures laid on the cloths of the designs that are open
         // are the ones kept to draw.

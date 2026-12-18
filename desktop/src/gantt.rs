@@ -14,7 +14,14 @@
 //! The times are the engine's ([`broidy_engine::plan::Schedule`]), at
 //! the speed the design's time is reckoned at everywhere else
 //! ([`crate::document::SPEED`]), so the chart ends where the foot's
-//! time does. The whole of the sewing fits the strip's width.
+//! time does. The whole of the sewing fits the strip's width, until its
+//! time is zoomed about the pointer (⌘ or Control and the wheel, or a
+//! pinch) as near as a stitch, and then it's moved along by a sideways
+//! scroll; its head says how near, and fits the whole again.
+//!
+//! While the player is open, its needle is a line down the chart at the
+//! time the stitch it's at is sewn ([`Schedule::when_sewn`]); zoomed in,
+//! the chart goes along with it while it's in sight.
 //!
 //! A row that's clicked picks its object on the cloth; the rows of
 //! what's picked are lit. The strip's top edge is dragged to make it
@@ -60,15 +67,159 @@ const AFTER: f32 = 64.0;
 const BAR: f32 = 14.0;
 const NARROWEST: f32 = 2.0;
 /// The marks along the line of time are no nearer one another than
-/// this; and how far apart they can be, seconds.
+/// this; and how far apart they can be, seconds: from a tenth of a
+/// second, a stitch's time at the speed the times are reckoned at
+/// ([`SPEED`]), to two hours.
 const APART: f32 = 72.0;
-const EVERY: [f64; 14] = [
-    1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0,
+const EVERY: [f64; 17] = [
+    0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0,
 ];
+/// As near as its time is looked at, points a second: its finest marks
+/// (a stitch's time) as near as marks may be, a mark at every stitch.
+/// Nothing on the chart is finer than a stitch to look at nearer.
+const NEAREST: f64 = APART as f64 / EVERY[0];
+/// Of the line of time in sight, how far in from the side it went out
+/// by the needle is had, as the chart goes along with it.
+const KEPT_IN: f64 = 0.1;
+/// How wide the player's needle is, and its head on the line of time.
+const NEEDLE: f32 = 2.0;
+const NEEDLE_HEAD: Vec2 = vec2(10.0, 7.0);
 /// How large a wait's sign is, on the line of time.
 const SIGN: f32 = 12.0;
 /// How near the strip's top edge the pointer takes hold of it.
 const EDGE: f32 = 5.0;
+
+/// How far apart the marks along the line of time are, seconds, where
+/// it's `a_second` points a second: as near as they can be, and no
+/// nearer than [`APART`]; at the most, two hours.
+pub fn mark_every(a_second: f64) -> f64 {
+    (EVERY.iter().copied())
+        .find(|every| every * a_second >= f64::from(APART) - 1e-6)
+        .unwrap_or(EVERY[EVERY.len() - 1])
+}
+
+/// A mark's time along the line of time: as a clock has it; and where
+/// marks are less than a second apart (`every`), with its tenth after
+/// the seconds, in the language's own `point` ("0:45.5", "1:02:10,2").
+pub fn mark(seconds: f64, every: f64, point: char) -> String {
+    if every >= 1.0 {
+        return clock(seconds);
+    }
+    let tenths = (seconds.max(0.0) * 10.0).round() as u64;
+    format!("{}{point}{}", clock((tenths / 10) as f64), tenths % 10)
+}
+
+/// How near the chart's time is looked at: so many times nearer than
+/// the whole of the sewing fitting it (one: it fits), and the time its
+/// line of time begins at, 10 in from the chart's left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Zoom {
+    pub times: f64,
+    pub from: f64,
+}
+
+impl Default for Zoom {
+    fn default() -> Zoom {
+        Zoom { times: 1.0, from: 0.0 }
+    }
+}
+
+/// The line of time as it's drawn: where a time is across the screen,
+/// and what time is where.
+#[derive(Clone, Copy, Debug)]
+struct Along {
+    /// Where it begins, across the screen, and the time there.
+    start: f32,
+    from: f64,
+    /// Points a second.
+    a_second: f64,
+}
+
+impl Along {
+    fn x(&self, seconds: f64) -> f32 {
+        self.start + ((seconds - self.from) * self.a_second) as f32
+    }
+
+    fn time(&self, x: f32) -> f64 {
+        self.from + f64::from(x - self.start) / self.a_second
+    }
+}
+
+impl Zoom {
+    /// As near as `total` seconds along a line of time `track` long can
+    /// be looked at: [`NEAREST`]; or the whole, where that's nearer.
+    fn most(total: f64, track: f32) -> f64 {
+        (NEAREST * total / f64::from(track.max(1.0))).max(1.0)
+    }
+
+    /// Kept within what can be: no further out than the whole, no
+    /// further in than [`Zoom::most`]; begun no earlier than the first
+    /// stitch, nor so late that the last comes before the line's end.
+    fn kept(self, total: f64, track: f32) -> Zoom {
+        let times = if self.times.is_finite() { self.times } else { 1.0 };
+        let times = times.clamp(1.0, Zoom::most(total, track));
+        let latest = (total - total / times).max(0.0);
+        let from = if self.from.is_finite() { self.from } else { 0.0 };
+        Zoom {
+            times,
+            from: from.clamp(0.0, latest),
+        }
+    }
+
+    /// The line of time looked at so: begun at `start` across the
+    /// screen and `track` long, for `total` seconds of sewing.
+    fn along(self, start: f32, track: f32, total: f64) -> Along {
+        Along {
+            start,
+            from: self.from,
+            a_second: f64::from(track.max(1.0)) / total * self.times,
+        }
+    }
+
+    /// `factor` times as near (further, under one) about `at` across
+    /// the screen: the time there stays there, as far as it's kept
+    /// within what can be.
+    fn about(self, factor: f64, at: f32, start: f32, track: f32, total: f64) -> Zoom {
+        let there = self.along(start, track, total).time(at);
+        let times = Zoom {
+            times: self.times * factor,
+            ..self
+        }
+        .kept(total, track)
+        .times;
+        let a_second = f64::from(track.max(1.0)) / total * times;
+        let from = there - f64::from(at - start) / a_second;
+        Zoom { times, from }.kept(total, track)
+    }
+
+    /// Moved along by `by` across the screen: what's drawn goes that
+    /// way, so earlier times come into sight going right and later ones
+    /// going left.
+    fn moved(self, by: f32, track: f32, total: f64) -> Zoom {
+        let a_second = f64::from(track.max(1.0)) / total * self.times;
+        let from = self.from - f64::from(by) / a_second;
+        Zoom { from, ..self }.kept(total, track)
+    }
+
+    /// The needle gone on to `now` from `was` (seconds; none: it's only
+    /// now shown): gone out of `sight` from in it, or shown out of it,
+    /// the chart goes along to have it a tenth of the way in from the
+    /// side it went out by. One that was out of sight already, the chart
+    /// having been moved along or zoomed away from it, is left so.
+    fn following(self, was: Option<f64>, now: f64, sight: (f64, f64), total: f64, track: f32) -> Zoom {
+        let seen = |time: f64| (sight.0..=sight.1).contains(&time);
+        if seen(now) || was.is_some_and(|was| !seen(was)) {
+            return self;
+        }
+        let span = total / self.times;
+        let from = if now > sight.1 {
+            now - span * KEPT_IN
+        } else {
+            now - span * (1.0 - KEPT_IN)
+        };
+        Zoom { from, ..self }.kept(total, track)
+    }
+}
 
 /// A time on the line: "0:45", "12:05", "1:02:10".
 pub fn clock(seconds: f64) -> String {
@@ -121,11 +272,46 @@ pub struct Gantt {
     dragged: Option<f32>,
     /// Where each object's bar was drawn last, of those in sight.
     drawn: Vec<(ObjectId, Rect)>,
+    /// How near its time is looked at. (Not remembered: it's the whole
+    /// each time the app opens.)
+    zoom: Zoom,
+    /// Its line of time as it was drawn last; and the marks along it,
+    /// each one's time and where it is across.
+    along: Option<Along>,
+    marks: Vec<(f64, f32)>,
+    /// The player's needle as it was drawn last: how many needle points
+    /// it had sewn, when that is, and where it is across.
+    needle: Option<(usize, f64, f32)>,
 }
 
 impl Gantt {
+    /// How many times nearer than the whole its time is looked at.
+    pub fn zoom(&self) -> f64 {
+        self.zoom.times
+    }
+
+    /// The marks along its line of time as they were drawn last: each
+    /// one's time, seconds, and where it is across the screen.
+    pub fn marks(&self) -> &[(f64, f32)] {
+        &self.marks
+    }
+
+    /// The time at a place across the screen, along its line of time as
+    /// it was drawn last.
+    pub fn time_at(&self, x: f32) -> Option<f64> {
+        self.along.map(|along| along.time(x))
+    }
+
+    /// The player's needle as it was drawn last: its time, and where it
+    /// is across the screen (out of sight, perhaps). None while the
+    /// player is shut.
+    pub fn needle(&self) -> Option<(f64, f32)> {
+        self.needle.map(|(_, when, across)| (when, across))
+    }
+
     /// Where each object's bar was drawn last, of those in sight: from
-    /// the first of its sewing to the last.
+    /// the first of its sewing to the last (zoomed in, past the chart's
+    /// edges, perhaps, where it's cut off).
     pub fn drawn(&self) -> &[(ObjectId, Rect)] {
         &self.drawn
     }
@@ -136,8 +322,16 @@ impl Gantt {
     }
 
     /// The strip, under the cloth: its head, and under it the names and
-    /// the chart. True, once it's asked to be closed.
-    pub fn show(&mut self, ui: &mut Ui, document: &mut Document, settings: &mut Settings) -> bool {
+    /// the chart, with the player's needle on it where it's sewn
+    /// `needle` needle points, while it's open. True, once it's asked to
+    /// be closed.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        document: &mut Document,
+        settings: &mut Settings,
+        needle: Option<usize>,
+    ) -> bool {
         let colors = theme::palette(ui.ctx());
         if self.planned != Some(document.planned()) {
             self.planned = Some(document.planned());
@@ -176,15 +370,17 @@ impl Gantt {
                 let head = Rect::from_min_max(whole.min, pos2(whole.right(), whole.top() + HEAD));
                 close = self.head(ui, head, document);
                 let body = Rect::from_min_max(head.left_bottom(), whole.max);
-                self.body(ui, body, document);
+                self.body(ui, body, document, needle);
             });
         close
     }
 
     /// The strip's head: what it is, the whole of the sewing in a line
     /// (as the Sequence panel's foot has it), and at its end the button
-    /// that closes it. True, once that's pressed.
-    fn head(&self, ui: &mut Ui, head: Rect, document: &Document) -> bool {
+    /// that closes it; before that, while its time is zoomed, how near,
+    /// and the button that fits the whole again. True, once the one that
+    /// closes it is pressed.
+    fn head(&mut self, ui: &mut Ui, head: Rect, document: &Document) -> bool {
         let colors = theme::palette(ui.ctx());
         let said = words();
         let within = egui::UiBuilder::new()
@@ -205,18 +401,33 @@ impl Gantt {
             widgets::quiet(ui, summary, 11.0).on_hover_text(said.sewn_at(SPEED));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            widgets::close_button(ui, said.close_gantt).clicked()
+            let close = widgets::close_button(ui, said.close_gantt).clicked();
+            if self.zoom.times > 1.0 {
+                if widgets::icon_button(ui, Icon::FitHoop, said.fit_gantt, 24.0).clicked() {
+                    self.zoom = Zoom::default();
+                    ui.ctx().request_repaint();
+                }
+                let places = if self.zoom.times < 10.0 { 1 } else { 0 };
+                let near = format!("{}×", said.figure(self.zoom.times, places));
+                widgets::quiet(ui, near, 11.0).on_hover_text(said.zoom);
+            }
+            close
         })
         .inner
     }
 
     /// Under the head: the names down the left, and beside them the
     /// chart, under its line of time. The rows scroll, both sides as
-    /// one, once they don't fit; the line of time stays.
-    fn body(&mut self, ui: &mut Ui, body: Rect, document: &mut Document) {
+    /// one, once they don't fit; the line of time stays. Over the
+    /// chart, its time is zoomed about the pointer (⌘ or Control and
+    /// the wheel, or a pinch) and, zoomed, moved along by a sideways
+    /// scroll. The player's needle, while it's open, is a line down the
+    /// whole of it, followed while it's in sight.
+    fn body(&mut self, ui: &mut Ui, body: Rect, document: &mut Document, needle: Option<usize>) {
         let colors = theme::palette(ui.ctx());
         let said = words();
         self.drawn.clear();
+        self.marks.clear();
         let line = Stroke::new(1.0, colors.divider);
         ui.painter().hline(body.x_range(), body.top() + 0.5, line);
         if self.steps.is_empty() || self.schedule.seconds <= 0.0 {
@@ -227,14 +438,44 @@ impl Gantt {
                 theme::regular(13.0),
                 colors.text_secondary,
             );
+            (self.along, self.needle) = (None, None);
             return;
         }
         let names = NAMES.min(body.width() * NAMES_SHARE);
         let chart = Rect::from_min_max(pos2(body.left() + names, body.top()), body.max);
         let rows = Rect::from_min_max(pos2(body.left(), body.top() + AXIS), body.max);
         let total = self.schedule.seconds;
-        let scale = f64::from((chart.width() - BEFORE - AFTER).max(1.0)) / total;
-        let x = |seconds: f64| chart.left() + BEFORE + (seconds * scale) as f32;
+        let (start, track) = (chart.left() + BEFORE, chart.width() - BEFORE - AFTER);
+        // (A design changed, or the strip's width, it's kept within.)
+        self.zoom = self.zoom.kept(total, track);
+        if ui.rect_contains_pointer(chart)
+            && let Some(pointer) = ui.input(|input| input.pointer.hover_pos())
+        {
+            let (pinch, scroll) = ui.input(|input| (input.zoom_delta(), input.smooth_scroll_delta()));
+            if pinch != 1.0 {
+                self.zoom = (self.zoom).about(f64::from(pinch), pointer.x, start, track, total);
+                ui.ctx().request_repaint();
+            }
+            // (A scroll more sideways than up and down is the chart's;
+            // the rows have the rest.)
+            if scroll.x != 0.0 && scroll.x.abs() > scroll.y.abs() {
+                self.zoom = self.zoom.moved(scroll.x, track, total);
+                ui.input_mut(|input| input.smooth_scroll_delta.x = 0.0);
+                ui.ctx().request_repaint();
+            }
+        }
+        // The needle, gone out of sight, is followed (see
+        // `Zoom::following`).
+        if let Some(sewn) = needle {
+            let along = self.zoom.along(start, track, total);
+            let sight = (along.time(chart.left()), along.time(chart.right()));
+            let was = self.needle.map(|(sewn, ..)| self.schedule.when_sewn(sewn));
+            let now = self.schedule.when_sewn(sewn);
+            self.zoom = self.zoom.following(was, now, sight, total, track);
+        }
+        let along = self.zoom.along(start, track, total);
+        self.along = Some(along);
+        let x = |seconds: f64| along.x(seconds);
 
         // What the machine waits for: a band down the whole chart. On
         // the line of time over it, at the band's end, its sign, where
@@ -259,33 +500,40 @@ impl Gantt {
                 icons::paint(&painter, icon, sign, colors.text_secondary);
                 signs.push(sign.expand(3.0));
             }
-            let told = format!("{named} · {}", lasting(wait.to - wait.from));
-            ui.interact(over, ui.scope_id().with(("wait", i)), Sense::hover())
-                .on_hover_text(told);
+            // (Hovered where it's in sight: zoomed, it may be no more
+            // than part of it, or none.)
+            let over = over.intersect(chart);
+            if over.is_positive() {
+                let told = format!("{named} · {}", lasting(wait.to - wait.from));
+                ui.interact(over, ui.scope_id().with(("wait", i)), Sense::hover())
+                    .on_hover_text(told);
+            }
         }
         // The line of time: a mark and its time, as far apart as reads
-        // well, each with a faint line down the chart.
-        let every = (EVERY.iter().copied())
-            .find(|every| (every * scale) as f32 >= APART)
-            .unwrap_or(EVERY[EVERY.len() - 1]);
-        let mut at = 0.0;
-        while at <= total {
-            let mark = x(at);
+        // well, each with a faint line down the chart; those in sight,
+        // from the one before its left edge.
+        let every = mark_every(along.a_second);
+        let point = said.decimal_point();
+        let first = (along.time(chart.left()).max(0.0) / every).floor() as u64;
+        let last = (along.time(chart.right()).min(total) / every + 1e-9).floor() as u64;
+        for k in first..=last {
+            let at = k as f64 * every;
+            let across = x(at);
+            self.marks.push((at, across));
             painter.vline(
-                mark,
+                across,
                 chart.top()..=chart.bottom(),
                 Stroke::new(1.0, faded(colors.divider, 0.6)),
             );
             // (Its time, unless a wait's sign is where it would be.)
-            let time = painter.layout_no_wrap(clock(at), theme::regular(10.5), colors.text_secondary);
+            let time = painter.layout_no_wrap(mark(at, every, point), theme::regular(10.5), colors.text_secondary);
             let written = Rect::from_min_size(
-                pos2(mark + 4.0, chart.top() + (AXIS - time.size().y) / 2.0),
+                pos2(across + 4.0, chart.top() + (AXIS - time.size().y) / 2.0),
                 time.size(),
             );
             if !signs.iter().any(|sign| sign.intersects(written)) {
                 painter.galley(written.min, time, colors.text_secondary);
             }
-            at += every;
         }
         ui.painter().hline(body.x_range(), rows.top() + 0.5, line);
         ui.painter().vline(chart.left() + 0.5, body.y_range(), line);
@@ -352,6 +600,26 @@ impl Gantt {
         self.drawn = drawn;
         if let Some(object) = pick {
             document.select(&[object]);
+        }
+
+        // The player's needle: a line in the accent down the whole chart,
+        // over the rows, with its head on the line of time, at the time
+        // the stitch it's at is sewn.
+        self.needle = needle.map(|sewn| {
+            let when = self.schedule.when_sewn(sewn);
+            (sewn, when, x(when))
+        });
+        if let Some((_, _, across)) = self.needle {
+            let painter = ui.painter().with_clip_rect(chart.intersect(ui.clip_rect()));
+            let top = chart.top() + 1.0;
+            painter.vline(across, top..=chart.bottom(), Stroke::new(NEEDLE, colors.accent));
+            let half = NEEDLE_HEAD.x / 2.0;
+            let head = vec![
+                pos2(across - half, top),
+                pos2(across + half, top),
+                pos2(across, top + NEEDLE_HEAD.y),
+            ];
+            painter.add(egui::Shape::convex_polygon(head, colors.accent, Stroke::NONE));
         }
     }
 }
@@ -560,5 +828,115 @@ mod tests {
             ],
             ["0 s", "45 s", "1 min 20 s", "3 min", "1 h 05 min"]
         );
+    }
+
+    #[test]
+    fn marks_are_finer_the_nearer_the_time_is_looked_at_and_never_nearer_than_they_read() {
+        // So many points a second: the marks as near as they can be, and
+        // no nearer than 72.
+        let every = [0.001, 1.0, 1.2, 14.4, 71.0, 72.0, 144.0, 360.0, 400.0, 720.0, 5000.0];
+        assert_eq!(
+            every.map(mark_every),
+            [7200.0, 120.0, 60.0, 5.0, 2.0, 1.0, 0.5, 0.2, 0.2, 0.1, 0.1]
+        );
+        for a_second in [0.5, 3.0, 29.0, 100.0, 333.0, 719.0, 720.0] {
+            assert!(mark_every(a_second) * a_second >= f64::from(APART) - 1e-6, "{a_second}");
+        }
+        // The finest is a stitch's time at the speed the chart's times
+        // are reckoned at: the nearest anything on it comes.
+        assert_eq!(EVERY[0], 60.0 / SPEED);
+        // A mark's time as a clock has it; and where they're less than a
+        // second apart, with its tenth, in the language's own point.
+        assert_eq!(
+            [
+                mark(45.0, 1.0, '.'),
+                mark(45.0, 0.5, '.'),
+                mark(45.5, 0.5, '.'),
+                mark(0.1 + 0.2, 0.1, '.'),
+                mark(3730.2, 0.2, ','),
+                mark(59.96, 0.1, '.'),
+            ],
+            ["0:45", "0:45.0", "0:45.5", "0:00.3", "1:02:10,2", "1:00.0"]
+        );
+    }
+
+    #[test]
+    fn zoomed_about_a_place_the_time_there_stays_there() {
+        // A line of time begun at 110 and 500 long, for 100 seconds: 5
+        // points a second, the whole of it.
+        let (start, track, total) = (110.0, 500.0, 100.0);
+        let whole = Zoom::default();
+        let along = whole.along(start, track, total);
+        assert_eq!((along.x(0.0), along.x(100.0)), (110.0, 610.0));
+        assert_eq!(along.time(360.0), 50.0);
+        // Four times nearer about 360: 50 seconds are still there, at 20
+        // points a second.
+        let near = whole.about(4.0, 360.0, start, track, total);
+        assert_eq!(near.times, 4.0);
+        let along = near.along(start, track, total);
+        assert!((along.time(360.0) - 50.0).abs() < 1e-9);
+        assert!((along.x(51.0) - 380.0).abs() < 1e-3);
+        // About another place, nearer again: the time there stays there.
+        let at = along.time(200.0);
+        let nearer = near.about(1.5, 200.0, start, track, total);
+        assert!((nearer.along(start, track, total).time(200.0) - at).abs() < 1e-9);
+        assert_eq!(nearer.times, 6.0);
+        // No further out than the whole, from the first stitch.
+        assert_eq!(near.about(0.1, 360.0, start, track, total), whole);
+        // No further in than a tenth of a second as wide as marks are
+        // apart: 720 points a second, 144 times the whole here.
+        let most = whole.about(1e6, 360.0, start, track, total);
+        assert!((most.times - 144.0).abs() < 1e-9);
+        assert!((most.along(start, track, total).time(360.0) - 50.0).abs() < 1e-9);
+        // A design sewn in less time than that fits has no nearer.
+        assert_eq!(whole.about(8.0, 360.0, start, track, 0.5).times, 1.0);
+        // Near either end, it begins no earlier than the first stitch and
+        // ends no later than the last.
+        let early = whole.about(4.0, 100.0, start, track, total);
+        assert_eq!(early.from, 0.0);
+        let late = whole.about(4.0, 640.0, start, track, total);
+        assert!((late.from - 75.0).abs() < 1e-9);
+
+        // Moved along: what's drawn goes left, so later times are in sight,
+        // 100 points being 5 seconds at 20 a second; no further than the
+        // ends.
+        let moved = near.moved(-100.0, track, total);
+        assert!((moved.from - (near.from + 5.0)).abs() < 1e-9);
+        assert!((near.moved(-1e5, track, total).from - 75.0).abs() < 1e-9);
+        assert_eq!(near.moved(1e5, track, total).from, 0.0);
+        assert_eq!(whole.moved(-100.0, track, total), whole);
+        // A design that changed, shorter now: kept within it.
+        let shorter = Zoom { times: 4.0, from: 70.0 }.kept(40.0, track);
+        assert_eq!(shorter, Zoom { times: 4.0, from: 30.0 });
+    }
+
+    #[test]
+    fn a_needle_in_sight_is_kept_in_sight_and_one_moved_out_of_it_is_left() {
+        let (track, total) = (500.0, 100.0);
+        // 25 seconds on the line of time, from 20: in sight from 19.5 to
+        // 48.2 with what's kept either side of it.
+        let near = Zoom { times: 4.0, from: 20.0 };
+        let sight = (19.5, 48.2);
+        // Gone on out of sight: the chart goes along to have it a tenth of
+        // the way in.
+        let on = near.following(Some(47.0), 49.0, sight, total, track);
+        assert!((on.from - 46.5).abs() < 1e-9, "{on:?}");
+        assert_eq!(on.times, 4.0);
+        // Gone back: a tenth of the way in from the other side, no
+        // earlier than the first stitch.
+        let later = Zoom { times: 4.0, from: 60.0 };
+        let back = later.following(Some(70.0), 40.0, (59.5, 88.2), total, track);
+        assert!((back.from - 17.5).abs() < 1e-9, "{back:?}");
+        assert_eq!(near.following(Some(30.0), 12.0, sight, total, track).from, 0.0);
+        // In sight still, or where it was: nothing moves.
+        assert_eq!(near.following(Some(30.0), 31.0, sight, total, track), near);
+        assert_eq!(near.following(Some(49.0), 49.0, sight, total, track), near);
+        // Out of sight before (moved out of it on purpose): left out of it.
+        assert_eq!(near.following(Some(60.0), 61.0, sight, total, track), near);
+        assert_eq!(near.following(Some(5.0), 70.0, sight, total, track), near);
+        // Only now come (the player opened), out of sight: in sight.
+        let come = near.following(None, 80.0, sight, total, track);
+        assert!((come.from - 75.0).abs() < 1e-9, "{come:?}");
+        assert_eq!(near.following(None, 30.0, sight, total, track), near);
     }
 }

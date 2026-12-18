@@ -494,6 +494,7 @@ pub(super) const WORDS: Words = Words {
     close_gantt: "Chiudi diagramma di Gantt",
     resize_gantt: "Ridimensiona diagramma di Gantt",
     gantt_cut: "Taglio del filo",
+    fit_gantt: "Adatta a tutto il ricamo",
     realistic_thread: "Filo realistico",
     preview_on: "Anteprima su",
     fabric_color: "Colore del tessuto",

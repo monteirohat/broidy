@@ -513,6 +513,7 @@ pub(super) const WORDS: Words = Words {
     close_gantt: "Gantt-Diagramm schließen",
     resize_gantt: "Größe des Gantt-Diagramms ändern",
     gantt_cut: "Fadenschnitt",
+    fit_gantt: "Gesamte Stickzeit einpassen",
     realistic_thread: "Realistisches Garn",
     preview_on: "Vorschau auf",
     fabric_color: "Stofffarbe",

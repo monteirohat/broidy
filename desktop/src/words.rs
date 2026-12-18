@@ -622,12 +622,14 @@ pub struct Words {
     pub density_measure: &'static str,
     /// The Gantt chart under the cloth: what it's called, in the View
     /// menu, in the Sequence panel's head and in its own; what closes
-    /// it; what its top edge does; and a cut of the thread, among what
-    /// the machine waits for.
+    /// it; what its top edge does; a cut of the thread, among what
+    /// the machine waits for; and, while its time is zoomed, the button
+    /// in its head that fits the whole of it again.
     pub gantt_chart: &'static str,
     pub close_gantt: &'static str,
     pub resize_gantt: &'static str,
     pub gantt_cut: &'static str,
+    pub fit_gantt: &'static str,
     pub realistic_thread: &'static str,
     pub preview_on: &'static str,
     pub fabric_color: &'static str,
@@ -1727,6 +1729,7 @@ const ENGLISH: Words = Words {
     close_gantt: "Close Gantt Chart",
     resize_gantt: "Resize Gantt Chart",
     gantt_cut: "Thread cut",
+    fit_gantt: "Fit the whole sewing",
     realistic_thread: "Realistic thread",
     preview_on: "Preview on",
     fabric_color: "Fabric color",
@@ -2826,6 +2829,7 @@ const PORTUGUESE: Words = Words {
     close_gantt: "Fechar gráfico de Gantt",
     resize_gantt: "Redimensionar gráfico de Gantt",
     gantt_cut: "Corte de linha",
+    fit_gantt: "Ajustar ao bordado inteiro",
     realistic_thread: "Linha realista",
     preview_on: "Visualizar sobre",
     fabric_color: "Cor do tecido",
@@ -3988,6 +3992,15 @@ impl Words {
         let places = if unit == Unit::Millimeters { 0 } else { unit.places() };
         let width = self.figure(unit.of(width), places);
         format!("{} {width} {}", self.satin_of, self.unit_symbol(unit))
+    }
+
+    /// What sets a number's tenths apart from its whole, as [`Words::figure`]
+    /// has it: "." in English, "," in Portuguese.
+    pub fn decimal_point(&self) -> char {
+        match self.thousands {
+            ',' => '.',
+            _ => ',',
+        }
     }
 
     /// A number to so many places at most, without the noughts it ends

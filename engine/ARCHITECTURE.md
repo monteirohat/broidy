@@ -786,7 +786,11 @@ one after another, in seconds from the first stitch at a speed given,
 and between them what the machine waits for (`Waited`): 8 seconds at a
 cut of the thread, none where it's carried, 30 at a change of thread or
 a stop. These are the allowances `Stats::seconds` makes, so a schedule
-ends at the time the plan's figures say.
+ends at the time the plan's figures say. `Schedule::when_sewn` says,
+from the stretches alone, when so many needle points have been sewn
+(the last of them a stitch's time after the one before in its stretch,
+the waits before it gone by; the whole with them all or more): where
+the player's needle is on the desktop's Gantt chart (since 0.3.16).
 
 ## Smart objects: the eye and the flower
 

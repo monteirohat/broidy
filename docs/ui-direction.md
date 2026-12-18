@@ -231,7 +231,7 @@ never used for the interface).
   | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Split into Columns: Broidy's own, a letter's three columns, apart · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them · Create Outlines: Broidy's own, a letter that's its outline · Restore Lettering: the Type tool's `type` |
   | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · the model and effort's arrow `chevron-down` · the guide `book-open` |
   | Settings (the desktop's alone) | Settings, on the start screen: Lucide `settings` · in the window's list of parts: General `sliders-horizontal` · Appearance `palette` · Agent `sparkles` · Machines `spool` · on a machine's line: Duplicate `copy` · Delete `trash-2`, in the error color · on a hoop's line: Move Up `arrow-up` · Remove Hoop `x` |
-  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: left to the plan `circle-dashed`, a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · in the Stitch panel's Start and End, the same, and a ring of 6.5 (in lines of 1.5) with a triangle in it, where sewing starts, or a square, where it ends · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
+  | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Fit the whole sewing `maximize-2` (in the Gantt chart's head while its time is zoomed, since 0.3.16) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: left to the plan `circle-dashed`, a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · in the Stitch panel's Start and End, the same, and a ring of 6.5 (in lines of 1.5) with a triangle in it, where sewing starts, or a square, where it ends · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
   | Other | Get shapes `arrow.down.circle` (Lucide `circle-arrow-down`; in the catalog, `check` for a shape the app has and `circle-check` for one downloaded) · Search `magnifyingglass` · Note `info.circle.fill` · Pressure `pencil.tip` · Fill direction `angle` |
 
@@ -1518,7 +1518,13 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     then the whole of the sewing in a line, as the Sequence's foot has
     it (11, secondary; "Estimated time to sew, at 600 stitches a
     minute" to hover for); and at its right end the round grey button
-    that closes it ("Close Gantt Chart").
+    that closes it ("Close Gantt Chart"). While its time is zoomed
+    (since 0.3.16; below), before that button, 8 apart: how near, as
+    so many times the whole ("2.7×", "12×": to a tenth under 10, whole
+    from there; 11, secondary; "Zoom" to hover for), and the button
+    that fits the whole again (`maximize-2`, 24, the cloth's Fit the
+    hoop's own; "Fit the whole sewing"). With the whole in sight
+    neither is there, and the head is as it was.
   - **Down its left**, 220 wide (no more than 38% of the strip), what
     the Sequence lists, in the order it's sewn: a color block's row, 26
     (its number at the machine, 11 bold, white on an accent capsule 18
@@ -1534,9 +1540,52 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     in from the chart's left, and the whole of the sewing fits the
     width, with 64 kept at the right for the last bar's time. Marks
     along it no nearer than 72, at 1, 2, 5, 10, 15 or 30 seconds, 1, 2,
-    5, 10, 15 or 30 minutes, 1 or 2 hours, each with its time as a
-    clock has it ("0:45", "12:05", "1:02:10"; 10.5, secondary) and a
-    faint line down the chart.
+    5, 10, 15 or 30 minutes, 1 or 2 hours, and (since 0.3.16, zoomed
+    in) at 0.1, 0.2 or 0.5 seconds, each with its time as a clock has
+    it ("0:45", "12:05", "1:02:10"; 10.5, secondary) and a faint line
+    down the chart. Marks less than a second apart have the tenth after
+    the seconds, every one of them, in the language's own point
+    ("0:45.0", "0:45.5", "1:02:10.2"; in Portuguese "0:45,5").
+  - **Zoom** (since 0.3.16; item 26 of the user's list for it). The
+    time is looked at nearer about where the pointer is, the time under
+    it staying under it: ⌘ and the wheel (Control on Windows and
+    Linux), or a pinch of the trackpad, over the chart (its line of
+    time or its bars; not the names down the left). Fully out, the
+    whole of the sewing fits, as above, and it goes no further out. It
+    goes as far in as a tenth of a second, a stitch at the 600 a minute
+    the times are reckoned at, being 72 wide, as near as marks may be:
+    a mark at every stitch, and the needle (below) a mark on at each
+    stitch, nothing on the chart being finer than a stitch to look at
+    nearer; a design sewn in less time than fits that way isn't zoomed.
+    Zoomed in, a sideways scroll (Shift and the wheel; a trackpad's,
+    sideways) moves it along, no earlier than the first stitch at its
+    10 and no later than the last at its 64. Up and down the wheel
+    scrolls the rows, as ever: a scroll more sideways than up and down
+    is the chart's, one more up and down the rows'. Bars, lines, waits
+    with their signs and what they say hovered, how long each takes, the
+    marks and the rows hovered are as at the whole, at any zoom, cut
+    off at the chart's edges. The head says how near and fits the whole
+    again (above). The zoom isn't remembered: the chart is the whole
+    when the app opens, and it stays as it's zoomed while the app is
+    open, as so many times the whole of the sewing there is (a design
+    changed, or another tab's, is looked at as near, kept within it).
+  - **The player's needle** (since 0.3.16; item 26). While the player
+    is open on the design that's showing, a line in the accent, 2 wide,
+    down the whole chart, the line of time included, with a head at the
+    line of time's top (a triangle pointing down, 10 across and 7
+    tall): at the time the stitch the player is at is sewn, reckoned as
+    the chart's times are (each stitch a tenth of a second at 600 a
+    minute, after the waits before it), so at a block's last stitch it's
+    at the end of the block's line, and from there to the next stitch it
+    goes over the wait between. It moves as the player sews, steps,
+    goes a thread on or back, or is pressed or dragged along its bar;
+    with the player shut there's none. **Zoomed in, the chart follows
+    a needle in sight**: as it goes out of the chart's sight, sewn on
+    or stepped, the chart goes along to have it a tenth of the way in
+    from the side it went out by, and so as the player opens on a
+    needle out of sight; but a needle the chart was moved along or
+    zoomed away from is left out of sight, followed again once it comes
+    back into sight, by itself or by being looked for.
   - **An object's bar**, 14 tall with corners of 3, in its thread with
     a faint dark line round it: from when its first stitch is sewn to
     when its last is, no narrower than 2; after it, how long that is

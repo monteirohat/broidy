@@ -498,6 +498,7 @@ pub(super) const WORDS: Words = Words {
     close_gantt: "Gantt-diagram sluiten",
     resize_gantt: "Grootte van Gantt-diagram wijzigen",
     gantt_cut: "Draad afknippen",
+    fit_gantt: "Hele borduurtijd passend maken",
     realistic_thread: "Realistisch garen",
     preview_on: "Voorvertonen op",
     fabric_color: "Stofkleur",

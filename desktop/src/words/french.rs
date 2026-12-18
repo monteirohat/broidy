@@ -522,6 +522,7 @@ pub(super) const WORDS: Words = Words {
     close_gantt: "Fermer le diagramme de Gantt",
     resize_gantt: "Redimensionner le diagramme de Gantt",
     gantt_cut: "Coupe du fil",
+    fit_gantt: "Ajuster à toute la broderie",
     realistic_thread: "Fil réaliste",
     preview_on: "Aperçu sur",
     fabric_color: "Couleur du tissu",
