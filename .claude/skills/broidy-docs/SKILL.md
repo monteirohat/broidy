@@ -13,7 +13,7 @@ pictures of the app at work made by the app itself, with no window, by
 bring the pages and their pictures up to date, check them, commit and push.
 
 The index says which release it's up to date with: "Up to date with
-Broidy 0.3.15." Everything below follows from that line.
+Broidy 0.3.16." Everything below follows from that line.
 
 ## Rules
 
@@ -149,8 +149,11 @@ is to use:
 
 - `Scene::new(tool)`, a new design, or `Scene::with(name, objects, tool)`,
   one of these objects opened (`shape("heart", side, at, thread)`,
-  `filled(path, thread)`, `run(..)`, `satin_line(..)`, `svg("M …")`); the
-  cloth at 200%, places in mm from the hoop's middle (`scene.at((x, y))`).
+  `filled(path, thread)`, `run(..)`, `satin_line(..)`, `svg("M …")`), or
+  `Scene::opened(design, tool)`, a design made beforehand (a smart object
+  added with `design.add_smart(..)`); `column(&mut scene)` places a satin
+  column between two sides with Satin Column; the cloth at 200%, places
+  in mm from the hoop's middle (`scene.at((x, y))`).
 - `scene.take(tool)`, `scene.app().tools.set.… = …` for a tool's settings,
   `scene.run(Command::…)`, `scene.click(..)`, `scene.click_on("name")`,
   `scene.key(Key::…)`, `scene.held(Modifiers::SHIFT)`, `scene.text(..)`.

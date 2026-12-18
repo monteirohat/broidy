@@ -66,6 +66,8 @@ flower as its parts, an ordinary group.
 
 <img src="images/flower-generator-panel.png" width="300" alt="A flower picked, set in the Stitch panel">
 
+<img src="images/flower-generator-center.png" width="300" alt="The Center section: its thread, its size, and Offset X and Offset Y, the center dragged off the head's middle by its sight">
+
 ## Its handles on the cloth
 
 Since 0.3.16, a flower picked with **Select**, all of it and nothing
@@ -92,8 +94,7 @@ undo, and it's a flower still. Of handles too near to tell apart, the
 ones further out show, the center's as you zoom in. A press anywhere
 else on the flower moves it, as before.
 
-(The pictures on this page are of 0.3.15, before the handles; they'll
-be taken again with the tools' pages after the next release.)
+![A daisy with a stem picked whole, its handles on the cloth; the head's handle dragged out, the capsule saying the head's size as it grows](images/flower-generator-handles.gif)
 
 ## It's a smart object
 

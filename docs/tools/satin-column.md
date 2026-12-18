@@ -22,7 +22,7 @@ it.
 - **Delete** (or Ctrl+Z, ⌘Z on the Mac) takes back the last point
   placed.
 
-![The column after three pairs, with the Finish capsule over it](images/satin-column.png)
+![The column after three pairs, the pen on toward the next pair with the side it would carry on dashed to it, and the Finish capsule over it](images/satin-column.png)
 
 ## On the cloth
 

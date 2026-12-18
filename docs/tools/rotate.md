@@ -35,7 +35,7 @@ what's picked is shown sewn as it turns, with its frame, and how far
 it's turned is said beside the pointer, in degrees: the way a clock's
 hands go, or the other way with a minus, as the Transform panel says it.
 
-![The heart part way round the point, with the dashed line to the pointer](images/rotate.png)
+![The heart part way round the point, with the dashed line to the pointer, how far it's turned said beside it, and the bar under the cloth saying it too](images/rotate.png)
 
 ## Its bar
 

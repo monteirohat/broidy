@@ -51,7 +51,8 @@ While nodes show: **Split** and **Round Corners**.
   picked, and no others: Round, Inverted or Chamfer, as far back as its
   slider says, as Select's does. Two picked at the ends of one side
   share it half each; one beside a corner that isn't picked has that
-  side to its end. With no node picked, it takes off every corner.
+  side to its end. With no node picked, it takes off every corner; it
+  waits while none of the nodes picked is a corner.
 
 ## On the cloth
 
@@ -59,7 +60,7 @@ The outline in the accent; corners as small white squares, smooth nodes
 as white balls; the node picked larger and orange, with its handles: a
 thin line each side, a ball at its end.
 
-![The shape's nodes, the one picked orange with its handles, and the Split button under the cloth](images/nodes.png)
+![The shape's nodes, the one picked orange with its handles, and the bar under the cloth: Split, and Round Corners waiting while the node picked isn't a corner](images/nodes.png)
 
 ## Good to know
 

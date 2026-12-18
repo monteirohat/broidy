@@ -9,10 +9,6 @@ seven styles or sixteen presets, made to sew cleanly at its size. It's
 the first of the **Smart Objects**: an eye stays an eye, made again
 whenever it's set otherwise or resized.
 
-> The pictures on this page are of 0.3.15, with four styles and ten
-> presets; the text is of 0.3.16. They're made again at the next update
-> of these pages.
-
 ![Smart Objects' list beside its button: the Eye Generator and the Flower Generator](images/smart-objects.png)
 
 **Smart Objects** shares a place with Shapes: press and hold the Shapes
@@ -45,7 +41,7 @@ after Shapes.
 
 ## The bar under the cloth
 
-![The Eye Generator's bar: its four styles, each drawn, and Preset](images/eye-generator-bar.png)
+![The Eye Generator's bar: its seven styles, each drawn, and Preset](images/eye-generator-bar.png)
 
 - **The styles**, each a tile with the eye drawn as it will be sewn, on
   a row of their own with Preset under them: **Cute** (round and dark
@@ -81,6 +77,8 @@ An eye picked is set in the Stitch panel, in sections that fold: General
 it looks), Sclera, Iris, Pupil, Highlights, Outline, Lower Lashes, or
 Lid and Lashes. A slider is one change when it's let go. **Convert to
 Editable Paths** leaves the eye as its parts, an ordinary group.
+
+<img src="images/eye-generator-panel.png" width="300" alt="An eye picked, set in the Stitch panel">
 
 Since 0.3.16:
 
@@ -122,7 +120,7 @@ says where it looks as the panel does: "Look across 25% · Look down
 -7%". Let go, it's one change, undone at once. The panel's Across and
 Down say where it looks.
 
-<img src="images/eye-generator-panel.png" width="300" alt="An eye picked, set in the Stitch panel">
+![A person's eye picked whole, its iris shaded and the crease over its lid; the sight on its pupil dragged right, then left, where it looks said beside the pointer as it goes](images/eye-generator-look.gif)
 
 ## It's a smart object
 

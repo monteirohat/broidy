@@ -30,6 +30,8 @@ right across, both sides at once (since 0.3.16):
 - A rung drawn across the column goes with the piece it's in; one right
   at the cut goes.
 
+![The scissors along an arched satin column, the cut shown right across it from side to side, and a click cutting it into two columns, both picked](images/scissors-column.gif)
+
 ## Good to know
 
 - It has nothing to set, and no bar under the cloth.

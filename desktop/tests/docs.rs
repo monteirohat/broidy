@@ -29,11 +29,14 @@ use broidy_desktop::icons::{self, Icon};
 use broidy_desktop::panels::Panel;
 use broidy_desktop::settings::Settings;
 use broidy_desktop::shapes;
+use broidy_desktop::threads::Thread;
 use broidy_desktop::tools::{PLACES, RepeatWay, Tool};
 use broidy_engine::geom::{Path as Outline, Transform, pt};
 use broidy_engine::io;
+use broidy_engine::model::smart::SmartKind;
 use broidy_engine::model::{
-    BrushStyle, Color, Design, FillStitch, Object, RunStitch, SatinPattern, SatinStitch, Stitch,
+    BrushStyle, Color, Design, EyeStyle, FillStitch, Flower, FlowerHandle, FlowerStyle, Object, RunStitch,
+    SatinPattern, SatinStitch, Stitch,
 };
 use eframe::egui::{self, Color32, CursorIcon, Key, Modifiers, Pos2, Rect, Stroke, pos2, vec2};
 use egui_kittest::Harness;
@@ -377,14 +380,21 @@ impl<'a> Scene<'a> {
 
     /// A design of these objects, opened, with a tool in hand.
     fn with(name: &str, objects: Vec<Object>, tool: Tool) -> Scene<'a> {
-        let (h, pointer) = harness();
-        let room = std::env::temp_dir().join(format!("broidy-docs-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&room);
-        std::fs::create_dir_all(&room).unwrap();
         let mut design = Design::new(name);
         for object in objects {
             design.add(object);
         }
+        Scene::opened(design, tool)
+    }
+
+    /// A design made beforehand (one with a smart object in it), opened,
+    /// with a tool in hand.
+    fn opened(design: Design, tool: Tool) -> Scene<'a> {
+        let (h, pointer) = harness();
+        let name = design.name.clone();
+        let room = std::env::temp_dir().join(format!("broidy-docs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&room);
+        std::fs::create_dir_all(&room).unwrap();
         let file = room.join(format!("{name}.svg"));
         std::fs::write(&file, io::design_to_svg(&design)).unwrap();
         let mut scene = Scene {
@@ -1043,6 +1053,33 @@ fn select() {
     out.gif("select", scene.cut());
     scene.away();
     scene.still(&out, "select", crop);
+
+    // One corner alone rounded: its ball dragged in with Option (Alt)
+    // held, and the radius beside the pointer saying so.
+    let square = Outline::rect(broidy_engine::geom::Rect::new(pt(-14.0, -24.0), pt(14.0, 2.0)));
+    let mut scene = Scene::with("One corner", vec![filled(square, CORAL)], Tool::Select);
+    scene.click(scene.at((0.0, -11.0)));
+    scene.hover(scene.at((30.0, 10.0)));
+    let corner = pt(-14.0, -24.0);
+    let ball = (scene.app().corner_balls().into_iter())
+        .map(|(at, _)| at)
+        .min_by(|a, b| a.distance(corner).total_cmp(&b.distance(corner)))
+        .expect("a ball in each corner");
+    let crop = Rect::from_min_max(scene.at((-21.0, -31.0)), scene.at((25.0, 7.0)));
+    scene.hover(scene.at((ball.x, ball.y)));
+    scene.held(Modifiers::ALT);
+    scene.down(scene.at((ball.x, ball.y)));
+    for step in 1..=6 {
+        let far = 6.0 * f64::from(step) / 6.0;
+        scene.hover(scene.at((ball.x + far, ball.y + far)));
+    }
+    let said = scene.app().corner_said().expect("the radius said");
+    assert!(said.ends_with("One corner"), "{said}");
+    scene.pointer(true);
+    scene.still(&out, "select-one-corner", crop);
+    scene.pointer(false);
+    scene.up(scene.at((ball.x + 6.0, ball.y + 6.0)));
+    scene.held(NONE);
 }
 
 #[test]
@@ -1348,6 +1385,9 @@ fn satin_column() {
         scene.tap_mm(*other);
         scene.hold(3);
         if at == 2 {
+            // (On to where the next pair begins: the side it carries on
+            // is dashed to the pen.)
+            scene.glide_mm(pairs[3].0, 8);
             scene.pointer(false);
             scene.still(&out, "satin-column", crop);
             scene.pointer(true);
@@ -1526,6 +1566,22 @@ fn eraser() {
     out.gif("eraser", scene.cut());
     scene.away();
     scene.still(&out, "eraser", crop);
+
+    // A satin column between two sides, rubbed right across: both sides
+    // at once, a column either side of the rub.
+    let mut scene = Scene::new(Tool::Select);
+    column(&mut scene);
+    scene.app().tools.set.eraser_size = 4.0;
+    scene.take(Tool::Eraser);
+    let crop = Rect::from_min_max(scene.at((-38.0, -32.0)), scene.at((38.0, 0.0)));
+    scene.hover(scene.at((-24.0, -2.0)));
+    scene.film(crop);
+    scene.glide_mm((-4.0, -29.0), 8);
+    scene.drag_mm(&line_mm((-4.0, -29.0), (2.0, -6.0), 16));
+    assert_eq!(scene.objects().len(), 2, "a column either side");
+    scene.glide_mm((20.0, -3.0), 8);
+    scene.hold(24);
+    out.gif("eraser-column", scene.cut());
 }
 
 #[test]
@@ -1555,6 +1611,57 @@ fn scissors() {
     out.gif("scissors", scene.cut());
     scene.away();
     scene.still(&out, "scissors", crop);
+
+    // A satin column between two sides: pointed at, the cut shows right
+    // across it, the way its stitches go there; a click cuts it in two
+    // columns.
+    let mut scene = Scene::new(Tool::Select);
+    column(&mut scene);
+    scene.take(Tool::Scissors);
+    let crop = Rect::from_min_max(scene.at((-38.0, -30.0)), scene.at((38.0, 0.0)));
+    scene.hover(scene.at((-24.0, -2.0)));
+    scene.film(crop);
+    scene.glide_mm((-20.0, -17.0), 8);
+    for at in line_mm((-20.0, -17.0), (6.0, -17.0), 16) {
+        let at = scene.at(at);
+        scene.hover(at);
+        scene.frame(1);
+    }
+    assert!(
+        scene
+            .app()
+            .scissors_shown()
+            .is_some_and(|(_, _, across)| across.is_some())
+    );
+    scene.hold(6);
+    let at = scene
+        .h
+        .ctx
+        .input(|input| input.pointer.hover_pos())
+        .expect("the pointer");
+    scene.tap(at);
+    assert_eq!(scene.objects().len(), 2, "two columns");
+    scene.glide_mm((20.0, -2.0), 8);
+    scene.hold(24);
+    out.gif("scissors-column", scene.cut());
+}
+
+/// A satin column between two sides, placed with Satin Column a pair of
+/// points at a time in a light thread, 8 mm wide, arched, from 30 mm
+/// left of the hoop's middle to 30 mm right of it; finished, the arrow in
+/// hand.
+fn column(scene: &mut Scene) {
+    scene.app().tools.set_thread(Thread::of(GOLD));
+    scene.take(Tool::SatinColumn);
+    for (x, y) in [(-30.0, -14.0), (-10.0, -19.0), (10.0, -19.0), (30.0, -14.0)] {
+        for side in [-4.0, 4.0] {
+            scene.click(scene.at((x, y + side)));
+        }
+    }
+    scene.click_on("Finish");
+    scene.take(Tool::Select);
+    scene.key(Key::Escape);
+    assert_eq!(scene.objects().len(), 1, "a column");
 }
 
 // ---------------------------------------------------- shapes made
@@ -1590,6 +1697,19 @@ fn shapes() {
     assert!(gallery.contains_rect(header));
     let picture = half(&scene.shot(gallery));
     out.png("shapes-gallery", &picture);
+
+    // What's behind Shapes' place: the other button on it offers Shapes
+    // and Smart Objects.
+    let mut scene = Scene::new(Tool::Select);
+    scene.h.get_by_label("Shapes").click_secondary();
+    scene.h.run_steps(4);
+    assert!(
+        scene.h.query_all_by_label("Smart Objects").count() > 0,
+        "Smart Objects offered"
+    );
+    let menu = scene.popup();
+    let crop = Rect::from_min_max(pos2(0.0, menu.top()), menu.max);
+    scene.still(&out, "shapes-behind", crop);
 }
 
 /// The Smart Objects' list, for both generators' pages: Smart Objects
@@ -1619,7 +1739,8 @@ fn eye_generator() {
     smart_objects_list(&out);
     let mut scene = Scene::new(Tool::Eye);
     scene.away();
-    scene.pictures_in(&["Cute", "Animal", "Cartoon", "Sleeping"], scene.bar_alone());
+    let styles = ["Cute", "Animal", "Cartoon", "Realistic", "Anime", "Cat", "Sleeping"];
+    scene.pictures_in(&styles, scene.bar_alone());
     scene.still(&out, "eye-generator-bar", scene.bar_alone());
     // The presets, each drawn.
     let preset = scene.rect_of("Preset: None").center();
@@ -1635,6 +1756,12 @@ fn eye_generator() {
         "Realistic Dog",
         "Friendly Cartoon",
         "Princess Eye",
+        "Realistic Brown",
+        "Realistic Blue",
+        "Magical Girl",
+        "Anime Hero",
+        "Tabby Cat",
+        "Snake",
         "Sleeping Baby",
         "Sleeping Bunny",
     ];
@@ -1661,6 +1788,44 @@ fn eye_generator() {
     scene.settle();
     scene.away();
     scene.still(&out, "eye-generator-panel", scene.panels());
+
+    // Where it looks, dragged on the cloth: a person's eye (its iris
+    // shaded, the crease over its lid) drawn out and picked whole, the
+    // sight on its pupil dragged with Select, and where it looks said
+    // beside the pointer as it goes.
+    let mut scene = Scene::new(Tool::Eye);
+    scene.app().tools.set.eye_style = EyeStyle::Realistic;
+    scene.h.run_steps(2);
+    scene.drag_mm(&line_mm((-14.0, -21.0), (14.0, -7.0), 6));
+    scene.take(Tool::Select);
+    let sight = scene.app().gaze_handle().expect("the sight on the eye picked");
+    let crop = Rect::from_min_max(scene.at((-20.0, -31.0)), scene.at((42.0, 1.0)));
+    scene.hover(scene.at((22.0, -2.0)));
+    scene.film(crop);
+    scene.glide_mm((sight.x, sight.y), 10);
+    scene.hold(4);
+    let (right, left) = ((sight.x + 4.5, sight.y + 0.6), (sight.x - 3.5, sight.y + 0.3));
+    let mut places = line_mm((sight.x, sight.y), right, 12);
+    places.extend(line_mm(right, left, 18).into_iter().skip(1));
+    let places: Vec<Pos2> = places.iter().map(|at| scene.at(*at)).collect();
+    scene.hover(places[0]);
+    scene.down(places[0]);
+    scene.frame(1);
+    for (step, at) in places.iter().enumerate().skip(1) {
+        scene.hover(*at);
+        scene.frame(1);
+        if step == 12 {
+            scene.hold(10);
+            assert!(scene.app().gaze_said().is_some(), "where it looks, said");
+        }
+    }
+    scene.hold(10);
+    scene.up(places[places.len() - 1]);
+    scene.h.run_steps(1);
+    scene.frame(2);
+    scene.glide_mm((22.0, -2.0), 8);
+    scene.hold(20);
+    out.gif("eye-generator-look", scene.cut());
 }
 
 #[test]
@@ -1707,6 +1872,70 @@ fn flower_generator() {
     scene.settle();
     scene.away();
     scene.still(&out, "flower-generator-panel", scene.panels());
+
+    // Its handles on the cloth: a daisy with a stem, picked whole with
+    // Select, and its head's handle dragged out, the capsule beside the
+    // pointer saying what it's set to.
+    let mut design = Design::new("Handles");
+    let daisy = Flower {
+        at: pt(0.0, -18.0),
+        width: 18.0,
+        height: 18.0,
+        stem: true,
+        ..Flower::of(FlowerStyle::Daisy)
+    };
+    design.add_smart(SmartKind::Flower(daisy), "Flower", Default::default());
+    let mut scene = Scene::opened(design, Tool::Select);
+    scene.click(scene.at((4.0, -22.0)));
+    let handles = scene.app().flower_handles();
+    let head = (handles.iter())
+        .find_map(|(which, at)| (*which == FlowerHandle::Head).then_some(*at))
+        .unwrap_or_else(|| panic!("the head's handle among {handles:?}"));
+    let crop = Rect::from_min_max(scene.at((-20.0, -37.0)), scene.at((36.0, 24.0)));
+    scene.hover(scene.at((18.0, 12.0)));
+    scene.film(crop);
+    scene.hold(8);
+    scene.glide_mm((head.x, head.y), 10);
+    scene.hold(4);
+    scene.drag_mm(&line_mm((head.x, head.y), (head.x + 2.5, head.y - 2.5), 14));
+    scene.glide_mm((18.0, 12.0), 8);
+    scene.hold(20);
+    out.gif("flower-generator-handles", scene.cut());
+
+    // Its center's place, in the Stitch panel's Center: the center dragged
+    // by its sight off the head's middle, and Offset X and Y saying how
+    // far. (The Layers and the Sequence put away for the panel's room.)
+    let center = (scene.app().flower_handles().into_iter())
+        .find_map(|(which, at)| (which == FlowerHandle::CenterAt).then_some(at))
+        .expect("the center's sight");
+    scene.drag_mm(&line_mm((center.x, center.y), (center.x + 1.5, center.y - 1.0), 6));
+    scene.run(Command::Panel(Panel::Layers));
+    scene.run(Command::Panel(Panel::Sequence));
+    let lowest = |scene: &Scene| {
+        (scene.h.query_all_by_label_contains("Offset Y"))
+            .map(|node| node.rect())
+            .max_by(|a, b| a.bottom().total_cmp(&b.bottom()))
+            .expect("Offset Y in the Stitch panel")
+    };
+    let offset = lowest(&scene);
+    (scene.h.query_all_by_label_contains("Offset Y"))
+        .find(|node| node.rect() == offset)
+        .expect("Offset Y")
+        .scroll_to_me();
+    scene.settle();
+    scene.away();
+    let offset = lowest(&scene);
+    let heading = (scene.h.query_all_by_label("Center"))
+        .map(|node| node.rect())
+        .filter(|rect| rect.top() < offset.top() && scene.panels().contains_rect(*rect))
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+        .expect("the Center section's heading");
+    let panels = scene.panels();
+    let crop = Rect::from_min_max(
+        pos2(panels.left(), heading.top() - 10.0),
+        pos2(panels.right(), offset.bottom() + 14.0),
+    );
+    scene.still(&out, "flower-generator-center", crop);
 }
 
 // -------------------------------------------- what's done to what's picked

@@ -21,7 +21,7 @@ a flowing line, with no handles to pull.
 An open line is sewn as a running stitch; one closed round room of its
 own, as a fill.
 
-![Five points placed and the curve through them](images/curvature.png)
+![Five points placed and the curve through them, the curve to come dashed to the pen with Curvature's figure by it](images/curvature.png)
 
 ## On the cloth
 

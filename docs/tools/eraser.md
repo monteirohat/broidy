@@ -44,6 +44,9 @@ much it rubs out.
   it leaves the column as it was; nothing is narrowed. Drawn along it
   from end to end, it goes whole. A rung drawn across the column goes
   with the piece it's in.
+
+  ![The Eraser drawn across an arched satin column, both sides at once: a column either side of the rub](images/eraser-column.gif)
+
 - A shape sewn in satin keeps each join set by hand with the piece it's
   in; those found are found again in each piece.
 - Rubbing out of a [Repeat](repeat.md) copy makes it a copy no more.

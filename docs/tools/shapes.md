@@ -29,6 +29,16 @@ over a hundred of them, and more to download.
 
   ![The gallery of shapes](images/shapes-gallery.png)
 
+- **Smart Objects** is behind Shapes (since 0.3.16): press and hold the
+  button, or click it with the other mouse button, and the place offers
+  Shapes (A) and Smart Objects, the one it shows marked. Smart Objects
+  chosen shows in the place from then on, until Shapes is used again,
+  and opens the list of generators beside it, the
+  [Eye Generator](eye-generator.md) and the
+  [Flower Generator](flower-generator.md).
+
+  ![What Shapes' place offers, held or clicked with the other mouse button: Shapes, with its key, and Smart Objects](images/shapes-behind.png)
+
 ## The gallery
 
 - **Get shapes** (at the head of the gallery) shows the shapes there are

@@ -32,9 +32,11 @@ stitch the Lettering panel has for the next words.
 
 New words are set as the Lettering panel has the next words: their
 text, font (each named in its own font, with Browse Fonts to try words
-out in one), bold and italic, the height of their capitals, tracking,
-kerning and leading, their arc, and the stitch they're sewn in.
-Lettering picked is set there too.
+out in one; since 0.3.16 it leaves out the fonts missing letters of the
+words tried, and **Show** under its list shows them, each with the
+letters it hasn't), bold and italic, the height of their capitals,
+tracking, kerning and leading, their arc, and the stitch they're sewn
+in. Lettering picked is set there too.
 
 <img src="images/type-panel.png" width="300" alt="The words picked, set in the Lettering panel under the Stitch panel">
 

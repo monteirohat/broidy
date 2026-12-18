@@ -74,6 +74,14 @@ picked waits, faded.
   on Windows and Linux) as it's dragged, that corner alone rounds, and
   the radius beside the pointer says "One corner"; the others keep their
   own radii (since 0.3.16). Dragged without it, all round to one again.
+
+  ![A box picked, its top left corner's ball dragged in with Option held: that corner alone rounds, "6 mm · One corner" beside the pointer, the other three sharp](images/select-one-corner.png)
+
+- An eye or a flower picked whole (since 0.3.16) shows its frame and
+  none of its parts' own outlines or balls; an eye has a sight on its
+  pupil to drag where it looks, and a flower its handles (see the
+  [Eye Generator](eye-generator.md) and the
+  [Flower Generator](flower-generator.md)).
 - Lettering in satin shows how its satin goes: each column's two sides,
   lines across as the stitches lie, and its ends.
 
@@ -83,8 +91,11 @@ picked waits, faded.
 
 - What's locked is never moved, resized or turned; with only locked
   things picked, everything in the bar but Copy waits.
-- A right-click on an object opens a menu to change its stitch and to
-  cut, copy and paste.
+- A right-click on an object opens a menu to change its stitch, and to
+  cut, copy and paste; since 0.3.16 it has Duplicate and Delete, Group
+  (or Ungroup), Lock and Hide, the order it's sewn in (Bring to Front,
+  Bring Forward, Send Backward, Send to Back) and the design's threads
+  too, and its Paste puts what's pasted where the menu was opened.
 - Space held turns any tool into the [Hand](hand.md) for as long as
   it's held.
 - To reshape an outline by its points, use [Nodes](nodes.md).
