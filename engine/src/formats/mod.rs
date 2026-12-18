@@ -19,6 +19,11 @@
 //! refused as cut short ([`ReadError::Truncated`]), and what isn't the
 //! format's file at all isn't taken for one cut short: see each
 //! reader for how it's told.
+//!
+//! A VP3 and a PES of version 5 or later say what each thread is, its
+//! chart, number and name: [`read`] has each block the spool its file
+//! names, and [`write`] names each thread's spool in a VP3 (a PES is
+//! written as version 1, which names none).
 
 mod dst;
 mod exp;
@@ -40,7 +45,7 @@ pub use stream::{Command, Op, STAND_INS, Stream, UNITS_PER_MM};
 pub use zhs::read as read_zhs;
 pub(crate) use zhs::stream as zhs_stream;
 
-use crate::model::Lock;
+use crate::model::{Lock, Spool};
 use crate::plan::StitchPlan;
 
 /// A machine file format.
@@ -183,9 +188,13 @@ impl std::error::Error for ReadError {}
 
 /// A plan as the bytes of a machine file. `lock`: the ties sewn where
 /// the thread starts and before it's cut (see [`Stream::from_plan`]).
-/// Refused, where the format can't hold the design.
+/// Refused, where the format can't hold the design. A VP3 names each
+/// thread's spool, where the plan says it's one, in the thread's block;
+/// the other formats are written as ever (a PES as version 1, which
+/// names none).
 pub fn write(plan: &StitchPlan, format: Format, lock: Lock) -> Result<Vec<u8>, WriteError> {
-    write_stream(&Stream::from_plan(plan, lock, format.max_step()), format)
+    let (stream, spools) = Stream::from_plan_spooled(plan, lock, format.max_step());
+    write_spooled(&stream, &spools, format)
 }
 
 /// A stream of commands as the bytes of a machine file. No move in it
@@ -193,6 +202,13 @@ pub fn write(plan: &StitchPlan, format: Format, lock: Lock) -> Result<Vec<u8>, W
 /// the format can't hold it: nothing's written that says less than the
 /// design has.
 pub fn write_stream(stream: &Stream, format: Format) -> Result<Vec<u8>, WriteError> {
+    write_spooled(stream, &[], format)
+}
+
+/// A stream of commands as the bytes of a machine file
+/// ([`write_stream`]), with the spool each of its threads is (one to
+/// each of its colors, in order), where a format names them.
+fn write_spooled(stream: &Stream, spools: &[Option<Spool>], format: Format) -> Result<Vec<u8>, WriteError> {
     // (As many threads as it's told to change to, or as it names.)
     let has = (stream.count(Op::ColorChange) + 1).max(stream.colors.len());
     if let Some(most) = format.most_threads().filter(|&most| has > most) {
@@ -204,7 +220,7 @@ pub fn write_stream(stream: &Stream, format: Format) -> Result<Vec<u8>, WriteErr
         Format::Pes => pes::write(stream)?,
         Format::Pec => pec::write_file(stream),
         Format::Jef => jef::write(stream),
-        Format::Vp3 => vp3::write(stream),
+        Format::Vp3 => vp3::write(stream, spools),
         Format::Pen => pen::write(stream),
     })
 }
@@ -224,13 +240,33 @@ pub fn read_stream(bytes: &[u8], format: Format) -> Result<Stream, ReadError> {
     something_to_sew(stream)
 }
 
+/// The spool each of a stream's threads is (counting changes of thread,
+/// from 0), where its file names one.
+pub(crate) type Spools = Vec<Option<Spool>>;
+
 /// A VP3's commands ([`read_stream`]), with how many of its threads
 /// each design in it has, in the file's order: a VP3 can hold several
 /// designs, each with its own middle and threads, all of them read one
-/// after another.
-pub(crate) fn read_vp3(bytes: &[u8]) -> Result<(Stream, Vec<usize>), ReadError> {
-    let (stream, designs) = vp3::read_designs(bytes)?;
-    Ok((something_to_sew(stream)?, designs))
+/// after another; and the spool each thread is, where its block names
+/// one.
+pub(crate) fn read_vp3(bytes: &[u8]) -> Result<(Stream, Vec<usize>, Spools), ReadError> {
+    let (stream, designs, spools) = vp3::read_designs(bytes)?;
+    Ok((something_to_sew(stream)?, designs, spools))
+}
+
+/// A machine file's commands ([`read_stream`]), with the spool each of
+/// its threads is (counting changes of thread, from 0), where the file
+/// names one: a VP3 in each thread's block, a PES of version 5 or later
+/// in its list of threads. The other formats name none.
+pub(crate) fn read_spooled(bytes: &[u8], format: Format) -> Result<(Stream, Vec<Option<Spool>>), ReadError> {
+    match format {
+        Format::Vp3 => read_vp3(bytes).map(|(stream, _, spools)| (stream, spools)),
+        Format::Pes => {
+            let (stream, spools) = pes::read_spooled(bytes)?;
+            Ok((something_to_sew(stream)?, spools))
+        }
+        _ => Ok((read_stream(bytes, format)?, Vec::new())),
+    }
 }
 
 /// A stream read from a file, where it's whole or has something to sew
@@ -243,10 +279,12 @@ pub(crate) fn something_to_sew(stream: Stream) -> Result<Stream, ReadError> {
     Ok(stream)
 }
 
-/// A machine file as a plan: its needle points, in runs and blocks.
-/// (Whether it was cut short is [`read_stream`]'s to say.)
+/// A machine file as a plan: its needle points, in runs and blocks,
+/// each block the spool the file names its thread as, where it names
+/// one (a VP3, a PES of version 5 or later). (Whether it was cut short
+/// is [`read_stream`]'s to say.)
 pub fn read(bytes: &[u8], format: Format) -> Result<StitchPlan, ReadError> {
-    read_stream(bytes, format).map(|s| s.to_plan())
+    read_spooled(bytes, format).map(|(stream, spools)| stream.to_plan_spooled(&spools))
 }
 
 /// Bytes read in order, with the file ending early an error.
@@ -324,6 +362,46 @@ impl<'a> Bytes<'a> {
     }
 }
 
+/// What a file says in words, as they read: its bytes as UTF-8 where
+/// they're that (as this engine writes them), and otherwise as the
+/// letters of Windows' western code page (1252), as makers' software
+/// wrote them, so that no byte is lost or refused; with bytes of nothing
+/// and other controls left out, and the spaces round it.
+pub(crate) fn words_of(bytes: &[u8]) -> String {
+    /// The letters of the code page from 0x80 to 0x9F; those it has none
+    /// for are controls, and are left out with the others.
+    const FROM_80: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘',
+        '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+    ];
+    let read: String = match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => (bytes.iter())
+            .map(|&byte| match byte {
+                0x80..=0x9F => FROM_80[usize::from(byte - 0x80)],
+                _ => char::from(byte),
+            })
+            .collect(),
+    };
+    let words: String = read.chars().filter(|c| !c.is_control()).collect();
+    words.trim().to_string()
+}
+
+/// The spool a file names a thread as: its chart, its number there and
+/// its name, as the file says them ([`words_of`]). A name that's a
+/// color's code ("#c81e28", which is what a thread of no spool is
+/// called in a VP3 this engine writes) is no name. None, where nothing
+/// is said.
+pub(crate) fn spool_said(chart: String, number: String, name: String) -> Option<Spool> {
+    let code = name.len() == 7 && name.starts_with('#') && name.bytes().skip(1).all(|b| b.is_ascii_hexdigit());
+    let spool = Spool {
+        chart,
+        number,
+        name: if code { String::new() } else { name },
+    };
+    (spool != Spool::default()).then_some(spool)
+}
+
 /// A design's name in the plain letters a machine's screen can show.
 pub(crate) fn plain_name(name: &str, most: usize) -> String {
     name.chars()
@@ -345,6 +423,10 @@ pub(crate) mod testing {
     /// VP3s of several designs, made as the reader reads them (the
     /// engine writes one to a file).
     pub(crate) use super::vp3::testing as vp3;
+
+    /// PES files of version 6, which list their threads, made as the
+    /// reader reads them (the engine writes version 1).
+    pub(crate) use super::pes::testing as pes;
 
     /// A small design with everything a format has to carry: three
     /// threads, a cut within one, a stop, moves longer than any format

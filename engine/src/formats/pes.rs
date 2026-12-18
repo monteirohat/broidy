@@ -6,7 +6,11 @@
 //! by saying where the second begins, and that's nearly all a machine or
 //! this engine needs to read one. From version 5 on, the first part also
 //! lists the threads in the colors the design was made in, where the PEC
-//! block can only give the nearest of Brother's 64.
+//! block can only give the nearest of Brother's 64, and says what each
+//! is: its catalog number, its description, its maker and the maker's
+//! chart, each a text of a byte's length (read as its spool's number,
+//! name and chart). This engine writes version 1, which lists none, as
+//! it always has: what Brother's machines are sent from here.
 //!
 //! A file cut short in the PEC block's stitches is read as far as they
 //! go, as a PEC is. One cut before them (in the first part, which this
@@ -17,7 +21,7 @@ use super::palettes::{PEC_THREADS, places};
 use super::pec;
 use super::stream::{Op, Stream};
 use super::{Bytes, ReadError, WriteError};
-use crate::model::Color;
+use crate::model::{Color, Spool};
 
 const MAGIC: &[u8; 8] = b"#PES0001";
 /// The most a count in the first part says: of the points in a section,
@@ -171,6 +175,15 @@ fn design(
 }
 
 pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
+    read_spooled(bytes).map(|(stream, _)| stream)
+}
+
+/// A PES file's commands, and the spool each of its threads is
+/// (counting changes of thread, from 0) where the list of a file of
+/// version 5 or later names one: as its colors, each thread of the list
+/// goes with the blocks the PEC block has in its place in Brother's
+/// chart. An older file names none.
+pub fn read_spooled(bytes: &[u8]) -> Result<(Stream, Vec<Option<Spool>>), ReadError> {
     if !bytes.starts_with(b"#PES") {
         return Err(ReadError::NotThisFormat);
     }
@@ -181,14 +194,34 @@ pub fn read(bytes: &[u8]) -> Result<Stream, ReadError> {
         return Err(ReadError::Malformed("where the stitches start"));
     }
     let listed = bytes.get(..pec_at).and_then(listed_threads).unwrap_or_default();
-    pec::read_block(bytes.get(pec_at..).ok_or(ReadError::Truncated)?, &listed)
+    let colors: Vec<Color> = listed.iter().map(|(color, _)| *color).collect();
+    let (stream, which) = pec::read_block_listed(bytes.get(pec_at..).ok_or(ReadError::Truncated)?, &colors)?;
+    let spools = (which.into_iter())
+        .map(|k| k.and_then(|k| listed[k].1.clone()))
+        .collect();
+    Ok((stream, spools))
+}
+
+/// A maker and its chart as one chart's name, as a chart is called here
+/// ("Madeira" and "Rayon 40": "Madeira Rayon 40"): the maker said once,
+/// where the chart's name starts with it ("Madeira Polyneon").
+fn chart_of(maker: &str, chart: &str) -> String {
+    if maker.is_empty() || chart.to_lowercase().starts_with(&maker.to_lowercase()) {
+        return chart.to_string();
+    }
+    if chart.is_empty() {
+        return maker.to_string();
+    }
+    format!("{maker} {chart}")
 }
 
 /// The threads the first part of a PES file of version 5 or later lists
-/// (`head`: the file up to its PEC block). None when the file is older,
-/// when the part keeps something this engine doesn't read ahead of its
-/// threads, or when it's cut short.
-fn listed_threads(head: &[u8]) -> Option<Vec<Color>> {
+/// (`head`: the file up to its PEC block): each one's color, and the
+/// spool it's named as, its catalog number, its description, and its
+/// maker and the maker's chart, where it's named. None when the file is
+/// older, when the part keeps something this engine doesn't read ahead
+/// of its threads, or when it's cut short.
+fn listed_threads(head: &[u8]) -> Option<Vec<(Color, Option<Spool>)>> {
     let version: u32 = std::str::from_utf8(head.get(4..8)?).ok()?.parse().ok()?;
     // What lies between the fields each version keeps before its
     // threads, bytes: before the hoop's name (a version that has one),
@@ -202,12 +235,14 @@ fn listed_threads(head: &[u8]) -> Option<Vec<Color>> {
         _ => return None,
     };
     let mut r = Bytes::new(head);
-    // A text: its length in a byte, then its letters.
+    // A text: its length in a byte, then its letters (see
+    // [`super::words_of`]).
     let text = |r: &mut Bytes| -> Result<String, ReadError> {
         let length = r.u8()? as usize;
-        Ok(String::from_utf8_lossy(r.take(length)?).into_owned())
+        Ok(super::words_of(r.take(length)?))
     };
-    let read = |r: &mut Bytes| -> Result<Option<Vec<Color>>, ReadError> {
+    type Listed = Vec<(Color, Option<Spool>)>;
+    let read = |r: &mut Bytes| -> Result<Option<Listed>, ReadError> {
         r.seek(16)?;
         // The design's name, its category, author, keywords and notes.
         for _ in 0..5 {
@@ -233,25 +268,80 @@ fn listed_threads(head: &[u8]) -> Option<Vec<Color>> {
         for _ in 0..count {
             // Its number in its maker's chart, its color, then its name,
             // its maker and the chart.
-            text(r)?;
+            let number = text(r)?;
             let rgb = r.take(3)?;
             r.skip(5)?;
-            for _ in 0..3 {
-                text(r)?;
-            }
-            threads.push(Color::rgb(rgb[0], rgb[1], rgb[2]));
+            let (name, maker, chart) = (text(r)?, text(r)?, text(r)?);
+            let spool = super::spool_said(chart_of(&maker, &chart), number, name);
+            threads.push((Color::rgb(rgb[0], rgb[1], rgb[2]), spool));
         }
         Ok(Some(threads))
     };
     read(&mut r).ok().flatten()
 }
 
+/// PES files of version 6, made as the reader reads them (the engine
+/// writes version 1).
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::pec;
+    use crate::formats::Stream;
+    use crate::model::Color;
+
+    /// A version 6 file of `stream`, its first part listing `threads`:
+    /// each its color, and the bytes of what's said of it, its catalog
+    /// number, its description, its maker and its chart.
+    pub fn version_6_named(stream: &Stream, threads: &[(Color, [&[u8]; 4])]) -> Vec<u8> {
+        let mut out = b"#PES0060".to_vec();
+        out.extend([0u8; 8]);
+        let text = |out: &mut Vec<u8>, text: &[u8]| {
+            out.push(text.len() as u8);
+            out.extend(text);
+        };
+        // A name, and no category, author, keywords or notes.
+        text(&mut out, b"Test");
+        out.extend([0u8; 4]);
+        out.extend([0u8; 36]);
+        // No picture.
+        text(&mut out, b"");
+        out.extend([0u8; 24]);
+        // No fill patterns, motifs or feathered edges.
+        out.extend([0u8; 6]);
+        out.extend((threads.len() as u16).to_le_bytes());
+        for (thread, [number, rest @ ..]) in threads {
+            text(&mut out, number);
+            out.extend([thread.r, thread.g, thread.b]);
+            out.extend([0u8; 5]);
+            for said in rest {
+                text(&mut out, said);
+            }
+        }
+        let at = out.len() as u32;
+        out[8..12].copy_from_slice(&at.to_le_bytes());
+        out.extend(pec::write_block(stream));
+        out
+    }
+
+    /// A version 6 file of `stream`, its first part listing `threads`,
+    /// each numbered from 1100 and said to be Madeira's Rayon 40 Light
+    /// Blue.
+    pub fn version_6(stream: &Stream, threads: &[Color]) -> Vec<u8> {
+        let numbers: Vec<String> = (0..threads.len()).map(|i| format!("{}", 1100 + i)).collect();
+        let named: Vec<(Color, [&[u8]; 4])> = (threads.iter().zip(&numbers))
+            .map(|(&color, number)| (color, [number.as_bytes(), b"Light Blue", b"Madeira", b"Rayon 40"]))
+            .collect();
+        version_6_named(stream, &named)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::testing::{version_6, version_6_named};
     use super::*;
     use crate::formats::Format;
     use crate::formats::stream::Command;
     use crate::formats::testing::round_trip;
+    use crate::model::Spool;
 
     #[test]
     fn the_file_points_at_its_pec_block() {
@@ -403,39 +493,8 @@ mod tests {
         assert_eq!(read.count(Op::Stitch), 40_000);
     }
 
-    /// A version 6 file of `stream`, its first part listing `threads`.
-    fn version_6(stream: &Stream, threads: &[Color]) -> Vec<u8> {
-        let mut out = b"#PES0060".to_vec();
-        out.extend([0u8; 8]);
-        let text = |out: &mut Vec<u8>, text: &str| {
-            out.push(text.len() as u8);
-            out.extend(text.bytes());
-        };
-        // A name, and no category, author, keywords or notes.
-        text(&mut out, "Test");
-        out.extend([0u8; 4]);
-        out.extend([0u8; 36]);
-        // No picture.
-        text(&mut out, "");
-        out.extend([0u8; 24]);
-        // No fill patterns, motifs or feathered edges.
-        out.extend([0u8; 6]);
-        out.extend((threads.len() as u16).to_le_bytes());
-        for (i, thread) in threads.iter().enumerate() {
-            text(&mut out, &format!("{}", 1100 + i));
-            out.extend([thread.r, thread.g, thread.b]);
-            out.extend([0u8; 5]);
-            for said in ["Light Blue", "Madeira", "Rayon 40"] {
-                text(&mut out, said);
-            }
-        }
-        let at = out.len() as u32;
-        out[8..12].copy_from_slice(&at.to_le_bytes());
-        out.extend(pec::write_block(stream));
-        out
-    }
-
-    /// A stitch in each of `colors`, a thread change between them.
+    /// Two stitches in each of `colors` (a stretch of them, to be a
+    /// block of a plan), a thread change between them.
     fn sewn_in(colors: &[Color]) -> Stream {
         let mut commands = Vec::new();
         for i in 0..colors.len() as i32 {
@@ -446,15 +505,17 @@ mod tests {
                     y: 0,
                 });
             }
-            commands.push(Command {
-                op: Op::Stitch,
-                x: i * 10 + 5,
-                y: 0,
-            });
+            for x in [i * 10 + 5, i * 10 + 8] {
+                commands.push(Command {
+                    op: Op::Stitch,
+                    x,
+                    y: 0,
+                });
+            }
         }
         commands.push(Command {
             op: Op::End,
-            x: colors.len() as i32 * 10 - 5,
+            x: colors.len() as i32 * 10 - 2,
             y: 0,
         });
         Stream {
@@ -518,5 +579,130 @@ mod tests {
         let count = bytes.windows(4).position(|w| w == [0, 0, 2, 0]).unwrap() + 2;
         bytes[count] = 3;
         assert_eq!(read(&bytes).unwrap().colors, plain.colors);
+        // Nor does it name a thread.
+        assert_eq!(spools_read(&bytes), [None, None]);
+    }
+
+    fn spool(chart: &str, number: &str, name: &str) -> Spool {
+        Spool {
+            chart: chart.into(),
+            number: number.into(),
+            name: name.into(),
+        }
+    }
+
+    /// The thread and spool each block of a plan read from a PES is, in
+    /// order.
+    fn threads_read(bytes: &[u8]) -> Vec<(Color, Option<Spool>)> {
+        let read = crate::formats::read(bytes, Format::Pes).unwrap();
+        (read.blocks.iter())
+            .map(|block| (block.color, block.spool.clone()))
+            .collect()
+    }
+
+    fn spools_read(bytes: &[u8]) -> Vec<Option<Spool>> {
+        threads_read(bytes).into_iter().map(|(_, spool)| spool).collect()
+    }
+
+    /// A newer file's list names each thread: its catalog number, its
+    /// description, and its maker and the maker's chart, which are its
+    /// spool's number, name and chart (the maker and the chart in one,
+    /// as a chart is called here, "Madeira Rayon 40", the maker said
+    /// once where the chart's name starts with it). A thread the list
+    /// says nothing of is a color and no spool.
+    #[test]
+    fn a_newer_file_names_each_thread_as_its_list_does() {
+        let colors = [
+            Color::rgb(0x9a, 0xb8, 0xd8),
+            Color::rgb(0x00, 0x51, 0xb3),
+            Color::rgb(0xc8, 0x10, 0x2e),
+            Color::rgb(0x2e, 0x8b, 0x57),
+            Color::rgb(0x80, 0xc0, 0x20),
+        ];
+        let said: [[&[u8]; 4]; 5] = [
+            [b"1100", b"Light Blue", b"Madeira", b"Rayon 40"],
+            [b"", b"", b"", b""],
+            [b"800", b"Red", b"Brother", b"Embroidery"],
+            [b"1751", b"", b"Madeira", b"Madeira Polyneon"],
+            [b"", b"Lime", b"", b"Polyneon"],
+        ];
+        let listed: Vec<(Color, [&[u8]; 4])> = colors.into_iter().zip(said).collect();
+        let bytes = version_6_named(&sewn_in(&colors), &listed);
+        let spools = [
+            Some(spool("Madeira Rayon 40", "1100", "Light Blue")),
+            None,
+            Some(spool("Brother Embroidery", "800", "Red")),
+            Some(spool("Madeira Polyneon", "1751", "")),
+            Some(spool("Polyneon", "", "Lime")),
+        ];
+        assert_eq!(threads_read(&bytes), colors.into_iter().zip(spools).collect::<Vec<_>>());
+    }
+
+    /// A shorter list names each thread once: its spool goes with its
+    /// color, each time the thread comes.
+    #[test]
+    fn a_shorter_list_names_each_thread_as_often_as_it_comes() {
+        let (red, blue, green) = (
+            Color::rgb(0xc0, 0x10, 0x10),
+            Color::rgb(0x10, 0x10, 0xc0),
+            Color::rgb(0x10, 0xc0, 0x10),
+        );
+        let listed: [(Color, [&[u8]; 4]); 2] = [
+            (red, [b"1147", b"Red", b"Madeira", b"Polyneon"]),
+            (blue, [b"", b"", b"", b""]),
+        ];
+        let bytes = version_6_named(&sewn_in(&[red, blue, red, green]), &listed);
+        let rose = Some(spool("Madeira Polyneon", "1147", "Red"));
+        let read = threads_read(&bytes);
+        assert_eq!(read[..3], [(red, rose.clone()), (blue, None), (red, rose)]);
+        // (The fourth, past the list, in the nearest of Brother's 64, as
+        // before, and no spool.)
+        assert_eq!(read[3].1, None);
+    }
+
+    /// The words of a list may be in any letters: those this engine
+    /// writes (UTF-8) are read so, and others as the letters of Windows'
+    /// western code page; spaces round a word aren't kept.
+    #[test]
+    fn a_lists_words_are_read_in_whatever_letters_they_are_written() {
+        let red = Color::rgb(0xc8, 0x10, 0x2e);
+        for (said, named) in [
+            (
+                [b"1990" as &[u8], "Rosé".as_bytes(), "Gütermann".as_bytes(), b""],
+                spool("Gütermann", "1990", "Rosé"),
+            ),
+            (
+                [
+                    b" 1990 ",
+                    b"Ros\xe9 \x93P\xe2le\x94",
+                    b"G\xfctermann",
+                    b"Creativ Dekor\0",
+                ],
+                spool("Gütermann Creativ Dekor", "1990", "Rosé “Pâle”"),
+            ),
+        ] {
+            let bytes = version_6_named(&sewn_in(&[red]), &[(red, said)]);
+            assert_eq!(spools_read(&bytes), [Some(named)], "{said:?}");
+        }
+    }
+
+    /// The engine writes version 1, which lists no threads: what the
+    /// user's machine is sent. A design's spools change nothing in it,
+    /// and it's read with none, as before.
+    #[test]
+    fn a_file_of_version_1_names_no_spool_and_is_written_as_before() {
+        use crate::formats::testing::sample;
+        use crate::model::Lock;
+        let mut named = sample();
+        for block in &mut named.blocks {
+            block.spool = Some(spool("Madeira Polyneon", "1990", "Pink Rose"));
+        }
+        let bytes = crate::formats::write(&named, Format::Pes, Lock::default()).unwrap();
+        assert_eq!(&bytes[..8], b"#PES0001");
+        assert_eq!(
+            bytes,
+            crate::formats::write(&sample(), Format::Pes, Lock::default()).unwrap()
+        );
+        assert!(spools_read(&bytes).iter().all(Option::is_none));
     }
 }

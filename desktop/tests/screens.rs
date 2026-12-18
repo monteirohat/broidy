@@ -2349,6 +2349,151 @@ fn a_zeng_hsing_machines_file_is_among_the_designs_and_opens_in_its_threads() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// A flower whose threads are makers' spools: its petals Madeira
+/// Polyneon's nearest the red, its middle Isacord's nearest the yellow,
+/// its stem a plain green.
+fn flower_in_spools() -> Design {
+    use broidy_engine::threads::Chart;
+    let (red, yellow) = (Color::rgb(0xC8, 0x10, 0x2E), Color::rgb(0xF6, 0xC3, 0x24));
+    let mut design = flower("Spools", red);
+    for object in &mut design.objects {
+        let chart = match object.thread {
+            thread if thread == red => Chart::Madeira,
+            thread if thread == yellow => Chart::Isacord,
+            _ => continue,
+        };
+        let (thread, _) = chart.nearest(object.thread);
+        (object.thread, object.spool) = (thread.color, Some(thread.spool()));
+    }
+    design
+}
+
+/// A PES of version 6, which lists its threads with what each is
+/// called, as Brother's own software writes it (the engine writes
+/// version 1): `pes`'s stitches, and `listed`, each thread's color and
+/// its catalog number, description, maker and chart.
+fn pes_of_version_6(pes: &[u8], listed: &[(Color, [&str; 4])]) -> Vec<u8> {
+    let pec_at = u32::from_le_bytes(pes[8..12].try_into().unwrap()) as usize;
+    let mut newer = b"#PES0060".to_vec();
+    newer.extend([0u8; 8]);
+    let text = |out: &mut Vec<u8>, text: &str| {
+        out.push(text.len() as u8);
+        out.extend(text.bytes());
+    };
+    // Its name, and no category, author, keywords or notes; no picture;
+    // no fill patterns, motifs or feathered edges; then its threads.
+    text(&mut newer, "Listed");
+    newer.extend([0u8; 4 + 36 + 1 + 24 + 6]);
+    newer.extend((listed.len() as u16).to_le_bytes());
+    for (color, [number, said @ ..]) in listed {
+        text(&mut newer, number);
+        newer.extend([color.r, color.g, color.b, 0, 0, 0, 0, 0]);
+        for said in said {
+            text(&mut newer, said);
+        }
+    }
+    let at = newer.len() as u32;
+    newer[8..12].copy_from_slice(&at.to_le_bytes());
+    newer.extend(&pes[pec_at..]);
+    newer
+}
+
+#[test]
+fn a_vp3_and_a_newer_pes_open_in_the_spools_they_name_and_the_sequence_says_them() {
+    use broidy_engine::model::Spool;
+    let folder = std::env::temp_dir().join(format!("broidy-screens-spools-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    // A VP3 Export wrote of a flower in spools, and a PES of version 6
+    // of it whose list names its threads otherwise.
+    let design = flower_in_spools();
+    let sewn = plan::plan(&design);
+    let in_vp3: Vec<(Color, Option<Spool>)> = (sewn.blocks.iter())
+        .map(|block| (block.color, block.spool.clone()))
+        .collect();
+    assert_eq!(in_vp3.len(), 3);
+    assert!(
+        in_vp3[0]
+            .1
+            .as_ref()
+            .is_some_and(|spool| spool.chart == "Madeira Polyneon")
+    );
+    assert!(
+        in_vp3[1]
+            .1
+            .as_ref()
+            .is_some_and(|spool| spool.chart == "Isacord Polyester")
+    );
+    assert_eq!(in_vp3[2], (Color::rgb(0x2E, 0x8B, 0x57), None));
+    let lock = design.settings.lock;
+    std::fs::write(
+        folder.join("Spools.vp3"),
+        formats::write(&sewn, Format::Vp3, lock).unwrap(),
+    )
+    .unwrap();
+    let pes = formats::write(&sewn, Format::Pes, lock).unwrap();
+    let colors: Vec<Color> = in_vp3.iter().map(|(color, _)| *color).collect();
+    let listed = [
+        (colors[0], ["1147", "Red", "Madeira", "Polyneon"]),
+        (colors[1], ["", "", "", ""]),
+        (colors[2], ["5510", "Emerald", "Isacord", "Polyester"]),
+    ];
+    std::fs::write(folder.join("Listed.pes"), pes_of_version_6(&pes, &listed)).unwrap();
+    let spool = |chart: &str, number: &str, name: &str| {
+        Some(Spool {
+            chart: chart.into(),
+            number: number.into(),
+            name: name.into(),
+        })
+    };
+    let in_pes = vec![
+        (colors[0], spool("Madeira Polyneon", "1147", "Red")),
+        (colors[1], None),
+        (colors[2], spool("Isacord Polyester", "5510", "Emerald")),
+    ];
+
+    // Each thread of what's open, with its spool, once each, in order.
+    fn threads(harness: &mut Harness<'_, App>) -> Vec<(Color, Option<Spool>)> {
+        let mut threads: Vec<(Color, Option<Spool>)> = Vec::new();
+        for object in &app(harness).document().design.objects {
+            let thread = (object.thread, object.spool.clone());
+            if threads.last() != Some(&thread) {
+                threads.push(thread);
+            }
+        }
+        threads
+    }
+    for (theme, name) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        let mut harness = harness(theme, MenuBar::InWindow);
+        harness.run_steps(2);
+        // Opened, each in its tab: in its threads, each the spool its
+        // file names, as any spool is; nothing's said, nothing being
+        // left out. The sequence's bars say each by its chart, number
+        // and name, as a spool chosen here is said; a thread of no
+        // spool, by its color's name (the VP3's stem, one of the app's
+        // own colors).
+        for (file, spools, kept) in [
+            ("Spools.vp3", &in_vp3, "vp3-spools"),
+            ("Listed.pes", &in_pes, "pes-spools"),
+        ] {
+            open_now(&mut harness, &folder.join(file));
+            assert_eq!(app(&mut harness).notice(), None, "{file}");
+            assert_eq!(&threads(&mut harness), spools, "{file}");
+            for (k, (_, spool)) in spools.iter().enumerate() {
+                let bar = match spool {
+                    Some(spool) => format!("{} · {} · ", k + 1, spool.label()),
+                    None if file == "Spools.vp3" => format!("{} · Green · ", k + 1),
+                    None => continue,
+                };
+                assert_eq!(harness.query_all_by_label_contains(&bar).count(), 1, "{file}: {bar}");
+            }
+            keep(&mut harness, &format!("{kept}{name}"));
+        }
+        assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Spools", "Listed"]);
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// A VP3 of two flowers, the second 70 mm right of the first, as the
 /// software of a machine that sews several designs from one file writes
 /// it (the engine writes one design to a file): the second design's

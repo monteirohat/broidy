@@ -189,7 +189,9 @@ slow as you like, with the jumps, trims, stops and color changes marked.
 **It opens and writes machines' files.** DST, EXP, PES, PEC, JEF, VP3 and
 PEN, for the machines of the makers it knows, each with its hoops (a file
 opens in the smallest hoop of your machine that holds it, an EXP in
-the colors and the threads' names of the list beside it, and a VP3
+the colors and the threads' names of the list beside it, a VP3 and a
+PES from Brother's software in the threads' names they keep (a VP3
+you export keeps them too), and a VP3
 that holds several designs with every one of them where the file puts
 it, each a group of its own to move apart); a
 production worksheet to print; and its own file, which is an SVG any
@@ -322,7 +324,10 @@ let file = formats::write(&stitches, Format::Pes, design.settings.lock);
   Necchi Logica NCH01AX's), in the threads it lists. One that ends early
   (a download that stopped part way) opens with the stitches it has, and
   says so. A VP3 of several designs opens with all of them, each where
-  the file puts it and a group of its own.
+  the file puts it and a group of its own. A VP3, and a PES of version
+  5 or later, opens with each thread the spool it names (chart, number
+  and name), and a VP3 is written with them; a PES is written as
+  version 1, as before.
 - **Threads**: the charts of six makers, and the nearest thread to a
   color.
 - **Checks**: what's likely to go wrong when it's sewn: a design bigger

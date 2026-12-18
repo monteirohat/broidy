@@ -1738,6 +1738,77 @@ fn an_exp_is_made_a_design_in_the_threads_of_the_list_beside_it() {
 }
 
 #[test]
+fn a_vp3_an_agent_exports_is_made_a_design_again_in_its_spools() {
+    // A VP3 names each thread in its block: export writes each spool
+    // there, its chart, number and name, a plain color named by its code
+    // as before.
+    let mut agent = Agent::new("vp3-spools");
+    agent.patch();
+    for (center, thread) in [
+        ([0, 25], json!({"chart": "madeira", "number": "1990"})),
+        ([0, -25], json!({"chart": "isacord", "near": "#2b6cc4"})),
+    ] {
+        agent.said(
+            "add_shape",
+            json!({
+                "shape": {"kind": "rect", "width": 30, "height": 10, "center": center},
+                "stitch": {"kind": "fill"},
+                "thread": thread,
+            }),
+        );
+    }
+    // Each thread of a design, with the spool it is where it's one, once.
+    let threads = |design: &Value| {
+        let mut threads: Vec<(Value, Value)> = Vec::new();
+        for object in design["objects"].as_array().into_iter().flatten() {
+            let thread = (object["thread"].clone(), object["spool"].clone());
+            if !threads.contains(&thread) {
+                threads.push(thread);
+            }
+        }
+        threads
+    };
+    let sewn = threads(&agent.said("get_design", json!({})));
+    assert_eq!(sewn.len(), 3, "{sewn:?}");
+    assert_eq!(sewn[0], (json!("#c8102e"), Value::Null));
+    assert!(
+        sewn[1]
+            .1
+            .as_str()
+            .is_some_and(|spool| spool.starts_with("Madeira Polyneon 1990"))
+            && sewn[2]
+                .1
+                .as_str()
+                .is_some_and(|spool| spool.starts_with("Isacord Polyester")),
+        "{sewn:?}"
+    );
+    let written = agent.said("export", json!({"path": agent.path("patch.vp3")}));
+    assert_eq!(written["written"], json!([agent.path("patch.vp3")]));
+    let vp3 = std::fs::read(agent.path("patch.vp3")).expect("the machine's file");
+
+    // Made a design again, by another agent: in those threads, each the
+    // spool it was; nothing's said, and the file is left as it is.
+    let mut other = Agent::new("vp3-spools-made");
+    let made = other.said(
+        "import_design",
+        json!({"from": agent.path("patch.vp3"), "design": other.path("patch.svg")}),
+    );
+    assert_eq!(threads(&made), sewn, "{made}");
+    assert!(made.get("left_out").is_none(), "{made}");
+    assert_eq!(std::fs::read(agent.path("patch.vp3")).expect("the machine's file"), vp3);
+    // And exported again from there, and made a design once more: the same.
+    other.said(
+        "export",
+        json!({"design": other.path("patch.svg"), "path": other.path("again.vp3")}),
+    );
+    let again = other.said(
+        "import_design",
+        json!({"from": other.path("again.vp3"), "design": other.path("again.svg")}),
+    );
+    assert_eq!(threads(&again), sewn, "{again}");
+}
+
+#[test]
 fn a_drawing_made_with_ink_stitch_is_made_the_design_the_app_opens_it_as() {
     // The badge the engine's tests open (written by hand), made a design
     // by an agent: each shape sewn as the file says, and what's left out

@@ -177,27 +177,28 @@ fn read_value(r: &mut Bytes) -> Result<(i32, u8), ReadError> {
     Ok((if v & 0x800 != 0 { v - 0x1000 } else { v }, a & 0x70))
 }
 
-/// The thread of each color block, from its place in Brother's chart, or
-/// from `listed`: the threads a PES file lists, in the colors the design
-/// was made in. A list as long as the blocks gives each block its thread
-/// in turn. A shorter one names each thread once, so each place in the
-/// chart takes the next listed thread the first time it comes, and the
-/// places past the list keep the chart's.
-fn threads_of(places: &[usize], listed: &[Color]) -> Vec<Color> {
-    if listed.len() >= places.len() {
-        return listed[..places.len()].to_vec();
+/// Which of the threads a PES file lists (so many, `listed`, in the
+/// colors the design was made in) each color block is, from its place
+/// in Brother's chart: None, where it's the chart's. A list as long as
+/// the blocks gives each block its thread in turn. A shorter one names
+/// each thread once, so each place in the chart takes the next listed
+/// thread the first time it comes, and the places past the list keep
+/// the chart's.
+fn listed_for(places: &[usize], listed: usize) -> Vec<Option<usize>> {
+    if listed >= places.len() {
+        return (0..places.len()).map(Some).collect();
     }
-    let mut given: Vec<(usize, Color)> = Vec::new();
-    let mut next = listed.iter();
+    let mut given: Vec<(usize, Option<usize>)> = Vec::new();
+    let mut next = 0..listed;
     places
         .iter()
         .map(|&place| {
-            if let Some(&(_, color)) = given.iter().find(|(p, _)| *p == place) {
-                return color;
+            if let Some(&(_, k)) = given.iter().find(|(p, _)| *p == place) {
+                return k;
             }
-            let color = next.next().copied().unwrap_or(PEC_THREADS[place.saturating_sub(1)].1);
-            given.push((place, color));
-            color
+            let k = next.next();
+            given.push((place, k));
+            k
         })
         .collect()
 }
@@ -205,6 +206,13 @@ fn threads_of(places: &[usize], listed: &[Color]) -> Vec<Color> {
 /// A PEC block's design. `listed`: the threads the PES file it's in
 /// lists, if any.
 pub fn read_block(bytes: &[u8], listed: &[Color]) -> Result<Stream, ReadError> {
+    read_block_listed(bytes, listed).map(|(stream, _)| stream)
+}
+
+/// A PEC block's design ([`read_block`]), with which of `listed` each of
+/// its threads is (counting changes of thread, from 0): None, of one in
+/// the color of Brother's chart.
+pub fn read_block_listed(bytes: &[u8], listed: &[Color]) -> Result<(Stream, Vec<Option<usize>>), ReadError> {
     let mut r = Bytes::new(bytes);
     if r.take(3)? != b"LA:" {
         return Err(ReadError::NotThisFormat);
@@ -215,7 +223,13 @@ pub fn read_block(bytes: &[u8], listed: &[Color]) -> Result<Stream, ReadError> {
     let places = (0..count)
         .map(|_| Ok(r.u8()? as usize % (PEC_THREADS.len() + 1)))
         .collect::<Result<Vec<_>, ReadError>>()?;
-    let mut colors = threads_of(&places, listed);
+    let mut which = listed_for(&places, listed.len());
+    let mut colors: Vec<Color> = (which.iter().zip(&places))
+        .map(|(k, &place)| match k {
+            Some(k) => listed[*k],
+            None => PEC_THREADS[place.saturating_sub(1)].1,
+        })
+        .collect();
     // The corner words read as a move without sewing, and that's what
     // they are: from the design's corner to where it starts. Positions
     // here are counted from the start, so they're passed over. (A file
@@ -275,16 +289,20 @@ pub fn read_block(bytes: &[u8], listed: &[Color]) -> Result<Stream, ReadError> {
     if commands.is_empty() && !ended {
         // An empty design: its header names no thread.
         colors.clear();
+        which.clear();
     }
     // The header counts threads, the stitches change them: where the two
     // disagree, the stitches are what's sewn.
-    colors.truncate(commands.iter().filter(|c| c.op == Op::ColorChange).count() + 1);
-    Ok(Stream {
+    let threads = commands.iter().filter(|c| c.op == Op::ColorChange).count() + 1;
+    colors.truncate(threads);
+    which.truncate(threads);
+    let stream = Stream {
         name,
         commands,
         colors,
         cut_short: !ended,
-    })
+    };
+    Ok((stream, which))
 }
 
 #[cfg(test)]

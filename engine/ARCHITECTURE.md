@@ -51,11 +51,11 @@ moved, turned or resized (`smart`), the first of them an `Eye` (`eye`) and a `Fl
 | `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
-| `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; Zeng Hsing's ZHS read, not written (`read_zhs`); a file cut short read as far as it goes, and said to be (`Stream::cut_short`); every design of a VP3 that holds several read, one after another where each one's middle puts it (`vp3::read_designs`, since 0.3.16); `inf`, the thread list that goes beside an EXP; `mend`, a machine file's faults found and put right; a plan kept whole as a file (`write_plan`) |
+| `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; Zeng Hsing's ZHS read, not written (`read_zhs`); a file cut short read as far as it goes, and said to be (`Stream::cut_short`); every design of a VP3 that holds several read, one after another where each one's middle puts it (`vp3::read_designs`, since 0.3.16); each thread's spool read from a VP3's thread blocks and a PES's list of threads (version 5 on), and written into a VP3's (`read`, `write`, since 0.3.16; a PES is still written as version 1, which names none); `inf`, the thread list that goes beside an EXP; `mend`, a machine file's faults found and put right; a plan kept whole as a file (`write_plan`) |
 | `threads` | Makers' thread charts, twenty-four of them (`Chart`: Brother's and Janome's from the machine formats; Isacord Polyester, Sulky Rayon, Robison-Anton Rayon and Madeira Polyneon; and eighteen lines read from the tables in `threads/library/`, a thread a line): the nearest thread to a color, by how different the eye finds them (CIEDE2000). Madeira's has the numbers its card shows in a color another number has too, each a step off the other; its threads' names, and Isacord's, are the library's. `read_palette` reads a color table of someone's own from a GIMP palette (`.gpl`): its name, and each color with what it's called and, where the file says, its number |
 | `machines` | The machines a design can be made for (`Machine`: maker, name, its hoops' sewing fields, the file it reads, its shortest stitch, how a file reaches it): `all`, `find`, `brands`, and `Design::set_machine` |
 | `checks`  | `check(&Design, &StitchPlan) -> Vec<Issue>`: what's wrong with a design or may sew badly (see "What's checked"), and `density_map`, the thread on each square millimetre |
-| `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE and Zeng Hsing's ZHS too), with whether it was cut short and, of a VP3 of several designs, the group each design is in (`Opened`), and with what's beside it (`Beside`: an EXP's thread list, found where `thread_lists_beside` says, and the machine's hoops); an SVG drawing brought in as objects (`svg`), one made with Ink/Stitch as its settings say (`inkstitch`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
+| `io`      | A machine file opened as a design of manual stitches (Coloreel's CSE and Zeng Hsing's ZHS too), each thread the spool the file names it as (a VP3, a PES of version 5 on, a ZHS), with whether it was cut short and, of a VP3 of several designs, the group each design is in (`Opened`), and with what's beside it (`Beside`: an EXP's thread list, found where `thread_lists_beside` says, and the machine's hoops); an SVG drawing brought in as objects (`svg`), one made with Ink/Stitch as its settings say (`inkstitch`); SVG pictures of a design and of a plan; the printable `worksheet` and `proof`; everything at once as a `bundle`, and `zip` |
 | `shapes`  | The ready shapes (`ready`, 119 of them in 11 groups), each and each group named in the nine languages the apps speak (English and Portuguese with the shapes, the rest in `said`; `title_in` gives a name in a language, in English where it has none), the shapes found in a drawing or a picture (`in_drawing`, `in_picture`), and the catalog of them all to download (`catalog`), where a shape may be an `Emblem`: a line sewn as a line with circles and words on arcs within it (its `Part`s), as a round badge is, which `Emblem::objects` makes the objects of, the words set as the app says and centred over the top of their circle or round its bottom |
 | `designs` | The catalog of designs to download, the `designs` folder of the repository: its index (`Catalog`, read as an app takes it with `Catalog::read` and checked with `problems`), and what's said of a design before it's downloaded, worked out from its file (`facts_of_design`: the hoop, the size of what's sewn, the stitches and the threads) |
 | `extensions` | Extensions, the programs a desktop app runs on a design through its MCP server, as far as the engine has to do with them (it starts nothing): what one says of itself in its `extension.json` (`Manifest`, read and checked with `Manifest::read`; the button it may have in an app's window is its `Button`, at a `Place`), and the catalog of the ones there are to download, the `extensions` folder of the repository: its index (`Catalog`, read as an app takes it with `Catalog::read` and checked with `problems`), an entry of it written from an extension's folder (`CatalogExtension::of`), and what an extension and its files may be named (`good_id`, `good_file`) |
@@ -1097,6 +1097,34 @@ language (the desktop does); a file of one has no group, as before.
 `Stream::to_plan_threaded` says which thread each of a plan's blocks is
 sewn in, so a design's objects are its threads' runs. The engine writes
 one design to a VP3 still.
+
+**A thread's spool in a VP3 and a PES.** A VP3's thread block says
+what the thread is in three texts after its color, each two bytes of
+length and then its bytes: its catalog number, its description and its
+maker (the layout pyembroidery reads and writes). Since 0.3.16 they're
+read as the thread's spool, its number, name and chart
+(`formats::read`, `io::open_machine_file`), every design's threads of a
+file of several too, and a plan's spools are written there
+(`formats::write`; `Stream::from_plan_spooled` says the spool of each
+of the stream's threads): a thread of no spool is written as it always
+was, no number, its color's code (`#ed171f`) as its description, no
+maker, so a design with no spools is the same file byte for byte, and a
+description that's a color's code is read as no name. A PES of version
+5 or later lists its threads in its first part, each with a text of a
+byte's length for its catalog number, then its color and five bytes,
+then its description, its maker and the maker's chart; they're read as
+the spool's number, name and chart, the maker and the chart in one
+("Madeira" and "Rayon 40": "Madeira Rayon 40", the maker said once
+where the chart's name starts with it), each going with the parts its
+color goes with (`pec::read_block_listed` says which of the list each
+thread is). The engine writes a PES as version 1 still, which lists no
+threads: what Brother's machines are sent. A thread's words are read as
+UTF-8 where they're that (what the engine and pyembroidery write) and
+otherwise in Windows' western code page (1252), with bytes of nothing
+and other controls left out (`formats::words_of`): no text can be
+refused or panic, and one cut short is a thread cut short. A text too
+long for its length (65,535 bytes) is written cut at the last whole
+letter that fits.
 
 **A file cut short.** A machine file that stops before it should (a
 download that didn't finish, a stick pulled out while it was written)

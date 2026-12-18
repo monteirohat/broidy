@@ -128,6 +128,14 @@ impl Stream {
     /// cut (unless the second is carried to); between blocks it's cut and changed; after the last it's cut
     /// and the design ends.
     pub fn from_plan(plan: &StitchPlan, lock: Lock, max_step: i32) -> Stream {
+        Stream::from_plan_spooled(plan, lock, max_step).0
+    }
+
+    /// A plan as commands ([`Stream::from_plan`]), with the spool each of
+    /// the stream's threads is (one to each of its colors), where the
+    /// plan says.
+    pub(crate) fn from_plan_spooled(plan: &StitchPlan, lock: Lock, max_step: i32) -> (Stream, Vec<Option<Spool>>) {
+        let mut spools = Vec::new();
         let mut out = Writer {
             commands: Vec::new(),
             at: (0, 0),
@@ -152,6 +160,7 @@ impl Stream {
                         out.push(Op::ColorChange, out.at);
                     }
                     colors.push(block.color);
+                    spools.push(block.spool.clone());
                     first_of_block = false;
                 }
                 out.run(&points);
@@ -161,12 +170,13 @@ impl Stream {
             out.push(Op::Trim, out.at);
             out.push(Op::End, out.at);
         }
-        Stream {
+        let stream = Stream {
             name: plan.name.clone(),
             commands: out.commands,
             colors,
             cut_short: false,
-        }
+        };
+        (stream, spools)
     }
 
     /// The commands as a plan again: each unbroken stretch of stitches a

@@ -134,6 +134,11 @@ pub fn machine_file_extensions() -> Vec<&'static str> {
 /// says what was lost in the reading), or `zhs`, a Zeng Hsing machine's
 /// (see [`formats::read_zhs`]), which are read and not written.
 ///
+/// Each thread is the spool the file names it as, where it names one: a
+/// VP3 in each thread's block, a PES of version 5 or later in its list
+/// of threads, a ZHS in its list (and an EXP in the list beside it:
+/// [`Beside::threads`]).
+///
 /// A file that ends before it should opens with every stitch that
 /// could be read, and says so ([`Opened::cut_short`]); one cut before
 /// anything could be placed is refused as cut short
@@ -212,10 +217,11 @@ pub fn open_machine_file_with(bytes: &[u8], extension: &str, beside: Beside) -> 
     }
     let format = Format::from_extension(extension).ok_or(ReadError::NotThisFormat)?;
     // A VP3 can hold several designs, each where its middle puts it:
-    // every one is read, each in a group of its own.
+    // every one is read, each in a group of its own. (Each thread the
+    // spool its block names.)
     if format == Format::Vp3 {
-        let (stream, designs) = formats::read_vp3(bytes)?;
-        let (plan, threads) = stream.to_plan_threaded(&[]);
+        let (stream, designs, spools) = formats::read_vp3(bytes)?;
+        let (plan, threads) = stream.to_plan_threaded(&spools);
         let (design, designs) = grouped(&plan, beside.hoops, &threads, &designs);
         return Ok(Opened {
             design,
@@ -223,24 +229,25 @@ pub fn open_machine_file_with(bytes: &[u8], extension: &str, beside: Beside) -> 
             designs,
         });
     }
-    let mut stream = formats::read_stream(bytes, format)?;
+    // (A PES of version 5 or later names its threads' spools in its list.)
+    let (mut stream, spools) = formats::read_spooled(bytes, format)?;
     // An EXP's parts in the threads its list has for them, as far as
     // it has: one that's sewn in the thread before it is a stop.
-    let mut spools = Vec::new();
+    let mut listed = Vec::new();
     if format == Format::Exp
         && stream.colors.is_empty()
         && let Some(Ok(threads)) = beside.threads.map(formats::inf::read)
     {
         stream.colors = threads.iter().map(|thread| thread.color).collect();
-        spools = threads
+        listed = threads
             .iter()
             .enumerate()
             .map(|(k, thread)| spool_listed(thread, k))
             .collect();
     }
     // (And each the spool the list says it is, where it names one.)
-    let mut plan = stream.to_plan();
-    for (block, spool) in plan.blocks.iter_mut().zip(spools) {
+    let mut plan = stream.to_plan_spooled(&spools);
+    for (block, spool) in plan.blocks.iter_mut().zip(listed) {
         block.spool = spool;
     }
     Ok(opened(&plan, stream.cut_short))
@@ -988,6 +995,94 @@ mod tests {
             ),
             [red, blue]
         );
+    }
+
+    /// Each thread an object of a design sews in, with its spool, once
+    /// each, in order.
+    fn spools_of(design: &Design) -> Vec<(Color, Option<crate::model::Spool>)> {
+        let mut threads: Vec<(Color, Option<crate::model::Spool>)> = Vec::new();
+        for object in &design.objects {
+            let thread = (object.thread, object.spool.clone());
+            if threads.last() != Some(&thread) {
+                threads.push(thread);
+            }
+        }
+        threads
+    }
+
+    /// A design whose threads are a chart's spools, written as a VP3 and
+    /// opened again, is in those spools again; and so it is when it's
+    /// written again from what was opened. A thread of no spool is a
+    /// color and none.
+    #[test]
+    fn a_vp3_opens_in_the_spools_it_was_written_with() {
+        use crate::threads::Chart;
+        let mut design = sample();
+        let madeira = |color: Color| Chart::Madeira.nearest(color).0;
+        for object in &mut design.objects {
+            if object.thread != Color::BLACK {
+                let thread = madeira(object.thread);
+                (object.thread, object.spool) = (thread.color, Some(thread.spool()));
+            }
+        }
+        let threads = spools_of(&design);
+        assert_eq!(threads.len(), 2);
+        assert!(
+            threads[0]
+                .1
+                .as_ref()
+                .is_some_and(|spool| spool.chart == "Madeira Polyneon")
+        );
+        assert_eq!(threads[1], (Color::BLACK, None));
+        let vp3 = formats::write(&plan(&design), Format::Vp3, Lock::NONE).unwrap();
+        let opened = open_machine_file(&vp3, "vp3").unwrap().design;
+        assert_eq!(spools_of(&opened), threads);
+        // Written again from what was opened, and opened: the same.
+        let again = formats::write(&plan(&opened), Format::Vp3, Lock::NONE).unwrap();
+        assert_eq!(spools_of(&open_machine_file(&again, "vp3").unwrap().design), threads);
+    }
+
+    /// Every design of a VP3 that holds several is in the spools its
+    /// threads' blocks name, each in its own group.
+    #[test]
+    fn every_design_of_a_vp3_opens_in_the_spools_its_threads_name() {
+        use crate::formats::testing::vp3::{THREADS, file, spools, three};
+        let opened = open_machine_file(&file(&three()), "vp3").unwrap().design;
+        let named: Vec<(Color, Option<crate::model::Spool>)> = THREADS.into_iter().zip(spools()).collect();
+        assert_eq!(spools_of(&opened), named);
+        assert_eq!(opened.groups.len(), 3);
+        let first = opened.group_objects(opened.groups[0].id);
+        let in_first: Vec<_> = (opened.objects.iter())
+            .filter(|object| first.contains(&object.id))
+            .map(|object| object.spool.clone())
+            .collect();
+        assert_eq!(in_first[0], named[0].1);
+    }
+
+    /// A PES of version 5 or later is in the spools its list names, each
+    /// thread its catalog number, description, maker and chart; one of
+    /// version 1, as the engine writes, names none, as before.
+    #[test]
+    fn a_newer_pes_opens_in_the_spools_its_list_names() {
+        use crate::formats::testing::pes::version_6_named;
+        let first = plan(&sample());
+        let stream = formats::Stream::from_plan(&first, Lock::NONE, Format::Pes.max_step());
+        let (red, black) = (stream.colors[0], stream.colors[2]);
+        let listed: [(Color, [&[u8]; 4]); 2] = [
+            (red, [b"1147", b"Red", b"Madeira", b"Polyneon"]),
+            (black, [b"", b"", b"", b""]),
+        ];
+        let pes = version_6_named(&stream, &listed);
+        let opened = open_machine_file(&pes, "pes").unwrap().design;
+        let rose = crate::model::Spool {
+            chart: "Madeira Polyneon".into(),
+            number: "1147".into(),
+            name: "Red".into(),
+        };
+        assert_eq!(spools_of(&opened), [(red, Some(rose)), (black, None)]);
+        let plain = formats::write(&first, Format::Pes, Lock::NONE).unwrap();
+        let opened = open_machine_file(&plain, "pes").unwrap().design;
+        assert!(opened.objects.iter().all(|object| object.spool.is_none()));
     }
 
     #[test]
