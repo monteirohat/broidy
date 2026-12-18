@@ -25,7 +25,7 @@ pub struct EyeWords {
     /// crease over a person's upper lid (since 0.3.16). They're
     /// the names its objects are given (a shaded iris's bands after the
     /// first numbered: "Iris 2"), and its sections' and switches'.
-    pub parts: [&'static str; 14],
+    pub parts: [&'static str; 16],
     /// How the iris is shaded: in its own thread, out from the pupil to
     /// another at its rim, or in from its rim.
     pub shading: &'static str,
@@ -102,6 +102,22 @@ pub struct EyeWords {
     pub pattern_color: &'static str,
     /// How wide the line round the iris's rim is.
     pub rim_width: &'static str,
+    /// An eye's expression, its section's title and row, the expressions
+    /// in the engine's order, and how strongly it shows (item 80).
+    pub expression: &'static str,
+    pub expressions: [&'static str; 8],
+    pub intensity: &'static str,
+    /// An eyebrow's shapes in the engine's order, how thick it is, how
+    /// high over the eye, and its stitch: a satin or a running stitch
+    /// (item 81).
+    pub brow_shapes: [&'static str; 4],
+    pub thickness: &'static str,
+    pub brow_height: &'static str,
+    pub stitch: &'static str,
+    pub brow_stitches: [&'static str; 2],
+    /// The thread lid shading is sewn in, where it's its own and not the
+    /// line's (item 83).
+    pub shading_color: &'static str,
 }
 
 pub const ENGLISH: EyeWords = EyeWords {
@@ -143,6 +159,8 @@ pub const ENGLISH: EyeWords = EyeWords {
         "Iris Fibers",
         "Lid Crease",
         "Inner Ring",
+        "Eyebrow",
+        "Lid Shading",
     ],
     shading: "Shading",
     shadings: ["Solid", "Outward", "Inward"],
@@ -194,6 +212,24 @@ pub const ENGLISH: EyeWords = EyeWords {
     spiral_turn: "Turn",
     pattern_color: "Pattern Color",
     rim_width: "Rim Width",
+    expression: "Expression",
+    expressions: [
+        "Neutral",
+        "Happy",
+        "Sad",
+        "Angry",
+        "Surprised",
+        "Sleepy",
+        "Curious",
+        "Friendly",
+    ],
+    intensity: "Intensity",
+    brow_shapes: ["Arched", "Soft", "Straight", "Angled"],
+    thickness: "Thickness",
+    brow_height: "Height Above",
+    stitch: "Stitch",
+    brow_stitches: ["Satin", "Running"],
+    shading_color: "Shading Color",
 };
 
 pub const PORTUGUESE: EyeWords = EyeWords {
@@ -235,6 +271,8 @@ pub const PORTUGUESE: EyeWords = EyeWords {
         "Fibras da íris",
         "Dobra da pálpebra",
         "Anel interno",
+        "Sobrancelha",
+        "Sombra da pálpebra",
     ],
     shading: "Sombreado",
     shadings: ["Sólido", "Para fora", "Para dentro"],
@@ -286,6 +324,24 @@ pub const PORTUGUESE: EyeWords = EyeWords {
     spiral_turn: "Giro",
     pattern_color: "Cor do padrão",
     rim_width: "Largura da borda",
+    expression: "Expressão",
+    expressions: [
+        "Neutra",
+        "Feliz",
+        "Triste",
+        "Bravo",
+        "Surpreso",
+        "Sonolento",
+        "Curioso",
+        "Simpático",
+    ],
+    intensity: "Intensidade",
+    brow_shapes: ["Arqueada", "Suave", "Reta", "Angulada"],
+    thickness: "Espessura",
+    brow_height: "Altura acima",
+    stitch: "Ponto",
+    brow_stitches: ["Cetim", "Corrido"],
+    shading_color: "Cor da sombra",
 };
 
 pub const GERMAN: EyeWords = EyeWords {
@@ -335,6 +391,8 @@ pub const GERMAN: EyeWords = EyeWords {
         "Irisfasern",
         "Lidfalte",
         "Innerer Ring",
+        "Augenbraue",
+        "Lidschatten",
     ],
     shading: "Schattierung",
     shadings: ["Einfarbig", "Nach außen", "Nach innen"],
@@ -386,6 +444,24 @@ pub const GERMAN: EyeWords = EyeWords {
     spiral_turn: "Drehung",
     pattern_color: "Musterfarbe",
     rim_width: "Randbreite",
+    expression: "Ausdruck",
+    expressions: [
+        "Neutral",
+        "Fröhlich",
+        "Traurig",
+        "Wütend",
+        "Überrascht",
+        "Schläfrig",
+        "Neugierig",
+        "Freundlich",
+    ],
+    intensity: "Stärke",
+    brow_shapes: ["Gewölbt", "Sanft", "Gerade", "Geknickt"],
+    thickness: "Dicke",
+    brow_height: "Höhe darüber",
+    stitch: "Stich",
+    brow_stitches: ["Satin", "Geradstich"],
+    shading_color: "Schattenfarbe",
 };
 
 pub const SPANISH: EyeWords = EyeWords {
@@ -427,6 +503,8 @@ pub const SPANISH: EyeWords = EyeWords {
         "Fibras del iris",
         "Pliegue del párpado",
         "Anillo interior",
+        "Ceja",
+        "Sombra del párpado",
     ],
     shading: "Sombreado",
     shadings: ["Liso", "Hacia fuera", "Hacia dentro"],
@@ -478,6 +556,24 @@ pub const SPANISH: EyeWords = EyeWords {
     spiral_turn: "Giro",
     pattern_color: "Color del patrón",
     rim_width: "Ancho del borde",
+    expression: "Expresión",
+    expressions: [
+        "Neutra",
+        "Feliz",
+        "Triste",
+        "Enfadado",
+        "Sorprendido",
+        "Somnoliento",
+        "Curioso",
+        "Amistoso",
+    ],
+    intensity: "Intensidad",
+    brow_shapes: ["Arqueada", "Suave", "Recta", "Angulada"],
+    thickness: "Grosor",
+    brow_height: "Altura encima",
+    stitch: "Puntada",
+    brow_stitches: ["Satén", "Recta"],
+    shading_color: "Color de la sombra",
 };
 
 pub const FRENCH: EyeWords = EyeWords {
@@ -527,6 +623,8 @@ pub const FRENCH: EyeWords = EyeWords {
         "Fibres de l'iris",
         "Pli de la paupière",
         "Anneau intérieur",
+        "Sourcil",
+        "Ombre de la paupière",
     ],
     shading: "Dégradé",
     shadings: ["Uni", "Vers l'extérieur", "Vers l'intérieur"],
@@ -578,6 +676,24 @@ pub const FRENCH: EyeWords = EyeWords {
     spiral_turn: "Rotation",
     pattern_color: "Couleur du motif",
     rim_width: "Largeur du bord",
+    expression: "Expression",
+    expressions: [
+        "Neutre",
+        "Joyeux",
+        "Triste",
+        "En colère",
+        "Surpris",
+        "Endormi",
+        "Curieux",
+        "Amical",
+    ],
+    intensity: "Intensité",
+    brow_shapes: ["Arqué", "Doux", "Droit", "Anguleux"],
+    thickness: "Épaisseur",
+    brow_height: "Hauteur au-dessus",
+    stitch: "Point",
+    brow_stitches: ["Satin", "Droit"],
+    shading_color: "Couleur de l'ombre",
 };
 
 pub const ITALIAN: EyeWords = EyeWords {
@@ -627,6 +743,8 @@ pub const ITALIAN: EyeWords = EyeWords {
         "Fibre dell'iride",
         "Piega della palpebra",
         "Anello interno",
+        "Sopracciglio",
+        "Ombra della palpebra",
     ],
     shading: "Sfumatura",
     shadings: ["Tinta unita", "Verso l'esterno", "Verso l'interno"],
@@ -678,6 +796,24 @@ pub const ITALIAN: EyeWords = EyeWords {
     spiral_turn: "Rotazione",
     pattern_color: "Colore del motivo",
     rim_width: "Larghezza del bordo",
+    expression: "Espressione",
+    expressions: [
+        "Neutra",
+        "Felice",
+        "Triste",
+        "Arrabbiato",
+        "Sorpreso",
+        "Assonnato",
+        "Curioso",
+        "Amichevole",
+    ],
+    intensity: "Intensità",
+    brow_shapes: ["Arcuato", "Morbido", "Dritto", "Angolato"],
+    thickness: "Spessore",
+    brow_height: "Altezza sopra",
+    stitch: "Punto",
+    brow_stitches: ["Raso", "Filza"],
+    shading_color: "Colore dell'ombra",
 };
 
 pub const DUTCH: EyeWords = EyeWords {
@@ -719,6 +855,8 @@ pub const DUTCH: EyeWords = EyeWords {
         "Irisvezels",
         "Ooglidplooi",
         "Binnenring",
+        "Wenkbrauw",
+        "Ooglidschaduw",
     ],
     shading: "Verloop",
     shadings: ["Effen", "Naar buiten", "Naar binnen"],
@@ -770,6 +908,24 @@ pub const DUTCH: EyeWords = EyeWords {
     spiral_turn: "Draaiing",
     pattern_color: "Patroonkleur",
     rim_width: "Randbreedte",
+    expression: "Uitdrukking",
+    expressions: [
+        "Neutraal",
+        "Blij",
+        "Verdrietig",
+        "Boos",
+        "Verrast",
+        "Slaperig",
+        "Nieuwsgierig",
+        "Vriendelijk",
+    ],
+    intensity: "Sterkte",
+    brow_shapes: ["Gebogen", "Zacht", "Recht", "Hoekig"],
+    thickness: "Dikte",
+    brow_height: "Hoogte erboven",
+    stitch: "Steek",
+    brow_stitches: ["Satijn", "Rijgsteek"],
+    shading_color: "Schaduwkleur",
 };
 
 pub const POLISH: EyeWords = EyeWords {
@@ -819,6 +975,8 @@ pub const POLISH: EyeWords = EyeWords {
         "Włókna tęczówki",
         "Fałd powieki",
         "Pierścień wewnętrzny",
+        "Brew",
+        "Cień powieki",
     ],
     shading: "Cieniowanie",
     shadings: ["Jednolite", "Na zewnątrz", "Do środka"],
@@ -870,6 +1028,24 @@ pub const POLISH: EyeWords = EyeWords {
     spiral_turn: "Skręt",
     pattern_color: "Kolor wzoru",
     rim_width: "Szerokość obwódki",
+    expression: "Wyraz",
+    expressions: [
+        "Neutralny",
+        "Wesoły",
+        "Smutny",
+        "Zły",
+        "Zaskoczony",
+        "Senny",
+        "Ciekawski",
+        "Przyjazny",
+    ],
+    intensity: "Natężenie",
+    brow_shapes: ["Łukowata", "Łagodna", "Prosta", "Kanciasta"],
+    thickness: "Grubość",
+    brow_height: "Wysokość nad",
+    stitch: "Ścieg",
+    brow_stitches: ["Satynowy", "Prosty"],
+    shading_color: "Kolor cienia",
 };
 
 pub const TURKISH: EyeWords = EyeWords {
@@ -911,6 +1087,8 @@ pub const TURKISH: EyeWords = EyeWords {
         "İris lifleri",
         "Göz kapağı kıvrımı",
         "İç halka",
+        "Kaş",
+        "Göz kapağı gölgesi",
     ],
     shading: "Gölgelendirme",
     shadings: ["Düz", "Dışa doğru", "İçe doğru"],
@@ -962,6 +1140,24 @@ pub const TURKISH: EyeWords = EyeWords {
     spiral_turn: "Dönüş",
     pattern_color: "Desen rengi",
     rim_width: "Kenar genişliği",
+    expression: "İfade",
+    expressions: [
+        "Nötr",
+        "Mutlu",
+        "Üzgün",
+        "Kızgın",
+        "Şaşkın",
+        "Uykulu",
+        "Meraklı",
+        "Dost canlısı",
+    ],
+    intensity: "Yoğunluk",
+    brow_shapes: ["Kavisli", "Yumuşak", "Düz", "Köşeli"],
+    thickness: "Kalınlık",
+    brow_height: "Üstteki yükseklik",
+    stitch: "Dikiş",
+    brow_stitches: ["Saten", "Düz dikiş"],
+    shading_color: "Gölge rengi",
 };
 
 #[cfg(test)]

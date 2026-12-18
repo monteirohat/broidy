@@ -74,8 +74,8 @@ after Shapes.
 
 An eye picked is set in the Stitch panel, in sections that fold: General
 (style, preset, width, height, rotation, flips), Shape (roundness, where
-it looks), Sclera, Iris, Pupil, Highlights, Outline, Lower Lashes, or
-Lid and Lashes. A slider is one change when it's let go. **Convert to
+it looks), Expression and Eyebrow (since 0.3.17), Sclera, Iris, Pupil,
+Highlights, Outline, Lower Lashes, or Lid and Lashes. A slider is one change when it's let go. **Convert to
 Editable Paths** leaves the eye as its parts, an ordinary group.
 
 <img src="images/eye-generator-panel.png" width="300" alt="An eye picked, set in the Stitch panel">
@@ -160,7 +160,46 @@ Since 0.3.17:
   the thread it shades to.
 - **Rim Width**, under Iris Rim: how wide the line round the iris is,
   0.1 to 3 mm; until it's set, as wide as the eye's size makes it.
-- An eye of 0.3.15 or 0.3.16 is opened and sewn as it was.
+- **Expression**, a section of its own under Shape, on an open eye: a
+  box that opens on eight, **Neutral** (the eye as it is, at any
+  intensity), **Happy** (the lower lid pushed up into a smile, the pupil
+  and highlights larger), **Sad** (the upper lid drooping toward the
+  outer corner), **Angry** (the upper lid low at the inner corner, the
+  lower raised, the pupil smaller), **Surprised** (opened wide, the
+  pupil small), **Sleepy** (the upper lid low all along, the lashes
+  shorter), **Curious** (opened a little more above) and **Friendly**
+  (the lower lid pushed up a little); and, but for Neutral,
+  **Intensity**, 0 to 100%, half way as it comes. It moves the lids,
+  the pupil, the highlights, the lashes and the eyebrow; what the eye
+  is set to is kept as it is, so a preset applied and then given an
+  expression is set as before. A lid is never brought over a round,
+  oval or bar pupil: it stops 0.6 mm clear of it (or three tenths of
+  the ring round it, the farther), short of what the intensity asks
+  where it must, and a pupil made smaller is no smaller than 2.6 mm
+  across. An expression shows from 8 mm the smaller way; a smaller eye
+  is sewn as it is.
+- **Eyebrow**, a section of its own with a switch, off as an eye comes:
+  its **Color** (the line's thread until another's chosen), **Shape**
+  (Arched, Soft, Straight, Angled), **Thickness** (0.4 to 4 mm, 1.6 as
+  it comes), **Height Above** (10 to 100% of the eye's height, 30%) and
+  **Stitch**, Satin (thicker a third of the way along and thin at its
+  outer end) or Running (a line sewn three times; a satin thinner than
+  1 mm is sewn so too). It goes from over the inner corner to a little
+  past the outer, and follows the expression: raised and arched for
+  Surprised, its inner end up for Sad and down for Angry, low and flat
+  for Sleepy. Sewn after the line round the eye, from 8 mm; under that
+  it's left out and the panel says so.
+- **Lid Shading**, a switch in the Outline section, on as a Realistic
+  eye comes and off for the other styles: the shadow under the upper
+  lid, short strokes down from it, 1.5 mm apart, long and short by
+  turns, reaching about a fifth of the way across the opening (3 mm at
+  most), kept clear of the iris's edge; sewn as one running line
+  before the line round the eye, which covers where it goes from one
+  stroke to the next. On, **Shading Color** is its thread, the line's
+  until another's chosen. It's left out and said where the eye is under
+  8 mm or the lid has room for fewer than six strokes.
+- An eye of 0.3.15 or 0.3.16 is opened and sewn as it was (a Realistic
+  one of 0.3.16 with no lid shading).
 
 ## A pair of eyes
 
@@ -220,7 +259,8 @@ Down say where it looks.
   dark part alone; under 8 mm, no white and one highlight at most; from
   12 mm (Detailed, since 0.3.16) the iris's rim and a third band, and
   its inner ring (since 0.3.17); from 18 mm (Advanced) its fibers or
-  pattern and a fourth band. What's turned off stays
+  pattern and a fourth band. Its expression, eyebrow and lid shading
+  (since 0.3.17) from 8 mm. What's turned off stays
   off at every size. A part too thin to sew is left out, and the panel
   says so.
 - **Sewn to sew cleanly**: what's under a part 2.5 mm or more across is

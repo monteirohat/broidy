@@ -45,9 +45,12 @@ use crate::geom::{Path, Transform};
 /// The version of what a smart object keeps of itself.
 pub const SMART_VERSION: u32 = 1;
 
-/// What a smart object is made from.
+/// What a smart object is made from. (An eye is larger than a flower
+/// by all it can be set to, since 0.3.17: a design has a few of them,
+/// and a box round it would be one more step to every one of its uses.)
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum SmartKind {
     Eye(Eye),
     Flower(Flower),

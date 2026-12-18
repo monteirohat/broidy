@@ -5,7 +5,10 @@
 //! besides as it can have it: fibers, lashes under it and a lid crease;
 //! and, an open eye, with a level slit and a bar for a pupil, and with an
 //! iris in each of its patterns with an inner ring and the line round its
-//! rim, and with its texture set at both ends of what it can be.
+//! rim, and with its texture set at both ends of what it can be; and with
+//! each expression, as strongly as it goes and half as strongly, its
+//! eyebrow on, which every three millimetres tell of nothing and every
+//! half millimetre of the eleven of `TOLD_WITH_AN_EXPRESSION` alone.
 //!
 //! 0.3.16 had something to tell of in 159 of them at sizes a half
 //! millimetre apart, 95 too dense, 70 with a run too short, one with a
@@ -18,8 +21,8 @@
 use broidy_engine::checks;
 use broidy_engine::geom::{Transform, pt};
 use broidy_engine::model::{
-    Design, Eye, EyePreset, EyeStyle, FIBRE_LENGTH, FIBRE_SPACING, Hoop, IrisPattern, IrisShading, LIMBUS_WIDTH,
-    PupilShape, SPIRAL_MOST,
+    Design, Expression, Eye, EyePreset, EyeStyle, FIBRE_LENGTH, FIBRE_SPACING, Hoop, IrisPattern, IrisShading,
+    LIMBUS_WIDTH, PupilShape, SPIRAL_MOST,
 };
 use broidy_engine::plan;
 
@@ -119,6 +122,23 @@ fn textures() -> Vec<(String, Eye)> {
             (least.spiral_turn, least.limbus_width, least.limbus) = (Some(-SPIRAL_MOST), Some(LIMBUS_WIDTH.0), true);
             all.push((format!("{style:?} {pattern:?} most"), most));
             all.push((format!("{style:?} {pattern:?} least"), least));
+        }
+    }
+    all
+}
+
+/// Every open style with each expression but Neutral, at `intensity`,
+/// its eyebrow on as it comes (since 0.3.17): "Cartoon Happy 1".
+fn expressions(intensity: f64) -> Vec<(String, Eye)> {
+    let mut all = Vec::new();
+    for style in EyeStyle::ALL.iter().filter(|style| style.open()) {
+        for expression in Expression::ALL.into_iter().filter(|each| *each != Expression::Neutral) {
+            let mut eye = Eye::of(*style);
+            (eye.expression, eye.expression_intensity) = (Some(expression), Some(intensity));
+            let mut brow = eye.eyebrow_sewn();
+            brow.on = true;
+            eye.eyebrow = Some(brow);
+            all.push((format!("{style:?} {expression:?} {intensity}"), eye));
         }
     }
     all
@@ -283,8 +303,51 @@ fn every_iris_pattern_with_its_texture_set_at_its_ends_sews_with_nothing_to_tell
 }
 
 #[test]
+fn every_expression_as_strongly_as_it_goes_with_an_eyebrow_sews_with_nothing_to_tell_of_from_3_to_60_mm() {
+    let found = swept(&expressions(1.0), &sizes(3.0));
+    assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
+}
+
+#[test]
 #[ignore = "some quarter of an hour in release: every eye every half millimetre"]
 fn every_eye_sews_with_nothing_to_tell_of_every_half_millimetre_from_3_to_60_mm() {
     let found = swept(&every(), &sizes(0.5));
     assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
+}
+
+/// The eyes with an expression that have something to tell of at sizes a
+/// half millimetre apart, of the 9,660 swept so (since 0.3.17): a stitch
+/// alone at a corner of the white or of the iris the lid's narrowed, a
+/// hair over the density, two lights a little under 1 mm apart. Each by
+/// its name and size.
+const TOLD_WITH_AN_EXPRESSION: &[(&str, f64)] = &[
+    ("Anime Sleepy 0.5", 16.0),
+    ("Anime Sleepy 0.5", 16.5),
+    ("Anime Surprised 1", 14.5),
+    ("Anime Friendly 1", 57.5),
+    ("Cartoon Happy 1", 13.0),
+    ("Cartoon Happy 1", 14.0),
+    ("Cat Surprised 0.5", 32.0),
+    ("Cat Happy 1", 53.0),
+    ("Cat Happy 1", 53.5),
+    ("Realistic Curious 0.5", 41.0),
+    ("Realistic Sleepy 1", 58.5),
+];
+
+#[test]
+#[ignore = "some five minutes in release: every expression every half millimetre"]
+fn every_expression_tells_of_nothing_every_half_millimetre_but_the_eleven_known() {
+    let mut eyes = expressions(1.0);
+    eyes.extend(expressions(0.5));
+    let found = swept(&eyes, &sizes(0.5));
+    let known = |found: &String| {
+        (TOLD_WITH_AN_EXPRESSION.iter()).any(|(name, across)| found.starts_with(&format!("{name} at {across}: ")))
+    };
+    let new: Vec<_> = found.iter().filter(|found| !known(found)).collect();
+    assert!(
+        new.is_empty(),
+        "{} told of besides:\n{}",
+        new.len(),
+        (new.iter().map(|each| each.as_str())).collect::<Vec<_>>().join("\n")
+    );
 }

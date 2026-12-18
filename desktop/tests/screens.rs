@@ -37582,6 +37582,107 @@ fn an_iris_pattern_its_inner_ring_and_rim_width_are_set_in_the_stitch_panel() {
     keep(&mut dark, "eye-panel-iris-natural-dark");
 }
 
+#[test]
+fn an_eyes_expression_its_eyebrow_and_its_lids_shading_are_set_in_the_stitch_panel() {
+    use broidy_engine::model::{BrowShape, BrowStitch, Expression, EyePart};
+    let mut harness = at_work(Tool::Select);
+    let (group, eye) = cartoon_eye(&mut harness);
+    harness.run_steps(2);
+    let names = |harness: &mut Harness<'_, App>| -> Vec<String> {
+        objects(harness).iter().map(|object| object.name.clone()).collect()
+    };
+    let sliders = |harness: &Harness<'_, App>, row: &str| {
+        (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .filter(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with(row)))
+            .count()
+    };
+    // Eight expressions, in a list that says the one it is: Neutral, as
+    // an eye comes, with nothing to set for it.
+    assert_eq!(sliders(&harness, "Intensity"), 0);
+    open_list(&mut harness, "Expression: Neutral");
+    for expression in [
+        "Neutral",
+        "Happy",
+        "Sad",
+        "Angry",
+        "Surprised",
+        "Sleepy",
+        "Curious",
+        "Friendly",
+    ] {
+        assert!(harness.query_all_by_label(expression).count() >= 1, "{expression}");
+    }
+    keep(&mut harness, "eye-panel-expressions");
+    // Surprised: its lids wider open, how strongly under it.
+    press_lowest(&mut harness, "Surprised");
+    let surprised = eye_set(&mut harness, group);
+    assert_eq!(surprised.expression, Some(Expression::Surprised));
+    assert!(surprised.opening().tight_bounds().height() > eye.opening().tight_bounds().height() + 0.1);
+    harness.get_by_label("Expression: Surprised");
+    assert_eq!(sliders(&harness, "Intensity"), 1);
+    keep(&mut harness, "eye-panel-expression-surprised");
+    // An eyebrow, off as an eye comes, switched on: over the eye, in the
+    // line's thread; its shape, how thick, how high and its stitch.
+    assert!(eye.eyebrow.is_none());
+    press_rightmost(&mut harness, "Eyebrow");
+    let browed = eye_set(&mut harness, group);
+    assert!(browed.eyebrow_sewn().on);
+    assert!(
+        names(&mut harness).iter().any(|name| name == "Eyebrow"),
+        "{:?}",
+        names(&mut harness)
+    );
+    let brow = browed.made().part(EyePart::Eyebrow).cloned().expect("an eyebrow");
+    assert_eq!(brow.thread, browed.outline_thread.color);
+    // Its four shapes and two stitches, each a button of a row.
+    for shape in ["Arched", "Soft", "Straight", "Angled"] {
+        assert!(harness.query_all_by_label(shape).count() >= 1, "{shape}");
+    }
+    tap(&mut harness, "Angled");
+    assert_eq!(eye_set(&mut harness, group).eyebrow_sewn().shape, BrowShape::Angled);
+    for row in ["Thickness", "Height Above"] {
+        assert_eq!(sliders(&harness, row), 1, "{row}");
+    }
+    harness.get_by_label("Satin");
+    tap(&mut harness, "Running");
+    assert_eq!(eye_set(&mut harness, group).eyebrow_sewn().stitch, BrowStitch::Run);
+    keep(&mut harness, "eye-panel-eyebrow");
+    // The shading under its upper lid: a switch in the Outline section,
+    // and, on, its thread, the line's until another's chosen.
+    assert!(!eye.lid_shading);
+    tap(&mut harness, "Lid Shading");
+    let shaded = eye_set(&mut harness, group);
+    assert!(shaded.lid_shading);
+    assert!(
+        names(&mut harness).iter().any(|name| name == "Lid Shading"),
+        "{:?}",
+        names(&mut harness)
+    );
+    harness.get_by_label_contains("Shading Color: ");
+    keep(&mut harness, "eye-panel-lid-shading");
+    // Each a change of its own, to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(!eye_set(&mut harness, group).lid_shading);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(eye_set(&mut harness, group).eyebrow_sewn().stitch, BrowStitch::Satin);
+
+    // In the dark look: a sleepy eye with its brow.
+    drop(harness);
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let (group, _) = cartoon_eye(&mut dark);
+    dark.run_steps(2);
+    open_list(&mut dark, "Expression: Neutral");
+    press_lowest(&mut dark, "Sleepy");
+    press_rightmost(&mut dark, "Eyebrow");
+    let sleepy = eye_set(&mut dark, group);
+    assert_eq!(sleepy.expression, Some(Expression::Sleepy));
+    assert!(sleepy.eyebrow_sewn().on);
+    keep(&mut dark, "eye-panel-sleepy-brow-dark");
+}
+
 /// What a field of the Stitch panel has in it, by what it's the field
 /// of.
 fn field_says(harness: &Harness<'_, App>, name: &str) -> String {

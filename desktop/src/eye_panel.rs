@@ -30,9 +30,9 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Point, pt};
 use broidy_engine::model::{
-    Color, Design, Eye, EyePair, EyePart, EyePreset, EyeSide, EyeStyle, FIBRE_LENGTH, FIBRE_SPACING, GroupId,
-    IrisPattern, IrisShading, LIMBUS_WIDTH, ObjectId, PupilShape, SEPARATION, SPIRAL_MOST, SmartKind, Strand,
-    TEXTURE_AMOUNT,
+    BROW_RISE, BROW_THICK, BrowShape, BrowStitch, Color, Design, Expression, Eye, EyePair, EyePart, EyePreset, EyeSide,
+    EyeStyle, Eyebrow, FIBRE_LENGTH, FIBRE_SPACING, GroupId, IrisPattern, IrisShading, LIMBUS_WIDTH, ObjectId,
+    PupilShape, SEPARATION, SPIRAL_MOST, SmartKind, Strand, TEXTURE_AMOUNT,
 };
 use eframe::egui::{
     self, Align2, CornerRadius, Key, Margin, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
@@ -60,17 +60,23 @@ enum Strands {
     Highlight,
     /// The line round it, its lashes' and a closed lid's.
     Line,
+    /// Its eyebrow's, and the shading under its upper lid's (since
+    /// 0.3.17): the line's, until another's chosen.
+    Brow,
+    LidShade,
 }
 
 impl Strands {
-    fn of(self, eye: &Eye) -> &Strand {
+    fn of(self, eye: &Eye) -> Strand {
         match self {
-            Strands::Sclera => &eye.sclera_thread,
-            Strands::Iris => &eye.iris_thread,
-            Strands::IrisTo => &eye.iris_thread_2,
-            Strands::Pupil => &eye.pupil_thread,
-            Strands::Highlight => &eye.highlight_thread,
-            Strands::Line => &eye.outline_thread,
+            Strands::Sclera => eye.sclera_thread.clone(),
+            Strands::Iris => eye.iris_thread.clone(),
+            Strands::IrisTo => eye.iris_thread_2.clone(),
+            Strands::Pupil => eye.pupil_thread.clone(),
+            Strands::Highlight => eye.highlight_thread.clone(),
+            Strands::Line => eye.outline_thread.clone(),
+            Strands::Brow => eye.eyebrow_sewn().thread,
+            Strands::LidShade => eye.lid_shade_thread_sewn().clone(),
         }
     }
 
@@ -82,6 +88,14 @@ impl Strands {
             Strands::Pupil => &mut eye.pupil_thread,
             Strands::Highlight => &mut eye.highlight_thread,
             Strands::Line => &mut eye.outline_thread,
+            Strands::Brow => {
+                let brow = eye.eyebrow_sewn();
+                &mut eye.eyebrow.get_or_insert(brow).thread
+            }
+            Strands::LidShade => {
+                let line = eye.outline_thread.clone();
+                eye.lid_shade_thread.get_or_insert(line)
+            }
         }
     }
 }
@@ -304,6 +318,15 @@ impl EyePanel {
         }
 
         let part = |part: EyePart| theirs.parts[EyePart::ALL.iter().position(|each| *each == part).unwrap_or(0)];
+        // What its face says, and its eyebrow (since 0.3.17).
+        if open {
+            if let Some(expressed) = self.expression_section(ui, eye) {
+                wanted = Some(expressed);
+            }
+            if let Some(browed) = self.eyebrow_section(ui, settings, eye, coloring) {
+                wanted = Some(browed);
+            }
+        }
         if open {
             // The white.
             let (shown, on) = self.section(ui, "sclera", part(EyePart::Sclera), Some(eye.sclera));
@@ -351,7 +374,7 @@ impl EyePanel {
                     let which = Strands::IrisTo;
                     let to = self
                         .coloring
-                        .row_called(ui, settings, theirs.shades_to, which, which.of(eye), coloring);
+                        .row_called(ui, settings, theirs.shades_to, which, &which.of(eye), coloring);
                     if let Some(chosen) = to {
                         wanted = Some(Wanted::Made(Eye {
                             iris_thread_2: chosen,
@@ -399,7 +422,7 @@ impl EyePanel {
                     let which = Strands::IrisTo;
                     let to =
                         self.coloring
-                            .row_called(ui, settings, theirs.pattern_color, which, which.of(eye), coloring);
+                            .row_called(ui, settings, theirs.pattern_color, which, &which.of(eye), coloring);
                     if let Some(chosen) = to {
                         wanted = Some(Wanted::Made(Eye {
                             iris_thread_2: chosen,
@@ -503,6 +526,28 @@ impl EyePanel {
                 && let Some(crease) = toggle_row(ui, part(EyePart::Crease), "", eye.crease)
             {
                 wanted = Some(Wanted::Made(Eye { crease, ..eye.clone() }));
+            }
+            // The shading under its upper lid, and its thread: the line's
+            // until another's chosen (since 0.3.17).
+            if open {
+                if let Some(lid_shading) = toggle_row(ui, part(EyePart::LidShading), "", eye.lid_shading) {
+                    wanted = Some(Wanted::Made(Eye {
+                        lid_shading,
+                        ..eye.clone()
+                    }));
+                }
+                if eye.lid_shading {
+                    let which = Strands::LidShade;
+                    let shade =
+                        self.coloring
+                            .row_called(ui, settings, theirs.shading_color, which, &which.of(eye), coloring);
+                    if let Some(chosen) = shade {
+                        wanted = Some(Wanted::Made(Eye {
+                            lid_shade_thread: Some(chosen),
+                            ..eye.clone()
+                        }));
+                    }
+                }
             }
         }
 
@@ -641,6 +686,135 @@ impl EyePanel {
             document.settle();
             self.trying = false;
         }
+    }
+
+    /// What its face says, and how strongly (since 0.3.17): its own
+    /// section. What's asked of the eye, where anything is.
+    fn expression_section(&mut self, ui: &mut Ui, eye: &Eye) -> Option<Wanted> {
+        let said = words();
+        let theirs = &said.eye;
+        if !self.section(ui, "expression", theirs.expression, None).0 {
+            return None;
+        }
+        let mut wanted = None;
+        let (expression, k) = eye.expression_sewn();
+        let now = (Expression::ALL.iter())
+            .position(|each| *each == expression)
+            .unwrap_or(0);
+        let picked = ui.push_id("expression", |ui| {
+            pick_row(ui, theirs.expression, &theirs.expressions, now)
+        });
+        if let Some(chosen) = picked.inner {
+            wanted = Some(Wanted::Made(Eye {
+                expression: Some(Expression::ALL[chosen]).filter(|chosen| *chosen != Expression::Neutral),
+                ..eye.clone()
+            }));
+        }
+        if expression != Expression::Neutral {
+            let strong = k * 100.0;
+            let slid = ui.push_id("intensity", |ui| {
+                slider_row(ui, theirs.intensity, strong, 0.0..=100.0, 1.0, &percent(strong))
+            });
+            if let Some(strong) = slid.inner {
+                wanted = Some(Wanted::Tried(Eye {
+                    expression_intensity: Some(strong / 100.0),
+                    ..eye.clone()
+                }));
+            }
+        }
+        wanted
+    }
+
+    /// Its eyebrow (since 0.3.17): its own section, switched on and off;
+    /// its shape, how thick, how high over the eye, how it's sewn and its
+    /// thread. What's asked of the eye, where anything is.
+    fn eyebrow_section(
+        &mut self,
+        ui: &mut Ui,
+        settings: &mut Settings,
+        eye: &Eye,
+        coloring: Option<Strands>,
+    ) -> Option<Wanted> {
+        let said = words();
+        let theirs = &said.eye;
+        let unit = settings.unit;
+        let title = theirs.parts[EyePart::ALL
+            .iter()
+            .position(|each| *each == EyePart::Eyebrow)
+            .unwrap_or(0)];
+        let brow = eye.eyebrow_sewn();
+        let (shown, on) = self.section(ui, "eyebrow", title, Some(brow.on));
+        let with = |brow: Eyebrow| Eye {
+            eyebrow: Some(brow),
+            ..eye.clone()
+        };
+        let mut wanted = None;
+        if let Some(on) = on {
+            wanted = Some(Wanted::Made(with(Eyebrow { on, ..brow.clone() })));
+        }
+        if !(shown && brow.on) {
+            return wanted;
+        }
+        self.color_row(ui, settings, eye, Strands::Brow, coloring, &mut wanted);
+        let now = (BrowShape::ALL.iter())
+            .position(|each| *each == brow.shape)
+            .unwrap_or(0);
+        let picked = ui.push_id("brow-shape", |ui| pick_row(ui, theirs.shape, &theirs.brow_shapes, now));
+        if let Some(chosen) = picked.inner {
+            wanted = Some(Wanted::Made(with(Eyebrow {
+                shape: BrowShape::ALL[chosen],
+                ..brow.clone()
+            })));
+        }
+        let (least, most, _) = BROW_THICK;
+        let thick = brow.thickness;
+        let slid = ui.push_id("brow-thickness", |ui| {
+            slider_row(
+                ui,
+                theirs.thickness,
+                thick,
+                least..=most,
+                0.1,
+                &said.setting(thick, 1, unit),
+            )
+        });
+        if let Some(thickness) = slid.inner {
+            wanted = Some(Wanted::Tried(with(Eyebrow {
+                thickness,
+                ..brow.clone()
+            })));
+        }
+        let (least, most, _) = BROW_RISE;
+        let high = brow.rise * 100.0;
+        let slid = ui.push_id("brow-height", |ui| {
+            slider_row(
+                ui,
+                theirs.brow_height,
+                high,
+                least * 100.0..=most * 100.0,
+                1.0,
+                &percent(high),
+            )
+        });
+        if let Some(high) = slid.inner {
+            wanted = Some(Wanted::Tried(with(Eyebrow {
+                rise: high / 100.0,
+                ..brow.clone()
+            })));
+        }
+        let now = (BrowStitch::ALL.iter())
+            .position(|each| *each == brow.stitch)
+            .unwrap_or(0);
+        let picked = ui.push_id("brow-stitch", |ui| {
+            pick_row(ui, theirs.stitch, &theirs.brow_stitches, now)
+        });
+        if let Some(chosen) = picked.inner {
+            wanted = Some(Wanted::Made(with(Eyebrow {
+                stitch: BrowStitch::ALL[chosen],
+                ..brow.clone()
+            })));
+        }
+        wanted
     }
 
     /// The iris's pattern, and how it's laid where it has one: how much,
@@ -974,7 +1148,7 @@ impl EyePanel {
         coloring: Option<Strands>,
         wanted: &mut Option<Wanted>,
     ) {
-        if let Some(chosen) = self.coloring.row(ui, settings, which, which.of(eye), coloring) {
+        if let Some(chosen) = self.coloring.row(ui, settings, which, &which.of(eye), coloring) {
             let mut new = eye.clone();
             *which.of_mut(&mut new) = chosen;
             *wanted = Some(Wanted::Made(new));

@@ -49,9 +49,10 @@ pub use design::{
 pub use edited::{NoStitchEdit, StitchRun, Stitches};
 pub use erase::Eraser;
 pub use eye::{
-    EYE_LEAST, EYE_MOST, EYE_TURNS, Eye, EyeDetail, EyeMade, EyePart, EyePreset, EyeStyle, FIBRE_LENGTH, FIBRE_SPACING,
-    HIGHLIGHT_2_SIZES, HIGHLIGHT_SIZES, IRIS_SIZES, IrisPattern, IrisShading, IrisTexture, LASH_LENGTHS, LIGHTS,
-    LIMBUS_WIDTH, OUTLINE_WIDTHS, PUPIL_SIZES, PupilShape, SPIRAL_MOST, Strand, TEXTURE_AMOUNT,
+    BROW_RISE, BROW_THICK, BrowShape, BrowStitch, EXPRESSION_USUAL, EYE_LEAST, EYE_MOST, EYE_TURNS, Expression, Eye,
+    EyeDetail, EyeMade, EyePart, EyePreset, EyeStyle, Eyebrow, FIBRE_LENGTH, FIBRE_SPACING, HIGHLIGHT_2_SIZES,
+    HIGHLIGHT_SIZES, IRIS_SIZES, IrisPattern, IrisShading, IrisTexture, LASH_LENGTHS, LIGHTS, LIMBUS_WIDTH,
+    OUTLINE_WIDTHS, PUPIL_SIZES, PupilShape, SPIRAL_MOST, Strand, TEXTURE_AMOUNT,
 };
 pub use eye_pair::{EyePair, EyeSide, PAIR_TURNS, SEPARATION};
 pub use fabric::{Fabric, FabricPreset};

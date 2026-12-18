@@ -1082,6 +1082,71 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   with `--ignored`), and a person's and a cartoon's in each with its texture at both ends
   of what it can be set to, every 3 mm from 3 to 60, wanting nothing
   told.
+- **The expression** (since 0.3.17, item 80: `Expression`, Neutral,
+  Happy, Sad, Angry, Surprised, Sleepy, Curious and Friendly, in
+  `expression`, and `expression_intensity`, 0 to 1, `EXPRESSION_USUAL`
+  where it isn't set; `Eye::expression_sewn`) is a `Warp`: how far each
+  lid is from the line between the corners, as a share of how far it is
+  as made, along it from the inner corner (`Warp::upper`,
+  `Warp::lower`), how much larger the pupil, lights and lashes are
+  (`Warp::sizes`) and how the eyebrow moves (`Warp::brow`). It's applied
+  to what's made and not to what's set: `Eye::made` and `Eye::opening`
+  make `sound().expressed()`, the pupil, lights and lashes scaled, and
+  `rim` (`rim_by`, `Lids::warp` for a person's, an anime and a cat's
+  lids) moves the lids, so the eye's fields stay as they're set (a
+  preset given an expression is that preset still, set as before), and
+  Neutral, an intensity of 0, a closed eye and one under
+  `EyeDetail::Standard` have no warp (`asked_warp`) and are made exactly
+  as with none. `Eye::warp` keeps the lids `LID_PUPIL_CLEAR` or
+  `LID_PUPIL_SHARE` of the ring from a round, oval or bar pupil, the
+  farther, past the upper lid's line where it has one
+  (`lid_line_under`), and never nearer than with no expression
+  (`clear_of_pupil`): it moves them less where it must, `lid` found by
+  `LID_PUPIL_STEPS` halvings on a grain of 1/1024; an upright slit is
+  made shorter instead. A pupil made smaller is no smaller than
+  `PUPIL_LEAST` across. What's made where the lids move: a shaded
+  iris's bands each stop `BAND_SHADOW` farther short of the lids than
+  the one before (`opening.offset`), so their edges don't pile on the
+  lid's; the lights keep their place on the pupil as it's scaled; the
+  white is a fill wherever one isn't too narrow, its pieces and holes
+  under `WHITE_LEAST` and pieces too thin to sew left out
+  (`expressed_white`).
+- **The eyebrow** (since 0.3.17, item 81: `Eyebrow` in `eyebrow`, None
+  where none was set, `Eye::eyebrow_sewn` one as it comes in the line's
+  thread, off; `BrowShape` Arched, Soft, Straight, Angled; `thickness`
+  in `BROW_THICK`, `rise` over the eye as a share of its height in
+  `BROW_RISE`; `BrowStitch` Satin or Run; its own `thread`) is
+  `EyePart::Eyebrow` (`Eye::brow`): a line from `BROW_ALONG` of half the
+  eye's width either side of its middle, arched by its shape and moved
+  by `Warp::brow`, on the grain; a satin between rails (`banded`)
+  thickest a third of the way along and `BROW_TAPER` of that at its
+  outer end, where it's Satin and `SATIN_LINE` thick or more, else a
+  triple run. Sewn after the line round the eye, from
+  `EyeDetail::Standard`, left out and said under it.
+- **The lid's shading** (since 0.3.17, item 83: `lid_shading`, on as
+  `EyeStyle::Realistic` comes, written only where it's on so an eye of
+  0.3.16 is read without it; `lid_shade_thread`, None for the line's,
+  `Eye::lid_shade_thread_sewn`) is `EyePart::LidShading`
+  (`lid_shade`): strokes straight down from the upper lid
+  `LID_SHADE_APART` apart over `LID_SHADE_ALONG` of it, reaching
+  `LID_SHADE_DEPTH` of the way across the opening and `LID_SHADE_SHORT`
+  of that by turns, at most `LID_SHADE_MOST`, each begun
+  `LID_SHADE_UNDER` under the lid's line; a stroke that would come
+  within `LID_SHADE_CLEAR` of the iris's edge (looked at in
+  `LID_SHADE_LOOKS` places) is left out, as there the edge, the lid and
+  the stroke would be more thread than a square millimetre takes. One
+  run down and back up each stroke and on under the line to the next,
+  sewn before the line, which covers that; from `EyeDetail::Standard`,
+  with the outline on and `LID_SHADE_LEAST` strokes or more, left out
+  and said otherwise.
+- **Swept with an expression** (since 0.3.17): `eye_sweep.rs` makes each
+  open style with each expression but Neutral, as strongly as it goes,
+  its eyebrow on, every 3 mm from 3 to 60, wanting nothing told; with
+  `--ignored`, at full and half intensity every half millimetre (9,660
+  eyes), wanting nothing but the eleven of `TOLD_WITH_AN_EXPRESSION`
+  (a stitch alone at a corner of the white or of an iris a lid
+  narrows, a hair over the density, two lights a little under 1 mm
+  apart).
 - **The lashes under it** (`lower_lashes`, of Cartoon, Realistic and
   Anime: `EyeStyle::lower_lashes`) grow from the lower lid toward the
   outer corner, before the lower lid's line, in the line's thread, a

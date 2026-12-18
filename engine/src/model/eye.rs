@@ -169,6 +169,9 @@ const BAND: f64 = 1.35;
 /// wide all the way round as they were.)
 const TOOTH: f64 = 2.4;
 const TOOTH_DEEP: f64 = 0.3;
+/// How much farther short of the lids each band of a shaded iris stops
+/// than the one before, where an expression moves them, mm (since 0.3.17).
+const BAND_SHADOW: f64 = 0.5;
 /// How far round a light the edge between two bands has no teeth, mm,
 /// and how far on from there they grow to their depth.
 const CALM_NEAR: f64 = 0.3;
@@ -251,6 +254,48 @@ pub const FIBRE_SPACING: (f64, f64) = (0.4, 4.0);
 pub const FIBRE_LENGTH: (f64, f64) = (0.1, 1.0);
 /// The line round the rim: how wide it can be set, mm (since 0.3.17).
 pub const LIMBUS_WIDTH: (f64, f64) = (0.1, 3.0);
+/// The shadow under an upper lid: how far apart its strokes are along
+/// the lid, mm; from and to how far along it; how far across the opening
+/// the long ones reach and the short ones as a share of that; the
+/// longest, mm; and the fewest there are (since 0.3.17).
+const LID_SHADE_APART: f64 = 1.5;
+const LID_SHADE_ALONG: (f64, f64) = (0.14, 0.86);
+const LID_SHADE_DEPTH: f64 = 0.22;
+const LID_SHADE_SHORT: f64 = 0.55;
+const LID_SHADE_MOST: f64 = 3.0;
+const LID_SHADE_LEAST: usize = 6;
+/// How far under the lid's line a stroke begins, mm: under where the
+/// line's edge, what's in the opening and the lid meet, which is as much
+/// thread as a square millimetre takes.
+const LID_SHADE_UNDER: f64 = 1.0;
+/// How far a stroke keeps from the iris's edge, mm, looked at in so many
+/// places along it: where the iris's edge meets the lid, its line, the
+/// iris's ends and the white's are as much thread as a square millimetre
+/// takes.
+const LID_SHADE_CLEAR: f64 = 0.6;
+const LID_SHADE_LOOKS: usize = 6;
+/// How far an expression's lids keep from a pupil, mm, or as a share of
+/// the ring round it, the farther; and how many halvings the most they
+/// can be moved is found in (since 0.3.17).
+const LID_PUPIL_CLEAR: f64 = 0.6;
+const LID_PUPIL_SHARE: f64 = 0.3;
+const LID_PUPIL_STEPS: usize = 16;
+/// The least a piece of an expressed eye's white is, mm², and a hole in
+/// it: less is dust (since 0.3.17).
+const WHITE_LEAST: f64 = 0.05;
+/// The least an expression makes a pupil across, mm (since 0.3.17).
+const PUPIL_LEAST: f64 = 2.6;
+/// An expression's intensity where none is set (since 0.3.17).
+pub const EXPRESSION_USUAL: f64 = 0.5;
+/// An eyebrow: how thick it can be, mm, and as it comes; how high over
+/// the eye, as a share of its height, and as it comes; how far along the
+/// eye it goes, as shares of half its width either side of its middle;
+/// and how thin at its outer end, as a share of its thickest (since
+/// 0.3.17).
+pub const BROW_THICK: (f64, f64, f64) = (0.4, 4.0, 1.6);
+pub const BROW_RISE: (f64, f64, f64) = (0.1, 1.0, 0.3);
+const BROW_ALONG: (f64, f64) = (-0.95, 1.1);
+const BROW_TAPER: f64 = 0.3;
 /// The inner ring: how far out of the pupil at the least, mm, and as a
 /// share of the ring round the pupil, the farther (far enough for the
 /// pupil's edge, fibers out from under it and the ring not to be in one
@@ -511,6 +556,197 @@ impl PupilShape {
     }
 }
 
+/// What an eye's face says (since 0.3.17): its lids, its opening, its
+/// pupil, its lights and lashes, and its eyebrow, where it has one, each
+/// as far from how it is as the expression's intensity says. Neutral, at
+/// any intensity, is the eye as it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Expression {
+    #[default]
+    Neutral,
+    /// Its lower lid pushed up into a smile, its pupil and lights larger.
+    Happy,
+    /// Its upper lid drooping toward its outer corner, its lights larger;
+    /// its eyebrow's inner end raised.
+    Sad,
+    /// Its upper lid low at its inner corner, its lower raised, its pupil
+    /// and lights smaller; its eyebrow's inner end down.
+    Angry,
+    /// Opened wide, its pupil small; its eyebrow raised and arched.
+    Surprised,
+    /// Its upper lid low all along, its lashes shorter; its eyebrow low.
+    Sleepy,
+    /// Opened a little more above and less below, its pupil larger; its
+    /// eyebrow's outer end raised.
+    Curious,
+    /// Its lower lid pushed up a little, its lights larger; its eyebrow a
+    /// little raised.
+    Friendly,
+}
+
+impl Expression {
+    pub const ALL: [Expression; 8] = [
+        Expression::Neutral,
+        Expression::Happy,
+        Expression::Sad,
+        Expression::Angry,
+        Expression::Surprised,
+        Expression::Sleepy,
+        Expression::Curious,
+        Expression::Friendly,
+    ];
+}
+
+/// How an eyebrow's line is shaped (since 0.3.17).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowShape {
+    /// Highest past its middle, well curved.
+    #[default]
+    Arched,
+    /// A gentle curve.
+    Soft,
+    /// All but straight.
+    Straight,
+    /// Rising straight to a corner past its middle, and down from it.
+    Angled,
+}
+
+impl BrowShape {
+    pub const ALL: [BrowShape; 4] = [
+        BrowShape::Arched,
+        BrowShape::Soft,
+        BrowShape::Straight,
+        BrowShape::Angled,
+    ];
+}
+
+/// How an eyebrow is sewn: a satin thinner toward its outer end, or a
+/// line along its middle three times over (since 0.3.17).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowStitch {
+    #[default]
+    Satin,
+    Run,
+}
+
+impl BrowStitch {
+    pub const ALL: [BrowStitch; 2] = [BrowStitch::Satin, BrowStitch::Run];
+}
+
+/// An eye's eyebrow (since 0.3.17): whether it's sewn, its shape, how
+/// thick it is at its thickest (mm), how high over the eye (a share of
+/// how high the eye is, from the top of its opening to the brow's
+/// middle line), how it's sewn and its thread.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Eyebrow {
+    pub on: bool,
+    pub shape: BrowShape,
+    pub thickness: f64,
+    pub rise: f64,
+    pub stitch: BrowStitch,
+    pub thread: Strand,
+}
+
+impl Default for Eyebrow {
+    fn default() -> Eyebrow {
+        Eyebrow {
+            on: false,
+            shape: BrowShape::Arched,
+            thickness: BROW_THICK.2,
+            rise: BROW_RISE.2,
+            stitch: BrowStitch::Satin,
+            thread: Strand::of(Color::rgb(0x3B, 0x26, 0x18)),
+        }
+    }
+}
+
+/// How far an expression moves an eye's lids, at an intensity (since
+/// 0.3.17): how far each of its lids is from the line between its
+/// corners, as a share of how far it is as it is, `u` of the way from its
+/// inner corner to its outer. (`k`, the intensity it's set to, for how
+/// large the pupil, lights and lashes are and how the brow moves; `lid`,
+/// as much of it as the lids are moved, no more than `k`: see
+/// [`Eye::warp`].)
+#[derive(Clone, Copy, Debug)]
+struct Warp {
+    expression: Expression,
+    k: f64,
+    lid: f64,
+}
+
+impl Warp {
+    fn upper(&self, u: f64) -> f64 {
+        let (k, u) = (self.lid, u.clamp(0.0, 1.0));
+        match self.expression {
+            Expression::Neutral => 1.0,
+            Expression::Happy => 1.0 - 0.05 * k,
+            Expression::Sad => 1.0 - 0.25 * k * u * u,
+            Expression::Angry => 1.0 - 0.45 * k * (1.0 - u).powi(3),
+            Expression::Surprised => 1.0 + 0.2 * k,
+            Expression::Sleepy => 1.0 - 0.3 * k,
+            Expression::Curious => 1.0 + 0.08 * k,
+            Expression::Friendly => 1.0,
+        }
+    }
+
+    fn lower(&self, u: f64) -> f64 {
+        let (k, u) = (self.lid, u.clamp(0.0, 1.0));
+        let middle = (std::f64::consts::PI * u).sin();
+        match self.expression {
+            Expression::Neutral | Expression::Sad | Expression::Sleepy => 1.0,
+            Expression::Happy => 1.0 - 0.18 * k * middle,
+            Expression::Angry => 1.0 - 0.1 * k,
+            Expression::Surprised => 1.0 + 0.03 * k,
+            Expression::Curious => 1.0 - 0.06 * k,
+            Expression::Friendly => 1.0 - 0.14 * k * middle,
+        }
+    }
+
+    /// How much larger the pupil, the lights and the lashes are.
+    fn sizes(&self) -> (f64, f64, f64) {
+        let k = self.k;
+        match self.expression {
+            Expression::Neutral => (1.0, 1.0, 1.0),
+            Expression::Happy => (1.0 + 0.1 * k, 1.0 + 0.2 * k, 1.0),
+            Expression::Sad => (1.0, 1.0 + 0.15 * k, 1.0),
+            Expression::Angry => (1.0 - 0.25 * k, 1.0 - 0.3 * k, 1.0),
+            Expression::Surprised => (1.0 - 0.35 * k, 1.0, 1.0 + 0.1 * k),
+            Expression::Sleepy => (1.0, 1.0 - 0.2 * k, 1.0 - 0.25 * k),
+            Expression::Curious => (1.0 + 0.15 * k, 1.0, 1.0),
+            Expression::Friendly => (1.0 + 0.05 * k, 1.0 + 0.1 * k, 1.0),
+        }
+    }
+
+    /// How far an eyebrow is moved up (as a share of half the eye's
+    /// height) `s` of the way along it from its inner end, and how much
+    /// more it's arched.
+    fn brow(&self, s: f64) -> (f64, f64) {
+        let k = self.k;
+        match self.expression {
+            Expression::Neutral => (0.0, 1.0),
+            Expression::Happy => (0.15 * k, 1.0 + 0.1 * k),
+            Expression::Sad => (0.45 * k * (1.0 - s) - 0.1 * k * s, 1.0),
+            Expression::Angry => (-0.45 * k * (1.0 - s) + 0.1 * k * s, 1.0),
+            Expression::Surprised => (0.4 * k, 1.0 + 0.6 * k),
+            Expression::Sleepy => (-0.2 * k, 1.0 - 0.5 * k),
+            Expression::Curious => (0.35 * k * s, 1.0 + 0.2 * k),
+            Expression::Friendly => (0.1 * k, 1.0 + 0.2 * k),
+        }
+    }
+
+    /// A point of an eye's rim that's alike above and below, about its
+    /// middle, its corners level with that: moved as its lid is.
+    fn rim(&self, p: Point, a: f64) -> Point {
+        let u = (p.x / a + 1.0) / 2.0;
+        let share = if p.y < 0.0 { self.upper(u) } else { self.lower(u) };
+        pt(p.x, p.y * share)
+    }
+}
+
 /// The parts an eye is sewn as, each an object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EyePart {
@@ -536,6 +772,10 @@ pub enum EyePart {
     Crease,
     /// A line round the pupil, in the iris's second thread (since 0.3.17).
     InnerRing,
+    /// Over the eye (since 0.3.17).
+    Eyebrow,
+    /// The shadow under the upper lid (since 0.3.17).
+    LidShading,
 }
 
 /// What a shaded iris's bands go by, from its rim in: the first as an
@@ -543,7 +783,7 @@ pub enum EyePart {
 const BAND_KEYS: [&str; 4] = ["iris", "iris-2", "iris-3", "iris-4"];
 
 impl EyePart {
-    pub const ALL: [EyePart; 14] = [
+    pub const ALL: [EyePart; 16] = [
         EyePart::Sclera,
         EyePart::Iris,
         EyePart::Pupil,
@@ -558,6 +798,8 @@ impl EyePart {
         EyePart::Fibers,
         EyePart::Crease,
         EyePart::InnerRing,
+        EyePart::Eyebrow,
+        EyePart::LidShading,
     ];
 
     /// What it goes by where the eye is kept.
@@ -577,6 +819,8 @@ impl EyePart {
             EyePart::Fibers => "fibers",
             EyePart::Crease => "crease",
             EyePart::InnerRing => "inner_ring",
+            EyePart::Eyebrow => "eyebrow",
+            EyePart::LidShading => "lid_shading",
         }
     }
 
@@ -621,6 +865,8 @@ impl EyePart {
             EyePart::Fibers => "Iris Fibers",
             EyePart::Crease => "Lid Crease",
             EyePart::InnerRing => "Inner Ring",
+            EyePart::Eyebrow => "Eyebrow",
+            EyePart::LidShading => "Lid Shading",
         }
     }
 }
@@ -757,6 +1003,25 @@ pub struct Eye {
     /// it, by the eye's size (see [`Eye::limbus_width_sewn`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limbus_width: Option<f64>,
+    // Its expression and eyebrow (since 0.3.17, items 80 and 81).
+    /// What its face says, and how strongly, 0 to 1. None: Neutral, and
+    /// half way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expression: Option<Expression>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expression_intensity: Option<f64>,
+    /// Its eyebrow, as it's set. None: none, and one as it comes where
+    /// it's switched on (see [`Eye::eyebrow_sewn`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eyebrow: Option<Eyebrow>,
+    // The shading under its upper lid (since 0.3.17, item 83).
+    /// Strokes down from the upper lid into the opening, long and short
+    /// by turns, sewn with the line round the eye; and their thread. None:
+    /// the line's, which is no change of thread more.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lid_shading: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lid_shade_thread: Option<Strand>,
 }
 
 impl Default for Eye {
@@ -864,6 +1129,11 @@ impl Eye {
             spiral_turn: None,
             inner_ring: false,
             limbus_width: None,
+            expression: None,
+            expression_intensity: None,
+            eyebrow: None,
+            lid_shading: false,
+            lid_shade_thread: None,
         };
         let mut eye = eye.styled(style);
         // The styles since 0.3.16 come in threads of their own: a
@@ -904,6 +1174,8 @@ impl Eye {
         (eye.iris_pattern, eye.inner_ring, eye.limbus_width) = (None, false, None);
         (eye.texture_amount, eye.texture_variation, eye.spiral_turn) = (None, None, None);
         (eye.fibre_spacing, eye.fibre_length) = (None, None);
+        (eye.expression, eye.expression_intensity, eye.eyebrow) = (None, None, None);
+        (eye.lid_shading, eye.lid_shade_thread) = (false, None);
         // (Lashes under it as they come, where they're asked for: long
         // enough to reach well past the line round the eye, and enough of
         // them to read as lashes once sewn. Since 0.3.16; a cartoon eye's
@@ -944,6 +1216,8 @@ impl Eye {
                 (eye.iris_shading, eye.limbus) = (IrisShading::Outward, true);
                 (eye.lower_lash_count, eye.lower_lash_length) = (6, 2.4);
                 eye.crease = true;
+                // (Since 0.3.17.)
+                eye.lid_shading = true;
             }
             // An anime one's: a tall oval iris shaded to its rim, a tall
             // pupil, two large lights.
@@ -1043,7 +1317,131 @@ impl Eye {
         eye.fibre_length = set(eye.fibre_length, FIBRE_LENGTH.0, 1.0);
         eye.spiral_turn = set(eye.spiral_turn, -SPIRAL_MOST, SPIRAL_MOST);
         eye.limbus_width = set(eye.limbus_width, LIMBUS_WIDTH.0, LIMBUS_WIDTH.1);
+        eye.expression_intensity = set(eye.expression_intensity, 0.0, 1.0);
+        if let Some(brow) = &mut eye.eyebrow {
+            brow.thickness = within(brow.thickness, BROW_THICK.0, BROW_THICK.1, BROW_THICK.2);
+            brow.rise = within(brow.rise, BROW_RISE.0, BROW_RISE.1, BROW_RISE.2);
+        }
         eye
+    }
+
+    /// What its face says, and how strongly.
+    pub fn expression_sewn(&self) -> (Expression, f64) {
+        (
+            self.expression.unwrap_or_default(),
+            self.expression_intensity.unwrap_or(EXPRESSION_USUAL),
+        )
+    }
+
+    /// How its expression asks for its lids to be moved: none, where it's
+    /// Neutral or not at all, or the eye is closed, or too small for more
+    /// than its main parts (under [`EyeDetail::Standard`]'s size, where
+    /// its parts are too few and too near one another to be moved
+    /// cleanly).
+    fn asked_warp(&self) -> Option<Warp> {
+        let (expression, k) = self.expression_sewn();
+        let shows = EyeDetail::of(self.width.min(self.height)) >= EyeDetail::Standard;
+        (expression != Expression::Neutral && k > 0.0 && self.style.open() && shows).then_some(Warp {
+            expression,
+            k,
+            lid: k,
+        })
+    }
+
+    /// How its expression moves its lids: as far as it asks, or as far as
+    /// keeps them [`LID_PUPIL_CLEAR`] from a round, oval or bar pupil, or
+    /// [`LID_PUPIL_SHARE`] of the ring round it, the farther, and never
+    /// nearer than they are with no expression (a lid brought in over a
+    /// pupil cuts it, and the iris's stitches crowd into the corner it's
+    /// cut to). On a grain of 1/1024 of the intensity, for the same lids
+    /// on every system. A slit isn't kept clear of: a lid cuts across its
+    /// satin, as across a column.
+    fn warp(&self) -> Option<Warp> {
+        let asked = self.asked_warp()?;
+        let shape = self.pupil_shape_sewn();
+        if !self.pupil || shape.slit() {
+            return Some(asked);
+        }
+        let (a, b) = (self.width / 2.0, self.height / 2.0);
+        let drawn = self.drawn(a, b);
+        let (at, radii) = (drawn.pupil_at, drawn.pupil_radii);
+        let ring = if self.iris {
+            (drawn.iris_radii.1 - radii.1).max(0.0)
+        } else {
+            0.0
+        };
+        let wanted = LID_PUPIL_CLEAR.max(LID_PUPIL_SHARE * ring) + self.lid_line_under();
+        let bar = shape == PupilShape::RoundedRectangle;
+        let clear = |lid: f64| clear_of_pupil(&self.rim_by(a, b, Some(Warp { lid, ..asked })), at, radii, bar);
+        let least = wanted.min(clear(0.0));
+        if clear(asked.k) >= least {
+            return Some(asked);
+        }
+        let (mut near, mut far) = (0.0, asked.k);
+        for _ in 0..LID_PUPIL_STEPS {
+            let halfway = (near + far) / 2.0;
+            if clear(halfway) >= least {
+                near = halfway;
+            } else {
+                far = halfway;
+            }
+        }
+        Some(Warp {
+            lid: (near * 1024.0).floor() / 1024.0,
+            ..asked
+        })
+    }
+
+    /// The thread its lid's shading is sewn in: its own, or the line's.
+    pub fn lid_shade_thread_sewn(&self) -> &Strand {
+        self.lid_shade_thread.as_ref().unwrap_or(&self.outline_thread)
+    }
+
+    /// Its eyebrow as it's set, or as one comes: in its line's thread.
+    pub fn eyebrow_sewn(&self) -> Eyebrow {
+        self.eyebrow.clone().unwrap_or_else(|| Eyebrow {
+            thread: self.outline_thread.clone(),
+            ..Eyebrow::default()
+        })
+    }
+
+    /// The eye with its pupil, lights and lashes as large as its
+    /// expression makes them: what it's made as.
+    fn expressed(&self) -> Eye {
+        let Some(warp) = self.asked_warp() else {
+            return self.clone();
+        };
+        let (pupil, light, lash) = warp.sizes();
+        let mut eye = self.clone();
+        eye.pupil_size = (eye.pupil_size * pupil).clamp(0.05, 1.0);
+        // (A round, oval or bar pupil made smaller is no smaller than
+        // PUPIL_LEAST across, or than it is with no expression where that's
+        // less: smaller, the iris's stitches crowd round it, or it's too
+        // small a fill to sew.)
+        if eye.pupil_size < self.pupil_size && !self.pupil_shape_sewn().slit() {
+            let (a, b) = (self.width / 2.0, self.height / 2.0);
+            let across = |eye: &Eye| {
+                let radii = eye.drawn(a, b).pupil_radii;
+                2.0 * radii.0.min(radii.1)
+            };
+            let (now, least) = (across(&eye), across(self).min(PUPIL_LEAST));
+            if now < least {
+                eye.pupil_size = (eye.pupil_size * least / now.max(1e-9)).min(self.pupil_size);
+            }
+        }
+        eye.highlight_size = (eye.highlight_size * light).clamp(0.0, 0.6);
+        eye.highlight_2_size = (eye.highlight_2_size * light).clamp(0.0, 0.3);
+        eye.lash_length = (eye.lash_length * lash).clamp(0.5, 15.0);
+        eye.lower_lash_length = (eye.lower_lash_length * lash).clamp(0.5, 15.0);
+        eye
+    }
+
+    /// The lids of a style whose lids aren't alike, as its expression
+    /// moves them.
+    fn lids(&self, a: f64, b: f64) -> Option<Lids> {
+        let mut lids = Lids::of(self.style, a, b, self.roundness)?;
+        lids.warp = self.warp();
+        Some(lids)
     }
 
     /// The iris's pattern: one since 0.3.17 where it's set as one, else
@@ -1309,7 +1707,7 @@ impl Eye {
     /// The opening between its lids, where it is on the cloth: the
     /// line of a closed one's lid.
     pub fn opening(&self) -> Path {
-        let eye = self.sound();
+        let eye = self.sound().expressed();
         let (a, b) = (eye.width / 2.0, eye.height / 2.0);
         let path = if eye.style.open() {
             eye.edge(&eye.rim(a, b))
@@ -1322,7 +1720,7 @@ impl Eye {
     /// The objects the eye is sewn as, where it is on the cloth, in
     /// the order they're sewn, and what was left out for its size.
     pub fn made(&self) -> EyeMade {
-        let eye = self.sound();
+        let eye = self.sound().expressed();
         let mut made = EyeMade::default();
         if eye.style.open() {
             eye.open(&mut made);
@@ -1351,16 +1749,43 @@ impl Eye {
     /// The edge of its opening, about its middle in its own frame: from
     /// its inner corner over the top to its outer corner, and back under.
     fn rim(&self, a: f64, b: f64) -> Vec<Point> {
+        self.rim_by(a, b, self.warp())
+    }
+
+    /// How far under its rim a person's, an anime or a cat's upper lid's
+    /// line reaches at most, where it's sewn: what's inside the eye stops
+    /// there.
+    fn lid_line_under(&self) -> f64 {
+        let lidded = Lids::of(self.style, 1.0, 1.0, self.roundness).is_some();
+        if lidded && self.outline {
+            self.outline_width / 2.0
+        } else {
+            0.0
+        }
+    }
+
+    /// [`Eye::rim`], its lids moved as `warp` says.
+    fn rim_by(&self, a: f64, b: f64, warp: Option<Warp>) -> Vec<Point> {
         match Lids::of(self.style, a, b, self.roundness) {
-            Some(lids) => lids.rim(),
-            None => rim(a, b, self.roundness),
+            Some(lids) => Lids { warp, ..lids }.rim(),
+            None => match warp {
+                Some(warp) => (rim(a, b, self.roundness).into_iter())
+                    .map(|p| warp.rim(p, a))
+                    .collect(),
+                None => rim(a, b, self.roundness),
+            },
         }
     }
 
     /// The opening's edge as a drawn line.
     fn edge(&self, rim: &[Point]) -> Path {
+        // (An opening its expression moves is no longer alike at its two
+        // ends: drawn through all of it, as lids are. Since 0.3.17.)
         match Lids::of(self.style, 1.0, 1.0, self.roundness) {
             Some(_) => Path {
+                subpaths: FIT.line(rim, true).into_iter().collect(),
+            },
+            None if self.warp().is_some() => Path {
                 subpaths: FIT.line(rim, true).into_iter().collect(),
             },
             None => edge(rim, self.roundness),
@@ -1370,7 +1795,7 @@ impl Eye {
     /// An open eye's parts, in its own frame.
     fn open(&self, made: &mut EyeMade) {
         let (a, b) = (self.width / 2.0, self.height / 2.0);
-        let lids = Lids::of(self.style, a, b, self.roundness);
+        let lids = self.lids(a, b);
         let rim = self.rim(a, b);
         let whole = Area::from_rings(std::slice::from_ref(&rim), FillRule::NonZero);
         let across = self.width.min(self.height);
@@ -1416,6 +1841,33 @@ impl Eye {
         };
         let mut iris = (self.iris).then(|| round(iris_at, iris_radii).intersection(&opening));
         let shaped = self.pupil_shape_sewn();
+        // (An upright slit an expression brings a lid over is shorter,
+        // since 0.3.17: its ends as clear of the lids as they are with no
+        // expression, or LID_PUPIL_CLEAR, the nearer. Cut across by the
+        // lid, its satin's last stitches would crowd under the lid's line.
+        // See [`Eye::warp`] for the other pupils, which the lids keep
+        // clear of.)
+        let pupil_radii = match self.warp() {
+            Some(_) if shaped == PupilShape::Slit && self.pupil => {
+                let clear = |rim: &[Point], tall: f64| clear_of_pupil(rim, pupil_at, (pupil_radii.0, tall), false);
+                let wanted = LID_PUPIL_CLEAR + self.lid_line_under();
+                let least = wanted.min(clear(&self.rim_by(a, b, None), pupil_radii.1));
+                let (mut short, mut tall) = (0.0, pupil_radii.1);
+                if clear(&rim, tall) < least {
+                    for _ in 0..LID_PUPIL_STEPS {
+                        let halfway = (short + tall) / 2.0;
+                        if clear(&rim, halfway) >= least {
+                            short = halfway;
+                        } else {
+                            tall = halfway;
+                        }
+                    }
+                    tall = grained(pt(0.0, short)).y;
+                }
+                (pupil_radii.0, tall)
+            }
+            _ => pupil_radii,
+        };
         let pupil_shape = |at: Point, radii: (f64, f64)| match shaped {
             PupilShape::Slit => slit(at, radii),
             PupilShape::HorizontalSlit => level_slit(at, radii),
@@ -1498,7 +1950,7 @@ impl Eye {
         // light, the second across from it.
         let from = self.lit_from();
         let asked = [
-            (EyePart::Highlight, self.highlight_size, 0.42),
+            (EyePart::Highlight, self.highlight_size, 0.42_f64),
             (EyePart::Highlight2, self.highlight_2_size, -0.48),
         ];
         let mut lights: Vec<(EyePart, Area)> = Vec::new();
@@ -1518,6 +1970,21 @@ impl Eye {
                     if 2.0 * r < HIGHLIGHT_LEAST {
                         return None;
                     }
+                    // (Where its expression makes a round or oval pupil
+                    // smaller or larger, a light on an iris lies over the
+                    // pupil's edge as it does with none: as far past it
+                    // as it was, for its own size. Since 0.3.17: it'd
+                    // otherwise cut a sliver from the pupil's edge, and
+                    // the iris's stitches crowd into it.)
+                    let round_pupil = !shaped.slit() && shaped != PupilShape::RoundedRectangle;
+                    let out = match self.asked_warp().filter(|_| self.iris && self.pupil && round_pupil) {
+                        Some(warp) => {
+                            let (pupil_by, light_by, _) = warp.sizes();
+                            let was = self.pupil_size / pupil_by;
+                            out.signum() * (self.pupil_size + light_by * (out.abs() - was))
+                        }
+                        None => out,
+                    };
                     let middle = pt(at.x + from.x * out * radii.0, at.y + from.y * out * radii.1);
                     // (Beside a bar, a light large enough to be a fill all
                     // but touching its edge is drawn onto it, since 0.3.17:
@@ -1530,6 +1997,14 @@ impl Eye {
                     let bar = shaped == PupilShape::RoundedRectangle;
                     let middle = match pupil.as_ref().filter(|_| bar && large) {
                         Some(pupil) => onto_edge(middle, r, pupil),
+                        None => middle,
+                    };
+                    // (Where its expression brings a lid near a light, the
+                    // light keeps clear of the opening's edge, moved in
+                    // toward the middle of what it's on: a sliver between
+                    // the two reads as a gap. Since 0.3.17.)
+                    let middle = match self.warp() {
+                        Some(_) => clear_of_edge(middle, r, at, &opening),
                         None => middle,
                     };
                     let light = round(middle, (r, r)).intersection(dark);
@@ -1615,10 +2090,27 @@ impl Eye {
                 }
             }
         };
-        if let Some(white) = &sclera
-            && let Some(object) = cover(&under(white, &[dark.as_ref()]), &self.sclera_thread, 0.0)
-        {
-            made.parts.push((EyePart::Sclera, object));
+        if let Some(white) = &sclera {
+            let white = under(white, &[dark.as_ref()]);
+            let object = match (self.warp(), &dark) {
+                // (Where an expression moves its lids, since 0.3.17, with
+                // what of it's too narrow left out, and a fill wherever it
+                // isn't too narrow for one: satin strokes across a white
+                // a lid narrows to a point crowd there. See
+                // `expressed_white`.)
+                (Some(_), Some(_)) => {
+                    let white = expressed_white(white, &self.sclera_thread);
+                    let fill = (!white.is_empty()).then(|| fill_of(&white, &self.sclera_thread, 0.0));
+                    match fill.filter(|fill| !narrow_fill(fill)) {
+                        Some(fill) => Some(fill),
+                        None => cover(&white, &self.sclera_thread, 0.0),
+                    }
+                }
+                _ => cover(&white, &self.sclera_thread, 0.0),
+            };
+            if let Some(object) = object {
+                made.parts.push((EyePart::Sclera, object));
+            }
         }
         // How wide a ring the iris is round its pupil, the narrower way:
         // what there's room for in it.
@@ -1662,8 +2154,23 @@ impl Eye {
                     (pt(pupil_at.x + x, pupil_at.y), pupil_radii.1)
                 }));
             }
+            // (Where an expression moves its lids, since 0.3.17, each band
+            // stops BAND_SHADOW farther short of the lids than the one
+            // before, the rim's thread nearest them: a lid brought in over
+            // the iris runs along the bands' edges, and every band ending
+            // on it there would be too dense.)
+            let shadows = self.warp().map(|_| {
+                (1..most.max(1))
+                    .map(|nth| opening.offset(-BAND_SHADOW * nth as f64))
+                    .collect::<Vec<Area>>()
+            });
             let sewn = |count: usize, teeth: &[bool]| {
-                let bands = self.bands(ring, iris_at, iris_radii, inner, count, teeth, &calm);
+                let mut bands = self.bands(ring, iris_at, iris_radii, inner, count, teeth, &calm);
+                if let Some(shadows) = &shadows {
+                    for (band, shadow) in bands.iter_mut().skip(1).zip(shadows) {
+                        band.0 = band.0.intersection(shadow);
+                    }
+                }
                 (bands.iter().enumerate())
                     .map(|(nth, (band, thread))| {
                         let toothed = teeth.get(nth + 1).is_some_and(|toothed| *toothed);
@@ -1891,6 +2398,19 @@ impl Eye {
             }
             made.parts.push((EyePart::Pupil, object));
         }
+        // The shadow under its upper lid, where its line is sewn and the
+        // eye's large enough for it (since 0.3.17): strokes down from the
+        // lid, from one to the next along it under the line, which is
+        // sewn after.
+        if self.lid_shading && self.outline {
+            let iris_edge = iris.as_ref().map(|_| (iris_at, iris_radii));
+            match lid_shade(&rim[..=RIM / 2], &rim[RIM / 2..], iris_edge).filter(|_| lined && !small) {
+                Some(strokes) => made
+                    .parts
+                    .push((EyePart::LidShading, run_of(&strokes, self.lid_shade_thread_sewn()))),
+                None => made.left_out.push(EyePart::LidShading),
+            }
+        }
         // Lashes under it, of a style that has them, from the lower lid
         // toward the outer corner: before the lower lid's line.
         if self.lower_lashes && self.style.lower_lashes() && self.lower_lash_count > 0 {
@@ -1970,6 +2490,15 @@ impl Eye {
                 made.parts.push((EyePart::Outline, object));
             }
         }
+        // Its eyebrow, over it, where it has one and it's large enough
+        // for one (since 0.3.17).
+        let brow = self.eyebrow_sewn();
+        if brow.on {
+            match (!small).then(|| self.brow(a, b, &brow)).flatten() {
+                Some(object) => made.parts.push((EyePart::Eyebrow, object)),
+                None => made.left_out.push(EyePart::Eyebrow),
+            }
+        }
         // The highlights last, over everything. (A light sewn as a satin
         // has no underlay of its own and isn't made wider for the pull,
         // since 0.3.17: it's sewn over what it's on, which holds it and
@@ -1982,7 +2511,10 @@ impl Eye {
         let bared = bared.into_inner();
         for (part, light) in &lights {
             let on_bare = (bared.iter()).any(|gone| gone.intersection(light).area() > 1e-6);
-            match cover(light, &self.highlight_thread, 0.0) {
+            // (A light the opening cuts into a fill too small to sew, as a
+            // lid an expression raises can, is left out and said: since
+            // 0.3.17.)
+            match cover(light, &self.highlight_thread, 0.0).filter(|object| !narrow_fill(object)) {
                 Some(mut object) => {
                     match &mut object.stitch {
                         Stitch::Satin(satin) => {
@@ -2068,6 +2600,63 @@ impl Eye {
                 (band, thread)
             })
             .collect()
+    }
+
+    /// Its eyebrow, in its own frame: a line over the eye from over its
+    /// inner corner to a little past its outer, shaped as it's set and as
+    /// its expression moves it, a satin thinner toward its outer end where
+    /// it's set as one and wide enough, else a line three times over.
+    fn brow(&self, a: f64, b: f64, brow: &Eyebrow) -> Option<Object> {
+        const STEPS: usize = 48;
+        let (from, to) = BROW_ALONG;
+        let thick = brow.thickness;
+        let (shape_arch, peak) = match brow.shape {
+            BrowShape::Arched => (0.4, 0.6),
+            BrowShape::Soft => (0.2, 0.55),
+            BrowShape::Straight => (0.04, 0.5),
+            BrowShape::Angled => (0.4, 0.65),
+        };
+        let skew = 0.5_f64.ln() / f64::ln(peak);
+        let along: Vec<Point> = (0..=STEPS)
+            .map(|i| {
+                let s = i as f64 / STEPS as f64;
+                let x = a * (from + (to - from) * s);
+                let (up, more) = self.asked_warp().map_or((0.0, 1.0), |warp| warp.brow(s));
+                let arch = match brow.shape {
+                    BrowShape::Angled if s <= peak => s / peak,
+                    BrowShape::Angled => (1.0 - s) / (1.0 - peak),
+                    _ => (std::f64::consts::PI * s.powf(skew)).sin().max(0.0),
+                };
+                let over = b + brow.rise * 2.0 * b + thick / 2.0;
+                grained(pt(x, -over - (shape_arch * arch * more + up) * b))
+            })
+            .collect();
+        let halves: Vec<f64> = (0..=STEPS)
+            .map(|i| {
+                let s = i as f64 / STEPS as f64;
+                // (Thickest a third of the way along, rounded at its inner
+                // end, thin at its outer.)
+                let swell = (1.0 - s).powf(0.8) * (0.55 + 0.45 * (3.0 * s).min(1.0));
+                thick * (BROW_TAPER + (1.0 - BROW_TAPER) * swell) / 2.0
+            })
+            .collect();
+        let sides = (brow.stitch == BrowStitch::Satin && thick >= SATIN_LINE)
+            .then(|| banded(&along, &halves))
+            .flatten()
+            .filter(wide_enough);
+        let object = match sides {
+            Some(sides) => spooled(
+                Object::new(sides, Stitch::Satin(SatinStitch::between_rails()), brow.thread.color),
+                &brow.thread,
+            ),
+            None => {
+                let path = Path {
+                    subpaths: FIT.line(&along, false).into_iter().collect(),
+                };
+                line(path, TRIPLE_FROM, &brow.thread)
+            }
+        };
+        Some(object)
     }
 
     /// The upper lid's line of a person's or an anime eye, and what
@@ -2450,7 +3039,15 @@ impl EyePreset {
     /// The preset an eye is set as, where it's set as one: as large as
     /// it is, wherever it is.
     pub fn of(eye: &Eye) -> Option<EyePreset> {
-        EyePreset::ALL.into_iter().find(|preset| preset.on(eye) == *eye)
+        // (What its face says and its eyebrow are set over a preset, and
+        // it's that preset still: since 0.3.17.)
+        let bare = Eye {
+            expression: None,
+            expression_intensity: None,
+            eyebrow: None,
+            ..eye.clone()
+        };
+        EyePreset::ALL.into_iter().find(|preset| preset.on(&bare) == bare)
     }
 }
 
@@ -2525,6 +3122,8 @@ struct Lids {
     outer: f64,
     upper: (f64, f64),
     lower: (f64, f64),
+    /// How an expression moves them (since 0.3.17).
+    warp: Option<Warp>,
 }
 
 impl Lids {
@@ -2537,6 +3136,7 @@ impl Lids {
             outer: outer * b,
             upper,
             lower,
+            warp: None,
         };
         match style {
             // A person's: its corners low, the outer higher; its upper lid
@@ -2565,17 +3165,19 @@ impl Lids {
 
     fn upper(&self, u: f64) -> Point {
         let corner = self.corner(u);
+        let share = self.warp.map_or(1.0, |warp| warp.upper(u));
         pt(
             self.a * (2.0 * u - 1.0),
-            corner - (self.b + corner) * Lids::rise(self.upper, u),
+            corner - (self.b + corner) * Lids::rise(self.upper, u) * share,
         )
     }
 
     fn lower(&self, u: f64) -> Point {
         let corner = self.corner(u);
+        let share = self.warp.map_or(1.0, |warp| warp.lower(u));
         pt(
             self.a * (2.0 * u - 1.0),
-            corner + (self.b - corner) * Lids::rise(self.lower, u),
+            corner + (self.b - corner) * Lids::rise(self.lower, u) * share,
         )
     }
 
@@ -3035,6 +3637,124 @@ fn flowed(
     Some(spooled(object, thread))
 }
 
+/// The white of an eye whose expression moves its lids (since 0.3.17):
+/// a piece of it too narrow for a part, or for anything but a fill too
+/// narrow, is left out, and so is the dust going in and out again leaves;
+/// and where what's left would be a fill too narrow all the same, its
+/// smallest pieces, as many as that takes. Sewn, they were runs too short
+/// or fills too narrow.
+fn expressed_white(mut white: Area, thread: &Strand) -> Area {
+    let alone = |piece: &crate::geom::Polygon| Area {
+        polygons: vec![piece.clone()],
+    };
+    white.polygons.retain(|piece| {
+        piece.area() >= WHITE_LEAST
+            && thick(&alone(piece), FEATURE)
+            && cover(&alone(piece), thread, 0.0).is_some_and(|piece| !narrow_fill(&piece))
+    });
+    for piece in &mut white.polygons {
+        piece
+            .holes
+            .retain(|hole| polyline::signed_area(hole).abs() >= WHITE_LEAST);
+    }
+    while white.polygons.len() > 1 && cover(&white, thread, 0.0).is_some_and(|white| narrow_fill(&white)) {
+        let least = (0..white.polygons.len())
+            .min_by(|i, j| white.polygons[*i].area().total_cmp(&white.polygons[*j].area()))
+            .unwrap_or(0);
+        white.polygons.remove(least);
+    }
+    white
+}
+
+/// How far a rim's lids are from a pupil about `at` (`radii`, a bar's
+/// half width and height where `bar`, else an ellipse's), mm: the least
+/// of how far the upper lid is over its top and the lower under its
+/// bottom, straight up and down, where they're over and under it.
+/// (Negative where a lid cuts it.)
+fn clear_of_pupil(rim: &[Point], at: Point, radii: (f64, f64), bar: bool) -> f64 {
+    const LOOKS: usize = 24;
+    let (upper, lower) = (&rim[..=RIM / 2], &rim[RIM / 2..]);
+    let at_x = |line: &[Point], x: f64| -> Option<f64> {
+        (line.windows(2)).find_map(|pair| {
+            let (p, q) = (pair[0], pair[1]);
+            let (least, most) = (p.x.min(q.x), p.x.max(q.x));
+            (x >= least && x <= most && most - least > 1e-9).then(|| p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x))
+        })
+    };
+    (1..LOOKS)
+        .flat_map(|i| {
+            let t = i as f64 / LOOKS as f64;
+            let (x, half) = if bar {
+                (at.x + radii.0 * (2.0 * t - 1.0), radii.1)
+            } else {
+                let angle = std::f64::consts::PI * t;
+                (at.x + radii.0 * angle.cos(), radii.1 * angle.sin())
+            };
+            let over = at_x(upper, x).map(|lid| at.y - half - lid);
+            let under = at_x(lower, x).map(|lid| lid - (at.y + half));
+            [over, under]
+        })
+        .flatten()
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The shadow under an upper lid (`upper`, from the inner corner over
+/// the top to the outer; `lower`, from the outer corner under to the
+/// inner): strokes from the lid down toward the lower, [`LID_SHADE_APART`]
+/// apart along it, from a little way in from each corner, reaching
+/// [`LID_SHADE_DEPTH`] of the way across, long and short by turns, as one
+/// line, each down and back up and on along the lid to the next. On the
+/// grain. None, where it's too small for [`LID_SHADE_LEAST`] of them.
+fn lid_shade(upper: &[Point], lower: &[Point], iris: Option<(Point, (f64, f64))>) -> Option<Vec<Point>> {
+    // (How far a point is from the iris's edge, near enough: the iris's
+    // edge where it meets the lid is the lid's line, the iris's ends and
+    // the white's under it, as much as a square millimetre takes.)
+    let off_edge = |p: Point| -> f64 {
+        let Some((at, (rx, ry))) = iris else {
+            return f64::INFINITY;
+        };
+        let (x, y) = (p.x - at.x, p.y - at.y);
+        let level = (x / rx).powi(2) + (y / ry).powi(2) - 1.0;
+        let slope = 2.0 * ((x / (rx * rx)).powi(2) + (y / (ry * ry)).powi(2)).sqrt();
+        level.abs() / slope.max(1e-9)
+    };
+    let lid = polyline::Measured::new(upper);
+    let long = lid.length();
+    let (from, to) = LID_SHADE_ALONG;
+    let count = ((long * (to - from) / LID_SHADE_APART).floor() as usize).max(1);
+    if count < LID_SHADE_LEAST {
+        return None;
+    }
+    // (Across the opening, straight down from the lid to the lower.)
+    let under = |x: f64| -> Option<f64> {
+        (lower.windows(2)).find_map(|pair| {
+            let (p, q) = (pair[0], pair[1]);
+            let (least, most) = (p.x.min(q.x), p.x.max(q.x));
+            (x >= least && x <= most && most - least > 1e-9).then(|| p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x))
+        })
+    };
+    let mut line: Vec<Point> = Vec::new();
+    for nth in 0..=count {
+        let along = long * (from + (to - from) * nth as f64 / count as f64);
+        let root = lid.at(along);
+        let Some(floor) = under(root.x) else { continue };
+        let across = floor - root.y;
+        if across <= 0.0 {
+            continue;
+        }
+        let reach = across * LID_SHADE_DEPTH * if nth % 2 == 0 { 1.0 } else { LID_SHADE_SHORT };
+        let under = LID_SHADE_UNDER.min(reach / 2.0);
+        let root = grained(pt(root.x, root.y + under));
+        let tip = grained(pt(root.x, root.y - under + reach.min(LID_SHADE_MOST)));
+        let along_it = (0..=LID_SHADE_LOOKS).map(|step| root.lerp(tip, step as f64 / LID_SHADE_LOOKS as f64));
+        if along_it.map(off_edge).fold(f64::INFINITY, f64::min) < LID_SHADE_CLEAR {
+            continue;
+        }
+        line.extend([root, tip]);
+    }
+    (line.len() >= 2 * LID_SHADE_LEAST).then_some(line)
+}
+
 /// Whether an object is a fill too narrow or too small to sew cleanly:
 /// what the checks would say of it.
 fn narrow_fill(object: &Object) -> bool {
@@ -3067,6 +3787,29 @@ fn unsplintered(area: &Area) -> bool {
 /// was cut away under it: by its edge it's over what's round it, which
 /// holds it (since 0.3.17).
 const LIGHT_UNDERLAY_INSET: f64 = 1.0;
+
+/// How far clear of the opening's edge a light stays where an expression
+/// brings a lid near it, mm (since 0.3.17).
+const LIGHT_CLEAR: f64 = 1.2;
+
+/// Where a light of radius r about `middle` goes where an expression
+/// moves the lids: where it is, if it's [`LIGHT_CLEAR`] inside the
+/// opening all round, else as little of the way toward `toward` as
+/// leaves it so, on the grain; where none does, where it is.
+fn clear_of_edge(middle: Point, r: f64, toward: Point, opening: &Area) -> Point {
+    const STEPS: usize = 24;
+    let clear = |at: Point| {
+        let reach = r + LIGHT_CLEAR;
+        round(at, (reach, reach)).difference(opening).area() < 1e-6
+    };
+    if clear(middle) {
+        return middle;
+    }
+    (1..=STEPS)
+        .map(|step| grained(middle.lerp(toward, step as f64 / STEPS as f64)))
+        .find(|at| clear(*at))
+        .unwrap_or(middle)
+}
 
 /// How near a bar's edge a light of radius r about its middle
 /// may come from outside it and stay where it is, in radii, and how far
@@ -5602,5 +6345,443 @@ mod tests {
                 }
             }
         }
+    }
+
+    // Since 0.3.17: an eye's expression (item 80) and its eyebrow (item
+    // 81).
+
+    /// An eye of a style the smaller way `across` mm, with five lashes,
+    /// set to an expression at an intensity.
+    fn expressed(style: EyeStyle, across: f64, expression: Expression, k: f64) -> Eye {
+        let (wide, high) = style.usual();
+        let times = across / wide.min(high);
+        let mut eye = eye(style, wide * times, high * times);
+        (eye.lashes, eye.expression, eye.expression_intensity) = (5, Some(expression), Some(k));
+        eye
+    }
+
+    /// How high the opening's upper and lower edges are `u` of the way
+    /// from its inner corner to its outer, in its own frame.
+    fn lids_at(eye: &Eye, u: f64) -> (f64, f64) {
+        let x = eye.width / 2.0 * (2.0 * u - 1.0);
+        let flat = eye.opening().flatten(0.001);
+        let points: Vec<Point> = flat[0].points.iter().map(|p| *p - eye.at).collect();
+        let mut ys: Vec<f64> = (points.windows(2))
+            .filter_map(|pair| {
+                let (p, q) = (pair[0], pair[1]);
+                let (least, most) = (p.x.min(q.x), p.x.max(q.x));
+                (x >= least && x <= most && most - least > 1e-9).then(|| p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x))
+            })
+            .collect();
+        ys.sort_by(f64::total_cmp);
+        (ys[0], ys[ys.len() - 1])
+    }
+
+    /// How large a part is across, the wider way.
+    fn across_of(made: &EyeMade, part: EyePart) -> f64 {
+        let bounds = made.part(part).expect("the part").bounds();
+        bounds.width().max(bounds.height())
+    }
+
+    #[test]
+    fn neutral_at_any_intensity_is_the_eye_as_it_is() {
+        let mut eyes: Vec<Eye> = EyeStyle::ALL.iter().map(|style| eye(*style, 30.0, 20.0)).collect();
+        eyes.extend(EyePreset::ALL.iter().map(|preset| preset.eye(pt(1.0, 2.0))));
+        for eye in eyes {
+            let made = eye.made();
+            for k in [0.0, 0.3, 0.5, 1.0] {
+                let neutral = Eye {
+                    expression: Some(Expression::Neutral),
+                    expression_intensity: Some(k),
+                    ..eye.clone()
+                };
+                assert_eq!(neutral.made(), made, "{:?} {k}", eye.style);
+                assert_eq!(neutral.opening(), eye.opening());
+            }
+            // And any expression at none at all.
+            for expression in Expression::ALL {
+                let none = Eye {
+                    expression: Some(expression),
+                    expression_intensity: Some(0.0),
+                    ..eye.clone()
+                };
+                assert_eq!(none.made(), made, "{:?} {expression:?}", eye.style);
+            }
+        }
+    }
+
+    #[test]
+    fn each_expression_moves_the_lids_the_pupil_the_lights_and_the_lashes_its_own_way() {
+        for style in [
+            EyeStyle::Cartoon,
+            EyeStyle::Realistic,
+            EyeStyle::Anime,
+            EyeStyle::Animal,
+        ] {
+            let at = |expression: Expression, k: f64| expressed(style, 30.0, expression, k);
+            let neutral = at(Expression::Neutral, 0.5);
+            let (made, said) = (neutral.made(), format!("{style:?}"));
+            let pupil = across_of(&made, EyePart::Pupil);
+            let light = across_of(&made, EyePart::Highlight);
+            let lashes = across_of(&made, EyePart::Lashes);
+            let lids = |eye: &Eye| [0.2, 0.5, 0.8].map(|u| lids_at(eye, u));
+            let still = lids(&neutral);
+            // (Up is less: the cloth's y goes down.)
+            let higher = |a: f64, b: f64| a < b - 0.05;
+            for k in [0.5, 1.0] {
+                let happy = at(Expression::Happy, k);
+                let moved = lids(&happy);
+                assert!(higher(moved[1].1, still[1].1), "{said} happy {k}: {moved:?} {still:?}");
+                assert!(across_of(&happy.made(), EyePart::Pupil) > pupil, "{said} happy");
+                assert!(across_of(&happy.made(), EyePart::Highlight) > light, "{said} happy");
+                let sad = lids(&at(Expression::Sad, k));
+                assert!(higher(still[2].0, sad[2].0), "{said} sad {k}: {sad:?} {still:?}");
+                assert!(
+                    (sad[0].0 - still[0].0).abs() < (sad[2].0 - still[2].0).abs() / 3.0,
+                    "{said} sad"
+                );
+                let angry = at(Expression::Angry, k);
+                let moved = lids(&angry);
+                assert!(higher(still[0].0, moved[0].0), "{said} angry {k}: {moved:?} {still:?}");
+                assert!(higher(moved[1].1, still[1].1), "{said} angry");
+                assert!(across_of(&angry.made(), EyePart::Pupil) < pupil, "{said} angry");
+                let surprised = at(Expression::Surprised, k);
+                let moved = lids(&surprised);
+                assert!(
+                    higher(moved[1].0, still[1].0) && higher(still[1].1, moved[1].1),
+                    "{said} surprised"
+                );
+                assert!(across_of(&surprised.made(), EyePart::Pupil) < pupil, "{said} surprised");
+                assert!(
+                    across_of(&surprised.made(), EyePart::Lashes) > lashes,
+                    "{said} surprised"
+                );
+                let sleepy = at(Expression::Sleepy, k);
+                let moved = lids(&sleepy);
+                assert!(higher(still[1].0, moved[1].0), "{said} sleepy {k}: {moved:?} {still:?}");
+                assert!(across_of(&sleepy.made(), EyePart::Lashes) < lashes, "{said} sleepy");
+                let curious = at(Expression::Curious, k);
+                let moved = lids(&curious);
+                assert!(
+                    higher(moved[1].0, still[1].0) && higher(moved[1].1, still[1].1),
+                    "{said} curious"
+                );
+                assert!(across_of(&curious.made(), EyePart::Pupil) > pupil, "{said} curious");
+                let friendly = at(Expression::Friendly, k);
+                let moved = lids(&friendly);
+                assert!(higher(moved[1].1, still[1].1), "{said} friendly");
+                assert!(higher(lids(&happy)[1].1, moved[1].1), "{said} friendly less than happy");
+            }
+            // Stronger, further.
+            let half = lids(&at(Expression::Sleepy, 0.5))[1].0;
+            let whole = lids(&at(Expression::Sleepy, 1.0))[1].0;
+            assert!(higher(half, whole), "{said}: {half} {whole}");
+        }
+    }
+
+    #[test]
+    fn an_eye_sews_cleanly_with_every_expression() {
+        for expression in Expression::ALL {
+            for style in EyeStyle::ALL.into_iter().filter(|style| style.open()) {
+                for (across, k) in [(10.0, 1.0), (20.0, 0.5), (34.0, 1.0)] {
+                    let mut eye = expressed(style, across, expression, k);
+                    // (In the hoop's middle: a surprised eye's lashes are
+                    // higher.)
+                    let made = eye.made();
+                    let bounds = (made.parts.iter())
+                        .fold(crate::geom::Rect::EMPTY, |all, (_, object)| all.union(object.bounds()));
+                    eye.at -= bounds.center();
+                    sews_cleanly(&eye, &format!("{expression:?} {style:?} {across} {k}"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_expression_and_an_eyebrow_are_kept_in_the_file_and_nothing_where_theyre_not_set() {
+        let mut eye = expressed(EyeStyle::Cartoon, 24.0, Expression::Curious, 0.7);
+        eye.eyebrow = Some(Eyebrow {
+            on: true,
+            shape: BrowShape::Angled,
+            thickness: 2.2,
+            rise: 0.5,
+            stitch: BrowStitch::Run,
+            thread: Strand::of(Color::rgb(0x22, 0x11, 0x00)),
+        });
+        let kept = serde_json::to_value(&eye).unwrap();
+        assert_eq!(kept["expression"], "curious");
+        assert_eq!(kept["eyebrow"]["shape"], "angled");
+        let read: Eye = serde_json::from_value(kept).unwrap();
+        assert_eq!(read, eye);
+        for style in EyeStyle::ALL {
+            let kept = serde_json::to_value(Eye::of(style)).unwrap();
+            for key in ["expression", "expression_intensity", "eyebrow"] {
+                assert!(kept.get(key).is_none(), "{style:?}: {key}");
+            }
+        }
+        // A preset applied, and its expression set after: the preset's
+        // eye with it.
+        let preset = EyePreset::FriendlyCartoon.on(&eye);
+        assert_eq!((preset.expression, preset.eyebrow.clone()), (None, None));
+        let happy = Eye {
+            expression: Some(Expression::Happy),
+            ..preset.clone()
+        };
+        assert_eq!(EyePreset::of(&happy), EyePreset::of(&preset));
+        // A brow switched off keeps how it was set.
+        let mut off = eye.clone();
+        off.eyebrow.as_mut().unwrap().on = false;
+        let read: Eye = serde_json::from_value(serde_json::to_value(&off).unwrap()).unwrap();
+        assert_eq!(read.eyebrow.unwrap().shape, BrowShape::Angled);
+        assert!(off.made().part(EyePart::Eyebrow).is_none());
+    }
+
+    /// An eye with its eyebrow on, set as it comes but for `set`; a little
+    /// low, so it and its brow are about the hoop's middle.
+    fn browed(style: EyeStyle, across: f64, set: impl Fn(&mut Eyebrow)) -> Eye {
+        let mut eye = expressed(style, across, Expression::Neutral, 0.5);
+        eye.at = pt(0.0, across * 0.25);
+        let mut brow = eye.eyebrow_sewn();
+        brow.on = true;
+        set(&mut brow);
+        eye.eyebrow = Some(brow);
+        eye
+    }
+
+    #[test]
+    fn an_eyebrow_is_off_as_an_eye_comes_and_over_it_shaped_and_sewn_as_its_set() {
+        for style in EyeStyle::ALL {
+            assert!(!Eye::of(style).eyebrow_sewn().on, "{style:?}");
+        }
+        for preset in EyePreset::ALL {
+            assert!(preset.eye(pt(0.0, 0.0)).eyebrow.is_none(), "{preset:?}");
+        }
+        for style in [EyeStyle::Cartoon, EyeStyle::Realistic, EyeStyle::Anime, EyeStyle::Cute] {
+            let eye = browed(style, 24.0, |_| {});
+            let made = eye.made();
+            let brow = made.part(EyePart::Eyebrow).expect("an eyebrow");
+            // Over the opening, in the line's thread, a satin as it comes.
+            let opening = Area::from_rings(&[eye.opening().flatten(0.01)[0].points.clone()], FillRule::NonZero);
+            assert!(brow.bounds().max.y < opening.bounds().min.y, "{style:?}");
+            assert_eq!(brow.thread, eye.outline_thread.color);
+            assert!(matches!(brow.stitch, Stitch::Satin(_)), "{style:?}: {:?}", brow.stitch);
+            // (After the line round it, before the lights.)
+            let keys = made.keys();
+            let place = |key: &str| keys.iter().position(|each| *each == key);
+            let brow_at = place("eyebrow").unwrap();
+            assert!(place("outline").is_none_or(|at| at < brow_at), "{keys:?}");
+            assert!(place("highlight").is_none_or(|at| at > brow_at), "{keys:?}");
+            sews_cleanly(&eye, &format!("{style:?} with a brow"));
+        }
+        // Sewn as a line where it's set so, or too thin for a satin.
+        let sets: [fn(&mut Eyebrow); 2] = [|brow| brow.stitch = BrowStitch::Run, |brow| brow.thickness = 0.6];
+        for set in sets {
+            let eye = browed(EyeStyle::Cartoon, 24.0, set);
+            assert_eq!(beans(eye.made().part(EyePart::Eyebrow).unwrap()), Some(3));
+            sews_cleanly(&eye, "a brow as a line");
+        }
+        // Its own thread; higher; thicker; and its shapes.
+        let own = Strand::of(Color::rgb(0x55, 0x33, 0x11));
+        let threaded = browed(EyeStyle::Cartoon, 24.0, |brow| brow.thread = own.clone());
+        assert_eq!(threaded.made().part(EyePart::Eyebrow).unwrap().thread, own.color);
+        let at = |eye: &Eye| eye.made().part(EyePart::Eyebrow).unwrap().bounds();
+        let usual = at(&browed(EyeStyle::Cartoon, 24.0, |_| {}));
+        let high = at(&browed(EyeStyle::Cartoon, 24.0, |brow| brow.rise = 0.8));
+        assert!(high.max.y < usual.max.y - 2.0, "{high:?} {usual:?}");
+        let thick = at(&browed(EyeStyle::Cartoon, 24.0, |brow| brow.thickness = 3.0));
+        assert!(thick.height() > usual.height() + 0.5, "{thick:?} {usual:?}");
+        let arched = usual.height();
+        let straight = at(&browed(EyeStyle::Cartoon, 24.0, |brow| {
+            brow.shape = BrowShape::Straight
+        }))
+        .height();
+        assert!(straight < arched - 2.0, "{straight} {arched}");
+        for shape in BrowShape::ALL {
+            sews_cleanly(
+                &browed(EyeStyle::Cartoon, 24.0, |brow| brow.shape = shape),
+                &format!("{shape:?}"),
+            );
+        }
+    }
+
+    #[test]
+    fn an_eyebrow_goes_with_the_expression() {
+        // Its inner end, and its outer: how high, in the eye's frame.
+        let ends = |expression: Expression| {
+            let mut eye = browed(EyeStyle::Cartoon, 24.0, |_| {});
+            eye.expression = Some(expression);
+            let brow = eye.made().part(EyePart::Eyebrow).cloned().unwrap();
+            let flat = brow.path.flatten(0.01);
+            let side = &flat[0].points;
+            let (inner, outer) = (side[0], side[side.len() - 1]);
+            let (inner, outer) = if inner.x < outer.x {
+                (inner, outer)
+            } else {
+                (outer, inner)
+            };
+            (inner.y, outer.y, brow.bounds().min.y)
+        };
+        let still = ends(Expression::Neutral);
+        let angry = ends(Expression::Angry);
+        assert!(angry.0 > still.0 + 0.5, "{angry:?} {still:?}");
+        let sad = ends(Expression::Sad);
+        assert!(sad.0 < still.0 - 0.5, "{sad:?} {still:?}");
+        let surprised = ends(Expression::Surprised);
+        assert!(surprised.2 < still.2 - 0.5, "{surprised:?} {still:?}");
+        let curious = ends(Expression::Curious);
+        assert!(
+            curious.1 < still.1 - 0.5 && (curious.0 - still.0).abs() < 0.3,
+            "{curious:?} {still:?}"
+        );
+    }
+
+    #[test]
+    fn an_eyebrow_is_left_out_and_said_where_the_eye_is_too_small_for_it() {
+        let eye = browed(EyeStyle::Cartoon, 6.0, |_| {});
+        let made = eye.made();
+        assert!(made.part(EyePart::Eyebrow).is_none());
+        assert!(made.left_out.contains(&EyePart::Eyebrow), "{:?}", made.left_out);
+        let large = browed(EyeStyle::Cartoon, 8.5, |_| {});
+        assert!(large.made().part(EyePart::Eyebrow).is_some());
+    }
+
+    #[test]
+    fn an_expression_and_an_eyebrow_are_sewn_the_same_a_hair_larger_or_smaller() {
+        for expression in [Expression::Happy, Expression::Angry, Expression::Surprised] {
+            let sewn = |by: f64| {
+                let eye = browed(EyeStyle::Realistic, 30.0 * (1.0 + by), |_| {});
+                let eye = Eye {
+                    expression: Some(expression),
+                    ..eye
+                };
+                let made = eye.made();
+                // (But the line round the iris's rim: its arcs end on a
+                // step of their own inside the opening, as since 0.3.16,
+                // so a hair larger one may end a step sooner, which the
+                // 0.3.15 eye file's test holds to a fiftieth of a mm.)
+                let kept = (made.parts.iter()).filter(|(part, _)| *part != EyePart::Limbus);
+                (made.keys(), kept.map(|(_, object)| object.bounds()).collect::<Vec<_>>())
+            };
+            let (keys, at) = sewn(0.0);
+            for by in [-1e-12, 1e-12] {
+                let (other_keys, other) = sewn(by);
+                assert_eq!(keys, other_keys, "{expression:?} {by}");
+                for (one, two) in at.iter().zip(&other) {
+                    assert!(
+                        one.min.distance(two.min) < 1e-6 && one.max.distance(two.max) < 1e-6,
+                        "{expression:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    // Since 0.3.17: the shading under the upper lid (item 83).
+
+    #[test]
+    fn a_persons_eye_comes_with_its_upper_lid_shaded_and_the_others_dont() {
+        for style in EyeStyle::ALL {
+            assert_eq!(Eye::of(style).lid_shading, style == EyeStyle::Realistic, "{style:?}");
+        }
+        for preset in EyePreset::ALL {
+            let eye = preset.eye(pt(0.0, 0.0));
+            assert_eq!(eye.lid_shading, eye.style == EyeStyle::Realistic, "{preset:?}");
+        }
+        let eye = eye(EyeStyle::Realistic, 28.0, 14.0);
+        let made = eye.made();
+        let shade = made.part(EyePart::LidShading).expect("the lid shaded");
+        // In the line's thread, sewn once, before the line round the eye,
+        // which covers where it goes from one stroke to the next.
+        assert_eq!(shade.thread, eye.outline_thread.color);
+        assert_eq!(beans(shade), Some(1));
+        let keys = made.keys();
+        assert!(in_order(&keys, &["pupil", "lid_shading", "outline"]), "{keys:?}");
+        // Strokes down from under the upper lid into the opening, from one
+        // to the next along under the line, long and short by turns (a
+        // stroke that'd lie along the iris's edge left out).
+        let opening = Area::from_rings(&[eye.opening().flatten(0.01)[0].points.clone()], FillRule::NonZero);
+        let line = &shade.path.flatten(0.001)[0].points;
+        assert!(line.iter().all(|p| opening.offset(0.05).contains(*p)));
+        let mut depth: Vec<f64> = (0..line.len() / 2)
+            .map(|nth| line[2 * nth + 1].y - line[2 * nth].y)
+            .collect();
+        assert!(depth.len() >= 10, "{}", depth.len());
+        assert!(
+            depth.iter().all(|d| *d > 0.0 && *d <= LID_SHADE_MOST + 1e-9),
+            "{depth:?}"
+        );
+        depth.sort_by(f64::total_cmp);
+        let (short, long) = depth.split_at(depth.len() / 2);
+        let mean = |strokes: &[f64]| strokes.iter().sum::<f64>() / strokes.len() as f64;
+        assert!(mean(short) < 0.7 * mean(long), "{} {}", mean(short), mean(long));
+        sews_cleanly(&eye, "a person's eye, its lid shaded");
+        // Off, none.
+        let plain = Eye {
+            lid_shading: false,
+            ..eye.clone()
+        };
+        assert!(plain.made().part(EyePart::LidShading).is_none());
+    }
+
+    #[test]
+    fn a_lids_shading_has_its_own_thread_where_its_set_and_any_open_style_has_it_where_its_switched_on() {
+        let mut eye = eye(EyeStyle::Realistic, 30.0, 15.0);
+        let own = Strand::of(Color::rgb(0x50, 0x3A, 0x30));
+        eye.lid_shade_thread = Some(own.clone());
+        assert_eq!(eye.made().part(EyePart::LidShading).unwrap().thread, own.color);
+        for style in [EyeStyle::Cartoon, EyeStyle::Anime, EyeStyle::Cat, EyeStyle::Animal] {
+            for across in [9.0, 16.0, 30.0] {
+                let (wide, high) = style.usual();
+                let times = across / wide.min(high);
+                let mut shaded = self::eye(style, wide * times, high * times);
+                shaded.lid_shading = true;
+                let made = shaded.made();
+                // (At 9 mm, left out and said where its strokes, kept off
+                // the iris's edge, would be too few.)
+                let said = made.left_out.contains(&EyePart::LidShading) && across < 12.0;
+                assert!(made.part(EyePart::LidShading).is_some() || said, "{style:?} {across}");
+                sews_cleanly(&shaded, &format!("{style:?} {across} shaded"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_lids_shading_is_left_out_and_said_where_the_eye_is_too_small_and_none_with_no_line() {
+        let small = eye(EyeStyle::Realistic, 12.0, 6.0);
+        let made = small.made();
+        assert!(made.part(EyePart::LidShading).is_none());
+        assert!(made.left_out.contains(&EyePart::LidShading), "{:?}", made.left_out);
+        let unlined = Eye {
+            outline: false,
+            ..eye(EyeStyle::Realistic, 28.0, 14.0)
+        };
+        let made = unlined.made();
+        assert!(made.part(EyePart::LidShading).is_none() && !made.left_out.contains(&EyePart::LidShading));
+        for across in [8.5, 12.0, 20.0, 30.0, 40.0] {
+            sews_cleanly(
+                &eye(EyeStyle::Realistic, across * 2.0, across),
+                &format!("Realistic {across}"),
+            );
+        }
+    }
+
+    #[test]
+    fn a_lids_shading_is_kept_in_the_file_and_an_eye_of_0_3_16_has_none() {
+        let eye = eye(EyeStyle::Realistic, 28.0, 14.0);
+        let mut kept = serde_json::to_value(&eye).unwrap();
+        assert_eq!(kept["lid_shading"], true);
+        assert!(kept.get("lid_shade_thread").is_none());
+        let read: Eye = serde_json::from_value(kept.clone()).unwrap();
+        assert_eq!(read, eye);
+        // A person's eye of 0.3.16 has no such field: none.
+        kept.as_object_mut().unwrap().remove("lid_shading");
+        let before: Eye = serde_json::from_value(kept).unwrap();
+        assert!(!before.lid_shading);
+        assert!(before.made().part(EyePart::LidShading).is_none());
+        let off = Eye {
+            lid_shading: false,
+            ..eye.clone()
+        };
+        assert!(serde_json::to_value(&off).unwrap().get("lid_shading").is_none());
     }
 }
