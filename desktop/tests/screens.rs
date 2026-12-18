@@ -37339,8 +37339,10 @@ fn an_eyes_shading_its_rim_its_slit_and_lashes_under_it_are_set_in_the_stitch_pa
     whole(&mut harness);
     keep(&mut harness, "eye-panel-shading");
     // The line round its rim, and its fibers: an eye this large has them.
+    // (Since 0.3.17 its fibers are a pattern, Radial, in a list of six.)
     tap(&mut harness, "Iris Rim");
-    tap(&mut harness, "Iris Fibers");
+    open_list(&mut harness, "Pattern: Solid");
+    press_lowest(&mut harness, "Radial");
     let detailed = eye_set(&mut harness, group);
     assert!(detailed.limbus && detailed.fibers);
     for part in ["Iris Rim", "Iris Fibers"] {
@@ -37496,6 +37498,88 @@ fn an_eyes_pupil_is_one_of_five_shapes_set_in_the_stitch_panel() {
         PupilShape::RoundedRectangle
     );
     keep(&mut dark, "eye-panel-rounded-bar-dark");
+}
+
+#[test]
+fn an_iris_pattern_its_inner_ring_and_rim_width_are_set_in_the_stitch_panel() {
+    use broidy_engine::model::{EyePart, IrisPattern};
+    let mut harness = at_work(Tool::Select);
+    let (group, _) = cartoon_eye(&mut harness);
+    harness.run_steps(2);
+    let names = |harness: &mut Harness<'_, App>| -> Vec<String> {
+        objects(harness).iter().map(|object| object.name.clone()).collect()
+    };
+    // Six patterns, in a list that says the one it is.
+    open_list(&mut harness, "Pattern: Solid");
+    for pattern in [
+        "Solid",
+        "Radial",
+        "Natural Fibres",
+        "Spiral",
+        "Two-Tone",
+        "Irregular Fibres",
+    ] {
+        assert!(harness.query_all_by_label(pattern).count() >= 1, "{pattern}");
+    }
+    keep(&mut harness, "eye-panel-iris-patterns");
+    // A spiral: how much, how unlike, how far apart, how long and how far
+    // it turns; sewn in the thread the iris would shade to, said under it
+    // where the iris isn't shaded.
+    press_lowest(&mut harness, "Spiral");
+    let spiral = eye_set(&mut harness, group);
+    assert_eq!(spiral.iris_pattern_sewn(), IrisPattern::Spiral);
+    harness.get_by_label("Pattern: Spiral");
+    for row in ["Amount", "Variation", "Spacing", "Length", "Turn"] {
+        let sliders = (harness.query_all_by_role(egui::accesskit::Role::Slider))
+            .filter(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with(row)))
+            .count();
+        assert!(sliders >= 1, "{row}");
+    }
+    harness.get_by_label_contains("Pattern Color: ");
+    assert!(names(&mut harness).iter().any(|name| name == "Iris Fibers"));
+    let texture = spiral.made().part(EyePart::Fibers).cloned().expect("a texture");
+    assert_eq!(texture.thread, spiral.iris_thread_2.color);
+    keep(&mut harness, "eye-panel-iris-spiral");
+    // Radial: 0.3.16's fibers, kept as it kept them.
+    open_list(&mut harness, "Pattern: Spiral");
+    press_lowest(&mut harness, "Radial");
+    let radial = eye_set(&mut harness, group);
+    assert!(radial.fibers && radial.iris_pattern.is_none());
+    assert!(harness.query_by_label_contains("Pattern Color: ").is_none());
+    // An inner ring round the pupil, in the same thread as a pattern.
+    tap(&mut harness, "Inner Ring");
+    assert!(eye_set(&mut harness, group).inner_ring);
+    assert!(names(&mut harness).iter().any(|name| name == "Inner Ring"));
+    harness.get_by_label_contains("Pattern Color: ");
+    // The rim's line, and how wide it is.
+    tap(&mut harness, "Iris Rim");
+    let rim = (harness.query_all_by_role(egui::accesskit::Role::Slider))
+        .filter(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with("Rim Width")))
+        .count();
+    assert_eq!(rim, 1);
+    keep(&mut harness, "eye-panel-iris-rings");
+    // Each a change of its own, to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(!eye_set(&mut harness, group).limbus);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(!eye_set(&mut harness, group).inner_ring);
+
+    // In the dark look.
+    drop(harness);
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let (group, _) = cartoon_eye(&mut dark);
+    dark.run_steps(2);
+    open_list(&mut dark, "Pattern: Solid");
+    press_lowest(&mut dark, "Natural Fibres");
+    assert_eq!(
+        eye_set(&mut dark, group).iris_pattern_sewn(),
+        IrisPattern::NaturalFibres
+    );
+    tap(&mut dark, "Inner Ring");
+    keep(&mut dark, "eye-panel-iris-natural-dark");
 }
 
 /// What a field of the Stitch panel has in it, by what it's the field

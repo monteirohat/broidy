@@ -61,7 +61,9 @@ use super::color::{Color, Spool};
 use super::copies::Placed;
 use super::design::Object;
 use super::flower::grained;
-use super::stitch::{FillStitch, FillUnderlay, RunStitch, SatinStitch, SatinUnderlay, Stitch};
+use super::stitch::{
+    FillStitch, FillUnderlay, FlowJoin, FlowPattern, FlowStitch, RunStitch, SatinStitch, SatinUnderlay, Stitch,
+};
 use crate::geom::{Area, FillRule, Fit, Path, Point, Transform, polyline, pt};
 use crate::stitch::columns::columns;
 use crate::stitch::satin::Rails;
@@ -205,6 +207,60 @@ const FIBER_EDGE: f64 = 0.3;
 /// How long each fiber reaches toward the rim, as a share of the way,
 /// one after another.
 const FIBER_REACH: [f64; 4] = [0.9, 0.78, 0.86, 0.74];
+/// How far 0.3.16's fibers reach on the average, and how unlike they
+/// are, as a texture's variation says it (since 0.3.17).
+const FIBER_REACH_MEAN: f64 = 0.82;
+const FIBER_VARIATION: f64 = 0.3;
+/// A two-tone iris's collar: how much nearer its fibers are than 0.3.16's
+/// are, and how far out they reach (since 0.3.17).
+const COLLAR_APART: f64 = 0.55;
+const COLLAR_REACH: f64 = 0.4;
+/// How near fibers out from under the pupil and back come to one another
+/// at its edge at the most, as a texture sets them, mm: nearer, two
+/// passes of each over the iris went over the checks' density there
+/// (since 0.3.17; 0.3.16's are as they were, farther apart).
+const FIBER_EDGE_APART: f64 = 0.7;
+/// A Flow Run's fibres: how far apart, mm; how long, natural and
+/// irregular ones, as a share of the ring; how unlike irregular ones are;
+/// how far a spiral turns, degrees, as it comes and at most (since 0.3.17).
+const FLOW_APART: f64 = 0.9;
+const FLOW_LONG: f64 = 0.6;
+const FLOW_SHORT: f64 = 0.3;
+const IRREGULAR_VARIATION: f64 = 0.7;
+const SPIRAL_TURN: f64 = 35.0;
+pub const SPIRAL_MOST: f64 = 80.0;
+/// How far a Flow Run's fibres keep from the pupil, mm; the least room
+/// there is for them, mm²; the shortest a stroke is, and a stitch, mm;
+/// and the longest way from one stroke to the next sewn across, mm.
+const FLOW_CLEAR: f64 = 0.3;
+const FLOW_LEAST: f64 = 4.0;
+const FLOW_STROKE_LEAST: f64 = 1.0;
+const FLOW_SHORTEST: f64 = 0.6;
+const FLOW_JUMP: f64 = 5.0;
+/// How narrow a Flow Run's room may be and still have strokes sewn
+/// across it, either side of its middle, mm.
+const FLOW_NECK: f64 = 0.4;
+/// How far apart a Flow Run's strokes are as its amount comes to none,
+/// mm: no farther than one is sewn across to the next, so none is left a
+/// run too short by itself.
+const FLOW_SPARSE: f64 = 2.0;
+/// What fibres can be set to: how much of them there is, how far apart,
+/// mm, and how long, as the least share of the ring (since 0.3.17).
+pub const TEXTURE_AMOUNT: (f64, f64) = (0.1, 1.0);
+pub const FIBRE_SPACING: (f64, f64) = (0.4, 4.0);
+pub const FIBRE_LENGTH: (f64, f64) = (0.1, 1.0);
+/// The line round the rim: how wide it can be set, mm (since 0.3.17).
+pub const LIMBUS_WIDTH: (f64, f64) = (0.1, 3.0);
+/// The inner ring: how far out of the pupil at the least, mm, and as a
+/// share of the ring round the pupil, the farther (far enough for the
+/// pupil's edge, fibers out from under it and the ring not to be in one
+/// square millimetre, which went over the checks' density); how far
+/// inside the iris's edge and a light's, and the least ring it's sewn in,
+/// mm.
+const INNER_RING_OUT: f64 = 0.8;
+const INNER_RING_SHARE: f64 = 0.1;
+const INNER_RING_IN: f64 = 0.3;
+const INNER_RING_ROOM: f64 = 2.0;
 
 /// The styles of eye there are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -341,6 +397,79 @@ impl IrisShading {
     pub const ALL: [IrisShading; 3] = [IrisShading::Solid, IrisShading::Outward, IrisShading::Inward];
 }
 
+/// What an iris's texture is, over how it's shaded (since 0.3.17: 0.3.16
+/// had its fibers or none, which an eye keeps as [`Eye::fibers`] says,
+/// and four more are kept in [`Eye::iris_pattern`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IrisPattern {
+    /// None: the iris as its shading makes it.
+    Solid,
+    /// 0.3.16's fibers: each out from under the pupil toward the rim and
+    /// back, in a shade of the iris's own thread.
+    Radial,
+    /// Long fibres all over the ring, out from the pupil, side by side as
+    /// rows are, each moved a little off its even place: a Flow Run.
+    NaturalFibres,
+    /// Natural fibres turned about the pupil, the way its turn says.
+    Spiral,
+    /// A collar round the pupil: short fibres close together, out from
+    /// under it and back.
+    TwoTone,
+    /// Short fibres of unlike lengths and ways, begun and ended all over
+    /// the ring: a Flow Run.
+    IrregularFibres,
+}
+
+impl IrisPattern {
+    pub const ALL: [IrisPattern; 6] = [
+        IrisPattern::Solid,
+        IrisPattern::Radial,
+        IrisPattern::NaturalFibres,
+        IrisPattern::Spiral,
+        IrisPattern::TwoTone,
+        IrisPattern::IrregularFibres,
+    ];
+
+    /// Whether it's kept as an eye of 0.3.16 keeps it, in [`Eye::fibers`].
+    fn kept_before(self) -> bool {
+        matches!(self, IrisPattern::Solid | IrisPattern::Radial)
+    }
+
+    /// Whether it's sewn as a Flow Run: strokes laid over the ring, clear
+    /// of the pupil, and not out from under it and back.
+    pub fn flowing(self) -> bool {
+        matches!(
+            self,
+            IrisPattern::NaturalFibres | IrisPattern::Spiral | IrisPattern::IrregularFibres
+        )
+    }
+
+    /// Whether it's sewn in the iris's second thread (the one a shaded
+    /// iris shades to): all but 0.3.16's fibers, in a shade of its own.
+    pub fn second_thread(self) -> bool {
+        !self.kept_before()
+    }
+}
+
+/// An iris's texture as it's sewn: what's set of it, and the pattern's
+/// own where nothing is (since 0.3.17).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IrisTexture {
+    /// How much of it there is, 0 to 1: of 0.3.16's fibers and a collar,
+    /// the share of them sewn; of a Flow Run, how close its strokes are
+    /// set, all of them at 1.
+    pub amount: f64,
+    /// How unlike its fibres are in length and way, 0 to 1.
+    pub variation: f64,
+    /// How far apart its fibres are, mm.
+    pub spacing: f64,
+    /// How long they are, as a share of the ring from the pupil out.
+    pub length: f64,
+    /// How far a spiral's fibres are turned from straight out, degrees.
+    pub turn: f64,
+}
+
 /// The shapes a pupil has (since 0.3.17 five: 0.3.16's three, which an
 /// eye keeps as [`Eye::pupil_round`] and [`Eye::pupil_slit`] say, and two
 /// more, kept in [`Eye::pupil_shape`]).
@@ -405,6 +534,8 @@ pub enum EyePart {
     Fibers,
     /// The crease over a person's upper lid (since 0.3.16).
     Crease,
+    /// A line round the pupil, in the iris's second thread (since 0.3.17).
+    InnerRing,
 }
 
 /// What a shaded iris's bands go by, from its rim in: the first as an
@@ -412,7 +543,7 @@ pub enum EyePart {
 const BAND_KEYS: [&str; 4] = ["iris", "iris-2", "iris-3", "iris-4"];
 
 impl EyePart {
-    pub const ALL: [EyePart; 13] = [
+    pub const ALL: [EyePart; 14] = [
         EyePart::Sclera,
         EyePart::Iris,
         EyePart::Pupil,
@@ -426,6 +557,7 @@ impl EyePart {
         EyePart::Limbus,
         EyePart::Fibers,
         EyePart::Crease,
+        EyePart::InnerRing,
     ];
 
     /// What it goes by where the eye is kept.
@@ -444,6 +576,7 @@ impl EyePart {
             EyePart::Limbus => "limbus",
             EyePart::Fibers => "fibers",
             EyePart::Crease => "crease",
+            EyePart::InnerRing => "inner_ring",
         }
     }
 
@@ -487,6 +620,7 @@ impl EyePart {
             EyePart::Limbus => "Iris Rim",
             EyePart::Fibers => "Iris Fibers",
             EyePart::Crease => "Lid Crease",
+            EyePart::InnerRing => "Inner Ring",
         }
     }
 }
@@ -598,6 +732,31 @@ pub struct Eye {
     /// say. None, as those say (see [`Eye::pupil_shape`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pupil_shape: Option<PupilShape>,
+    // The iris's pattern and its rings (since 0.3.17, item 82).
+    /// The iris's pattern, where it's one of those since 0.3.17: whatever
+    /// `fibers` says. None, as that says (see [`Eye::iris_pattern_sewn`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iris_pattern: Option<IrisPattern>,
+    /// How much texture, how unlike its fibres, how far apart (mm) and how
+    /// long (a share of the ring), and how far a spiral turns (degrees):
+    /// each None as the pattern has it (see [`Eye::texture`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture_amount: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texture_variation: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fibre_spacing: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fibre_length: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spiral_turn: Option<f64>,
+    /// A line round the pupil in the iris's second thread.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub inner_ring: bool,
+    /// How wide the line round the iris's rim is, mm. None, as 0.3.16 had
+    /// it, by the eye's size (see [`Eye::limbus_width_sewn`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limbus_width: Option<f64>,
 }
 
 impl Default for Eye {
@@ -697,6 +856,14 @@ impl Eye {
             lower_lash_length: LOWER_LASHES.1,
             crease: false,
             pupil_shape: None,
+            iris_pattern: None,
+            texture_amount: None,
+            texture_variation: None,
+            fibre_spacing: None,
+            fibre_length: None,
+            spiral_turn: None,
+            inner_ring: false,
+            limbus_width: None,
         };
         let mut eye = eye.styled(style);
         // The styles since 0.3.16 come in threads of their own: a
@@ -734,6 +901,9 @@ impl Eye {
         (eye.lashes, eye.lash_length) = (0, 2.0);
         (eye.iris_shading, eye.limbus, eye.fibers, eye.pupil_slit) = (IrisShading::Solid, false, false, false);
         eye.pupil_shape = None;
+        (eye.iris_pattern, eye.inner_ring, eye.limbus_width) = (None, false, None);
+        (eye.texture_amount, eye.texture_variation, eye.spiral_turn) = (None, None, None);
+        (eye.fibre_spacing, eye.fibre_length) = (None, None);
         // (Lashes under it as they come, where they're asked for: long
         // enough to reach well past the line round the eye, and enough of
         // them to read as lashes once sewn. Since 0.3.16; a cartoon eye's
@@ -857,7 +1027,86 @@ impl Eye {
         if let Some(shape) = eye.pupil_shape.filter(|shape| shape.kept_before()) {
             eye = eye.with_pupil_shape(shape);
         }
+        if let Some(pattern) = eye.iris_pattern.filter(|pattern| pattern.kept_before()) {
+            eye = eye.with_iris_pattern(pattern);
+        }
+        // (What's set of an iris's texture, within what it can be; what
+        // can't be read, as the pattern has it.)
+        let set = |value: Option<f64>, least: f64, most: f64| {
+            value
+                .filter(|value| value.is_finite())
+                .map(|value| value.clamp(least, most))
+        };
+        eye.texture_amount = set(eye.texture_amount, TEXTURE_AMOUNT.0, TEXTURE_AMOUNT.1);
+        eye.texture_variation = set(eye.texture_variation, 0.0, 1.0);
+        eye.fibre_spacing = set(eye.fibre_spacing, FIBRE_SPACING.0, FIBRE_SPACING.1);
+        eye.fibre_length = set(eye.fibre_length, FIBRE_LENGTH.0, 1.0);
+        eye.spiral_turn = set(eye.spiral_turn, -SPIRAL_MOST, SPIRAL_MOST);
+        eye.limbus_width = set(eye.limbus_width, LIMBUS_WIDTH.0, LIMBUS_WIDTH.1);
         eye
+    }
+
+    /// The iris's pattern: one since 0.3.17 where it's set as one, else
+    /// 0.3.16's fibers or none, as `fibers` says.
+    pub fn iris_pattern_sewn(&self) -> IrisPattern {
+        match self.iris_pattern.filter(|pattern| !pattern.kept_before()) {
+            Some(pattern) => pattern,
+            None if self.fibers => IrisPattern::Radial,
+            None => IrisPattern::Solid,
+        }
+    }
+
+    /// The eye with its iris in another pattern: none or 0.3.16's fibers
+    /// kept as 0.3.16 keeps them, the others in [`Eye::iris_pattern`].
+    pub fn with_iris_pattern(&self, pattern: IrisPattern) -> Eye {
+        let mut eye = self.clone();
+        eye.iris_pattern = (!pattern.kept_before()).then_some(pattern);
+        eye.fibers = pattern == IrisPattern::Radial;
+        eye
+    }
+
+    /// The iris's texture as it's sewn: what's set of it, and where
+    /// nothing is, its pattern's own.
+    pub fn texture(&self) -> IrisTexture {
+        let pattern = self.iris_pattern_sewn();
+        let (spacing, length) = match pattern {
+            IrisPattern::Solid | IrisPattern::Radial => (FIBER_APART, FIBER_REACH_MEAN),
+            IrisPattern::TwoTone => (FIBER_APART * COLLAR_APART, COLLAR_REACH),
+            IrisPattern::NaturalFibres | IrisPattern::Spiral => (FLOW_APART, FLOW_LONG),
+            IrisPattern::IrregularFibres => (FLOW_APART, FLOW_SHORT),
+        };
+        let variation = match pattern {
+            IrisPattern::IrregularFibres => IRREGULAR_VARIATION,
+            _ => FIBER_VARIATION,
+        };
+        IrisTexture {
+            amount: self.texture_amount.unwrap_or(1.0),
+            variation: self.texture_variation.unwrap_or(variation),
+            spacing: self.fibre_spacing.unwrap_or(spacing),
+            length: self.fibre_length.unwrap_or(length),
+            turn: self.spiral_turn.unwrap_or(SPIRAL_TURN),
+        }
+    }
+
+    /// Whether anything of its iris's texture is set: where nothing is,
+    /// 0.3.16's fibers are as they were.
+    fn texture_set(&self) -> bool {
+        [
+            self.texture_amount,
+            self.texture_variation,
+            self.fibre_spacing,
+            self.fibre_length,
+        ]
+        .iter()
+        .any(Option::is_some)
+    }
+
+    /// How wide the line round its iris's rim is, mm: as it's set, or as
+    /// 0.3.16 had it, by how large the eye is.
+    pub fn limbus_width_sewn(&self) -> f64 {
+        let eye = self.sound();
+        let across = eye.width.min(eye.height);
+        (eye.limbus_width).unwrap_or_else(|| (LIMBUS.0 * across).clamp(LIMBUS.1, LIMBUS.2))
     }
 
     /// The pupil's shape: one since 0.3.17 where it's set as one, else
@@ -1509,7 +1758,7 @@ impl Eye {
         // Its fibers and the line round its rim, where the eye is large
         // enough for them and the iris a ring wide enough: over the iris,
         // under the pupil.
-        let limbus_wide = (LIMBUS.0 * across).clamp(LIMBUS.1, LIMBUS.2);
+        let limbus_wide = (self.limbus_width).unwrap_or_else(|| (LIMBUS.0 * across).clamp(LIMBUS.1, LIMBUS.2));
         let limbus = (self.limbus && self.iris).then(|| {
             let room = detail >= EyeDetail::Detailed && ring_wide >= LIMBUS_ROOM * limbus_wide;
             let within = opening.offset(-(limbus_wide / 2.0 + 0.15));
@@ -1517,7 +1766,12 @@ impl Eye {
                 .filter(|_| room)
                 .and_then(|_| rim_line(iris_at, iris_radii, limbus_wide, &within))
         });
-        if self.fibers && self.iris {
+        // (Its pattern since 0.3.17: 0.3.16's fibers as they were, a
+        // collar the same way in the second thread, and the rest as a Flow
+        // Run in it, each sewn where the fibers were, and as large an eye.)
+        let pattern = self.iris_pattern_sewn();
+        let texture = self.texture();
+        if pattern != IrisPattern::Solid && self.iris {
             let room = detail >= EyeDetail::Advanced && ring_wide >= FIBER_RING;
             // (Not round a slit sewn as a line, which wouldn't cover the
             // thread from one to the next.)
@@ -1536,14 +1790,61 @@ impl Eye {
                     } else {
                         0.0
                     };
-                    fibers(iris_at, iris_radii, inner, dark, &shows, less)
+                    match pattern {
+                        IrisPattern::Radial => {
+                            let laid = if self.texture_set() {
+                                Laid::of(&texture)
+                            } else {
+                                Laid::FIBERS
+                            };
+                            let line = fibers(iris_at, iris_radii, inner, dark, &shows, less, &laid)?;
+                            Some(run_of(&line, &Strand::of(shade_of(self.iris_thread.color))))
+                        }
+                        IrisPattern::TwoTone => {
+                            let line = fibers(iris_at, iris_radii, inner, dark, &shows, less, &Laid::of(&texture))?;
+                            Some(run_of(&line, &self.iris_thread_2))
+                        }
+                        _ => {
+                            let within = shows
+                                .intersection(&ring.offset(-less))
+                                .difference(&dark.offset(FLOW_CLEAR));
+                            flowed(&within, iris_at, ring_wide, pattern, &texture, &self.iris_thread_2)
+                        }
+                    }
                 });
             match sewn {
-                Some(line) => {
-                    let shade = Strand::of(shade_of(self.iris_thread.color));
-                    made.parts.push((EyePart::Fibers, run_of(&line, &shade)));
-                }
+                Some(object) => made.parts.push((EyePart::Fibers, object)),
                 None => made.left_out.push(EyePart::Fibers),
+            }
+        }
+        // A line round the pupil, a little way out of it, in the second
+        // thread three times over, where the iris shows (since 0.3.17).
+        if self.inner_ring && self.iris {
+            let room = detail >= EyeDetail::Detailed && ring_wide >= INNER_RING_ROOM;
+            let sewn = iris
+                .as_ref()
+                .zip(pupil.as_ref())
+                .filter(|_| room && slit_line.is_none())
+                .and_then(|(ring, dark)| {
+                    let mut shows = ring.offset(-INNER_RING_IN);
+                    for (_, light) in &lights {
+                        shows = shows.difference(&light.offset(INNER_RING_IN));
+                    }
+                    let round = dark.offset(INNER_RING_OUT.max(INNER_RING_SHARE * ring_wide));
+                    let rings: Vec<Path> = (round.rings())
+                        .filter_map(|ring| {
+                            let ring: Vec<Point> = ring.iter().map(|p| grained(*p)).collect();
+                            arcs_within(&ring, &shows)
+                        })
+                        .collect();
+                    let subpaths: Vec<_> = rings.into_iter().flat_map(|path| path.subpaths).collect();
+                    (!subpaths.is_empty()).then_some(Path { subpaths })
+                });
+            match sewn {
+                Some(path) => made
+                    .parts
+                    .push((EyePart::InnerRing, line(path, TRIPLE_FROM, &self.iris_thread_2))),
+                None => made.left_out.push(EyePart::InnerRing),
             }
         }
         match limbus {
@@ -2520,7 +2821,6 @@ fn slit_line(at: Point, tall: f64, within: &Area) -> Option<Path> {
 /// all round where it shows all round, or the arcs of it that are
 /// `within` (where the lids cut the iris). None, where none of it is.
 fn rim_line(at: Point, radii: (f64, f64), wide: f64, within: &Area) -> Option<Path> {
-    const LEAST: f64 = 2.0;
     let steps = 2 * RIM;
     let (rx, ry) = (radii.0 - wide / 2.0, radii.1 - wide / 2.0);
     if rx <= 0.0 || ry <= 0.0 {
@@ -2532,10 +2832,18 @@ fn rim_line(at: Point, radii: (f64, f64), wide: f64, within: &Area) -> Option<Pa
             pt(at.x + rx * t.cos(), at.y + ry * t.sin())
         })
         .collect();
+    arcs_within(&ring, within)
+}
+
+/// A closed line all round where it's all `within`, or the arcs of it
+/// that are, each at least 2 mm long. None, where none of it is.
+fn arcs_within(ring: &[Point], within: &Area) -> Option<Path> {
+    const LEAST: f64 = 2.0;
+    let steps = ring.len();
     let inside: Vec<bool> = ring.iter().map(|p| within.contains(*p)).collect();
     let Some(out) = inside.iter().position(|inside| !inside) else {
         return Some(Path {
-            subpaths: FIT.line(&ring, true).into_iter().collect(),
+            subpaths: FIT.line(ring, true).into_iter().collect(),
         });
     };
     let mut arcs: Vec<Vec<Point>> = Vec::new();
@@ -2566,13 +2874,34 @@ const FIBER_WOBBLE: [f64; 7] = [0.0, 0.31, -0.22, 0.12, -0.34, 0.24, -0.08];
 /// reaches its own way toward the rim, stops short of `less` from it and
 /// wherever the iris doesn't show, and is left out where less than
 /// [`FIBER_LEAST`] of it would show. None, where none would.
-fn fibers(at: Point, radii: (f64, f64), inner: f64, pupil: &Area, shows: &Area, less: f64) -> Option<Vec<Point>> {
+fn fibers(
+    at: Point,
+    radii: (f64, f64),
+    inner: f64,
+    pupil: &Area,
+    shows: &Area,
+    less: f64,
+    laid: &Laid,
+) -> Option<Vec<Point>> {
     const STEP: f64 = 0.05;
     let halfway = (1.0 + inner) / 2.0 * (radii.0 + radii.1) / 2.0;
-    let count = ((std::f64::consts::TAU * halfway / FIBER_APART).round() as usize).clamp(12, 48);
+    let even = |apart: f64| (std::f64::consts::TAU * halfway / apart).round() as usize;
+    let mut most = laid.most;
+    if laid.edge_apart > 0.0 {
+        // (No nearer at the pupil's edge than that, where they'd be
+        // nearer one another than 0.3.16's are.)
+        let edge = inner * (radii.0 + radii.1) / 2.0;
+        let near = (std::f64::consts::TAU * edge / laid.edge_apart).floor() as usize;
+        most = most.min(near.max(even(FIBER_APART)));
+    }
+    let count = even(laid.apart).clamp(12, most.max(12));
     let mut line: Vec<Point> = Vec::new();
     for nth in 0..count {
-        let angle = std::f64::consts::TAU * (nth as f64 + FIBER_WOBBLE[nth % FIBER_WOBBLE.len()]) / count as f64;
+        // (As much of them as is asked, spread evenly round.)
+        if (((nth + 1) as f64 * laid.kept).floor() - (nth as f64 * laid.kept).floor()) < 0.5 {
+            continue;
+        }
+        let angle = std::f64::consts::TAU * (nth as f64 + laid.wobble[nth % laid.wobble.len()]) / count as f64;
         let way = pt(angle.cos(), angle.sin());
         let rim = 1.0 / ((way.x / radii.0).powi(2) + (way.y / radii.1).powi(2)).sqrt();
         // Where it leaves the pupil.
@@ -2583,7 +2912,7 @@ fn fibers(at: Point, radii: (f64, f64), inner: f64, pupil: &Area, shows: &Area, 
         if edge <= FIBER_UNDER || edge >= rim {
             continue;
         }
-        let reach = edge + FIBER_REACH[nth % FIBER_REACH.len()] * (rim - less - edge);
+        let reach = edge + laid.reach[nth % laid.reach.len()] * (rim - less - edge);
         let mut tip = edge;
         while tip + 2.0 * STEP <= reach && shows.contains(at + way * (tip + 2.0 * STEP)) {
             tip += 2.0 * STEP;
@@ -2595,6 +2924,115 @@ fn fibers(at: Point, radii: (f64, f64), inner: f64, pupil: &Area, shows: &Area, 
         line.extend([root, at + way * tip, root]);
     }
     (line.len() >= 3).then_some(line)
+}
+
+/// How fibers out from under the pupil and back are laid: how far apart
+/// round it halfway to the rim (mm) and how many at most; how far each
+/// in turn reaches toward the rim, as a share of the way; how far each in
+/// turn is turned from its even place, as a share of how far apart they
+/// are; the share of them sewn; and how near one another they come at the
+/// pupil's edge at the most, mm (none, nothing said of it).
+struct Laid {
+    apart: f64,
+    most: usize,
+    reach: [f64; 4],
+    wobble: [f64; 7],
+    kept: f64,
+    edge_apart: f64,
+}
+
+impl Laid {
+    /// 0.3.16's, as they were.
+    const FIBERS: Laid = Laid {
+        apart: FIBER_APART,
+        most: 48,
+        reach: FIBER_REACH,
+        wobble: FIBER_WOBBLE,
+        kept: 1.0,
+        edge_apart: 0.0,
+    };
+
+    /// As a texture is set: 0.3.16's lengths and turns about their mean,
+    /// as far from it as its variation is from theirs.
+    fn of(texture: &IrisTexture) -> Laid {
+        let unlike = texture.variation / FIBER_VARIATION;
+        Laid {
+            apart: texture.spacing,
+            most: ((48.0 * FIBER_APART / texture.spacing).round() as usize).max(12),
+            reach: FIBER_REACH.map(|reach| (texture.length + (reach - FIBER_REACH_MEAN) * unlike).clamp(0.05, 1.0)),
+            wobble: FIBER_WOBBLE.map(|wobble| wobble * unlike),
+            kept: texture.amount,
+            edge_apart: FIBER_EDGE_APART,
+        }
+    }
+}
+
+/// An iris's texture as a Flow Run over `within` (the ring as it shows,
+/// clear of the pupil), its strokes out from `at`: long and alike for
+/// natural fibres, turned about it for a spiral, short and unlike for
+/// irregular ones; in `thread`. None, where there's no room for any.
+fn flowed(
+    within: &Area,
+    at: Point,
+    ring_wide: f64,
+    pattern: IrisPattern,
+    texture: &IrisTexture,
+    thread: &Strand,
+) -> Option<Object> {
+    // Where it's too narrow for one stroke to be sewn across to the next,
+    // or a piece of it too small for more than one or two, it's left
+    // out: a stroke alone there, in a pocket between a light and the
+    // pupil, was a run too short.
+    let opened = within.offset(-FLOW_NECK).offset(FLOW_NECK);
+    let within = Area {
+        polygons: (opened.polygons.into_iter())
+            .filter(|piece| piece.area() >= FLOW_LEAST)
+            .collect(),
+    };
+    // (On the grain, so it's the same on every system.)
+    let rings: Vec<Vec<Point>> = (within.rings())
+        .map(|ring| ring.iter().map(|p| grained(*p)).collect())
+        .collect();
+    let within = Area::from_rings(&rings, FillRule::EvenOdd);
+    if within.area() < FLOW_LEAST {
+        return None;
+    }
+    let irregular = pattern == IrisPattern::IrregularFibres;
+    let unlike = texture.variation * 100.0;
+    let flow = FlowStitch {
+        pattern: FlowPattern::Radial,
+        stroke: Some((texture.length * ring_wide).max(FLOW_STROKE_LEAST)),
+        stroke_variation: Some(unlike),
+        // (Less of it, farther apart, up to as far as is sewn across, and
+        // never farther.)
+        spacing: Some(
+            texture.spacing.min(FLOW_SPARSE) + (FLOW_SPARSE - texture.spacing).max(0.0) * (1.0 - texture.amount),
+        ),
+        spacing_variation: Some(unlike / 2.0),
+        angle_variation: Some((if irregular { 25.0 } else { 8.0 }) * texture.variation),
+        curvature: Some(if irregular { 30.0 } else { 10.0 }),
+        curvature_variation: Some(unlike),
+        jitter: Some((if irregular { 100.0 } else { 30.0 }) * texture.variation.max(0.1)),
+        padding: Some(0.0),
+        length: Some(LINE_STITCH),
+        shortest: Some(FLOW_SHORTEST),
+        connection: FlowJoin::Connected,
+        jump: Some(FLOW_JUMP),
+        centre: Some(grained(at)),
+        turn: if pattern == IrisPattern::Spiral {
+            texture.turn
+        } else {
+            0.0
+        },
+        ..FlowStitch::default()
+    };
+    let made = crate::stitch::flow::flow(&within, &flow.params());
+    if made.pieces.is_empty() {
+        return None;
+    }
+    let mut object = Object::new(FIT.outline(&within), Stitch::Flow(flow), thread.color);
+    object.fill_rule = FillRule::EvenOdd;
+    Some(spooled(object, thread))
 }
 
 /// Whether an object is a fill too narrow or too small to sew cleanly:
@@ -4732,6 +5170,435 @@ mod tests {
                     assert_eq!(at.len(), other.len(), "{shape:?} {style:?} {by}");
                     let off = (at.iter().zip(&other)).map(|(a, b)| a.distance(*b)).fold(0.0, f64::max);
                     assert!(off < 1e-6, "{shape:?} {style:?} {by}: {off}");
+                }
+            }
+        }
+    }
+
+    // Since 0.3.17: an iris's patterns, its inner ring and how wide its
+    // rim is (item 82), the Flow Run's among them (item 85).
+
+    /// An eye of a style the smaller way `across` mm, its iris in a
+    /// pattern.
+    fn patterned(style: EyeStyle, across: f64, pattern: IrisPattern) -> Eye {
+        let (wide, high) = style.usual();
+        let times = across / wide.min(high);
+        eye(style, wide * times, high * times).with_iris_pattern(pattern)
+    }
+
+    /// The points a part is sewn through, sewn by itself.
+    fn sewn_points(object: &Object) -> Vec<Point> {
+        let mut design = Design::new("eye");
+        design.add(object.clone());
+        plan::plan(&design).runs().flat_map(|run| run.points.clone()).collect()
+    }
+
+    const TEXTURED: [IrisPattern; 5] = [
+        IrisPattern::Radial,
+        IrisPattern::NaturalFibres,
+        IrisPattern::Spiral,
+        IrisPattern::TwoTone,
+        IrisPattern::IrregularFibres,
+    ];
+
+    #[test]
+    fn an_iris_pattern_since_0_3_17_is_kept_in_the_file_and_0_3_16s_fibers_as_they_were() {
+        // Radial is 0.3.16's fibers, kept as they were; the others in
+        // their own field.
+        let radial = patterned(EyeStyle::Cartoon, 24.0, IrisPattern::Radial);
+        assert!(radial.fibers && radial.iris_pattern.is_none());
+        let kept = serde_json::to_value(&radial).unwrap();
+        assert!(kept.get("iris_pattern").is_none(), "{kept}");
+        assert_eq!(kept["fibers"], true);
+        for (pattern, key) in [
+            (IrisPattern::NaturalFibres, "natural_fibres"),
+            (IrisPattern::Spiral, "spiral"),
+            (IrisPattern::TwoTone, "two_tone"),
+            (IrisPattern::IrregularFibres, "irregular_fibres"),
+        ] {
+            let eye = patterned(EyeStyle::Cartoon, 24.0, pattern);
+            assert_eq!(eye.iris_pattern_sewn(), pattern);
+            assert!(!eye.fibers);
+            let kept = serde_json::to_value(&eye).unwrap();
+            assert_eq!(kept["iris_pattern"], key);
+            let read: Eye = serde_json::from_value(kept).unwrap();
+            assert_eq!(read, eye);
+        }
+        let solid = radial.with_iris_pattern(IrisPattern::Solid);
+        assert_eq!(solid.iris_pattern_sewn(), IrisPattern::Solid);
+        assert!(!solid.fibers && solid.iris_pattern.is_none());
+        // What's set of it is kept, and nothing's written where nothing's
+        // set: every style as it comes, and an eye read with none of it.
+        let mut set = patterned(EyeStyle::Realistic, 30.0, IrisPattern::Spiral);
+        (set.texture_amount, set.texture_variation) = (Some(0.6), Some(0.5));
+        (set.fibre_spacing, set.fibre_length, set.spiral_turn) = (Some(1.1), Some(0.7), Some(-40.0));
+        (set.inner_ring, set.limbus_width) = (true, Some(0.8));
+        let read: Eye = serde_json::from_value(serde_json::to_value(&set).unwrap()).unwrap();
+        assert_eq!(read, set);
+        let new = [
+            "iris_pattern",
+            "texture_amount",
+            "texture_variation",
+            "fibre_spacing",
+            "fibre_length",
+            "spiral_turn",
+            "inner_ring",
+            "limbus_width",
+        ];
+        for style in EyeStyle::ALL {
+            let kept = serde_json::to_value(Eye::of(style)).unwrap();
+            for key in new {
+                assert!(kept.get(key).is_none(), "{style:?}: {key}");
+            }
+        }
+        for preset in EyePreset::ALL {
+            let kept = serde_json::to_value(preset.eye(pt(0.0, 0.0))).unwrap();
+            for key in new {
+                assert!(kept.get(key).is_none(), "{preset:?}: {key}");
+            }
+        }
+        // One of 0.3.16's set in the new field is read as 0.3.16 keeps it.
+        let mut odd = Eye::of(EyeStyle::Cartoon);
+        odd.iris_pattern = Some(IrisPattern::Radial);
+        let sound = odd.sound();
+        assert_eq!((sound.iris_pattern, sound.fibers), (None, true));
+    }
+
+    #[test]
+    fn a_radial_iris_set_to_0_3_16s_own_numbers_is_its_fibers_as_they_were() {
+        for (style, across) in [
+            (EyeStyle::Cartoon, 24.0),
+            (EyeStyle::Realistic, 30.0),
+            (EyeStyle::Anime, 40.0),
+            (EyeStyle::Cat, 26.0),
+        ] {
+            let radial = patterned(style, across, IrisPattern::Radial);
+            assert!(radial.fibers && radial.iris_pattern.is_none());
+            let fibers = radial.made().part(EyePart::Fibers).cloned().expect("fibers");
+            assert_eq!(fibers.thread, shade_of(radial.iris_thread.color));
+            let texture = radial.texture();
+            assert_eq!(
+                (texture.amount, texture.variation, texture.spacing, texture.length),
+                (1.0, FIBER_VARIATION, FIBER_APART, FIBER_REACH_MEAN)
+            );
+            let set = Eye {
+                texture_amount: Some(1.0),
+                texture_variation: Some(FIBER_VARIATION),
+                fibre_spacing: Some(FIBER_APART),
+                fibre_length: Some(FIBER_REACH_MEAN),
+                ..radial.clone()
+            };
+            let again = set.made().part(EyePart::Fibers).cloned().expect("fibers");
+            let (one, other) = (fibers.path.flatten(0.001), again.path.flatten(0.001));
+            assert_eq!(one[0].points.len(), other[0].points.len(), "{style:?}");
+            let off = (one[0].points.iter().zip(&other[0].points))
+                .map(|(a, b)| a.distance(*b))
+                .fold(0.0, f64::max);
+            assert!(off < 1e-9, "{style:?}: {off}");
+        }
+    }
+
+    #[test]
+    fn each_iris_pattern_is_sewn_inside_the_iris_and_clear_of_the_pupil() {
+        for pattern in TEXTURED {
+            for (style, across) in [
+                (EyeStyle::Cartoon, 24.0),
+                (EyeStyle::Realistic, 30.0),
+                (EyeStyle::Anime, 28.0),
+                (EyeStyle::Animal, 22.0),
+            ] {
+                let said = format!("{pattern:?} {style:?} {across}");
+                let eye = patterned(style, across, pattern);
+                let made = eye.made();
+                assert!(!made.left_out.contains(&EyePart::Fibers), "{said}: {:?}", made.left_out);
+                let texture = made.part(EyePart::Fibers).expect("a texture");
+                // In the Flow Run where it fits; 0.3.16's fibers, and a
+                // collar's, out from under the pupil and back.
+                assert_eq!(matches!(texture.stitch, Stitch::Flow(_)), pattern.flowing(), "{said}");
+                let thread = match pattern {
+                    IrisPattern::Radial => shade_of(eye.iris_thread.color),
+                    _ => eye.iris_thread_2.color,
+                };
+                assert_eq!(texture.thread, thread, "{said}");
+                let drawn = eye.drawn(eye.width / 2.0, eye.height / 2.0);
+                let iris = round(eye.at + drawn.iris_at, drawn.iris_radii).offset(0.05);
+                let pupil = covered(&made, EyePart::Pupil);
+                let points = sewn_points(texture);
+                assert!(points.len() > 30, "{said}: {}", points.len());
+                assert!(points.iter().all(|p| iris.contains(*p)), "{said}: out of the iris");
+                if pattern.flowing() {
+                    // (Not into the pupil: none of it within a hair of its
+                    // edge, where the needle would go in over and over.)
+                    let near = pupil.offset(0.2);
+                    assert!(points.iter().all(|p| !near.contains(*p)), "{said}: at the pupil");
+                } else {
+                    // (Out from under it, the thread between them under it.)
+                    let under = pupil.offset(-0.1);
+                    assert!(points.iter().any(|p| under.contains(*p)), "{said}");
+                }
+                sews_cleanly(&eye, &said);
+            }
+        }
+    }
+
+    #[test]
+    fn a_spirals_fibers_turn_round_the_pupil_the_way_its_turn_says() {
+        let way = |turn: f64| {
+            let mut eye = patterned(EyeStyle::Cartoon, 30.0, IrisPattern::Spiral);
+            eye.spiral_turn = Some(turn);
+            let made = eye.made();
+            let at = eye.at + eye.drawn(eye.width / 2.0, eye.height / 2.0).iris_at;
+            let texture = made.part(EyePart::Fibers).expect("a spiral");
+            let Stitch::Flow(flow) = &texture.stitch else {
+                panic!("a Flow Run");
+            };
+            assert_eq!(flow.turn, turn);
+            // Each stitch's way across the way out from the middle: on
+            // the whole, one way round.
+            let points = sewn_points(texture);
+            let across: f64 = (points.windows(2))
+                .map(|pair| {
+                    let (out, going) = ((pair[0] - at).normalized(), (pair[1] - pair[0]).normalized());
+                    // (How far it goes round, the way a clock's hands go
+                    // on the cloth, where it goes out at all.)
+                    let round = out.x * going.y - out.y * going.x;
+                    if going.dot(out) > 0.0 { round } else { 0.0 }
+                })
+                .sum();
+            across / points.len() as f64
+        };
+        let (one, other, none) = (way(40.0), way(-40.0), way(0.0));
+        assert!(one > 0.1 && other < -0.1, "{one} {other}");
+        assert!(none.abs() < one.abs() / 2.0, "{none} {one}");
+    }
+
+    #[test]
+    fn irregular_fibres_begin_and_end_at_different_distances_from_the_pupil() {
+        // Where each stroke of the Flow Run begins, as far out of the
+        // pupil as a share of the ring: natural fibres from near the
+        // pupil, irregular ones from all over it.
+        let begun = |pattern: IrisPattern| {
+            let eye = patterned(EyeStyle::Realistic, 34.0, pattern);
+            let made = eye.made();
+            let drawn = eye.drawn(eye.width / 2.0, eye.height / 2.0);
+            let at = eye.at + drawn.iris_at;
+            let texture = made.part(EyePart::Fibers).expect("a texture");
+            let Stitch::Flow(flow) = &texture.stitch else {
+                panic!("a Flow Run");
+            };
+            let params = flow.params();
+            let (strokes, _) = crate::stitch::flow::drawn(&texture.area(), &params);
+            assert!(strokes.len() > 20, "{pattern:?}: {}", strokes.len());
+            let inner = drawn.pupil_radii.0.min(drawn.pupil_radii.1);
+            let outer = drawn.iris_radii.0.min(drawn.iris_radii.1);
+            let from: Vec<f64> = (strokes.iter())
+                .map(|piece| (piece[0].distance(at) - inner) / (outer - inner))
+                .collect();
+            let mean = from.iter().sum::<f64>() / from.len() as f64;
+            let spread = (from.iter().map(|d| (d - mean).powi(2)).sum::<f64>() / from.len() as f64).sqrt();
+            (params.stroke, params.stroke_variation, spread)
+        };
+        let natural = begun(IrisPattern::NaturalFibres);
+        let irregular = begun(IrisPattern::IrregularFibres);
+        assert!(
+            irregular.0 < natural.0 && irregular.1 > natural.1,
+            "{natural:?} {irregular:?}"
+        );
+        assert!(irregular.2 > 0.1, "{irregular:?}");
+    }
+
+    #[test]
+    fn how_much_texture_how_unlike_how_far_apart_and_how_long_change_the_fibers() {
+        // 0.3.16's fibers, counted by their tips, and how far out they
+        // reach.
+        let tips = |eye: &Eye| {
+            let made = eye.made();
+            let at = eye.at + eye.drawn(eye.width / 2.0, eye.height / 2.0).iris_at;
+            let fibers = made.part(EyePart::Fibers).expect("fibers");
+            let line = &fibers.path.flatten(0.001)[0].points;
+            let far: Vec<f64> = (1..line.len()).step_by(3).map(|i| line[i].distance(at)).collect();
+            far
+        };
+        let base = Eye {
+            highlights: 0,
+            ..patterned(EyeStyle::Cartoon, 30.0, IrisPattern::Radial)
+        };
+        let all = tips(&base);
+        let some = tips(&Eye {
+            texture_amount: Some(0.5),
+            ..base.clone()
+        });
+        assert!(
+            (some.len() as f64 - all.len() as f64 / 2.0).abs() <= 1.0,
+            "{} {}",
+            some.len(),
+            all.len()
+        );
+        let apart = tips(&Eye {
+            fibre_spacing: Some(2.8),
+            ..base.clone()
+        });
+        assert!(apart.len() < all.len() * 2 / 3, "{} {}", apart.len(), all.len());
+        let mean = |far: &[f64]| far.iter().sum::<f64>() / far.len() as f64;
+        let short = tips(&Eye {
+            fibre_length: Some(0.4),
+            ..base.clone()
+        });
+        assert!(mean(&short) < mean(&all) - 0.5, "{} {}", mean(&short), mean(&all));
+        let spread = |far: &[f64]| {
+            let m = mean(far);
+            (far.iter().map(|d| (d - m).powi(2)).sum::<f64>() / far.len() as f64).sqrt()
+        };
+        let even = tips(&Eye {
+            texture_variation: Some(0.0),
+            ..base.clone()
+        });
+        let unlike = tips(&Eye {
+            texture_variation: Some(1.0),
+            ..base.clone()
+        });
+        let (even, all, unlike) = (spread(&even), spread(&all), spread(&unlike));
+        assert!(even < all / 3.0 && unlike > 2.0 * all, "{even} {all} {unlike}");
+        // A Flow Run's: closer, more strokes.
+        let strokes = |eye: &Eye| {
+            let made = eye.made();
+            let texture = made.part(EyePart::Fibers).expect("a texture");
+            let Stitch::Flow(flow) = &texture.stitch else {
+                panic!("a Flow Run");
+            };
+            crate::stitch::flow::flow(&texture.area(), &flow.params()).strokes
+        };
+        let natural = patterned(EyeStyle::Cartoon, 30.0, IrisPattern::NaturalFibres);
+        let closer = Eye {
+            fibre_spacing: Some(0.6),
+            ..natural.clone()
+        };
+        assert!(
+            strokes(&closer) > strokes(&natural),
+            "{} {}",
+            strokes(&closer),
+            strokes(&natural)
+        );
+        let less = Eye {
+            texture_amount: Some(0.4),
+            ..natural.clone()
+        };
+        assert!(
+            strokes(&less) < strokes(&natural),
+            "{} {}",
+            strokes(&less),
+            strokes(&natural)
+        );
+    }
+
+    #[test]
+    fn a_two_tone_iris_has_a_collar_of_its_second_thread_round_its_pupil() {
+        let eye = patterned(EyeStyle::Realistic, 32.0, IrisPattern::TwoTone);
+        let made = eye.made();
+        let drawn = eye.drawn(eye.width / 2.0, eye.height / 2.0);
+        let at = eye.at + drawn.iris_at;
+        let collar = made.part(EyePart::Fibers).expect("a collar");
+        assert_eq!(collar.thread, eye.iris_thread_2.color);
+        let inner = drawn.pupil_radii.0.min(drawn.pupil_radii.1);
+        let outer = drawn.iris_radii.0.min(drawn.iris_radii.1);
+        let line = &collar.path.flatten(0.001)[0].points;
+        let reach: Vec<f64> = (1..line.len())
+            .step_by(3)
+            .map(|i| (line[i].distance(at) - inner) / (outer - inner))
+            .collect();
+        assert!(reach.len() > 30, "{}", reach.len());
+        assert!(reach.iter().all(|r| *r < 0.6), "{reach:?}");
+        // More than a radial iris's, nearer each other, but no nearer at
+        // the pupil's edge than two passes of each over the iris can be.
+        let radial = patterned(EyeStyle::Realistic, 32.0, IrisPattern::Radial).made();
+        let fibers = &radial.part(EyePart::Fibers).unwrap().path.flatten(0.001)[0].points;
+        assert!(line.len() > fibers.len() * 5 / 4, "{} {}", line.len(), fibers.len());
+        let edge = drawn.pupil_radii.0.max(drawn.pupil_radii.1);
+        let most = std::f64::consts::TAU * edge / FIBER_EDGE_APART;
+        assert!((line.len() / 3) as f64 <= most, "{} {most}", line.len() / 3);
+        sews_cleanly(&eye, "two tone");
+    }
+
+    #[test]
+    fn an_inner_ring_is_a_line_round_the_pupil_in_the_second_thread_where_theres_room() {
+        let mut eye = patterned(EyeStyle::Cartoon, 24.0, IrisPattern::Solid);
+        eye.inner_ring = true;
+        let made = eye.made();
+        let ring = made.part(EyePart::InnerRing).expect("an inner ring");
+        assert_eq!(ring.thread, eye.iris_thread_2.color);
+        assert_eq!(beans(ring), Some(3));
+        // Sewn after the iris and before the pupil, a little way out of it.
+        let keys = made.keys();
+        assert!(in_order(&keys, &["iris", "inner_ring", "pupil"]), "{keys:?}");
+        let pupil = covered(&made, EyePart::Pupil);
+        let line = &ring.path.flatten(0.01)[0].points;
+        assert!(
+            line.iter()
+                .all(|p| !pupil.contains(*p) && pupil.offset(INNER_RING_OUT + 0.1).contains(*p))
+        );
+        sews_cleanly(&eye, "an inner ring");
+        // Too small for it: left out, and said.
+        let small = Eye {
+            inner_ring: true,
+            ..patterned(EyeStyle::Cartoon, 10.0, IrisPattern::Solid)
+        };
+        let made = small.made();
+        assert!(made.part(EyePart::InnerRing).is_none());
+        assert!(made.left_out.contains(&EyePart::InnerRing), "{:?}", made.left_out);
+    }
+
+    #[test]
+    fn the_rims_line_is_as_wide_as_its_set_or_as_0_3_16_had_it() {
+        let wide = |eye: &Eye| {
+            let made = eye.made();
+            let rim = made.part(EyePart::Limbus).cloned().expect("a rim");
+            match &rim.stitch {
+                Stitch::Satin(satin) => satin.width,
+                Stitch::Run(run) => f64::from(run.bean) * 0.1,
+                _ => panic!("{:?}", rim.stitch),
+            }
+        };
+        let mut eye = patterned(EyeStyle::Realistic, 34.0, IrisPattern::Solid);
+        let was = eye.made();
+        eye.limbus_width = Some(1.6);
+        assert!((wide(&eye) - 1.6).abs() < 0.2, "{}", wide(&eye));
+        eye.limbus_width = Some(0.3);
+        assert_eq!(beans(eye.made().part(EyePart::Limbus).unwrap()), Some(1));
+        eye.limbus_width = None;
+        assert_eq!(eye.made(), was);
+        sews_cleanly(
+            &Eye {
+                limbus_width: Some(1.6),
+                ..eye.clone()
+            },
+            "a rim 1.6 wide",
+        );
+    }
+
+    #[test]
+    fn an_iris_pattern_is_left_out_and_said_where_the_eye_is_too_small_for_it() {
+        for pattern in TEXTURED {
+            let eye = patterned(EyeStyle::Cartoon, 14.0, pattern);
+            let made = eye.made();
+            assert!(made.part(EyePart::Fibers).is_none(), "{pattern:?}");
+            assert!(made.left_out.contains(&EyePart::Fibers), "{pattern:?}");
+        }
+    }
+
+    #[test]
+    fn an_iris_pattern_is_sewn_the_same_a_hair_larger_or_smaller() {
+        for pattern in TEXTURED {
+            for (style, across) in [(EyeStyle::Cartoon, 26.0), (EyeStyle::Realistic, 33.0)] {
+                let sewn = |by: f64| {
+                    let eye = patterned(style, across * (1.0 + by), pattern);
+                    sewn_points(eye.made().part(EyePart::Fibers).unwrap())
+                };
+                let at = sewn(0.0);
+                for by in [-1e-12, 1e-12] {
+                    let other = sewn(by);
+                    assert_eq!(at.len(), other.len(), "{pattern:?} {style:?} {by}");
+                    let off = (at.iter().zip(&other)).map(|(a, b)| a.distance(*b)).fold(0.0, f64::max);
+                    assert!(off < 1e-6, "{pattern:?} {style:?} {by}: {off}");
                 }
             }
         }

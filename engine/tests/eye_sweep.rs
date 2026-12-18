@@ -3,19 +3,24 @@
 //! too narrow, no run too short, no gap (since 0.3.17). A style is swept
 //! with an iris in one thread and shaded in or out, with what it has
 //! besides as it can have it: fibers, lashes under it and a lid crease;
-//! and, an open eye, with a level slit and a bar for a pupil.
+//! and, an open eye, with a level slit and a bar for a pupil, and with an
+//! iris in each of its patterns with an inner ring and the line round its
+//! rim, and with its texture set at both ends of what it can be.
 //!
 //! 0.3.16 had something to tell of in 159 of them at sizes a half
 //! millimetre apart, 95 too dense, 70 with a run too short, one with a
 //! fill too narrow; they're listed below, each style or preset with the
 //! sizes it had them at, and none has any now. The rest are swept every
 //! three millimetres; every half millimetre, as the 159 were found, by
-//! `cargo test -p broidy-engine --test eye_sweep -- --ignored` (some ten
-//! minutes).
+//! `cargo test -p broidy-engine --release --test eye_sweep -- --ignored`
+//! (some quarter of an hour).
 
 use broidy_engine::checks;
 use broidy_engine::geom::{Transform, pt};
-use broidy_engine::model::{Design, Eye, EyePreset, EyeStyle, Hoop, IrisShading, PupilShape};
+use broidy_engine::model::{
+    Design, Eye, EyePreset, EyeStyle, FIBRE_LENGTH, FIBRE_SPACING, Hoop, IrisPattern, IrisShading, LIMBUS_WIDTH,
+    PupilShape, SPIRAL_MOST,
+};
 use broidy_engine::plan;
 
 /// What the checks and the planner tell of an eye sewn alone, in a hoop
@@ -75,6 +80,50 @@ fn pupils(shape: PupilShape) -> Vec<(String, Eye)> {
         .collect()
 }
 
+/// Every open style with an iris, in each pattern but none, shaded
+/// `shading`, with an inner ring and the line round its rim (since
+/// 0.3.17): "Cartoon Spiral Outward rings".
+fn patterns(shading: IrisShading) -> Vec<(String, Eye)> {
+    let mut all = Vec::new();
+    for style in EyeStyle::ALL
+        .iter()
+        .filter(|style| style.open() && Eye::of(**style).iris)
+    {
+        for pattern in IrisPattern::ALL.into_iter().filter(|each| *each != IrisPattern::Solid) {
+            let mut eye = Eye::of(*style).with_iris_pattern(pattern);
+            eye.iris_shading = shading;
+            (eye.inner_ring, eye.limbus) = (true, true);
+            all.push((format!("{style:?} {pattern:?} {shading:?} rings"), eye));
+        }
+    }
+    all
+}
+
+/// Every pattern but none in a person's and a cartoon's eye, its texture
+/// set at one end of what it's let be or the other, the line round its
+/// rim as wide or as thin as it's let be (since 0.3.17): "Realistic
+/// Spiral most".
+fn textures() -> Vec<(String, Eye)> {
+    let mut all = Vec::new();
+    for style in [EyeStyle::Realistic, EyeStyle::Cartoon] {
+        for pattern in IrisPattern::ALL.into_iter().filter(|each| *each != IrisPattern::Solid) {
+            let made = Eye::of(style).with_iris_pattern(pattern);
+            let mut most = made.clone();
+            (most.texture_amount, most.texture_variation) = (Some(1.0), Some(1.0));
+            (most.fibre_spacing, most.fibre_length) = (Some(FIBRE_SPACING.0), Some(FIBRE_LENGTH.1));
+            (most.spiral_turn, most.limbus_width, most.limbus) = (Some(SPIRAL_MOST), Some(LIMBUS_WIDTH.1), true);
+            most.inner_ring = true;
+            let mut least = made;
+            (least.texture_amount, least.texture_variation) = (Some(0.1), Some(0.0));
+            (least.fibre_spacing, least.fibre_length) = (Some(FIBRE_SPACING.1), Some(FIBRE_LENGTH.0));
+            (least.spiral_turn, least.limbus_width, least.limbus) = (Some(-SPIRAL_MOST), Some(LIMBUS_WIDTH.0), true);
+            all.push((format!("{style:?} {pattern:?} most"), most));
+            all.push((format!("{style:?} {pattern:?} least"), least));
+        }
+    }
+    all
+}
+
 fn every() -> Vec<(String, Eye)> {
     let mut all = presets();
     for shading in IrisShading::ALL {
@@ -83,6 +132,10 @@ fn every() -> Vec<(String, Eye)> {
     for shape in [PupilShape::HorizontalSlit, PupilShape::RoundedRectangle] {
         all.extend(pupils(shape));
     }
+    for shading in IrisShading::ALL {
+        all.extend(patterns(shading));
+    }
+    all.extend(textures());
     all
 }
 
@@ -210,7 +263,27 @@ fn every_style_with_a_level_slit_or_a_bar_sews_with_nothing_to_tell_of_from_3_to
 }
 
 #[test]
-#[ignore = "some ten minutes: every eye every half millimetre"]
+fn every_iris_pattern_in_one_thread_with_its_rings_sews_with_nothing_to_tell_of_from_3_to_60_mm() {
+    let found = swept(&patterns(IrisShading::Solid), &sizes(3.0));
+    assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
+}
+
+/// (Shaded out: shaded in is the same stitches, its threads the other way
+/// round, and every half millimetre sweeps it too.)
+#[test]
+fn every_iris_pattern_shaded_with_its_rings_sews_with_nothing_to_tell_of_from_3_to_60_mm() {
+    let found = swept(&patterns(IrisShading::Outward), &sizes(3.0));
+    assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
+}
+
+#[test]
+fn every_iris_pattern_with_its_texture_set_at_its_ends_sews_with_nothing_to_tell_of_from_3_to_60_mm() {
+    let found = swept(&textures(), &sizes(3.0));
+    assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
+}
+
+#[test]
+#[ignore = "some quarter of an hour in release: every eye every half millimetre"]
 fn every_eye_sews_with_nothing_to_tell_of_every_half_millimetre_from_3_to_60_mm() {
     let found = swept(&every(), &sizes(0.5));
     assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));

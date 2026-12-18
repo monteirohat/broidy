@@ -30,8 +30,9 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Point, pt};
 use broidy_engine::model::{
-    Color, Design, Eye, EyePair, EyePart, EyePreset, EyeSide, EyeStyle, GroupId, IrisShading, ObjectId, PupilShape,
-    SEPARATION, SmartKind, Strand,
+    Color, Design, Eye, EyePair, EyePart, EyePreset, EyeSide, EyeStyle, FIBRE_LENGTH, FIBRE_SPACING, GroupId,
+    IrisPattern, IrisShading, LIMBUS_WIDTH, ObjectId, PupilShape, SEPARATION, SPIRAL_MOST, SmartKind, Strand,
+    TEXTURE_AMOUNT,
 };
 use eframe::egui::{
     self, Align2, CornerRadius, Key, Margin, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
@@ -362,14 +363,49 @@ impl EyePanel {
                         ui.add_space(6.0);
                     }
                 }
-                // The line round its rim, and its fibers: each where the
-                // eye's large enough for it (said under the panel where
-                // it isn't).
+                // The line round its rim and (since 0.3.17) how wide; its
+                // pattern (0.3.16's fibers among them) and its inner ring:
+                // each where the eye's large enough for it (said under the
+                // panel where it isn't).
                 if let Some(limbus) = toggle_row(ui, part(EyePart::Limbus), "", eye.limbus) {
                     wanted = Some(Wanted::Made(Eye { limbus, ..eye.clone() }));
                 }
-                if let Some(fibers) = toggle_row(ui, part(EyePart::Fibers), "", eye.fibers) {
-                    wanted = Some(Wanted::Made(Eye { fibers, ..eye.clone() }));
+                if eye.limbus {
+                    let (least, most) = LIMBUS_WIDTH;
+                    let wide = eye.limbus_width_sewn();
+                    let widened = ui.push_id("rim-width", |ui| {
+                        slider_row(ui, theirs.rim_width, wide, least..=most, 0.1, &length(wide))
+                    });
+                    if let Some(wide) = widened.inner {
+                        wanted = Some(Wanted::Tried(Eye {
+                            limbus_width: Some(wide),
+                            ..eye.clone()
+                        }));
+                    }
+                }
+                if let Some(pattern) = self.pattern_rows(ui, eye, unit) {
+                    wanted = Some(pattern);
+                }
+                if let Some(inner_ring) = toggle_row(ui, part(EyePart::InnerRing), "", eye.inner_ring) {
+                    wanted = Some(Wanted::Made(Eye {
+                        inner_ring,
+                        ..eye.clone()
+                    }));
+                }
+                // (The thread they're in, where the iris isn't shaded: the
+                // one it would shade to.)
+                let second = eye.iris_pattern_sewn().second_thread() || eye.inner_ring;
+                if second && eye.iris_shading == IrisShading::Solid {
+                    let which = Strands::IrisTo;
+                    let to =
+                        self.coloring
+                            .row_called(ui, settings, theirs.pattern_color, which, which.of(eye), coloring);
+                    if let Some(chosen) = to {
+                        wanted = Some(Wanted::Made(Eye {
+                            iris_thread_2: chosen,
+                            ..eye.clone()
+                        }));
+                    }
                 }
             }
             // The pupil, the same; its shape a slit besides.
@@ -605,6 +641,103 @@ impl EyePanel {
             document.settle();
             self.trying = false;
         }
+    }
+
+    /// The iris's pattern, and how it's laid where it has one: how much,
+    /// how unlike, how far apart and how long its fibres are, and how far
+    /// a spiral turns (since 0.3.17). What's asked of the eye, where
+    /// anything is.
+    fn pattern_rows(&mut self, ui: &mut Ui, eye: &Eye, unit: Unit) -> Option<Wanted> {
+        let said = words();
+        let theirs = &said.eye;
+        let mut wanted = None;
+        let pattern = eye.iris_pattern_sewn();
+        let now = (IrisPattern::ALL.iter()).position(|each| *each == pattern).unwrap_or(0);
+        let picked = ui.push_id("iris-pattern", |ui| pick_row(ui, theirs.pattern, &theirs.patterns, now));
+        if let Some(chosen) = picked.inner {
+            wanted = Some(Wanted::Made(eye.with_iris_pattern(IrisPattern::ALL[chosen])));
+        }
+        if pattern == IrisPattern::Solid {
+            return wanted;
+        }
+        let texture = eye.texture();
+        let amount = texture.amount * 100.0;
+        let (least, most) = TEXTURE_AMOUNT;
+        let slid = ui.push_id("texture-amount", |ui| {
+            slider_row(
+                ui,
+                theirs.amount,
+                amount,
+                least * 100.0..=most * 100.0,
+                1.0,
+                &percent(amount),
+            )
+        });
+        if let Some(amount) = slid.inner {
+            wanted = Some(Wanted::Tried(Eye {
+                texture_amount: Some(amount / 100.0),
+                ..eye.clone()
+            }));
+        }
+        let unlike = texture.variation * 100.0;
+        let slid = ui.push_id("texture-variation", |ui| {
+            slider_row(ui, theirs.variation, unlike, 0.0..=100.0, 1.0, &percent(unlike))
+        });
+        if let Some(unlike) = slid.inner {
+            wanted = Some(Wanted::Tried(Eye {
+                texture_variation: Some(unlike / 100.0),
+                ..eye.clone()
+            }));
+        }
+        let (least, most) = FIBRE_SPACING;
+        let apart = texture.spacing;
+        let slid = ui.push_id("fibre-spacing", |ui| {
+            slider_row(
+                ui,
+                said.spacing,
+                apart,
+                least..=most,
+                0.1,
+                &said.setting(apart, 1, unit),
+            )
+        });
+        if let Some(apart) = slid.inner {
+            wanted = Some(Wanted::Tried(Eye {
+                fibre_spacing: Some(apart),
+                ..eye.clone()
+            }));
+        }
+        let (least, most) = FIBRE_LENGTH;
+        let long = texture.length * 100.0;
+        let slid = ui.push_id("fibre-length", |ui| {
+            slider_row(ui, said.length, long, least * 100.0..=most * 100.0, 1.0, &percent(long))
+        });
+        if let Some(long) = slid.inner {
+            wanted = Some(Wanted::Tried(Eye {
+                fibre_length: Some(long / 100.0),
+                ..eye.clone()
+            }));
+        }
+        if pattern == IrisPattern::Spiral {
+            let turn = texture.turn;
+            let slid = ui.push_id("spiral-turn", |ui| {
+                slider_row(
+                    ui,
+                    theirs.spiral_turn,
+                    turn,
+                    -SPIRAL_MOST..=SPIRAL_MOST,
+                    1.0,
+                    &degrees(turn),
+                )
+            });
+            if let Some(turn) = slid.inner {
+                wanted = Some(Wanted::Tried(Eye {
+                    spiral_turn: Some(turn),
+                    ..eye.clone()
+                }));
+            }
+        }
+        wanted
     }
 
     /// What of the eye isn't sewn at its size, and whether its iris is

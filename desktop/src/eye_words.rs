@@ -25,7 +25,7 @@ pub struct EyeWords {
     /// crease over a person's upper lid (since 0.3.16). They're
     /// the names its objects are given (a shaded iris's bands after the
     /// first numbered: "Iris 2"), and its sections' and switches'.
-    pub parts: [&'static str; 13],
+    pub parts: [&'static str; 14],
     /// How the iris is shaded: in its own thread, out from the pupil to
     /// another at its rim, or in from its rim.
     pub shading: &'static str,
@@ -88,6 +88,20 @@ pub struct EyeWords {
     /// A pupil's shapes after a slit: a goat's, lying level, and a bar
     /// with its corners rounded.
     pub pupil_shapes: [&'static str; 2],
+    /// An iris's pattern, and its patterns in the engine's order: none,
+    /// 0.3.16's fibers, and the four since 0.3.17 (item 82).
+    pub pattern: &'static str,
+    pub patterns: [&'static str; 6],
+    /// How much of a pattern there is, and how unlike its fibers are.
+    pub amount: &'static str,
+    pub variation: &'static str,
+    /// How far a spiral's fibers are turned.
+    pub spiral_turn: &'static str,
+    /// The thread a pattern is sewn in where the iris isn't shaded (the
+    /// one it would shade to).
+    pub pattern_color: &'static str,
+    /// How wide the line round the iris's rim is.
+    pub rim_width: &'static str,
 }
 
 pub const ENGLISH: EyeWords = EyeWords {
@@ -128,6 +142,7 @@ pub const ENGLISH: EyeWords = EyeWords {
         "Iris Rim",
         "Iris Fibers",
         "Lid Crease",
+        "Inner Ring",
     ],
     shading: "Shading",
     shadings: ["Solid", "Outward", "Inward"],
@@ -165,6 +180,20 @@ pub const ENGLISH: EyeWords = EyeWords {
     save_preset: "Save as Preset",
     new_preset: "Preset {}",
     pupil_shapes: ["Horizontal Slit", "Rounded Rectangle"],
+    pattern: "Pattern",
+    patterns: [
+        "Solid",
+        "Radial",
+        "Natural Fibres",
+        "Spiral",
+        "Two-Tone",
+        "Irregular Fibres",
+    ],
+    amount: "Amount",
+    variation: "Variation",
+    spiral_turn: "Turn",
+    pattern_color: "Pattern Color",
+    rim_width: "Rim Width",
 };
 
 pub const PORTUGUESE: EyeWords = EyeWords {
@@ -205,6 +234,7 @@ pub const PORTUGUESE: EyeWords = EyeWords {
         "Borda da íris",
         "Fibras da íris",
         "Dobra da pálpebra",
+        "Anel interno",
     ],
     shading: "Sombreado",
     shadings: ["Sólido", "Para fora", "Para dentro"],
@@ -242,6 +272,20 @@ pub const PORTUGUESE: EyeWords = EyeWords {
     save_preset: "Salvar como predefinição",
     new_preset: "Predefinição {}",
     pupil_shapes: ["Fenda horizontal", "Retângulo arredondado"],
+    pattern: "Padrão",
+    patterns: [
+        "Sólido",
+        "Radial",
+        "Fibras naturais",
+        "Espiral",
+        "Duas cores",
+        "Fibras irregulares",
+    ],
+    amount: "Quantidade",
+    variation: "Variação",
+    spiral_turn: "Giro",
+    pattern_color: "Cor do padrão",
+    rim_width: "Largura da borda",
 };
 
 pub const GERMAN: EyeWords = EyeWords {
@@ -290,6 +334,7 @@ pub const GERMAN: EyeWords = EyeWords {
         "Irisrand",
         "Irisfasern",
         "Lidfalte",
+        "Innerer Ring",
     ],
     shading: "Schattierung",
     shadings: ["Einfarbig", "Nach außen", "Nach innen"],
@@ -327,6 +372,20 @@ pub const GERMAN: EyeWords = EyeWords {
     save_preset: "Als Vorgabe speichern",
     new_preset: "Vorgabe {}",
     pupil_shapes: ["Querschlitz", "Abgerundetes Rechteck"],
+    pattern: "Muster",
+    patterns: [
+        "Einfarbig",
+        "Radial",
+        "Natürliche Fasern",
+        "Spirale",
+        "Zweifarbig",
+        "Unregelmäßige Fasern",
+    ],
+    amount: "Menge",
+    variation: "Variation",
+    spiral_turn: "Drehung",
+    pattern_color: "Musterfarbe",
+    rim_width: "Randbreite",
 };
 
 pub const SPANISH: EyeWords = EyeWords {
@@ -367,6 +426,7 @@ pub const SPANISH: EyeWords = EyeWords {
         "Borde del iris",
         "Fibras del iris",
         "Pliegue del párpado",
+        "Anillo interior",
     ],
     shading: "Sombreado",
     shadings: ["Liso", "Hacia fuera", "Hacia dentro"],
@@ -404,6 +464,20 @@ pub const SPANISH: EyeWords = EyeWords {
     save_preset: "Guardar como preajuste",
     new_preset: "Preajuste {}",
     pupil_shapes: ["Rendija horizontal", "Rectángulo redondeado"],
+    pattern: "Patrón",
+    patterns: [
+        "Sólido",
+        "Radial",
+        "Fibras naturales",
+        "Espiral",
+        "Dos tonos",
+        "Fibras irregulares",
+    ],
+    amount: "Cantidad",
+    variation: "Variación",
+    spiral_turn: "Giro",
+    pattern_color: "Color del patrón",
+    rim_width: "Ancho del borde",
 };
 
 pub const FRENCH: EyeWords = EyeWords {
@@ -452,6 +526,7 @@ pub const FRENCH: EyeWords = EyeWords {
         "Bord de l'iris",
         "Fibres de l'iris",
         "Pli de la paupière",
+        "Anneau intérieur",
     ],
     shading: "Dégradé",
     shadings: ["Uni", "Vers l'extérieur", "Vers l'intérieur"],
@@ -489,6 +564,20 @@ pub const FRENCH: EyeWords = EyeWords {
     save_preset: "Enregistrer comme préréglage",
     new_preset: "Préréglage {}",
     pupil_shapes: ["Fente horizontale", "Rectangle arrondi"],
+    pattern: "Motif",
+    patterns: [
+        "Uni",
+        "Radial",
+        "Fibres naturelles",
+        "Spirale",
+        "Bicolore",
+        "Fibres irrégulières",
+    ],
+    amount: "Quantité",
+    variation: "Variation",
+    spiral_turn: "Rotation",
+    pattern_color: "Couleur du motif",
+    rim_width: "Largeur du bord",
 };
 
 pub const ITALIAN: EyeWords = EyeWords {
@@ -537,6 +626,7 @@ pub const ITALIAN: EyeWords = EyeWords {
         "Bordo dell'iride",
         "Fibre dell'iride",
         "Piega della palpebra",
+        "Anello interno",
     ],
     shading: "Sfumatura",
     shadings: ["Tinta unita", "Verso l'esterno", "Verso l'interno"],
@@ -574,6 +664,20 @@ pub const ITALIAN: EyeWords = EyeWords {
     save_preset: "Salva come preimpostazione",
     new_preset: "Preimpostazione {}",
     pupil_shapes: ["Fessura orizzontale", "Rettangolo arrotondato"],
+    pattern: "Motivo",
+    patterns: [
+        "Pieno",
+        "Radiale",
+        "Fibre naturali",
+        "Spirale",
+        "Bicolore",
+        "Fibre irregolari",
+    ],
+    amount: "Quantità",
+    variation: "Variazione",
+    spiral_turn: "Rotazione",
+    pattern_color: "Colore del motivo",
+    rim_width: "Larghezza del bordo",
 };
 
 pub const DUTCH: EyeWords = EyeWords {
@@ -614,6 +718,7 @@ pub const DUTCH: EyeWords = EyeWords {
         "Irisrand",
         "Irisvezels",
         "Ooglidplooi",
+        "Binnenring",
     ],
     shading: "Verloop",
     shadings: ["Effen", "Naar buiten", "Naar binnen"],
@@ -651,6 +756,20 @@ pub const DUTCH: EyeWords = EyeWords {
     save_preset: "Opslaan als voorinstelling",
     new_preset: "Voorinstelling {}",
     pupil_shapes: ["Horizontale spleet", "Afgeronde rechthoek"],
+    pattern: "Patroon",
+    patterns: [
+        "Effen",
+        "Radiaal",
+        "Natuurlijke vezels",
+        "Spiraal",
+        "Tweekleurig",
+        "Onregelmatige vezels",
+    ],
+    amount: "Hoeveelheid",
+    variation: "Variatie",
+    spiral_turn: "Draaiing",
+    pattern_color: "Patroonkleur",
+    rim_width: "Randbreedte",
 };
 
 pub const POLISH: EyeWords = EyeWords {
@@ -699,6 +818,7 @@ pub const POLISH: EyeWords = EyeWords {
         "Obwódka tęczówki",
         "Włókna tęczówki",
         "Fałd powieki",
+        "Pierścień wewnętrzny",
     ],
     shading: "Cieniowanie",
     shadings: ["Jednolite", "Na zewnątrz", "Do środka"],
@@ -736,6 +856,20 @@ pub const POLISH: EyeWords = EyeWords {
     save_preset: "Zapisz jako ustawienie",
     new_preset: "Ustawienie {}",
     pupil_shapes: ["Szczelina pozioma", "Zaokrąglony prostokąt"],
+    pattern: "Wzór",
+    patterns: [
+        "Jednolity",
+        "Promienisty",
+        "Naturalne włókna",
+        "Spirala",
+        "Dwukolorowy",
+        "Nieregularne włókna",
+    ],
+    amount: "Ilość",
+    variation: "Zmienność",
+    spiral_turn: "Skręt",
+    pattern_color: "Kolor wzoru",
+    rim_width: "Szerokość obwódki",
 };
 
 pub const TURKISH: EyeWords = EyeWords {
@@ -776,6 +910,7 @@ pub const TURKISH: EyeWords = EyeWords {
         "İris kenarı",
         "İris lifleri",
         "Göz kapağı kıvrımı",
+        "İç halka",
     ],
     shading: "Gölgelendirme",
     shadings: ["Düz", "Dışa doğru", "İçe doğru"],
@@ -813,6 +948,20 @@ pub const TURKISH: EyeWords = EyeWords {
     save_preset: "Hazır Ayar Olarak Kaydet",
     new_preset: "Hazır ayar {}",
     pupil_shapes: ["Yatay yarık", "Yuvarlatılmış dikdörtgen"],
+    pattern: "Desen",
+    patterns: [
+        "Düz",
+        "Işınsal",
+        "Doğal lifler",
+        "Spiral",
+        "İki tonlu",
+        "Düzensiz lifler",
+    ],
+    amount: "Miktar",
+    variation: "Çeşitlilik",
+    spiral_turn: "Dönüş",
+    pattern_color: "Desen rengi",
+    rim_width: "Kenar genişliği",
 };
 
 #[cfg(test)]

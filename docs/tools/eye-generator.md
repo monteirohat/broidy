@@ -33,7 +33,7 @@ after Shapes.
   14 × 16), or the preset's own size.
 - Let go, it's a new group of the eye's parts, each an object: Sclera,
   Iris (and Iris 2, Iris 3… where it's shaded), Iris Rim, Iris Fibers,
-  Pupil, Lower Lid, Lower Lashes, Lid Crease, Outline, Highlight,
+  Inner Ring, Pupil, Lower Lid, Lower Lashes, Lid Crease, Outline, Highlight,
   Highlight 2 (a
   closed eye's Lashes and Lid), those it has, named "Eye 1", "Eye 2"…,
   all of it picked so the Stitch panel shows how it's set. One change;
@@ -96,7 +96,8 @@ Since 0.3.16:
   too narrow for two bands, it
   is sewn in the iris's own thread, and the panel says so. **Iris Rim**
   (a dark line round the iris, from 12 mm) and **Iris Fibers** (short
-  lines from the pupil toward the rim, from 18 mm) can be turned off.
+  lines from the pupil toward the rim, from 18 mm) can be turned off
+  (since 0.3.17 the fibers are the Pattern box's Radial).
 - **Pupil**: Round, Oval or **Slit**. A slit is kept inside the iris and
   the opening wherever the eye looks, and a cat's iris grows as it looks
   aside so none of the eye is left bare. A slit 1.7 mm across or more is
@@ -131,6 +132,35 @@ Since 0.3.17:
   Both stay inside the iris and go with it where the eye looks, and a
   large highlight that would all but touch a bar is drawn onto its
   edge.
+- **Pattern**, in the Iris section, in a box that opens on six, where
+  Iris Fibers was: **Solid** (none), **Radial** (0.3.16's fibers, short
+  lines out from under the pupil toward the rim and back, in a shade of
+  the iris's thread), **Natural Fibres** (long fibres over the ring,
+  side by side, each a little off its even place), **Spiral** (natural
+  fibres turned about the pupil), **Two-Tone** (a collar of short
+  fibres close together round the pupil) and **Irregular Fibres** (short
+  fibres of unlike lengths and ways, begun and ended all over the ring).
+  Natural Fibres, Spiral and Irregular Fibres are a Flow Run, its strokes
+  laid out from the pupil and kept 0.3 mm clear of it; Radial and
+  Two-Tone aren't, since each of their fibres goes out from under the
+  pupil and back, and the pupil, sewn after, covers the thread from one
+  to the next. With a pattern, **Amount** (how much of it there is: the
+  share of radial and collar fibres sewn, or how close a Flow Run's
+  strokes are set), **Variation** (how unlike its fibres are in length
+  and way), **Spacing** (how far apart, mm), **Length** (how far out, as
+  a share of the ring) and, for a spiral, **Turn** (up to 80° either
+  way). A pattern is sewn from 18 mm where the ring round the pupil is
+  2.8 mm or more, inside the iris and clear of the highlights, and left
+  out and said otherwise; it never comes nearer the pupil's edge or
+  piles up more thread than the checks allow, whatever it's set to.
+- **Inner Ring**: a line round the pupil a little way out of it, sewn
+  three times, from 12 mm where the ring round the pupil is 2 mm or
+  more. **Pattern Color** is the thread of the inner ring and of every
+  pattern but Radial, where the iris is in one thread; shaded, they're in
+  the thread it shades to.
+- **Rim Width**, under Iris Rim: how wide the line round the iris is,
+  0.1 to 3 mm; until it's set, as wide as the eye's size makes it.
+- An eye of 0.3.15 or 0.3.16 is opened and sewn as it was.
 
 ## A pair of eyes
 
@@ -188,8 +218,9 @@ Down say where it looks.
   it's made again there, so a larger eye has its details back and a
   smaller one is sewn simpler, not stretched. Under 4 mm across it's its
   dark part alone; under 8 mm, no white and one highlight at most; from
-  12 mm (Detailed, since 0.3.16) the iris's rim and a third band; from
-  18 mm (Advanced) its fibers and a fourth band. What's turned off stays
+  12 mm (Detailed, since 0.3.16) the iris's rim and a third band, and
+  its inner ring (since 0.3.17); from 18 mm (Advanced) its fibers or
+  pattern and a fourth band. What's turned off stays
   off at every size. A part too thin to sew is left out, and the panel
   says so.
 - **Sewn to sew cleanly**: what's under a part 2.5 mm or more across is

@@ -1042,6 +1042,46 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   fill none of it is under has no underlay, one some of it is under
   keeping its underlay `LIGHT_UNDERLAY_INSET` inside its edge, over the
   bare middle; and a bar thicker than a satin's round is a fill.
+- **The iris's pattern** (since 0.3.17, item 82: `IrisPattern`, Solid,
+  Radial, NaturalFibres, Spiral, TwoTone and IrregularFibres; Solid and
+  Radial kept by `fibers` as 0.3.16 kept them, the rest in
+  `iris_pattern`, so `Eye::iris_pattern_sewn` reads either and
+  `Eye::with_iris_pattern` sets both) is laid as `Eye::texture` says
+  (`IrisTexture`: amount, variation, spacing, length, turn; each from
+  `texture_amount`, `texture_variation`, `fibre_spacing`,
+  `fibre_length` and `spiral_turn` where it's set, else the pattern's
+  own), sewn as the part `Fibers` where the eye is Advanced and the ring
+  round the pupil `FIBER_RING` wide. Radial and TwoTone are `fibers`
+  (out from under the pupil and back, the pupil covering the thread
+  between them), laid by a `Laid`: Radial with none of its texture set
+  is `Laid::FIBERS`, 0.3.16's as they were, and otherwise, and a
+  two-tone collar always, `Laid::of`, which comes no nearer at the
+  pupil's edge than `FIBER_EDGE_APART` where it would be nearer than
+  0.3.16's. NaturalFibres, Spiral and IrregularFibres are a Flow Run
+  (item 85, `flowed`: `FlowPattern::Radial` centred on the iris's middle
+  on the grain, turned for a spiral, `FlowJoin::Connected` within
+  `FLOW_JUMP`, its spacing never more than `FLOW_SPARSE`, an amount
+  under 1 widening it up to that) over the ring as it shows,
+  `FLOW_CLEAR` clear of the pupil, its pieces opened by `FLOW_NECK` and
+  those under `FLOW_LEAST` left out, so no stroke is alone. A Flow Run
+  isn't used for Radial and TwoTone: its strokes are all inside the
+  room it's given, and fibers from under the pupil need their thread
+  between them under it. Everything but Radial is in `iris_thread_2`
+  (the second thread, Pattern Color in the panel, Shades to where it's
+  shaded). The **inner ring** (`inner_ring`, `EyePart::InnerRing`, from
+  Detailed where the ring is `INNER_RING_ROOM`) is the pupil's edge
+  offset `INNER_RING_OUT` or `INNER_RING_SHARE` of the ring, the
+  farther, cut where a light is (`arcs_within`), a triple run in
+  `iris_thread_2`. The rim line's width can be set (`limbus_width`,
+  `LIMBUS_WIDTH`; `Eye::limbus_width_sewn`, 0.3.16's by size where it
+  isn't). New fields are at the end of `Eye`, each written only where
+  it's set, so an eye of 0.3.15 or 0.3.16 is read, made and written as
+  it was. `eye_sweep.rs` makes each open style with an iris in each
+  pattern but Solid, with both rings, in one thread and shaded (out:
+  shaded in is the same stitches in threads the other way round, swept
+  with `--ignored`), and a person's and a cartoon's in each with its texture at both ends
+  of what it can be set to, every 3 mm from 3 to 60, wanting nothing
+  told.
 - **The lashes under it** (`lower_lashes`, of Cartoon, Realistic and
   Anime: `EyeStyle::lower_lashes`) grow from the lower lid toward the
   outer corner, before the lower lid's line, in the line's thread, a
