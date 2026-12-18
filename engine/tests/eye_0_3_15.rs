@@ -7,9 +7,9 @@
 //! slit for a pupil, lashes under it) is kept in fields 0.3.15 didn't
 //! write: read, an eye of 0.3.15 is set as it was with those as they
 //! come, and made again it's the eye 0.3.15 made, to a fiftieth of a
-//! millimetre. (Not to the last figure: an eye's parts are worked out
-//! with sines and powers that don't come out the same to the last place
-//! on every system.)
+//! millimetre, its lashes to 0.06 mm. (Not to the last figure: an
+//! eye's parts are worked out with sines and powers that don't come out
+//! the same to the last place on every system.)
 //!
 //! The file was written once, by 0.3.15's own code, and isn't to be
 //! written anew.
@@ -62,15 +62,22 @@ fn an_eye_saved_by_0_3_15_opens_as_it_was_and_is_made_again_as_it_was() {
         let parts: Vec<&str> = smart.parts.iter().map(|part| part.part.as_str()).collect();
         let now: Vec<&str> = made.iter().map(|(part, _)| part.as_str()).collect();
         assert_eq!(now, parts, "{name}");
-        for ((_, object), member) in made.iter().zip(read.smart_members(*group)) {
+        for ((part, object), member) in made.iter().zip(read.smart_members(*group)) {
             let member = read.object(member).unwrap();
             let (one, other) = (member.path.bounds(), object.path.bounds());
+            // (Lashes to 0.06 mm: 0.3.15 leaned one rooted on a bend of
+            // the lid's line, as a sleeping eye's middle one is, the way of
+            // one stretch or the other as the last figure of its place
+            // fell, which wasn't the same on a Mac as on Linux; since
+            // 0.3.16 it leans the way of the two alike, half way between,
+            // its tip 0.025 to 0.053 mm from where 0.3.15 had it on a Mac.)
+            let near = if part.as_str() == "lashes" { 0.06 } else { 0.02 };
             assert!(
                 member.stitch.kind() == object.stitch.kind()
                     && member.thread == object.thread
                     && member.spool == object.spool
-                    && one.min.distance(other.min) < 0.02
-                    && one.max.distance(other.max) < 0.02,
+                    && one.min.distance(other.min) < near
+                    && one.max.distance(other.max) < near,
                 "{name}, {}: {} in {:?} at {one:?} in the file, and {} in {:?} at {other:?} made now",
                 member.name,
                 member.stitch.kind(),

@@ -110,6 +110,9 @@ pub(super) const CUT_LEAST: f64 = 2.5;
 /// The least between two lashes at the lid, mm, and the shortest lash.
 const LASH_APART: f64 = 0.8;
 const LASH_LEAST: f64 = 0.8;
+/// How far before and after a lash's root the lid's way there is taken
+/// from, in mm: far less than a stretch of the lid's line is long.
+const LASH_WAY: f64 = 1e-3;
 /// How many lashes under it as they come, and how long, mm (since
 /// 0.3.16: a person's and an anime eye's are set in their style).
 const LOWER_LASHES: (u32, f64) = (5, 2.0);
@@ -2505,7 +2508,15 @@ fn lashes(lid: &[Point], between: (f64, f64), count: u32, long: f64, side: f64) 
         } else {
             out.push(line.at(at));
         }
-        let (base, way) = (line.at(at), line.tangent(at));
+        // The way the lid goes there, from a hair before the root to a
+        // hair after it: where the root is on a bend of the lid's line
+        // (a sleeping eye's middle one is), the two stretches each side
+        // of it alike, and not the one its place's last figure falls in,
+        // which isn't the same on every system; elsewhere the stretch
+        // it's on, as before.
+        let way = (line.at(at + LASH_WAY) - line.at(at - LASH_WAY)).normalized();
+        let way = if way == Point::ZERO { line.tangent(at) } else { way };
+        let base = line.at(at);
         let outward = way.perp() * side;
         // The middle ones longest; each leans on the way the lid goes.
         let swell = (std::f64::consts::PI * (f64::from(nth) + 0.5) / f64::from(count)).sin();
@@ -2857,6 +2868,35 @@ mod tests {
         let made = asleep.made();
         let low = made.part(EyePart::Lashes).unwrap().path.bounds().max.y;
         assert!(low > asleep.at.y + 2.0 + 1.0, "{low}");
+    }
+
+    /// A lash rooted where the lid's line bends (a sleeping eye's middle
+    /// one is, at every size) leans the same whichever side of the bend
+    /// the last figure of its place falls: an eye a hair larger or
+    /// smaller has the same lashes, so an eye is sewn alike on every
+    /// system, whose sines and powers differ in their last figures.
+    #[test]
+    fn a_lash_rooted_where_the_lid_bends_leans_the_same_a_hair_either_side() {
+        for (style, width, height, lashes) in [
+            (EyeStyle::Sleeping, 3.0, 1.125, 3),
+            (EyeStyle::Sleeping, 16.0, 6.0, 3),
+            (EyeStyle::Sleeping, 34.0, 12.75, 3),
+            (EyeStyle::Cute, 12.0, 10.0, 4),
+            (EyeStyle::Cartoon, 15.0, 20.0, 5),
+        ] {
+            let lashes_of = |by: f64| {
+                let mut lashed = eye(style, width * (1.0 + by), height * (1.0 + by));
+                (lashed.lashes, lashed.lash_length) = (lashes, 2.0);
+                lashed.made().part(EyePart::Lashes).unwrap().path.bounds()
+            };
+            let (at, under, over) = (lashes_of(0.0), lashes_of(-1e-12), lashes_of(1e-12));
+            for other in [under, over] {
+                assert!(
+                    at.min.distance(other.min) < 1e-6 && at.max.distance(other.max) < 1e-6,
+                    "{style:?} {width} x {height}: {at:?} and, a hair otherwise, {other:?}"
+                );
+            }
+        }
     }
 
     #[test]
