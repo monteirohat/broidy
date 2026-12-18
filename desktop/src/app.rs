@@ -1451,6 +1451,13 @@ impl App {
         (tab.canvas.join_picked(&tab.document, self.tools.in_hand())).map(|(_, _, which)| which)
     }
 
+    /// Where the handle is that an eye picked is made to look by, on
+    /// the cloth of the design that's showing. None, with none.
+    pub fn gaze_handle(&self) -> Option<Point> {
+        let tab = &self.tabs[self.current];
+        (tab.canvas.gaze_handle(&tab.document, self.tools.in_hand())).map(|(_, _, handle)| handle)
+    }
+
     /// The balls in the corners of what's picked, on the cloth of the
     /// design that's showing: where each is, and the radius its corner
     /// is rounded by (none, of a sharp one).

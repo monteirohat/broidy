@@ -130,14 +130,27 @@ impl<K: Copy + PartialEq + Debug> Coloring<K> {
         strand: &Strand,
         open: Option<K>,
     ) -> Option<Strand> {
-        let said = words();
+        self.row_called(ui, settings, words().color, which, strand, open)
+    }
+
+    /// A part's thread as [`Coloring::row`] has it, under a title of its
+    /// own: a second thread of the part's, the one it shades to.
+    pub(crate) fn row_called(
+        &mut self,
+        ui: &mut Ui,
+        settings: &mut Settings,
+        title: &str,
+        which: K,
+        strand: &Strand,
+        open: Option<K>,
+    ) -> Option<Strand> {
         let colors = theme::palette(ui.ctx());
         let thread = thread_of(strand, settings);
-        let room = titled(ui, said.color);
+        let room = titled(ui, title);
         let salt = format!("smart-thread-{which:?}");
         let mut inside = beside(ui, &salt, room, false);
         let (dot, dab) = inside.allocate_exact_size(Vec2::splat(DAB), Sense::click());
-        let called = format!("{}: {}", said.color, thread.title());
+        let called = format!("{title}: {}", thread.title());
         dab.widget_info(|| WidgetInfo::labeled(Role::Button, true, &called));
         if inside.is_rect_visible(dot) {
             let ground = if dab.is_pointer_button_down_on() {

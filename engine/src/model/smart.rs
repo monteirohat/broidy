@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 
 use super::arrange::GroupId;
 use super::design::{Design, Object, ObjectId};
-use super::eye::{Eye, EyePart};
+use super::eye::{self, Eye};
 use super::flower::{self, Flower};
 use crate::geom::{Path, Transform};
 
@@ -86,9 +86,14 @@ impl SmartKind {
     /// Its parts, in the order they're sewn, each named by its key.
     pub fn made(&self) -> Vec<(String, Object)> {
         match self {
-            SmartKind::Eye(eye) => (eye.made().parts.into_iter())
-                .map(|(part, object)| (part.key().to_string(), object))
-                .collect(),
+            // (A shaded iris's bands after the first numbered: "iris-2".)
+            SmartKind::Eye(eye) => {
+                let made = eye.made();
+                let keys = made.keys();
+                (keys.into_iter().zip(made.parts))
+                    .map(|(key, (_, object))| (key.to_string(), object))
+                    .collect()
+            }
             SmartKind::Flower(flower) => flower.made().parts,
         }
     }
@@ -104,7 +109,7 @@ impl SmartKind {
     /// A part's name, where it's said in no other language: in English.
     pub fn part_name(&self, part: &str) -> String {
         match self {
-            SmartKind::Eye(_) => EyePart::of(part).map_or_else(|| part.to_string(), |part| part.name().to_string()),
+            SmartKind::Eye(_) => eye::part_name(part),
             SmartKind::Flower(_) => flower::part_name(part),
         }
     }

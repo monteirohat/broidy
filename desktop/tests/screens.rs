@@ -35142,6 +35142,16 @@ fn press_rightmost(harness: &mut Harness<'_, App>, name: &str) {
     harness.run_steps(2);
 }
 
+/// Opens the list of styles of the eye picked, in the Stitch panel,
+/// scrolled to where it is: its box says the style it's set as.
+fn open_styles(harness: &mut Harness<'_, App>, now: &str) {
+    let said = format!("Style: {now}");
+    harness.get_by_label(&said).scroll_to_me();
+    harness.run_steps(6);
+    harness.get_by_label(&said).click();
+    harness.run_steps(2);
+}
+
 #[test]
 fn the_eye_generator_draws_an_eye_out_or_makes_one_at_a_click() {
     use broidy_engine::model::{EyePreset, EyeStyle};
@@ -35218,11 +35228,13 @@ fn the_eye_generator_draws_an_eye_out_or_makes_one_at_a_click() {
     assert_eq!(objects(&mut harness).len(), 6);
 
     // A click: one of 12 × 10 mm, its middle where it was clicked.
-    click_at(&mut harness, 30.0, 30.0);
+    // (Over the bar, which since 0.3.16 has its seven styles in a row
+    // of their own over the preset, and stands higher on the cloth.)
+    click_at(&mut harness, 30.0, 10.0);
     let first = picked(&mut harness)[0];
     let (group, clicked) = eye_of(&mut harness, first);
     assert_eq!((clicked.width, clicked.height), (12.0, 10.0));
-    assert!(clicked.at.distance(pt(30.0, 30.0)) < 0.3, "{:?}", clicked.at);
+    assert!(clicked.at.distance(pt(30.0, 10.0)) < 0.3, "{:?}", clicked.at);
     let named = app(&mut harness)
         .document()
         .design
@@ -35247,7 +35259,7 @@ fn the_eye_generator_draws_an_eye_out_or_makes_one_at_a_click() {
     );
     harness.get_by_label("Drag out an eye, or click for one of 4 × 5 mm.");
     keep(&mut harness, "eye-tool-preset");
-    click_at(&mut harness, -30.0, 30.0);
+    click_at(&mut harness, -30.0, 10.0);
     let first = picked(&mut harness)[0];
     let (_, teddy) = eye_of(&mut harness, first);
     assert_eq!((teddy.width, teddy.height), (4.0, 5.0));
@@ -35444,7 +35456,9 @@ fn an_eye_picked_is_set_in_the_stitch_panel_and_made_again_as_its_set() {
     whole(&mut harness);
 
     // Another style: what it has, and nothing else. (The tool's bar has
-    // its styles too, at the left.)
+    // its styles too, at the left. Since 0.3.16 there are seven, more
+    // than the panel has room for side by side: a list.)
+    open_styles(&mut harness, "Cartoon");
     press_rightmost(&mut harness, "Sleeping");
     harness.run_steps(1);
     let asleep = eye_set(&mut harness, group);
@@ -35508,6 +35522,415 @@ fn an_eye_picked_is_set_in_the_stitch_panel_and_made_again_as_its_set() {
     stroke(&mut dark, &[(-12.0, -24.0), (0.0, -14.0), (12.0, -4.0)]);
     dark.run_steps(2);
     keep(&mut dark, "eye-panel-dark");
+}
+
+#[test]
+fn the_eye_generators_bar_has_a_persons_an_anime_and_a_cats_eye_and_presets_of_them() {
+    use broidy_engine::model::{EyePreset, EyeStyle};
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness).tools.take(Tool::Eye);
+    settle(&mut harness);
+    // Seven styles side by side, the three since 0.3.16 after the
+    // cartoon's, each drawn over its name.
+    let styles = ["Cute", "Animal", "Cartoon", "Realistic", "Anime", "Cat", "Sleeping"];
+    let tiles = styles.map(|style| harness.get_by_label(style).rect());
+    for (tile, next) in tiles.iter().zip(&tiles[1..]) {
+        assert!(tile.height() >= 50.0, "{tile:?}");
+        assert!(
+            next.left() >= tile.right() && (next.top() - tile.top()).abs() < 0.5,
+            "{tile:?} {next:?}"
+        );
+    }
+    harness.get_by_label("Realistic").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.set.eye_style, EyeStyle::Realistic);
+    harness.get_by_label("Drag out an eye, or click for one of 28 × 14 mm.");
+    keep(&mut harness, "eye-tool-styles-0-3-16");
+    // A click makes a person's eye: its iris in bands with the line round
+    // its rim, the thin line under it.
+    click_at(&mut harness, 0.0, -20.0);
+    let names: Vec<String> = objects(&mut harness).iter().map(|object| object.name.clone()).collect();
+    for part in [
+        "Sclera",
+        "Iris",
+        "Iris 2",
+        "Iris Rim",
+        "Pupil",
+        "Lower Lid",
+        "Outline",
+        "Highlight",
+    ] {
+        assert!(names.iter().any(|name| name == part), "{part} in {names:?}");
+    }
+    keep(&mut harness, "eye-realistic-made");
+    // An anime eye and a cat's, at their own sizes.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    harness.get_by_label("Anime").click();
+    harness.run_steps(2);
+    harness.get_by_label("Drag out an eye, or click for one of 14 × 16 mm.");
+    harness.get_by_label("Cat").click();
+    harness.run_steps(2);
+    harness.get_by_label("Drag out an eye, or click for one of 12 × 10 mm.");
+    // The presets of them, drawn among the others.
+    harness.get_by_label("Preset: None").click();
+    settle(&mut harness);
+    for preset in [
+        "Realistic Brown",
+        "Realistic Blue",
+        "Magical Girl",
+        "Anime Hero",
+        "Tabby Cat",
+        "Snake",
+    ] {
+        assert!(harness.get_by_label(preset).rect().height() >= 60.0, "{preset}");
+    }
+    keep(&mut harness, "eye-presets-0-3-16");
+    harness.get_by_label("Snake").click();
+    harness.run_steps(2);
+    let set = app(&mut harness).tools.set;
+    assert_eq!((set.eye_preset, set.eye_style), (Some(EyePreset::Snake), EyeStyle::Cat));
+    harness.get_by_label("Preset: Snake");
+    click_at(&mut harness, 30.0, 10.0);
+    let first = picked(&mut harness)[0];
+    let (_, snake) = eye_of(&mut harness, first);
+    assert!(snake.pupil_slit);
+    assert_eq!(EyePreset::of(&snake), Some(EyePreset::Snake));
+
+    // In the dark look.
+    drop(harness);
+    let mut dark = self::harness(egui::Theme::Dark, MenuBar::Systems);
+    dark.run_steps(3);
+    app(&mut dark).tools.take(Tool::Eye);
+    settle(&mut dark);
+    keep(&mut dark, "eye-tool-styles-0-3-16-dark");
+    dark.get_by_label("Preset: None").click();
+    settle(&mut dark);
+    keep(&mut dark, "eye-presets-0-3-16-dark");
+}
+
+/// Draws a cartoon eye out with the Eye Generator, 24 × 20 mm about
+/// (0, -14), and gives its group and what it's set as: all of it picked.
+fn cartoon_eye(harness: &mut Harness<'_, App>) -> (broidy_engine::model::GroupId, broidy_engine::model::Eye) {
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(harness).settings.collapses(over.name(), true);
+    }
+    app(harness).tools.take(Tool::Eye);
+    app(harness).tools.set.eye_style = broidy_engine::model::EyeStyle::Cartoon;
+    harness.run_steps(2);
+    stroke(harness, &[(-12.0, -24.0), (0.0, -14.0), (12.0, -4.0)]);
+    let first = objects(harness)[0].id;
+    eye_of(harness, first)
+}
+
+#[test]
+fn an_eyes_shading_its_rim_its_slit_and_lashes_under_it_are_set_in_the_stitch_panel() {
+    use broidy_engine::model::{EyeStyle, IrisShading};
+    let mut harness = at_work(Tool::Select);
+    let (group, eye) = cartoon_eye(&mut harness);
+    let names = |harness: &mut Harness<'_, App>| -> Vec<String> {
+        objects(harness).iter().map(|object| object.name.clone()).collect()
+    };
+    let whole = |harness: &mut Harness<'_, App>| {
+        let members = app(harness).document().design.smart_members(group);
+        assert_eq!(picked(harness), members);
+    };
+    harness.run_steps(2);
+    // Its iris shaded, out from its pupil to another thread at its rim:
+    // in bands, a second thread to choose under it.
+    tap(&mut harness, "Outward");
+    let shaded = eye_set(&mut harness, group);
+    assert_eq!(shaded.iris_shading, IrisShading::Outward);
+    assert!(
+        names(&mut harness).iter().any(|name| name == "Iris 2"),
+        "{:?}",
+        names(&mut harness)
+    );
+    harness.get_by_label_contains("Shades to: ");
+    whole(&mut harness);
+    keep(&mut harness, "eye-panel-shading");
+    // The line round its rim, and its fibers: an eye this large has them.
+    tap(&mut harness, "Iris Rim");
+    tap(&mut harness, "Iris Fibers");
+    let detailed = eye_set(&mut harness, group);
+    assert!(detailed.limbus && detailed.fibers);
+    for part in ["Iris Rim", "Iris Fibers"] {
+        assert!(names(&mut harness).iter().any(|name| name == part), "{part}");
+    }
+    // A slit for a pupil.
+    tap(&mut harness, "Slit");
+    assert!(eye_set(&mut harness, group).pupil_slit);
+    // Lashes under it: switched on, with how many and how long.
+    press_rightmost(&mut harness, "Lower Lashes");
+    assert!(eye_set(&mut harness, group).lower_lashes);
+    assert!(names(&mut harness).iter().any(|name| name == "Lower Lashes"));
+    let counts = (harness.query_all_by_role(egui::accesskit::Role::Slider))
+        .filter(|node| (node.accesskit_node().label()).is_some_and(|label| label.starts_with("Count")))
+        .count();
+    assert_eq!(counts, 2);
+    whole(&mut harness);
+    keep(&mut harness, "eye-panel-0-3-16");
+    // Each a change of its own, to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(!eye_set(&mut harness, group).lower_lashes);
+    assert!(eye_set(&mut harness, group).pupil_slit);
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(2);
+    // Another style from the list of seven: a cat's has no lashes under
+    // its eye, and no such section.
+    open_styles(&mut harness, "Cartoon");
+    for style in ["Realistic", "Anime", "Cat"] {
+        assert_eq!(harness.query_all_by_label(style).count(), 2, "{style}");
+    }
+    press_rightmost(&mut harness, "Cat");
+    assert_eq!(eye_set(&mut harness, group).style, EyeStyle::Cat);
+    assert!(harness.query_by_label("Lower Lashes").is_none());
+    whole(&mut harness);
+    keep(&mut harness, "eye-panel-cat");
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(eye_set(&mut harness, group).style, EyeStyle::Cartoon);
+    assert_ne!(eye_set(&mut harness, group), eye);
+    // Converted to editable paths, all of it is there as it was, the
+    // iris's bands, its rim and fibers and the lashes under it each an
+    // object of an ordinary group.
+    let before = objects(&mut harness);
+    for part in ["Iris 2", "Iris Rim", "Iris Fibers", "Lower Lashes"] {
+        assert!(before.iter().any(|object| object.name == part), "{part}");
+    }
+    tap(&mut harness, "Convert to Editable Paths");
+    assert!(app(&mut harness).document().design.smart(group).is_none());
+    let after = objects(&mut harness);
+    assert_eq!(after.len(), before.len());
+    for (was, is) in before.iter().zip(&after) {
+        assert_eq!((&is.name, &is.path, is.thread), (&was.name, &was.path, was.thread));
+    }
+    assert!(harness.query_by_label("Convert to Editable Paths").is_none());
+
+    // In the dark look.
+    drop(harness);
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let _ = cartoon_eye(&mut dark);
+    dark.run_steps(2);
+    tap(&mut dark, "Outward");
+    tap(&mut dark, "Iris Rim");
+    keep(&mut dark, "eye-panel-0-3-16-dark");
+}
+
+/// What a field of the Stitch panel has in it, by what it's the field
+/// of.
+fn field_says(harness: &Harness<'_, App>, name: &str) -> String {
+    transform_field(harness, name)
+        .accesskit_node()
+        .value()
+        .unwrap_or_default()
+}
+
+#[test]
+fn an_eye_picked_looks_where_its_handle_is_dragged_and_the_panel_says_where_typed() {
+    let mut harness = at_work(Tool::Select);
+    let (group, eye) = cartoon_eye(&mut harness);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let whole = |harness: &mut Harness<'_, App>| {
+        let members = app(harness).document().design.smart_members(group);
+        assert_eq!(picked(harness), members);
+    };
+    whole(&mut harness);
+    // A handle where it looks from: its iris's middle, the eye's own as
+    // it looks ahead.
+    let handle = app(&mut harness).gaze_handle().expect("a handle on the eye picked");
+    assert!(handle.distance(eye.gaze().unwrap()) < 1e-6 && handle.distance(eye.at) < 1e-6);
+    keep(&mut harness, "eye-gaze-handle");
+    // Dragged, the eye looks there as it goes, made again, all of it
+    // picked still; and it isn't moved.
+    let there = handle + pt(3.0, 2.0);
+    let (from, to) = (app(&mut harness).on_screen(handle), app(&mut harness).on_screen(there));
+    press(&mut harness, from);
+    harness.hover_at(from + (to - from) * 0.5);
+    harness.run_steps(1);
+    harness.hover_at(to);
+    harness.run_steps(1);
+    let midway = eye_set(&mut harness, group);
+    assert!(midway.look.x > 0.1 && midway.look.y > 0.1, "{:?}", midway.look);
+    assert_eq!(midway.at, eye.at);
+    whole(&mut harness);
+    // Held there, the panel says where it looks as it's dragged.
+    harness.run_steps(1);
+    let percent = |share: f64| format!("{}%", (share * 100.0).round() as i64);
+    assert_eq!(field_says(&harness, "Look across"), percent(midway.look.x));
+    assert_eq!(field_says(&harness, "Look down"), percent(midway.look.y));
+    keep(&mut harness, "eye-gaze-dragging");
+    harness.drop_at(to);
+    harness.run_steps(2);
+    let looking = eye_set(&mut harness, group);
+    assert!(
+        looking.gaze().unwrap().distance(there) < 0.3,
+        "{:?} {there:?}",
+        looking.gaze()
+    );
+    assert_eq!(
+        (looking.at, looking.width, looking.height),
+        (eye.at, eye.width, eye.height)
+    );
+    let iris = (objects(&mut harness).into_iter())
+        .find(|object| object.name == "Iris")
+        .unwrap();
+    assert!(iris.path.tight_bounds().center().distance(there) < 0.3);
+    whole(&mut harness);
+    let handle = app(&mut harness).gaze_handle().unwrap();
+    assert!(handle.distance(looking.gaze().unwrap()) < 1e-6);
+    // The panel says where it looks, in its fields, in step with it.
+    assert_eq!(field_says(&harness, "Look across"), percent(looking.look.x));
+    assert_eq!(field_says(&harness, "Look down"), percent(looking.look.y));
+    keep(&mut harness, "eye-gaze-dragged");
+    // However far it went, one change to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(eye_set(&mut harness, group), eye);
+    assert_eq!(field_says(&harness, "Look across"), "0%");
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(eye_set(&mut harness, group), looking);
+    // Typed, it looks there, and the handle goes with it.
+    transform_field(&harness, "Look across").scroll_to_me();
+    harness.run_steps(4);
+    enter_in_transform(&mut harness, "Look across", "-50");
+    let typed = eye_set(&mut harness, group);
+    assert_eq!(typed.look.x, -0.5);
+    assert_eq!(typed.look.y, looking.look.y);
+    let handle = app(&mut harness).gaze_handle().unwrap();
+    assert!(handle.distance(typed.gaze().unwrap()) < 1e-6);
+    assert!(handle.x < eye.at.x - 1.0);
+    assert_eq!(field_says(&harness, "Look across"), "-50%");
+    whole(&mut harness);
+    // A press on the eye away from its handle moves it, as it moves
+    // anything picked.
+    let aside = app(&mut harness).on_screen(eye.at + pt(-8.0, 0.0));
+    pull(&mut harness, aside, aside + egui::vec2(30.0, 0.0));
+    let moved = eye_set(&mut harness, group);
+    assert!(moved.at.x > eye.at.x + 1.0, "{:?}", moved.at);
+    assert_eq!(moved.look, typed.look);
+
+    // In the dark look, where the person works.
+    drop(harness);
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let _ = cartoon_eye(&mut dark);
+    app(&mut dark).tools.take(Tool::Select);
+    // (Nearer, to see the handle by.)
+    let ctx = dark.ctx.clone();
+    for _ in 0..2 {
+        app(&mut dark).run(Command::ZoomIn, &ctx);
+    }
+    dark.run_steps(2);
+    let handle = app(&mut dark).gaze_handle().unwrap();
+    let (from, to) = (
+        app(&mut dark).on_screen(handle),
+        app(&mut dark).on_screen(handle + pt(-3.0, 2.0)),
+    );
+    press(&mut dark, from);
+    dark.hover_at(to);
+    dark.run_steps(2);
+    keep(&mut dark, "eye-gaze-dragging-dark");
+    dark.drop_at(to);
+    dark.run_steps(2);
+    keep(&mut dark, "eye-gaze-handle-dark");
+}
+
+#[test]
+fn the_eyes_since_0_3_16_are_sewn_on_the_cloth_each_an_eye_still() {
+    use broidy_engine::model::smart::SmartKind;
+    use broidy_engine::model::{Eye, EyePreset, EyeStyle, Hoop, IrisShading};
+    let sized = |eye: Eye, at: (f64, f64), times: f64| {
+        let eye = Eye {
+            at: pt(at.0, at.1),
+            ..eye
+        };
+        eye.transformed(broidy_engine::geom::Transform::scale(times, times).about(eye.at))
+    };
+    let preset = |preset: EyePreset, at: (f64, f64), times: f64| sized(preset.eye(Point::ZERO), at, times);
+    let style = |style: EyeStyle, at: (f64, f64), times: f64| sized(Eye::of(style), at, times);
+    // A person's, as it comes, shaded inward with its fibers and lashes
+    // under it, and its presets; anime eyes; cats' and a snake's.
+    let mut fine = style(EyeStyle::Realistic, (0.0, 34.0), 1.3);
+    (fine.iris_shading, fine.fibers, fine.lower_lashes) = (IrisShading::Inward, true, true);
+    let mut large = style(EyeStyle::Anime, (-20.0, 20.0), 2.1);
+    (large.fibers, large.lower_lashes) = (true, true);
+    let mut looking = style(EyeStyle::Cat, (-22.0, 20.0), 3.0);
+    looking.look = pt(0.5, 0.3);
+    let samplers = [
+        (
+            "eye-sampler-realistic",
+            vec![
+                style(EyeStyle::Realistic, (-24.0, -32.0), 1.0),
+                preset(EyePreset::RealisticBrown, (20.0, -32.0), 1.0),
+                preset(EyePreset::RealisticBlue, (0.0, 2.0), 1.0),
+                fine,
+            ],
+        ),
+        (
+            "eye-sampler-anime",
+            vec![
+                style(EyeStyle::Anime, (-30.0, -28.0), 1.0),
+                preset(EyePreset::MagicalGirl, (0.0, -28.0), 1.0),
+                preset(EyePreset::AnimeHero, (30.0, -28.0), 1.0),
+                large,
+                preset(EyePreset::MagicalGirl, (24.0, 20.0), 1.8),
+            ],
+        ),
+        (
+            "eye-sampler-cat",
+            vec![
+                style(EyeStyle::Cat, (-30.0, -30.0), 1.0),
+                preset(EyePreset::TabbyCat, (0.0, -30.0), 1.0),
+                preset(EyePreset::Snake, (30.0, -30.0), 1.0),
+                looking,
+                preset(EyePreset::Snake, (24.0, 20.0), 2.0),
+            ],
+        ),
+    ];
+    let folder = std::env::temp_dir().join(format!("broidy-screens-eye-sampler-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let mut harness = harness(theme, MenuBar::Systems);
+        harness.run_steps(3);
+        for (name, eyes) in &samplers {
+            let mut design = Design::new(*name);
+            design.hoop = Hoop {
+                width: 100.0,
+                height: 100.0,
+            };
+            for eye in eyes {
+                design
+                    .add_smart(SmartKind::Eye(eye.clone()), "Eye", Default::default())
+                    .unwrap();
+            }
+            let file = folder.join(format!("{name}.svg"));
+            std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+            app(&mut harness).open(&file);
+            until(&mut harness, "the sampler to open", |harness| {
+                app(harness).opening().is_empty() && app(harness).document().design.name == *name
+            });
+            harness.run_steps(3);
+            let opened = app(&mut harness).document().design.clone();
+            assert_eq!(
+                opened.groups.iter().filter(|group| group.smart.is_some()).count(),
+                eyes.len()
+            );
+            let sewn = app(&mut harness).document().plan.object_stitches();
+            for object in &opened.objects {
+                assert!(opened.smart_of(object.id).is_some(), "{}", object.name);
+                let stitches = sewn.get(&object.id).copied().unwrap_or(0);
+                assert!(stitches > 3, "{name}: {} {stitches}", object.name);
+            }
+            let dark = if theme == egui::Theme::Dark { "-dark" } else { "" };
+            keep(&mut harness, &format!("{name}{dark}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 /// The flower a part is of, in the design: its group, and what it's set

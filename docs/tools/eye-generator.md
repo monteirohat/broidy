@@ -3,10 +3,14 @@
 **Key: 1** · behind <img src="images/icons/smart-objects.png" width="20" alt="">
 **Smart Objects** in the tools' bar, under Shapes · since 0.3.15
 
-Makes an eye for a toy, an animal or a character, in one of four styles
-or ten presets, made to sew cleanly at its size. It's the first of the
-**Smart Objects**: an eye stays an eye, made again whenever it's set
-otherwise or resized.
+Makes an eye for a toy, an animal, a person or a character, in one of
+seven styles or sixteen presets, made to sew cleanly at its size. It's
+the first of the **Smart Objects**: an eye stays an eye, made again
+whenever it's set otherwise or resized.
+
+> The pictures on this page are of 0.3.15, with four styles and ten
+> presets; the text is of 0.3.16. They're made again at the next update
+> of these pages.
 
 ![Smart Objects' list beside its button: the Eye Generator and the Flower Generator](images/smart-objects.png)
 
@@ -23,28 +27,41 @@ hand. Escape, the button again or a press elsewhere puts the list away.
   as it's high; **Option** (Alt) draws it about the press. It's shown
   sewn while it's drawn.
 - **A click** makes one at its usual size, its middle there: 12 × 10 mm
-  (a closed eye 12 × 4.5), or the preset's own size.
+  (a closed eye 12 × 4.5, a realistic one 28 × 14, an anime one
+  14 × 16), or the preset's own size.
 - Let go, it's a new group of the eye's parts, each an object: Sclera,
-  Iris, Pupil, Outline, Highlight, Highlight 2 (a closed eye's Lashes and
-  Lid), named "Eye 1", "Eye 2"…, all of it picked so the Stitch panel
-  shows how it's set. One change; the tool stays in hand.
+  Iris (and Iris 2, Iris 3… where it's shaded), Iris Rim, Iris Fibers,
+  Pupil, Lower Lid, Lower Lashes, Outline, Highlight, Highlight 2 (a
+  closed eye's Lashes and Lid), those it has, named "Eye 1", "Eye 2"…,
+  all of it picked so the Stitch panel shows how it's set. One change;
+  the tool stays in hand.
 
 ## The bar under the cloth
 
 ![The Eye Generator's bar: its four styles, each drawn, and Preset](images/eye-generator-bar.png)
 
-- **The styles**, each a tile with the eye drawn as it will be sewn:
-  **Cute** (round and dark with its light, a teddy bear's; to begin
-  with), **Animal** (an iris from lid to lid round a pupil, a dog's),
-  **Cartoon** (tall, its white round a large iris) and **Sleeping**
-  (closed: its lid and lashes).
+- **The styles**, each a tile with the eye drawn as it will be sewn, on
+  a row of their own with Preset under them: **Cute** (round and dark
+  with its light, a teddy bear's; to begin with), **Animal** (an iris
+  from lid to lid round a pupil, a dog's), **Cartoon** (tall, its white
+  round a large iris), **Realistic** (a person's, since 0.3.16: wide and
+  low, the upper lid's line heavier and thinner to its ends, a thin
+  lower lid, the iris cut by the lids, shaded, with the line of its
+  rim), **Anime** (since 0.3.16: taller than wide, a tall iris shaded to
+  its rim, the upper lid heavy with a flick past its outer corner, large
+  lights, lashes under it), **Cat** (since 0.3.16: an iris from lid to
+  lid, shaded, round a slit for a pupil, its corners raised) and
+  **Sleeping** (closed: its lid and lashes).
 - **Preset**: a button with the eye it makes drawn in it. Pressed, it
-  shows them all drawn: None, and Tiny Teddy Bear (4 × 5 mm), Classic
-  Teddy Bear (6 × 8), Cute Bunny (5 × 7), Baby Animal (7 × 9), Golden
-  Retriever (12 × 9), Realistic Dog (18 × 13), Friendly Cartoon
-  (15 × 20), Princess Eye (12 × 17), Sleeping Baby (16 × 6) and Sleeping
-  Bunny (8 × 3). A preset chosen lights its style; a style pressed is that
-  style with no preset.
+  shows them all drawn, six to a row: None, and Tiny Teddy Bear
+  (4 × 5 mm), Classic Teddy Bear (6 × 8), Cute Bunny (5 × 7), Baby
+  Animal (7 × 9), Golden Retriever (12 × 9), Realistic Dog (18 × 13),
+  Friendly Cartoon (15 × 20), Princess Eye (12 × 17), and since 0.3.16
+  Realistic Brown (30 × 14), Realistic Blue (40 × 19), Magical Girl
+  (15 × 18), Anime Hero (16 × 13), Tabby Cat (13 × 11) and Snake
+  (16 × 10), then Sleeping Baby (16 × 6) and Sleeping Bunny (8 × 3). A
+  preset chosen lights its style; a style pressed is that style with no
+  preset.
 - Under it, the size a click makes: "Drag out an eye, or click for one
   of 12 × 10 mm."
 
@@ -54,9 +71,38 @@ hand. Escape, the button again or a press elsewhere puts the list away.
 
 An eye picked is set in the Stitch panel, in sections that fold: General
 (style, preset, width, height, rotation, flips), Shape (roundness, where
-it looks), Sclera, Iris, Pupil, Highlights, Outline, or Lid and Lashes.
-A slider is one change when it's let go. **Convert to Editable Paths**
-leaves the eye as its parts, an ordinary group.
+it looks), Sclera, Iris, Pupil, Highlights, Outline, Lower Lashes, or
+Lid and Lashes. A slider is one change when it's let go. **Convert to
+Editable Paths** leaves the eye as its parts, an ordinary group.
+
+Since 0.3.16:
+
+- **Where it looks** has a field beside each slider, Across and Down,
+  where a value from −100 to 100 % is typed; it says where the eye looks
+  as its handle on the cloth is dragged.
+- **Shading** in the Iris section: Solid, Outward (its own thread at the
+  pupil, out to another at its rim) or Inward (the other way round), and
+  **Shades to**, the other thread. It's sewn in bands, each a ring in a
+  thread between the two: two bands on an eye up to 12 mm the smaller
+  way, three up to 18 mm, four from there, and as many as the iris has
+  room for. Under 8 mm, or where an iris is too narrow for two bands, it
+  is sewn in the iris's own thread, and the panel says so. **Iris Rim**
+  (a dark line round the iris, from 12 mm) and **Iris Fibers** (short
+  lines from the pupil toward the rim, from 18 mm) can be turned off.
+- **Pupil**: Round, Oval or **Slit**. A slit is kept inside the iris and
+  the opening wherever the eye looks, and a cat's iris grows as it looks
+  aside so none of the eye is left bare.
+- **Lower Lashes**, for the styles that have them (Cartoon, Realistic,
+  Anime): on or off, how many and how long.
+
+## Where it looks, dragged on the cloth
+
+Since 0.3.16. With Select in hand and one eye picked, at least 36 points
+across on the screen, a small sight is drawn on its pupil, in a line 1
+wide. Dragged, the eye looks where it's dragged, made again as it goes,
+the line round where it can look dashed while it's dragged; it doesn't
+look out of its opening. Let go, it's one change, undone at once. The
+panel's Across and Down say where it looks.
 
 <img src="images/eye-generator-panel.png" width="300" alt="An eye picked, set in the Stitch panel">
 
@@ -65,8 +111,11 @@ leaves the eye as its parts, an ordinary group.
 - **Made again to suit its size**: moved, turned or resized as a whole,
   it's made again there, so a larger eye has its details back and a
   smaller one is sewn simpler, not stretched. Under 4 mm across it's its
-  dark part alone; under 8 mm, no white and one highlight at most. A part
-  too thin to sew is left out, and the panel says so.
+  dark part alone; under 8 mm, no white and one highlight at most; from
+  12 mm (Detailed, since 0.3.16) the iris's rim and a third band; from
+  18 mm (Advanced) its fibers and a fourth band. What's turned off stays
+  off at every size. A part too thin to sew is left out, and the panel
+  says so.
 - **Sewn to sew cleanly**: what's under a part 2.5 mm or more across is
   cut back so thread isn't piled up; a part up to 6 mm across is satin, a
   larger one a fill; the line round it a satin from 1 mm wide, a running

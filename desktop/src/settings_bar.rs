@@ -35,15 +35,17 @@ const SHAPE_BUTTON: f32 = 28.0;
 const FIGURE_WIDE: f32 = 112.0;
 const FIGURE_SLIDER: f32 = 110.0;
 /// The button an eye's preset is picked with; a style's tile, its eye
-/// drawn over its name; and a preset's, four across in the presets'
-/// popover.
+/// drawn over its name; and a preset's, six across in the presets'
+/// popover (seventeen in three rows, since 0.3.16: in four across they
+/// stood taller than a small window has room for over the bar).
 const PRESET_BUTTON: Vec2 = vec2(210.0, 34.0);
 const EYE_STYLE_TILE: Vec2 = vec2(68.0, 62.0);
 const EYE_PRESET_TILE: Vec2 = vec2(104.0, 100.0);
-const EYE_PRESETS_ACROSS: usize = 4;
+const EYE_PRESETS_ACROSS: usize = 6;
 /// A flower style's tile: room for its name in two lines, as some of
-/// them are long. (Its presets' are the eye's.)
+/// them are long. (Its presets' are the eye's, four across.)
 const FLOWER_STYLE_TILE: Vec2 = vec2(76.0, 76.0);
+const FLOWER_PRESETS_ACROSS: usize = 4;
 /// A button for one of the paintbrush's styles, and the room its
 /// picture has in it.
 const STYLE_BUTTON: Vec2 = vec2(40.0, 28.0);
@@ -774,7 +776,7 @@ fn eye_styles(ui: &mut Ui, rows: &mut Rows, set: &mut ToolSettings) {
 
 /// The preset the Eye Generator makes its eyes as: a button with its
 /// eye drawn in it and its name, that opens them all over the bar,
-/// each drawn over its name, four across. None, first, is the style's
+/// each drawn over its name, six across. None, first, is the style's
 /// eye as it comes. One picked has its style lit.
 fn eye_preset(ui: &mut Ui, set: &mut ToolSettings) {
     let said = words();
@@ -796,9 +798,9 @@ fn eye_preset(ui: &mut Ui, set: &mut ToolSettings) {
             .show(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 let all: Vec<Option<EyePreset>> = std::iter::once(None).chain(EyePreset::ALL.map(Some)).collect();
-                for four in all.chunks(EYE_PRESETS_ACROSS) {
+                for row in all.chunks(EYE_PRESETS_ACROSS) {
                     ui.horizontal(|ui| {
-                        for each in four {
+                        for each in row {
                             let name = each.map_or(said.none, crate::eye_panel::preset_name);
                             let which = drawn(*each, set.eye_style);
                             let on = *each == set.eye_preset;
@@ -855,7 +857,7 @@ fn flower_preset(ui: &mut Ui, set: &mut ToolSettings) {
             .show(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 let all: Vec<Option<FlowerPreset>> = std::iter::once(None).chain(FlowerPreset::ALL.map(Some)).collect();
-                for four in all.chunks(EYE_PRESETS_ACROSS) {
+                for four in all.chunks(FLOWER_PRESETS_ACROSS) {
                     ui.horizontal(|ui| {
                         for each in four {
                             let name = each.map_or(said.none, crate::flower_panel::preset_name);

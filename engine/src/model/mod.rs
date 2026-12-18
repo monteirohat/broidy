@@ -45,7 +45,7 @@ pub use design::{
 };
 pub use edited::{NoStitchEdit, StitchRun, Stitches};
 pub use erase::Eraser;
-pub use eye::{EYE_LEAST, EYE_MOST, Eye, EyeMade, EyePart, EyePreset, EyeStyle, Strand};
+pub use eye::{EYE_LEAST, EYE_MOST, Eye, EyeDetail, EyeMade, EyePart, EyePreset, EyeStyle, IrisShading, Strand};
 pub use fabric::{Fabric, FabricPreset};
 pub use flower::{
     FLOWER_LEAST, FLOWER_MOST, Flower, FlowerDetail, FlowerLeft, FlowerMade, FlowerMode, FlowerPalette, FlowerPart,

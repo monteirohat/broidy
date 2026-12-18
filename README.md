@@ -108,11 +108,15 @@ in another of the design's threads. Paste from that menu puts what's
 pasted where you right-clicked.
 The **Eye Generator**, the first of the **Smart Objects** in the tools'
 bar, draws an eye for a toy, an animal or a character: cute, animal,
-cartoon or sleeping, or one of ten presets from a tiny teddy bear's to a
-princess's, each shown drawn before you make it, its white, iris, pupil,
-highlights, outline and lashes set in the Stitch panel. It stays an eye: resized, it's made again
-to suit its size, simpler when small, so it sews cleanly, and **Convert to
-Editable Paths** leaves it as its parts to change one by one.
+cartoon, realistic, anime, a cat's or sleeping, or one of sixteen presets
+from a tiny teddy bear's to a snake's, each shown drawn before you make
+it, its white, iris, pupil, highlights, outline and lashes set in the
+Stitch panel: an iris shaded from one thread to another, the line round
+its rim and its fibers, a slit for a pupil, lashes under the eye. Drag
+the handle on its iris and it looks there. It stays an eye: resized,
+it's made again to suit its size, simpler when small and with more
+detail when large, so it sews cleanly, and **Convert to Editable Paths**
+leaves it as its parts to change one by one.
 The **Flower Generator**, beside it, draws a flower: a daisy, a
 wildflower, a forget-me-not, a cherry blossom or a sunflower, or one of
 seven presets, each shown drawn before you make it; its petals, center,

@@ -828,19 +828,21 @@ objects.
 
 ### The eye
 
-`model::eye` makes an eye (`Eye`) of up to eight parts (`EyePart`): the
+`model::eye` makes an eye (`Eye`) of up to eight parts (`EyePart`; twelve
+since 0.3.16, below): the
 white (sclera), the iris, the pupil, the lashes, the outline or, on a
-sleeping eye, the closed lid, and two lights. Its four styles
-(`EyeStyle`) are Cute (a dark eye with lights), Animal and Cartoon (an
+sleeping eye, the closed lid, and two lights. Its four styles of 0.3.15
+(`EyeStyle`; seven since 0.3.16) are Cute (a dark eye with lights), Animal and Cartoon (an
 iris and pupil, Cartoon in a white with a round outline) and Sleeping
 (a closed lid and lashes). An eye is set in its own frame, its middle at
 the origin, and put where it is by `Eye::frame` (its size, turn and
 flips): parts are worked out in millimetres in that frame. An eye comes
 12 × 10 mm, a closed one 12 × 4.5 (`EyeStyle::usual`); set in another
-style (`Eye::styled`) it stays where it is and as wide, and from open to
-closed or back it takes the height that style has for that width, a lid
-not being as deep as an open eye is high. A preset (`EyePreset`, ten of
-them) is a style at a size with its own threads and settings, put on an
+style (`Eye::styled`) it stays where it is and as wide, and in a style
+that comes otherwise shaped it takes the height that style has for that
+width, a lid not being as deep as an open eye is high. A preset
+(`EyePreset`, ten of them in 0.3.15, sixteen since) is a style at a size
+with its own threads and settings, put on an
 eye where it is and at its size by `EyePreset::on`.
 
 1. **Shape.** The outline is a rounded shape between an ellipse and
@@ -869,6 +871,75 @@ eye where it is and at its size by `EyePreset::on`.
    as a triple run.
 5. **Order.** White, iris, pupil, lashes, outline, lights (a sleeping
    eye its lashes, then its lid).
+
+**Since 0.3.16** (the Eye Generator's Phase 2) an eye has twelve parts:
+those, and the lashes under it (`LowerLashes`), a thin line under a
+person's or an anime eye (`LowerLid`), the line round the iris's rim
+(`Limbus`) and its fibers (`Fibers`); a shaded iris is several objects,
+its bands, the first keyed `iris` as an iris in one thread is and the
+rest `iris-2`, `iris-3`, `iris-4` (`EyeMade::keys`, `EyePart::numbered`,
+named "Iris 2" and so on by `eye::part_name` and the app's words). Three
+styles more: **Realistic** (28 × 14 mm), **Anime** (14 × 16) and **Cat**
+(12 × 10), with their own threads, between Cartoon and Sleeping in
+`EyeStyle::ALL`; and six presets more, two of each (Realistic Brown,
+Realistic Blue, Magical Girl, Anime Hero, Tabby Cat, Snake), sixteen in
+all. What's new in `Eye` (`iris_shading`, `iris_thread_2`, `limbus`,
+`fibers`, `pupil_slit`, `lower_lashes`, `lower_lash_count`,
+`lower_lash_length`) is read as it comes where a file of 0.3.15 hasn't
+it (the struct's `#[serde(default)]`), and as it comes it's Phase 1's eye:
+an eye kept in 0.3.15 is made, part for part and point for point, as it
+was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
+
+- **The new styles' lids** (`Lids`): their corners aren't level (a
+  person's inner corner lower than its outer, a cat's raised to its
+  outer), and each lid has its own peak and roundness, so the upper and
+  lower aren't mirrors. Realistic and Anime (`EyeStyle::lidded`) have no
+  ring round the eye: the upper lid is a satin thicker at its middle and
+  thin to its ends (`banded`), an anime one's going on past the outer
+  corner in a flick, and a thin line under the eye (`LowerLid`) along
+  part of the lower lid. A person's iris is larger than the opening, cut
+  by its lids; an anime one is narrower and taller.
+- **Detail by size** (`EyeDetail`, by the eye's smaller side, never by
+  what it's set as, so a small eye made large has all it asks for back):
+  Micro under 4 mm, Small under 8, Standard under 12, **Detailed** under
+  18 (the rim's line, a shaded iris in up to three bands) and
+  **Advanced** from 18 (fibers too, four bands). At 12 mm a usual iris
+  has a ring 2 mm or more round its pupil, room for a line of half a
+  millimetre and a band beside it; at 18 the ring is 3 mm or more, room
+  for fibers two stitches long.
+- **A shaded iris** (`IrisShading`: Solid, Outward from the pupil,
+  Inward from the rim) is sewn as nested discs of the iris, the first the
+  whole iris and each after it a smaller one about the same middle,
+  cut under the next and the pupil (not under the lights, which are
+  sewn over them, nor under a slit, which cut them into pieces), in
+  threads from the one at its rim to the one at its pupil, those
+  between blends with no spool (`mixed`). Each band is a ring at least
+  `BAND` (1.35 mm) wide; the count is the most the ring has room for at
+  that detail, down to two while any band would be too narrow a fill to
+  sew (`narrow_fill`, the checks' own measures); where two don't fit
+  it's sewn in its own thread (`EyeMade::solid`).
+- **The rim's line** is a line round the iris in the pupil's thread, 4%
+  as wide as the eye is across, 0.45 to 1.2 mm (a triple run, a satin
+  from 1 mm), where the ring is three times as wide as it: closed, or
+  its arcs of 2 mm or more inside the opening; **fibers** are short runs
+  there and back from the pupil's edge most of the way to the rim, as
+  many as fit 1.4 mm apart (12 to 48), of uneven reach and lean, in a
+  shade of the iris's thread (`shade_of`), inside what shows of the
+  ring past the lights and the rim's line.
+- **A slit** (`pupil_slit`) is a lens nearly as tall as the iris, as
+  wide as its share says and no narrower than 1.7 mm where it's sewn at
+  all, inside the iris and the opening wherever the eye looks. A cat's
+  iris, the whole opening with no white, grows as far as it looks aside,
+  so none of the opening is left bare.
+- **The lashes under it** (`lower_lashes`, of Cartoon, Realistic and
+  Anime: `EyeStyle::lower_lashes`) grow from the lower lid toward the
+  outer corner, before the lower lid's line, in the line's thread.
+- **Where it looks** (`look`, −1 to 1 each way) is set on the cloth by
+  `Eye::looking_at`, the iris's (or with none the pupil's) middle taken
+  toward a place as far as there's room (`Drawn::room`), on the way
+  there where there isn't; `Eye::gaze` is where it looks from and
+  `Eye::gaze_reach` the line round where it can, both on the cloth,
+  turned and flipped as the eye is. The app's handle is these.
 
 ### The flower
 

@@ -13,17 +13,27 @@
 //! however far it's dragged. Under them, what of it isn't sewn at its
 //! size, and Convert to Editable Paths, which leaves its parts ordinary
 //! objects in an ordinary group.
+//!
+//! Since 0.3.16: the iris shaded to a second thread, the line round its
+//! rim and its fibers, a slit for a pupil, the lashes under an eye of a
+//! style that has them, and where it looks typed as well as slid (the
+//! handle on the cloth sets it too, and the fields go with it).
 
 use crate::document::Document;
 use crate::settings::Settings;
 use crate::smart_panel::{self, Coloring};
 use crate::stitch::{beside, degrees, note, percent, pick_row, rule, slider_row, titled, toggle_row};
+use crate::theme::{self, MEDIUM};
 use crate::tools::Asked;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::pt;
-use broidy_engine::model::{Color, Design, Eye, EyePart, EyePreset, EyeStyle, GroupId, ObjectId, SmartKind, Strand};
-use eframe::egui::{self, Ui};
+use broidy_engine::model::{
+    Color, Design, Eye, EyePart, EyePreset, EyeStyle, GroupId, IrisShading, ObjectId, SmartKind, Strand,
+};
+use eframe::egui::{
+    self, Align2, CornerRadius, Key, Margin, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+};
 use std::collections::BTreeMap;
 
 /// What the size of an eye is set between here, mm, and its lines'
@@ -33,12 +43,16 @@ const SIZES: (f64, f64) = (2.0, 60.0);
 const LINE_WIDTHS: (f64, f64) = (0.2, 3.0);
 const LASHES: f64 = 12.0;
 const LASH_LENGTHS: (f64, f64) = (0.5, 6.0);
+/// The field where it looks is typed in: as wide as "-100%" with room.
+const LOOK_FIELD: egui::Vec2 = vec2(58.0, 20.0);
 
 /// Which of an eye's threads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Strands {
     Sclera,
     Iris,
+    /// The one a shaded iris shades to.
+    IrisTo,
     Pupil,
     Highlight,
     /// The line round it, its lashes' and a closed lid's.
@@ -50,6 +64,7 @@ impl Strands {
         match self {
             Strands::Sclera => &eye.sclera_thread,
             Strands::Iris => &eye.iris_thread,
+            Strands::IrisTo => &eye.iris_thread_2,
             Strands::Pupil => &eye.pupil_thread,
             Strands::Highlight => &eye.highlight_thread,
             Strands::Line => &eye.outline_thread,
@@ -60,11 +75,34 @@ impl Strands {
         match self {
             Strands::Sclera => &mut eye.sclera_thread,
             Strands::Iris => &mut eye.iris_thread,
+            Strands::IrisTo => &mut eye.iris_thread_2,
             Strands::Pupil => &mut eye.pupil_thread,
             Strands::Highlight => &mut eye.highlight_thread,
             Strands::Line => &mut eye.outline_thread,
         }
     }
+}
+
+/// Where the eye looks one way, typed: as [`crate::transform`]'s fields
+/// keep what's typed in them.
+#[derive(Default)]
+struct Typed {
+    /// What the field has in it.
+    text: String,
+    /// What it had when the keys came to it: left as it was, nothing
+    /// was typed.
+    was: String,
+    /// It's being typed in: what's there is the person's, not the eye's.
+    typing: bool,
+    /// All of it is to be selected, once the button that chose the field
+    /// is let go.
+    select: bool,
+}
+
+/// What's made of the eye as it's set, for what the panel says of it.
+struct Made {
+    left_out: Vec<EyePart>,
+    solid: bool,
 }
 
 /// A change asked for here: tried out, while a slider is dragged; or
@@ -85,8 +123,11 @@ pub struct EyePanel {
     /// A setting is being tried out with a slider: not yet a change to
     /// go back over.
     trying: bool,
-    /// What was left out of the eye as it was last shown, for its size.
-    left_out: Option<(Eye, Vec<EyePart>)>,
+    /// What was left out of the eye as it was last shown, for its size,
+    /// and whether its iris was sewn in one thread though it's shaded.
+    made: Option<(Eye, Made)>,
+    /// Where it looks across and down, typed.
+    looks: [Typed; 2],
 }
 
 impl EyePanel {
@@ -170,17 +211,19 @@ impl EyePanel {
                 }));
             }
             if open {
-                let (across, down) = (eye.look.x * 100.0, eye.look.y * 100.0);
-                let range = -100.0..=100.0;
-                if let Some(across) = slider_row(ui, theirs.look_across, across, range.clone(), 1.0, &percent(across)) {
-                    wanted = Some(Wanted::Tried(Eye {
-                        look: pt(across / 100.0, eye.look.y),
+                // (Slid, or typed in the field at the head of its row:
+                // the handle on the cloth sets it too, and the field and
+                // the slider go with it.)
+                let [typed_across, typed_down] = &mut self.looks;
+                if let Some(across) = look_row(ui, theirs.look_across, eye.look.x, typed_across) {
+                    wanted = Some(across.wanted(Eye {
+                        look: pt(across.share(), eye.look.y),
                         ..eye.clone()
                     }));
                 }
-                if let Some(down) = slider_row(ui, theirs.look_down, down, range, 1.0, &percent(down)) {
-                    wanted = Some(Wanted::Tried(Eye {
-                        look: pt(eye.look.x, down / 100.0),
+                if let Some(down) = look_row(ui, theirs.look_down, eye.look.y, typed_down) {
+                    wanted = Some(down.wanted(Eye {
+                        look: pt(eye.look.x, down.share()),
                         ..eye.clone()
                     }));
                 }
@@ -220,8 +263,44 @@ impl EyePanel {
                         ..eye.clone()
                     }));
                 }
+                // How it's shaded, and the thread it's shaded to; what's
+                // sewn in one thread where it's too small for bands.
+                let now = (IrisShading::ALL.iter())
+                    .position(|shading| *shading == eye.iris_shading)
+                    .unwrap_or(0);
+                if let Some(shading) = pick_row(ui, theirs.shading, &theirs.shadings, now) {
+                    wanted = Some(Wanted::Made(Eye {
+                        iris_shading: IrisShading::ALL[shading],
+                        ..eye.clone()
+                    }));
+                }
+                if eye.iris_shading != IrisShading::Solid {
+                    let which = Strands::IrisTo;
+                    let to = self
+                        .coloring
+                        .row_called(ui, settings, theirs.shades_to, which, which.of(eye), coloring);
+                    if let Some(chosen) = to {
+                        wanted = Some(Wanted::Made(Eye {
+                            iris_thread_2: chosen,
+                            ..eye.clone()
+                        }));
+                    }
+                    if self.made(eye).solid {
+                        note(ui, theirs.solid_here);
+                        ui.add_space(6.0);
+                    }
+                }
+                // The line round its rim, and its fibers: each where the
+                // eye's large enough for it (said under the panel where
+                // it isn't).
+                if let Some(limbus) = toggle_row(ui, part(EyePart::Limbus), "", eye.limbus) {
+                    wanted = Some(Wanted::Made(Eye { limbus, ..eye.clone() }));
+                }
+                if let Some(fibers) = toggle_row(ui, part(EyePart::Fibers), "", eye.fibers) {
+                    wanted = Some(Wanted::Made(Eye { fibers, ..eye.clone() }));
+                }
             }
-            // The pupil, the same.
+            // The pupil, the same; its shape a slit besides.
             let (shown, on) = self.section(ui, "pupil", part(EyePart::Pupil), Some(eye.pupil));
             if let Some(pupil) = on {
                 wanted = Some(Wanted::Made(Eye { pupil, ..eye.clone() }));
@@ -235,11 +314,19 @@ impl EyePanel {
                         ..eye.clone()
                     }));
                 }
-                let oval = usize::from(!eye.pupil_round);
-                let shaped = ui.push_id("pupil-shape", |ui| pick_row(ui, theirs.shape, &theirs.round_oval, oval));
-                if let Some(oval) = shaped.inner {
+                let shapes = [theirs.round_oval[0], theirs.round_oval[1], theirs.slit];
+                let now = match (eye.pupil_slit, eye.pupil_round) {
+                    (true, _) => 2,
+                    (false, round) => usize::from(!round),
+                };
+                let shaped = ui.push_id("pupil-shape", |ui| pick_row(ui, theirs.shape, &shapes, now));
+                if let Some(shape) = shaped.inner {
                     wanted = Some(Wanted::Made(Eye {
-                        pupil_round: oval == 0,
+                        pupil_round: match shape {
+                            2 => eye.pupil_round,
+                            _ => shape == 0,
+                        },
+                        pupil_slit: shape == 2,
                         ..eye.clone()
                     }));
                 }
@@ -325,12 +412,49 @@ impl EyePanel {
             }
         }
 
+        // The lashes under it, of a style that has them: whether, how
+        // many, and how long.
+        if eye.style.lower_lashes() {
+            let title = part(EyePart::LowerLashes);
+            let (shown, on) = self.section(ui, "lower_lashes", title, Some(eye.lower_lashes));
+            if let Some(lower_lashes) = on {
+                wanted = Some(Wanted::Made(Eye {
+                    lower_lashes,
+                    ..eye.clone()
+                }));
+            }
+            if shown && eye.lower_lashes {
+                let count = f64::from(eye.lower_lash_count);
+                let shown = eye.lower_lash_count.to_string();
+                let counted = ui.push_id("lower-lash-count", |ui| {
+                    slider_row(ui, said.count, count, 1.0..=LASHES, 1.0, &shown)
+                });
+                if let Some(count) = counted.inner {
+                    wanted = Some(Wanted::Tried(Eye {
+                        lower_lash_count: count.round().max(1.0) as u32,
+                        ..eye.clone()
+                    }));
+                }
+                let (least, most) = LASH_LENGTHS;
+                let long = eye.lower_lash_length;
+                let lengthened = ui.push_id("lower-lash-length", |ui| {
+                    slider_row(ui, said.length, long, least..=most, 0.1, &length(long))
+                });
+                if let Some(long) = lengthened.inner {
+                    wanted = Some(Wanted::Tried(Eye {
+                        lower_lash_length: long,
+                        ..eye.clone()
+                    }));
+                }
+            }
+        }
+
         // What of it isn't sewn at its size; and the eye left as its
         // parts, to change one by one.
         ui.add_space(6.0);
         rule(ui);
         ui.add_space(8.0);
-        let left_out = self.left_out(eye);
+        let left_out = self.made(eye).left_out.clone();
         if !left_out.is_empty() {
             let named: Vec<&str> = left_out.iter().map(|each| part(*each)).collect();
             note(ui, &theirs.left_out.replace("{}", &named.join(", ")));
@@ -366,17 +490,22 @@ impl EyePanel {
         }
     }
 
-    /// What of the eye isn't sewn at its size: worked out again only
-    /// when it's set otherwise.
-    fn left_out(&mut self, eye: &Eye) -> Vec<EyePart> {
-        match &self.left_out {
-            Some((was, left)) if was == eye => left.clone(),
-            _ => {
-                let left = eye.made().left_out;
-                self.left_out = Some((eye.clone(), left.clone()));
-                left
-            }
+    /// What of the eye isn't sewn at its size, and whether its iris is
+    /// sewn in one thread though it's shaded: worked out again only when
+    /// it's set otherwise.
+    fn made(&mut self, eye: &Eye) -> &Made {
+        if self.made.as_ref().is_some_and(|(was, _)| was != eye) {
+            self.made = None;
         }
+        let (_, made) = self.made.get_or_insert_with(|| {
+            let made = eye.made();
+            let found = Made {
+                left_out: made.left_out,
+                solid: made.solid,
+            };
+            (eye.clone(), found)
+        });
+        made
     }
 
     /// A section's head, which folds it shut and open again; and, of a
@@ -425,6 +554,156 @@ fn preset_row(ui: &mut Ui, eye: &Eye) -> Option<EyePreset> {
             }
         });
     chosen.filter(|chosen| now != Some(*chosen))
+}
+
+/// Where the eye looks one way, as it's asked for: slid, to be tried
+/// out until it's let go of; or typed, one change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Look {
+    Slid(f64),
+    Typed(f64),
+}
+
+impl Look {
+    /// The share of the way to the side it can go, -1 to 1.
+    fn share(self) -> f64 {
+        match self {
+            Look::Slid(share) | Look::Typed(share) => share,
+        }
+    }
+
+    /// The change asked for, the eye looking so.
+    fn wanted(self, eye: Eye) -> Wanted {
+        match self {
+            Look::Slid(_) => Wanted::Tried(eye),
+            Look::Typed(_) => Wanted::Made(eye),
+        }
+    }
+}
+
+/// Where the eye looks one way, `share` of the way to that side: its
+/// name with what it's at in a field at its right, to type in, over a
+/// slider. Gives where it's asked to look, slid or typed (Enter, or the
+/// keys leaving the field with something else in it; Escape leaves it).
+fn look_row(ui: &mut Ui, title: &str, share: f64, typed: &mut Typed) -> Option<Look> {
+    let colors = theme::palette(ui.ctx());
+    let shown = percent(share * 100.0);
+    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), LOOK_FIELD.y + 2.0), Sense::hover());
+    if ui.is_rect_visible(line) {
+        let name = theme::regular(12.5);
+        widgets::words_at(
+            ui,
+            line.left_center(),
+            Align2::LEFT_CENTER,
+            title,
+            name,
+            colors.text_secondary,
+        );
+    }
+    let field = Rect::from_min_size(
+        pos2(line.right() - LOOK_FIELD.x, line.center().y - LOOK_FIELD.y / 2.0),
+        LOOK_FIELD,
+    );
+    let mut asked = look_field(ui, field, title, &shown, typed).map(Look::Typed);
+    let mut now = share * 100.0;
+    let wide = ui.available_width();
+    let slider = widgets::slider(ui, title, &mut now, -100.0..=100.0, 1.0, wide, &shown);
+    ui.add_space(6.0);
+    let now = (now * 1e4).round() / 1e4 / 100.0;
+    if slider.changed() && now != share {
+        asked = Some(Look::Slid(now));
+    }
+    asked
+}
+
+/// The field where the eye looks one way is read in and typed in, in
+/// percent: as the Transform panel's fields are. Gives the share typed,
+/// -1 to 1, once Enter is pressed or the keys leave it with something
+/// else in it than there was.
+fn look_field(ui: &mut Ui, at: Rect, name: &str, shown: &str, typed: &mut Typed) -> Option<f64> {
+    let colors = theme::palette(ui.ctx());
+    let id = egui::Id::unique(("eye-look", name));
+    let keyed = ui.memory(|memory| memory.has_focus(id));
+    if !typed.typing {
+        typed.text = shown.to_string();
+    }
+    let corners = CornerRadius::same(6);
+    ui.painter().rect_filled(at, corners, colors.field);
+    let edge = match keyed {
+        true => Stroke::new(1.5, colors.accent),
+        false => Stroke::new(1.0, colors.divider),
+    };
+    ui.painter().rect_stroke(at, corners, edge, StrokeKind::Inside);
+    let room = at.shrink2(vec2(6.0, 0.0));
+    let within = egui::UiBuilder::new()
+        .max_rect(room)
+        .layout(egui::Layout::left_to_right(egui::Align::Center));
+    // (A child of its own, for the field not to move where the next thing goes.)
+    let mut inside = ui.new_child(within);
+    inside.spacing_mut().interact_size.y = room.height();
+    // (At its right, where a slider's row says what it's at.)
+    let output = egui::TextEdit::singleline(&mut typed.text)
+        .id(id)
+        .font(theme::font(12.5, MEDIUM))
+        .text_color(colors.text)
+        .frame(egui::Frame::NONE)
+        .margin(Margin::ZERO)
+        .desired_width(room.width())
+        .min_size(room.size())
+        .align(Align2::RIGHT_CENTER)
+        .show(&mut inside);
+    let response = output.response.response.clone();
+    response.widget_info(|| {
+        // (Told by its name, as what it's the field of.)
+        let mut told = WidgetInfo::text_edit(true, &typed.text, &typed.text, "");
+        told.label = Some(name.to_string());
+        told
+    });
+    if response.gained_focus() {
+        typed.typing = true;
+        typed.select = true;
+        typed.was = typed.text.clone();
+    }
+    if typed.select && !ui.input(|input| input.pointer.any_down()) {
+        // What's typed takes the place of what's there.
+        let mut state = output.state;
+        let all = egui::text_selection::CCursorRange::select_all_str(&typed.text);
+        state.cursor.set_char_range(Some(all));
+        state.store(ui.ctx(), id);
+        typed.select = false;
+        ui.ctx().request_repaint();
+    }
+    if !response.lost_focus() {
+        // (The keys went while it wasn't shown: nothing's typed in it.)
+        if typed.typing && !response.has_focus() {
+            typed.typing = false;
+            typed.select = false;
+        }
+        return None;
+    }
+    // (Escape gives up what was typed; the cloth doesn't hear it, and
+    // what's picked stays picked.)
+    let escaped = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+    typed.typing = false;
+    typed.select = false;
+    ui.ctx().request_repaint();
+    (!escaped && typed.text != typed.was)
+        .then(|| look_typed(&typed.text))
+        .flatten()
+}
+
+/// A share of the way to one side, read from what's typed: a percent,
+/// its sign "-" or "−", with "%" or not, a decimal comma or point; no
+/// further than all the way either side.
+fn look_typed(text: &str) -> Option<f64> {
+    let text = text
+        .trim()
+        .trim_end_matches('%')
+        .trim()
+        .replace('−', "-")
+        .replace(',', ".");
+    let number: f64 = text.parse().ok().filter(|number: &f64| number.is_finite())?;
+    Some((number.clamp(-100.0, 100.0) / 100.0 * 1e4).round() / 1e4)
 }
 
 /// What a preset is called, in the language the app speaks.

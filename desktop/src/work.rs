@@ -17,8 +17,8 @@ use broidy_engine::geom::{
 };
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
-    self, Baseline, Color, Design, Eye, FillStitch, Flower, Lettering, Measure, Object, ObjectId, PatternMode,
-    PenPoint, Ruled, Snip, Stitch, column,
+    self, Baseline, Color, Design, Eye, FillStitch, Flower, GroupId, Lettering, Measure, Object, ObjectId, PatternMode,
+    PenPoint, Ruled, SmartKind, Snip, Stitch, column,
 };
 use broidy_engine::text::Caret;
 use broidy_engine::{plan, text};
@@ -325,6 +325,19 @@ enum Gesture {
         corner: CornerAt,
         of: ObjectId,
         whose: Vec<ObjectId>,
+        pressed: Pos2,
+        to: Point,
+        dragged: bool,
+    },
+    /// Making the eye picked look elsewhere, by the handle where its
+    /// iris is (since 0.3.16): whose eye it is and how it was set when
+    /// the handle was pressed, how far from the press the handle was,
+    /// where it was pressed on the screen and where the pointer is on
+    /// the cloth.
+    Gazing {
+        group: GroupId,
+        eye: Box<Eye>,
+        grab: Point,
         pressed: Pos2,
         to: Point,
         dragged: bool,
@@ -1533,6 +1546,19 @@ const CORNER_DOT: f32 = 3.0;
 const CORNER_IN: f32 = 13.0;
 const CORNER_REACH: f32 = 8.0;
 const CORNER_LEAST: f32 = 30.0;
+/// The handle an eye picked is made to look by, where its iris is: how
+/// wide its ring is, the dot in its middle and the ticks out from it (a
+/// sight, told from a corner's ball), how near a press takes it, and
+/// how large on the screen an eye is at the least (the smaller way) to
+/// have one.
+const GAZE_RING: f32 = 14.0;
+const GAZE_DOT: f32 = 3.0;
+const GAZE_TICK: f32 = 4.0;
+const GAZE_REACH: f32 = 9.0;
+const GAZE_LEAST: f32 = 36.0;
+/// The dashes of the line round where the eye can look, while its
+/// handle's held, and the gap after each.
+const GAZE_DASH: (f32, f32) = (4.0, 3.0);
 /// Where the columns of a satin picked meet: how wide the diamond at
 /// each end of a join is, how near a press takes an end, and the join
 /// itself, on the screen; and a dash of a join found and the gap after.
@@ -1933,6 +1959,28 @@ impl Canvas {
         } else {
             self.work.cornered = None;
         }
+        if let Gesture::Gazing {
+            group,
+            eye,
+            grab,
+            to,
+            dragged: true,
+            ..
+        } = &self.work.gesture
+        {
+            // The eye looking where the handle's been taken, made again
+            // as it goes (from the eye as it was when it was pressed); a
+            // frame more where it's moved, for the panel, drawn before the
+            // cloth, to say where it looks with the pointer held still.
+            let (group, looking) = (*group, eye.looking_at(*to + *grab));
+            let was = document.design.smart(group).map(|smart| &smart.of);
+            if !matches!(was, Some(SmartKind::Eye(was)) if was.look == looking.look) {
+                ui.ctx().request_repaint();
+            }
+            document.try_out(|design| {
+                design.set_smart(group, SmartKind::Eye(looking));
+            });
+        }
         if let Gesture::Bracketing {
             bracket,
             room,
@@ -2138,6 +2186,8 @@ impl Canvas {
             }
             Tool::Select | Tool::Nodes if self.bracket_at(at, document).is_some() => CursorIcon::Grab,
             Tool::Select if matches!(self.work.gesture, Gesture::Cornering { .. }) => CursorIcon::Grabbing,
+            Tool::Select if matches!(self.work.gesture, Gesture::Gazing { .. }) => CursorIcon::Grabbing,
+            Tool::Select if self.gaze_at(at, document, tool).is_some() => CursorIcon::Grab,
             Tool::Select | Tool::Nodes
                 if (self.joins_shown(document, tool)).is_some_and(|(_, joins)| self.join_at(&joins, at).is_some()) =>
             {
@@ -2661,6 +2711,19 @@ impl Canvas {
                 dragged: false,
             };
         }
+        // The handle of the eye picked, where its iris is: it's made to
+        // look where it's dragged (before a ball in a corner of one of
+        // its parts, which is the eye's to make again).
+        if let Some((group, eye, handle)) = self.gaze_at(at, document, tool) {
+            return Gesture::Gazing {
+                group,
+                eye: Box::new(eye),
+                grab: handle - p,
+                pressed: at,
+                to: p,
+                dragged: false,
+            };
+        }
         // A ball in a corner of what's picked: the corners are rounded
         // by it, all of them, of every object that has a ball (with
         // Option held as it's dragged, its own alone).
@@ -2944,6 +3007,9 @@ impl Canvas {
             }
             | Gesture::Joining {
                 pressed, to, dragged, ..
+            }
+            | Gesture::Gazing {
+                pressed, to, dragged, ..
             } => {
                 *dragged |= (at - *pressed).length() >= DRAGGED;
                 *to = p;
@@ -3127,6 +3193,24 @@ impl Canvas {
                         true => document.round_one_by_hand(of, corner.at, radius),
                         false => document.round_by_hand(&whose, radius),
                     }
+                    document.settle();
+                }
+            }
+            Gesture::Gazing {
+                group,
+                eye,
+                grab,
+                to,
+                dragged,
+                ..
+            } => {
+                // However far it was dragged, it's one change. (Clicked
+                // and not dragged, nothing's changed.)
+                if dragged {
+                    let looking = eye.looking_at(to + grab);
+                    document.try_out(|design| {
+                        design.set_smart(group, SmartKind::Eye(looking));
+                    });
                     document.settle();
                 }
             }
@@ -4271,6 +4355,36 @@ impl Canvas {
             .collect()
     }
 
+    /// The handle an eye picked is made to look by (since 0.3.16): with
+    /// the arrow in hand, an open eye picked whole and nothing else,
+    /// large enough on the screen, nothing else held, no nodes showing,
+    /// no words typed and no stitches open to set by hand. Whose eye it
+    /// is, how it's set, and where the handle is on the cloth: where it
+    /// looks from, its iris's middle (its pupil's, with no iris).
+    pub(crate) fn gaze_handle(&self, document: &Document, tool: Tool) -> Option<(GroupId, Eye, Point)> {
+        let free = matches!(self.work.gesture, Gesture::None | Gesture::Gazing { .. });
+        if tool != Tool::Select
+            || !free
+            || self.work.shown.is_some()
+            || self.work.typing.is_some()
+            || self.sets_stitches().is_some()
+        {
+            return None;
+        }
+        let (group, eye) = crate::eye_panel::picked_eye(document)?;
+        if eye.width.min(eye.height) < self.mm(GAZE_LEAST) {
+            return None;
+        }
+        let handle = eye.gaze()?;
+        Some((group, eye, handle))
+    }
+
+    /// The handle of the eye picked, where a press at `at` on the
+    /// screen takes it.
+    fn gaze_at(&self, at: Pos2, document: &Document, tool: Tool) -> Option<(GroupId, Eye, Point)> {
+        (self.gaze_handle(document, tool)).filter(|(_, _, handle)| self.spot(*handle).distance(at) <= GAZE_REACH)
+    }
+
     /// Where the columns of the satin picked meet, to drag (see
     /// [`Design::satin_joins`]): with the arrow in hand and nothing else
     /// held, one object picked that has them, large enough on the
@@ -4726,6 +4840,31 @@ impl Canvas {
                 painter.circle(at, CORNER_BALL / 2.0, paper, line);
                 painter.circle_filled(at, CORNER_DOT / 2.0, accent);
                 drawn.push(at);
+            }
+        }
+        // The handle the eye picked looks by, where its iris is: a sight,
+        // a ring with a dot in it and four ticks out from it, its lines
+        // 1 wide, in the cloth's blue (the pale one over a thread near
+        // it). While it's dragged, the line round where it can look,
+        // dashed.
+        if let Some((_, eye, handle)) = self.gaze_handle(document, tool) {
+            let under = if eye.iris {
+                eye.iris_thread.color
+            } else {
+                eye.pupil_thread.color
+            };
+            let line = Stroke::new(1.0, theme::over_thread(color(under)));
+            if matches!(self.work.gesture, Gesture::Gazing { dragged: true, .. }) {
+                let reach: Vec<Pos2> = eye.gaze_reach().into_iter().map(|p| self.spot(p)).collect();
+                let (dash, gap) = GAZE_DASH;
+                dashes(painter, &reach, true, self.view, line, dash, gap);
+            }
+            let at = self.spot(handle);
+            let ring = GAZE_RING / 2.0;
+            painter.circle_stroke(at, ring, line);
+            painter.circle_filled(at, GAZE_DOT / 2.0, line.color);
+            for way in [vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(-1.0, 0.0), vec2(0.0, -1.0)] {
+                painter.line_segment([at + way * ring, at + way * (ring + GAZE_TICK)], line);
             }
         }
         // Where the columns of the satin picked meet, over the rest; but
