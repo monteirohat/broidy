@@ -127,6 +127,24 @@ begin with:
   millimetres (`size`). `outline` stays empty: an app from before there
   were drawings of lines passes this one over.
 
-The group `christmas` has the drawings of lines there are: three
+The drawings of lines there are: in the group `christmas`, three
 Christmas trees (`christmas-tree-1` to `christmas-tree-3`), a pine sprig
-(`pine-sprig`) and a Christmas star (`christmas-star`).
+(`pine-sprig`) and a Christmas star (`christmas-star`); in the group
+`snowflakes`, three of its snowflakes (`snowflake-fern`, `snowflake-lace`
+and `snowflake-crystal`).
+
+## Snowflakes
+
+The group `snowflakes` has twelve snowflakes, each of another kind, all
+of them alike all round, six times over:
+
+- outlines to fill, bold: one branched as a snow crystal grows
+  (`snowflake-branched`), one of broad arms (`snowflake-broad-arms`),
+  one whose arms end in hexagons (`snowflake-hexagon-tips`), one of
+  twelve arms, long and short (`snowflake-twelve-arms`), a sparkle
+  (`snowflake-sparkle`), a geometric one of straight edges
+  (`snowflake-geometric`), and ones of arrows (`snowflake-arrows`),
+  hearts (`snowflake-hearts`) and round shapes (`snowflake-rounded`);
+- drawings of lines, fine: a fern (`snowflake-fern`, 80 mm), lace
+  (`snowflake-lace`, 70 mm) and a crystal, a hexagonal plate with a star
+  in it (`snowflake-crystal`, 60 mm).

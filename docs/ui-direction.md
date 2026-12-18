@@ -1034,15 +1034,16 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     TEXT", as the app says it) lettering as the Type tool's first is,
     over the top of the band between the two and round its bottom; all
     picked, a group by the shape's name, and one change to go back
-    over. A drawing of lines (the Christmas trees, the pine sprig and the
-    Christmas star there are to download) is shown by its lines alone,
-    thin, with nothing filled, and added it's those lines, one object
-    sewn by hand (Manual: the needle goes down at every point drawn) at
-    the size it was drawn, so its stitches are as they were made, or
-    smaller where the hoop hasn't room for that: no more than nine tenths
-    of the hoop across or down. The other button on one of the person's
-    own, or on one downloaded, offers Delete. Escape, the round button and a
-    press outside the panel put it away.
+    over. A drawing of lines (the Christmas trees, the pine sprig, the
+    Christmas star and three of the snowflakes there are to download) is
+    shown by its lines alone, thin, with nothing filled, and added it's
+    those lines, one object sewn by hand (Manual: the needle goes down
+    at every point drawn) at the size it was drawn, so its stitches are
+    as they were made, or smaller where the hoop hasn't room for that:
+    no more than nine tenths of the hoop across or down. The other
+    button on one of the person's own, or on one downloaded, offers
+    Delete. Escape, the round button and a press outside the panel put
+    it away.
     - **Add a shape** asks for files (the system's dialog: SVG, PNG and
       JPEG, as many as wanted) and reads them apart from the window's
       drawing, a spinner in the button's place meanwhile. Each thing
