@@ -30,8 +30,8 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Point, pt};
 use broidy_engine::model::{
-    Color, Design, Eye, EyePair, EyePart, EyePreset, EyeSide, EyeStyle, GroupId, IrisShading, ObjectId, SEPARATION,
-    SmartKind, Strand,
+    Color, Design, Eye, EyePair, EyePart, EyePreset, EyeSide, EyeStyle, GroupId, IrisShading, ObjectId, PupilShape,
+    SEPARATION, SmartKind, Strand,
 };
 use eframe::egui::{
     self, Align2, CornerRadius, Key, Margin, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
@@ -386,21 +386,20 @@ impl EyePanel {
                         ..eye.clone()
                     }));
                 }
-                let shapes = [theirs.round_oval[0], theirs.round_oval[1], theirs.slit];
-                let now = match (eye.pupil_slit, eye.pupil_round) {
-                    (true, _) => 2,
-                    (false, round) => usize::from(!round),
-                };
+                // (Since 0.3.17 a level slit and a rounded bar besides: five,
+                // a list where they don't fit side by side.)
+                let shapes = [
+                    theirs.round_oval[0],
+                    theirs.round_oval[1],
+                    theirs.slit,
+                    theirs.pupil_shapes[0],
+                    theirs.pupil_shapes[1],
+                ];
+                let sewn = eye.pupil_shape_sewn();
+                let now = (PupilShape::ALL.iter()).position(|shape| *shape == sewn).unwrap_or(0);
                 let shaped = ui.push_id("pupil-shape", |ui| pick_row(ui, theirs.shape, &shapes, now));
                 if let Some(shape) = shaped.inner {
-                    wanted = Some(Wanted::Made(Eye {
-                        pupil_round: match shape {
-                            2 => eye.pupil_round,
-                            _ => shape == 0,
-                        },
-                        pupil_slit: shape == 2,
-                        ..eye.clone()
-                    }));
+                    wanted = Some(Wanted::Made(eye.with_pupil_shape(PupilShape::ALL[shape])));
                 }
             }
             // The highlights: how many, their thread, how large, and

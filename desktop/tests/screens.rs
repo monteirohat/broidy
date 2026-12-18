@@ -37346,8 +37346,9 @@ fn an_eyes_shading_its_rim_its_slit_and_lashes_under_it_are_set_in_the_stitch_pa
     for part in ["Iris Rim", "Iris Fibers"] {
         assert!(names(&mut harness).iter().any(|name| name == part), "{part}");
     }
-    // A slit for a pupil.
-    tap(&mut harness, "Slit");
+    // A slit for a pupil (since 0.3.17 one of five shapes, in a list).
+    open_list(&mut harness, "Shape: Round");
+    press_lowest(&mut harness, "Slit");
     assert!(eye_set(&mut harness, group).pupil_slit);
     // Lashes under it: switched on, with how many and how long.
     press_rightmost(&mut harness, "Lower Lashes");
@@ -37406,6 +37407,95 @@ fn an_eyes_shading_its_rim_its_slit_and_lashes_under_it_are_set_in_the_stitch_pa
     tap(&mut dark, "Outward");
     tap(&mut dark, "Iris Rim");
     keep(&mut dark, "eye-panel-0-3-16-dark");
+}
+
+/// Opens a list of the Stitch panel by its box, which says what's chosen
+/// ("Shape: Round"), scrolled to where it is.
+fn open_list(harness: &mut Harness<'_, App>, said: &str) {
+    harness.get_by_label(said).scroll_to_me();
+    harness.run_steps(6);
+    harness.get_by_label(said).click();
+    harness.run_steps(2);
+}
+
+/// Presses the lowest of what's called so: a choice in a list just
+/// opened, under the rows that may say the same.
+fn press_lowest(harness: &mut Harness<'_, App>, name: &str) {
+    fn lowest<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> egui_kittest::Node<'a> {
+        (harness.query_all_by_label(name))
+            .max_by(|one, other| one.rect().bottom().total_cmp(&other.rect().bottom()))
+            .unwrap_or_else(|| panic!("{name}"))
+    }
+    lowest(harness, name).click();
+    harness.run_steps(3);
+}
+
+#[test]
+fn an_eyes_pupil_is_one_of_five_shapes_set_in_the_stitch_panel() {
+    use broidy_engine::model::{EyePart, PupilShape};
+    let mut harness = at_work(Tool::Select);
+    let (group, _) = cartoon_eye(&mut harness);
+    harness.run_steps(2);
+    // Round, oval, an upright slit, a level one and a rounded bar, in a
+    // list that says the shape it is.
+    open_list(&mut harness, "Shape: Round");
+    for shape in ["Round", "Oval", "Slit", "Horizontal Slit", "Rounded Rectangle"] {
+        assert!(harness.query_all_by_label(shape).count() >= 1, "{shape}");
+    }
+    keep(&mut harness, "eye-panel-pupil-shapes");
+    press_lowest(&mut harness, "Horizontal Slit");
+    let level = eye_set(&mut harness, group);
+    assert_eq!(level.pupil_shape_sewn(), PupilShape::HorizontalSlit);
+    harness.get_by_label("Shape: Horizontal Slit");
+    let pupil = |harness: &mut Harness<'_, App>| {
+        let eye = eye_set(harness, group);
+        eye.made().part(EyePart::Pupil).expect("a pupil").bounds()
+    };
+    let lying = pupil(&mut harness);
+    assert!(lying.width() > 3.0 * lying.height(), "{lying:?}");
+    keep(&mut harness, "eye-panel-level-slit");
+    // A rounded bar: wider than tall.
+    open_list(&mut harness, "Shape: Horizontal Slit");
+    press_lowest(&mut harness, "Rounded Rectangle");
+    assert_eq!(
+        eye_set(&mut harness, group).pupil_shape_sewn(),
+        PupilShape::RoundedRectangle
+    );
+    let bar = pupil(&mut harness);
+    assert!(
+        bar.width() > 1.3 * bar.height() && bar.height() > lying.height(),
+        "{bar:?} {lying:?}"
+    );
+    keep(&mut harness, "eye-panel-rounded-bar");
+    // Each a change of its own, to go back over.
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    assert_eq!(
+        eye_set(&mut harness, group).pupil_shape_sewn(),
+        PupilShape::HorizontalSlit
+    );
+    // Round again: kept as an eye of 0.3.16 keeps it.
+    open_list(&mut harness, "Shape: Horizontal Slit");
+    press_lowest(&mut harness, "Round");
+    let round = eye_set(&mut harness, group);
+    assert_eq!(
+        (round.pupil_shape, round.pupil_slit, round.pupil_round),
+        (None, false, true)
+    );
+
+    // In the dark look.
+    drop(harness);
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let (group, _) = cartoon_eye(&mut dark);
+    dark.run_steps(2);
+    open_list(&mut dark, "Shape: Round");
+    press_lowest(&mut dark, "Rounded Rectangle");
+    assert_eq!(
+        eye_set(&mut dark, group).pupil_shape_sewn(),
+        PupilShape::RoundedRectangle
+    );
+    keep(&mut dark, "eye-panel-rounded-bar-dark");
 }
 
 /// What a field of the Stitch panel has in it, by what it's the field

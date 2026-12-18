@@ -122,6 +122,15 @@ Since 0.3.17:
   They're kept with the app's settings, so they're there in every
   design. Of a pair, it's the eye that's kept (both eyes, while they're
   linked), not the pair's separation or switches.
+- **Pupil** has two shapes more, in a box that opens on the five:
+  **Horizontal Slit**, a goat's, an upright slit laid level and sewn
+  the same way (a satin, or a line sewn three times where it's thinner
+  than 1.7 mm), and **Rounded Rectangle**, a bar wider than tall with
+  rounded corners, a satin up to 3.5 mm tall and a fill above that (a
+  line sewn three times where it's thinner than 1.7 mm).
+  Both stay inside the iris and go with it where the eye looks, and a
+  large highlight that would all but touch a bar is drawn onto its
+  edge.
 
 ## A pair of eyes
 
@@ -186,7 +195,12 @@ Down say where it looks.
 - **Sewn to sew cleanly**: what's under a part 2.5 mm or more across is
   cut back so thread isn't piled up; a part up to 6 mm across is satin, a
   larger one a fill; the line round it a satin from 1 mm wide, a running
-  stitch under that.
+  stitch under that. Since 0.3.17 every style and preset sews with
+  nothing the checks warn of at any size from 3 to 60 mm: a highlight
+  is sewn over a satin instead of cutting a notch in it, a highlight's
+  satin has no underlay, nor a highlight's fill where nothing was cut
+  under it, a ring's satin is spaced along its middle, and a band sewn
+  as a fill isn't cut into rows too short to sew.
 - **One of its parts changed by itself** (a node moved, another thread
   or stitch, one part moved alone) makes it an ordinary group of its
   parts as they are.

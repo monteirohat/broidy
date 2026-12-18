@@ -84,6 +84,10 @@ pub struct EyeWords {
     pub my_presets: &'static str,
     pub save_preset: &'static str,
     pub new_preset: &'static str,
+    // Since 0.3.17.
+    /// A pupil's shapes after a slit: a goat's, lying level, and a bar
+    /// with its corners rounded.
+    pub pupil_shapes: [&'static str; 2],
 }
 
 pub const ENGLISH: EyeWords = EyeWords {
@@ -160,6 +164,7 @@ pub const ENGLISH: EyeWords = EyeWords {
     my_presets: "My presets",
     save_preset: "Save as Preset",
     new_preset: "Preset {}",
+    pupil_shapes: ["Horizontal Slit", "Rounded Rectangle"],
 };
 
 pub const PORTUGUESE: EyeWords = EyeWords {
@@ -236,6 +241,7 @@ pub const PORTUGUESE: EyeWords = EyeWords {
     my_presets: "Minhas predefinições",
     save_preset: "Salvar como predefinição",
     new_preset: "Predefinição {}",
+    pupil_shapes: ["Fenda horizontal", "Retângulo arredondado"],
 };
 
 pub const GERMAN: EyeWords = EyeWords {
@@ -320,6 +326,7 @@ pub const GERMAN: EyeWords = EyeWords {
     my_presets: "Meine Vorgaben",
     save_preset: "Als Vorgabe speichern",
     new_preset: "Vorgabe {}",
+    pupil_shapes: ["Querschlitz", "Abgerundetes Rechteck"],
 };
 
 pub const SPANISH: EyeWords = EyeWords {
@@ -396,6 +403,7 @@ pub const SPANISH: EyeWords = EyeWords {
     my_presets: "Mis preajustes",
     save_preset: "Guardar como preajuste",
     new_preset: "Preajuste {}",
+    pupil_shapes: ["Rendija horizontal", "Rectángulo redondeado"],
 };
 
 pub const FRENCH: EyeWords = EyeWords {
@@ -480,6 +488,7 @@ pub const FRENCH: EyeWords = EyeWords {
     my_presets: "Mes préréglages",
     save_preset: "Enregistrer comme préréglage",
     new_preset: "Préréglage {}",
+    pupil_shapes: ["Fente horizontale", "Rectangle arrondi"],
 };
 
 pub const ITALIAN: EyeWords = EyeWords {
@@ -564,6 +573,7 @@ pub const ITALIAN: EyeWords = EyeWords {
     my_presets: "Le mie preimpostazioni",
     save_preset: "Salva come preimpostazione",
     new_preset: "Preimpostazione {}",
+    pupil_shapes: ["Fessura orizzontale", "Rettangolo arrotondato"],
 };
 
 pub const DUTCH: EyeWords = EyeWords {
@@ -640,6 +650,7 @@ pub const DUTCH: EyeWords = EyeWords {
     my_presets: "Mijn voorinstellingen",
     save_preset: "Opslaan als voorinstelling",
     new_preset: "Voorinstelling {}",
+    pupil_shapes: ["Horizontale spleet", "Afgeronde rechthoek"],
 };
 
 pub const POLISH: EyeWords = EyeWords {
@@ -724,6 +735,7 @@ pub const POLISH: EyeWords = EyeWords {
     my_presets: "Moje ustawienia",
     save_preset: "Zapisz jako ustawienie",
     new_preset: "Ustawienie {}",
+    pupil_shapes: ["Szczelina pozioma", "Zaokrąglony prostokąt"],
 };
 
 pub const TURKISH: EyeWords = EyeWords {
@@ -800,6 +812,7 @@ pub const TURKISH: EyeWords = EyeWords {
     my_presets: "Hazır ayarlarım",
     save_preset: "Hazır Ayar Olarak Kaydet",
     new_preset: "Hazır ayar {}",
+    pupil_shapes: ["Yatay yarık", "Yuvarlatılmış dikdörtgen"],
 };
 
 #[cfg(test)]
@@ -811,7 +824,13 @@ mod tests {
         for said in [
             ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH,
         ] {
-            let pupils = [said.round_oval[0], said.round_oval[1], said.slit];
+            let pupils = [
+                said.round_oval[0],
+                said.round_oval[1],
+                said.slit,
+                said.pupil_shapes[0],
+                said.pupil_shapes[1],
+            ];
             for names in [
                 &said.styles[..],
                 &said.presets[..],

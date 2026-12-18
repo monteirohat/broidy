@@ -991,6 +991,57 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   or left out where it was thinner than a part is sewn. A cat's
   iris, the whole opening with no white, grows as far as it looks aside,
   so none of the opening is left bare.
+- **The pupil's shape** (since 0.3.17, item 84: `PupilShape`, Round,
+  Oval, Slit, HorizontalSlit and RoundedRectangle; `pupil_shape`, kept
+  only for the two new ones, the others by `pupil_round` and
+  `pupil_slit` as 0.3.16 kept them, so `Eye::pupil_shape_sewn` reads
+  either and `Eye::with_pupil_shape` sets both) adds a **level slit**
+  (`level_slit`, an upright slit laid on its side: as long across as an
+  upright one is tall, as thick as its share; a satin from 1.7 mm thick
+  and under that a level triple run, `level_slit_line`, as an upright
+  one is) and a **rounded bar** (`rounded_bar`, as wide as its share of
+  the iris and at most `BAR_TALL` of that as tall, its corners rounded
+  by `BAR_ROUND` of its smaller half; a satin up to `ROUND_SATIN_MOST`
+  tall and a fill taller, the satin's blunt ends crowding it there, and
+  thinner than a slit's satin a level line as a thin slit is, nothing
+  cut for it then).
+  Both are on the grain, inside the iris, cut by the opening and going
+  with the iris where it looks; nothing is cut for a level slit, as for
+  an upright one (`PupilShape::slit`), and a slit over an iris has no
+  underlay of its own. Round either a solid iris
+  is a fill wherever one isn't too narrow (`lit_cover`'s `fill_first`),
+  a satin there gathering into a knot of strokes; a level slit calms
+  the bands' teeth along it (its discs join the lights' in `calm`); a
+  bar is never cut for a light (`lit_cover`'s `uncut`, the fill
+  `Object::keep`); and a light large enough to be a fill (wider than
+  `ROUND_SATIN_MOST`) whose round would come within `LIGHT_NEAR` of its
+  radius of a bar without reaching over its edge is drawn onto it, its middle `LIGHT_ONTO` radii outside it (`onto_edge`): a sliver
+  of iris between two fills reads as a gap.
+- **Sewn clean at every size** (since 0.3.17, item 52):
+  `engine/tests/eye_sweep.rs` makes every style (in one thread and
+  shaded each way, with fibers, lashes under it and a crease where it
+  has them, and an open one with each new pupil) and every preset from
+  3 to 60 mm and asks the checks and the planner, wanting nothing told:
+  the 159 eyes 0.3.16 had something to tell of at sizes a half
+  millimetre apart, and the rest every three millimetres (every half
+  millimetre with `--ignored`). What was changed for it, the generator
+  and not the checks: a satin a large light is cut from isn't cut, the
+  light sewn over it, and a fill still is, where what's left is a fill
+  wide enough (`lit_cover`); a light's satin has no underlay and no
+  pull, and a slit over an iris no underlay; a satin round a ring is
+  spaced along its middle (`SatinStitch::even`, in `cover`); a band or a
+  solid iris stops under a light where the next band begins only as a
+  fill, and a satin only where the pupil begins, never twisted round a
+  band's step (`stopped_under`); teeth only between two bands both
+  satin as made without them (`bands`' `teeth`); a band sewn as a fill
+  is `Object::keep`, so the planner doesn't cut it back under the light
+  and the pupil into rows too short to sew, the generator cutting it
+  under a large light itself where what's left is `unsplintered` (no
+  more than `SLIVERS` of it in pieces under twice `SLIVER` wide); what's
+  cut away under the lights is kept (`bared`), and a light sewn as a
+  fill none of it is under has no underlay, one some of it is under
+  keeping its underlay `LIGHT_UNDERLAY_INSET` inside its edge, over the
+  bare middle; and a bar thicker than a satin's round is a fill.
 - **The lashes under it** (`lower_lashes`, of Cartoon, Realistic and
   Anime: `EyeStyle::lower_lashes`) grow from the lower lid toward the
   outer corner, before the lower lid's line, in the line's thread, a

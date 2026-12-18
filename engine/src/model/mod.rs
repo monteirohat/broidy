@@ -50,7 +50,7 @@ pub use edited::{NoStitchEdit, StitchRun, Stitches};
 pub use erase::Eraser;
 pub use eye::{
     EYE_LEAST, EYE_MOST, EYE_TURNS, Eye, EyeDetail, EyeMade, EyePart, EyePreset, EyeStyle, HIGHLIGHT_2_SIZES,
-    HIGHLIGHT_SIZES, IRIS_SIZES, IrisShading, LASH_LENGTHS, LIGHTS, OUTLINE_WIDTHS, PUPIL_SIZES, Strand,
+    HIGHLIGHT_SIZES, IRIS_SIZES, IrisShading, LASH_LENGTHS, LIGHTS, OUTLINE_WIDTHS, PUPIL_SIZES, PupilShape, Strand,
 };
 pub use eye_pair::{EyePair, EyeSide, PAIR_TURNS, SEPARATION};
 pub use fabric::{Fabric, FabricPreset};

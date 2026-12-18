@@ -61,7 +61,7 @@ use super::color::{Color, Spool};
 use super::copies::Placed;
 use super::design::Object;
 use super::flower::grained;
-use super::stitch::{FillStitch, RunStitch, SatinStitch, Stitch};
+use super::stitch::{FillStitch, FillUnderlay, RunStitch, SatinStitch, SatinUnderlay, Stitch};
 use crate::geom::{Area, FillRule, Fit, Path, Point, Transform, polyline, pt};
 use crate::stitch::columns::columns;
 use crate::stitch::satin::Rails;
@@ -180,6 +180,11 @@ const PERSON_IRIS: f64 = 1.1;
 /// widest): narrower, it's a line down its middle (since 0.3.16).
 const SLIT_TALL: f64 = 0.9;
 const SLIT_LEAST: f64 = 0.85;
+/// A pupil that's a rounded bar (since 0.3.17): how tall it is, as a
+/// share of how wide; and how much of its smaller half its corners are
+/// rounded by.
+const BAR_TALL: f64 = 0.62;
+const BAR_ROUND: f64 = 0.55;
 /// How far inside what it's in a slit sewn as a line stops, mm: under
 /// the edge of the line round the eye, where that's a satin.
 const SLIT_IN: f64 = OVERLAP;
@@ -334,6 +339,47 @@ pub enum IrisShading {
 
 impl IrisShading {
     pub const ALL: [IrisShading; 3] = [IrisShading::Solid, IrisShading::Outward, IrisShading::Inward];
+}
+
+/// The shapes a pupil has (since 0.3.17 five: 0.3.16's three, which an
+/// eye keeps as [`Eye::pupil_round`] and [`Eye::pupil_slit`] say, and two
+/// more, kept in [`Eye::pupil_shape`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PupilShape {
+    Round,
+    /// As the eye is shaped, wider than tall or taller than wide.
+    Oval,
+    /// Upright and pointed at its ends: a cat's or a snake's.
+    Slit,
+    /// Lying level and pointed at its ends: a goat's.
+    HorizontalSlit,
+    /// A bar wider than tall with its corners rounded: a sheep's, an
+    /// octopus's.
+    RoundedRectangle,
+}
+
+impl PupilShape {
+    pub const ALL: [PupilShape; 5] = [
+        PupilShape::Round,
+        PupilShape::Oval,
+        PupilShape::Slit,
+        PupilShape::HorizontalSlit,
+        PupilShape::RoundedRectangle,
+    ];
+
+    /// Whether it's kept as an eye of 0.3.16 keeps its pupil, in
+    /// [`Eye::pupil_round`] and [`Eye::pupil_slit`].
+    fn kept_before(self) -> bool {
+        matches!(self, PupilShape::Round | PupilShape::Oval | PupilShape::Slit)
+    }
+
+    /// Whether it's a slit, upright or level: sewn as a line down its
+    /// middle where it's too narrow for a satin, and nothing's cut from
+    /// what it's on for it.
+    fn slit(self) -> bool {
+        matches!(self, PupilShape::Slit | PupilShape::HorizontalSlit)
+    }
 }
 
 /// The parts an eye is sewn as, each an object.
@@ -544,6 +590,14 @@ pub struct Eye {
     /// line's thread where the line is sewn (since 0.3.16; an eye kept
     /// before has none).
     pub crease: bool,
+    // Since 0.3.17: each written only where it's set otherwise than as
+    // an eye kept before has it, so an eye with none of it set is kept
+    // as 0.3.16 kept it.
+    /// The pupil's shape, where it's one of those since 0.3.17 (a level
+    /// slit, a rounded bar): whatever `pupil_round` and `pupil_slit`
+    /// say. None, as those say (see [`Eye::pupil_shape`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pupil_shape: Option<PupilShape>,
 }
 
 impl Default for Eye {
@@ -642,6 +696,7 @@ impl Eye {
             lower_lash_count: LOWER_LASHES.0,
             lower_lash_length: LOWER_LASHES.1,
             crease: false,
+            pupil_shape: None,
         };
         let mut eye = eye.styled(style);
         // The styles since 0.3.16 come in threads of their own: a
@@ -678,6 +733,7 @@ impl Eye {
         (eye.highlights, eye.highlight_size, eye.highlight_2_size) = (2, 0.3, 0.15);
         (eye.lashes, eye.lash_length) = (0, 2.0);
         (eye.iris_shading, eye.limbus, eye.fibers, eye.pupil_slit) = (IrisShading::Solid, false, false, false);
+        eye.pupil_shape = None;
         // (Lashes under it as they come, where they're asked for: long
         // enough to reach well past the line round the eye, and enough of
         // them to read as lashes once sewn. Since 0.3.16; a cartoon eye's
@@ -797,6 +853,37 @@ impl Eye {
         eye.lash_length = within(eye.lash_length, lashes.0, lashes.1, 2.0);
         eye.lower_lash_count = eye.lower_lash_count.min(Eye::MOST_LASHES);
         eye.lower_lash_length = within(eye.lower_lash_length, lashes.0, lashes.1, LOWER_LASHES.1);
+        // (A shape kept as 0.3.16 keeps it, kept so: in its own fields.)
+        if let Some(shape) = eye.pupil_shape.filter(|shape| shape.kept_before()) {
+            eye = eye.with_pupil_shape(shape);
+        }
+        eye
+    }
+
+    /// The pupil's shape: one since 0.3.17 where it's set as one, else
+    /// round, oval or a slit as `pupil_round` and `pupil_slit` say.
+    pub fn pupil_shape_sewn(&self) -> PupilShape {
+        match self.pupil_shape.filter(|shape| !shape.kept_before()) {
+            Some(shape) => shape,
+            None if self.pupil_slit => PupilShape::Slit,
+            None if self.pupil_round => PupilShape::Round,
+            None => PupilShape::Oval,
+        }
+    }
+
+    /// The eye with its pupil in another shape: round, oval or upright
+    /// slit kept as 0.3.16 keeps them (a slit keeps whether it was round
+    /// for when it's another shape again), the others in
+    /// [`Eye::pupil_shape`].
+    pub fn with_pupil_shape(&self, shape: PupilShape) -> Eye {
+        let mut eye = self.clone();
+        eye.pupil_shape = (!shape.kept_before()).then_some(shape);
+        eye.pupil_slit = shape == PupilShape::Slit;
+        match shape {
+            PupilShape::Round => eye.pupil_round = true,
+            PupilShape::Oval => eye.pupil_round = false,
+            _ => {}
+        }
         eye
     }
 
@@ -909,12 +996,19 @@ impl Eye {
         // A slit: as tall as nearly all of what it's in, and as wide as
         // its share of half of that. (Too narrow for a satin, it's sewn
         // as a line down its middle: since 0.3.16, see `slit_line`.)
-        let pupil = |within: (f64, f64)| {
-            if self.pupil_slit {
-                (0.4 * self.pupil_size * within.0, SLIT_TALL * within.1)
-            } else {
-                sized(self.pupil_size, self.pupil_round, within)
-            }
+        // (Since 0.3.17 a level slit, as long across as an upright one
+        // is tall, and a bar with its corners rounded, as wide as its
+        // share of what it's in and, an anime iris taller than wide too,
+        // never more than BAR_TALL as tall.)
+        let shape = self.pupil_shape_sewn();
+        let pupil = |within: (f64, f64)| match shape {
+            PupilShape::Slit => (0.4 * self.pupil_size * within.0, SLIT_TALL * within.1),
+            PupilShape::HorizontalSlit => (SLIT_TALL * within.0, 0.4 * self.pupil_size * within.1),
+            PupilShape::RoundedRectangle => (
+                self.pupil_size * within.0,
+                BAR_TALL * self.pupil_size * within.0.min(within.1),
+            ),
+            PupilShape::Round | PupilShape::Oval => sized(self.pupil_size, self.pupil_round, within),
         };
         let looking = |r: (f64, f64)| {
             pt(
@@ -1072,9 +1166,12 @@ impl Eye {
             _ => iris_radii,
         };
         let mut iris = (self.iris).then(|| round(iris_at, iris_radii).intersection(&opening));
-        let pupil_shape = |at: Point, radii: (f64, f64)| match self.pupil_slit {
-            true => slit(at, radii),
-            false => round(at, radii),
+        let shaped = self.pupil_shape_sewn();
+        let pupil_shape = |at: Point, radii: (f64, f64)| match shaped {
+            PupilShape::Slit => slit(at, radii),
+            PupilShape::HorizontalSlit => level_slit(at, radii),
+            PupilShape::RoundedRectangle => rounded_bar(at, radii),
+            PupilShape::Round | PupilShape::Oval => round(at, radii),
         };
         let mut pupil = (self.pupil).then(|| {
             let within = iris.as_ref().unwrap_or(&opening);
@@ -1083,7 +1180,12 @@ impl Eye {
         // A slit narrower than a satin sews cleanly at is sewn as a line
         // down its middle, where it's the slit still (and not, at this
         // size, the whole of what's dark). Since 0.3.16.
-        let mut thin_slit = self.pupil_slit && pupil_radii.0 < SLIT_LEAST;
+        // (Since 0.3.17 a level slit, and a bar as thin: a line along it.)
+        let mut thin_slit = match shaped {
+            PupilShape::Slit => pupil_radii.0 < SLIT_LEAST,
+            PupilShape::HorizontalSlit | PupilShape::RoundedRectangle => pupil_radii.1 < SLIT_LEAST,
+            _ => false,
+        };
         // What the highlights are on: the iris, or with none the pupil.
         let mut lit = if self.iris {
             Some((iris_at, iris_radii))
@@ -1125,7 +1227,12 @@ impl Eye {
         }
         let slit_line = (pupil.as_ref().filter(|_| thin_slit)).map(|_| {
             let within = iris.as_ref().unwrap_or(&opening);
-            slit_line(pupil_at, pupil_radii.1, within)
+            match shaped {
+                PupilShape::HorizontalSlit | PupilShape::RoundedRectangle => {
+                    level_slit_line(pupil_at, pupil_radii.0, within)
+                }
+                _ => slit_line(pupil_at, pupil_radii.1, within),
+            }
         });
         let unsewn = match &slit_line {
             Some(line) => line.is_none(),
@@ -1163,6 +1270,19 @@ impl Eye {
                         return None;
                     }
                     let middle = pt(at.x + from.x * out * radii.0, at.y + from.y * out * radii.1);
+                    // (Beside a bar, a light large enough to be a fill all
+                    // but touching its edge is drawn onto it, since 0.3.17:
+                    // a sliver of iris between the two reads as a gap. A
+                    // smaller one, a satin, is left where it is: over the
+                    // inmost band's edge by the pupil it'd be too dense; and
+                    // by a slit, whose satin the light's sewn over, three
+                    // layers would be.)
+                    let large = 2.0 * r > ROUND_SATIN_MOST;
+                    let bar = shaped == PupilShape::RoundedRectangle;
+                    let middle = match pupil.as_ref().filter(|_| bar && large) {
+                        Some(pupil) => onto_edge(middle, r, pupil),
+                        None => middle,
+                    };
                     let light = round(middle, (r, r)).intersection(dark);
                     thick(&light, FEATURE).then_some((light, (middle, r)))
                 });
@@ -1187,6 +1307,65 @@ impl Eye {
             left
         };
         let lit_over: Vec<Option<&Area>> = lights.iter().map(|(_, light)| Some(light)).collect();
+        // A part a large light is cut from is sewn as it would be with no
+        // cut: a satin isn't cut, and the light's sewn over it (a satin's
+        // stitches would pile into the notch or round the hole the light
+        // left); a fill is, its rows stopping at the hole, where what's
+        // left is wide enough for a fill. (Since 0.3.17: before, what was
+        // left was sewn as suited it, a satin round the hole where it
+        // could be one, and too densely there at some sizes.)
+        // (`fill_first`: a fill wherever one isn't too narrow, as an iris
+        // round a level slit or a bar is, a satin there gathering into a
+        // knot of strokes, and a bar too thick for a satin's blunt ends;
+        // `uncut`: not cut for a light even as a fill, the light sewn over
+        // it, as a bar is, whose fill would leave a sliver by a light at
+        // its edge. Since 0.3.17. What's cut away for the lights is kept:
+        // a light none of it is under is all sewn over what it's on.)
+        let bared = std::cell::RefCell::new(Vec::<Area>::new());
+        let lit_cover = |area: &Area, thread: &Strand, angle: f64, (fill_first, uncut): (bool, bool)| {
+            let first = (fill_first && !area.is_empty())
+                .then(|| fill_of(area, thread, angle))
+                .filter(|fill| !narrow_fill(fill));
+            let mut whole = match first {
+                Some(fill) => fill,
+                None => cover(area, thread, angle)?,
+            };
+            if !matches!(whole.stitch, Stitch::Fill(_)) {
+                return Some(whole);
+            }
+            // (A fill left whole under a light is kept so: the planner
+            // would cut it there.)
+            if uncut {
+                whole.keep = true;
+                return Some(whole);
+            }
+            let cut = under(area, &lit_over);
+            if cut.is_empty() {
+                return None;
+            }
+            let shrunk = cut.area() < area.area() - 1e-6;
+            let fill = fill_of(&cut, thread, angle);
+            if !narrow_fill(&fill) {
+                if shrunk {
+                    bared.borrow_mut().push(area.difference(&cut));
+                }
+                return Some(fill);
+            }
+            // (Too narrow a fill once cut, and no satin either: not cut, and
+            // the light's sewn over it. Since 0.3.17.)
+            match cover(&cut, thread, angle).filter(|cut| !narrow_fill(cut)) {
+                Some(cut_cover) => {
+                    if shrunk {
+                        bared.borrow_mut().push(area.difference(&cut));
+                    }
+                    Some(cut_cover)
+                }
+                None => {
+                    whole.keep = true;
+                    Some(whole)
+                }
+            }
+        };
         if let Some(white) = &sclera
             && let Some(object) = cover(&under(white, &[dark.as_ref()]), &self.sclera_thread, 0.0)
         {
@@ -1196,7 +1375,8 @@ impl Eye {
         // what there's room for in it.
         let inner = match &pupil {
             None => 0.0,
-            Some(_) if self.pupil_slit => pupil_radii.0 / iris_radii.0,
+            Some(_) if shaped == PupilShape::Slit => pupil_radii.0 / iris_radii.0,
+            Some(_) if shaped == PupilShape::HorizontalSlit => pupil_radii.1 / iris_radii.1,
             Some(_) => (pupil_radii.0 / iris_radii.0).max(pupil_radii.1 / iris_radii.1),
         };
         let ring_wide = (1.0 - inner).max(0.0) * iris_radii.0.min(iris_radii.1);
@@ -1205,7 +1385,8 @@ impl Eye {
         // ring: a light is sewn over it, and nothing's cut for it, which
         // would leave slivers of the band either side. Nor for a slit,
         // which would leave two half moons with points.)
-        let cut_for_pupil = pupil.as_ref().filter(|_| !self.pupil_slit);
+        // (Nor for a pupil sewn as a line, which wouldn't cover the hole.)
+        let cut_for_pupil = pupil.as_ref().filter(|_| !shaped.slit() && slit_line.is_none());
         if let Some(ring) = &iris {
             // (As many as fit, and fewer where one of them would be a fill
             // too narrow to sew cleanly: where the lids cut a band to a
@@ -1219,19 +1400,39 @@ impl Eye {
             // there is sewn over by the light, and three layers would be
             // too dense. Since 0.3.16, the bands' edges being toothed.)
             let lit_area = (lights.iter()).fold(Area::empty(), |all, (_, light)| all.union(light));
-            let sewn = |count: usize, toothed: bool| {
-                let calm = toothed.then_some(&lit_rounds[..]);
-                let bands = self.bands(ring, iris_at, iris_radii, inner, count, calm);
+            // (`teeth`: whether each band's outer edge is toothed, the
+            // first's, the iris's own edge, never.)
+            // (Nor where a level slit lies over it, since 0.3.17: a slit's
+            // satin is sewn over the bands with nothing cut for it, and over
+            // their teeth too it would be too dense.)
+            let mut calm = lit_rounds.clone();
+            if shaped == PupilShape::HorizontalSlit && pupil.is_some() {
+                let steps = (2.0 * pupil_radii.0).ceil().max(1.0) as usize;
+                calm.extend((0..=steps).map(|i| {
+                    let x = -pupil_radii.0 + 2.0 * pupil_radii.0 * i as f64 / steps as f64;
+                    (pt(pupil_at.x + x, pupil_at.y), pupil_radii.1)
+                }));
+            }
+            let sewn = |count: usize, teeth: &[bool]| {
+                let bands = self.bands(ring, iris_at, iris_radii, inner, count, teeth, &calm);
                 (bands.iter().enumerate())
                     .map(|(nth, (band, thread))| {
+                        let toothed = teeth.get(nth + 1).is_some_and(|toothed| *toothed);
                         let next = bands.get(nth + 1).map(|(next, _)| next);
-                        let mut left = under(band, &[next, cut_for_pupil]);
-                        if let Some(next) = next.filter(|_| toothed && !lit_area.is_empty()) {
-                            left = left.difference(&next.intersection(&lit_area));
-                        }
+                        let left = under(band, &[next, cut_for_pupil]);
                         let mut object = cover(&left, thread, 45.0).filter(|object| !narrow_fill(object))?;
+                        // (A fill, not a satin, since 0.3.17: a satin's
+                        // stitches would twist round the step where it
+                        // stops, and the light over it holds it as it is.
+                        // And the inmost band so under the pupil, a slit's
+                        // too, since 0.3.17.)
+                        let over = match next {
+                            Some(next) => (toothed.then_some(next), false),
+                            None => (pupil.as_ref(), true),
+                        };
+                        object = stopped_under(object, &left, over, &lit_area, thread, 45.0);
                         if let Stitch::Satin(satin) = &mut object.stitch
-                            && toothed
+                            && (toothed || teeth[nth])
                         {
                             satin.even = true;
                         }
@@ -1242,20 +1443,64 @@ impl Eye {
             // (Toothed where the bands are sewn as they'd be with no teeth:
             // where the teeth would have one sewn otherwise, a narrow lens
             // found as strokes and not from end to end, the edges are
-            // left smooth.)
+            // left smooth. And since 0.3.17 an edge is toothed only between
+            // two bands sewn as satins, long and short stitches being a
+            // satin's: a fill's rows would end in the teeth in pieces of a
+            // stitch or two, each sewn by itself.)
             let banded = (2..=most).rev().find_map(|count| {
-                let smooth = sewn(count, false)?;
-                let toothed = sewn(count, true)
+                let smooth = sewn(count, &vec![false; count])?;
+                let satin = |object: &Object| matches!(object.stitch, Stitch::Satin(_));
+                let teeth: Vec<bool> = (0..count)
+                    .map(|nth| nth > 0 && satin(&smooth[nth - 1]) && satin(&smooth[nth]))
+                    .collect();
+                let toothed = (teeth.iter().any(|toothed| *toothed))
+                    .then(|| sewn(count, &teeth))
+                    .flatten()
                     .filter(|toothed| (toothed.iter().zip(&smooth)).all(|(one, other)| sewn_alike(one, other)));
                 Some(toothed.unwrap_or(smooth))
             });
             made.solid = self.iris_shading != IrisShading::Solid && banded.is_none();
             match banded {
-                Some(bands) => made.parts.extend(bands.into_iter().map(|band| (EyePart::Iris, band))),
+                // (A band sewn as a fill is cut under a large light where
+                // what's left of it has no sliver a row or two wide; where it
+                // would, it's sewn whole under the light. Either way it's
+                // kept as it is (`Object::keep`): the planner would cut it
+                // under the light, leaving rows too short to sew. Since
+                // 0.3.17.)
+                Some(bands) => made.parts.extend(bands.into_iter().map(|mut band| {
+                    if let Stitch::Fill(fill) = &band.stitch {
+                        let whole = band.area();
+                        let cut = under(&whole, &lit_over);
+                        let shrunk = cut.area() < whole.area() - 1e-6;
+                        let refilled = fill_of(&cut, &Strand::of(band.thread), fill.angle);
+                        if shrunk && !narrow_fill(&refilled) && unsplintered(&cut) {
+                            bared.borrow_mut().push(whole.difference(&cut));
+                            let spool = band.spool.take();
+                            band = refilled;
+                            band.spool = spool;
+                        }
+                    }
+                    band.keep = matches!(band.stitch, Stitch::Fill(_));
+                    (EyePart::Iris, band)
+                })),
                 None => {
-                    let over: Vec<Option<&Area>> =
-                        std::iter::once(cut_for_pupil).chain(lit_over.iter().copied()).collect();
-                    if let Some(object) = cover(&under(ring, &over), &self.iris_thread, 45.0) {
+                    let left = under(ring, &[cut_for_pupil]);
+                    let level = matches!(shaped, PupilShape::HorizontalSlit | PupilShape::RoundedRectangle);
+                    if let Some(object) = lit_cover(&left, &self.iris_thread, 45.0, (level, false)) {
+                        // (Where it's a fill, it stops under a light where
+                        // the pupil begins, since 0.3.17, as a band does.)
+                        let left = match &object.stitch {
+                            Stitch::Fill(_) => under(&left, &lit_over),
+                            _ => left,
+                        };
+                        let object = stopped_under(
+                            object,
+                            &left,
+                            (pupil.as_ref(), true),
+                            &lit_area,
+                            &self.iris_thread,
+                            45.0,
+                        );
                         made.parts.push((EyePart::Iris, object));
                     }
                 }
@@ -1313,8 +1558,36 @@ impl Eye {
             made.parts
                 .push((EyePart::Pupil, line(path, TRIPLE_FROM, &self.pupil_thread)));
         } else if let Some(pupil) = &pupil
-            && let Some(object) = cover(&under(pupil, &lit_over), &self.pupil_thread, 90.0)
+            // (A bar too thick for a satin's ends to be clean, its ends
+            // blunt, is a fill, as a round pupil too large for a satin is.
+            // Since 0.3.17.)
+            && let Some(mut object) = lit_cover(
+                pupil,
+                &self.pupil_thread,
+                90.0,
+                (
+                    shaped == PupilShape::RoundedRectangle && pupil.bounds().height() > ROUND_SATIN_MOST,
+                    shaped == PupilShape::RoundedRectangle,
+                ),
+            )
         {
+            // (A slit, which nothing's cut for, is sewn over the iris with
+            // no underlay of its own, since 0.3.17: the iris under it holds
+            // it, and an underlay would be a layer more over the iris's
+            // own and its fibers'. Nor is a level one's satin made wider for
+            // the pull, as a light's isn't: it isn't drawn in as bare cloth
+            // is, and its edge lies on the bands' and under a light.)
+            if shaped.slit() && iris.is_some() {
+                let level = shaped == PupilShape::HorizontalSlit;
+                match &mut object.stitch {
+                    Stitch::Fill(fill) => fill.underlay = Some(FillUnderlay::NONE),
+                    Stitch::Satin(satin) if level => {
+                        (satin.underlay, satin.pull) = (Some(SatinUnderlay::NONE), Some(0.0))
+                    }
+                    Stitch::Satin(satin) => satin.underlay = Some(SatinUnderlay::NONE),
+                    _ => {}
+                }
+            }
             made.parts.push((EyePart::Pupil, object));
         }
         // Lashes under it, of a style that has them, from the lower lid
@@ -1396,10 +1669,30 @@ impl Eye {
                 made.parts.push((EyePart::Outline, object));
             }
         }
-        // The highlights last, over everything.
+        // The highlights last, over everything. (A light sewn as a satin
+        // has no underlay of its own and isn't made wider for the pull,
+        // since 0.3.17: it's sewn over what it's on, which holds it and
+        // isn't drawn in as bare cloth is, and an underlay would be one
+        // layer more where the satin's ends already gather.)
+        // (Nor one sewn as a fill where nothing was cut for it, since
+        // 0.3.17: it's all sewn over what it's on, as a satin is. Where
+        // something was, its underlay is held to its middle, which is bare,
+        // and not by its edge, where it's over what's round it.)
+        let bared = bared.into_inner();
         for (part, light) in &lights {
+            let on_bare = (bared.iter()).any(|gone| gone.intersection(light).area() > 1e-6);
             match cover(light, &self.highlight_thread, 0.0) {
-                Some(object) => made.parts.push((*part, object)),
+                Some(mut object) => {
+                    match &mut object.stitch {
+                        Stitch::Satin(satin) => {
+                            (satin.underlay, satin.pull) = (Some(SatinUnderlay::NONE), Some(0.0));
+                        }
+                        Stitch::Fill(fill) if !on_bare => fill.underlay = Some(FillUnderlay::NONE),
+                        Stitch::Fill(fill) => fill.underlay_inset = Some(LIGHT_UNDERLAY_INSET),
+                        _ => {}
+                    }
+                    made.parts.push((*part, object));
+                }
                 None => made.left_out.push(*part),
             }
         }
@@ -1428,10 +1721,11 @@ impl Eye {
     /// inner one's stitches reach out into the one before and stop short
     /// of it by turns, and the one before reaches in under it between
     /// them, long and short stitches, as a shade is blended by hand.
-    /// (Toothed where there's `calm`, the lights' rounds, and not under
-    /// those, where the edge doesn't show and the light over it would
-    /// make it too dense: see [`toothed`]. With none, a band's edge is
-    /// the ellipse's.)
+    /// (Toothed where `teeth` says, each band's outer edge, and not under
+    /// the lights' rounds, `calm`, where the edge doesn't show and the
+    /// light over it would make it too dense: see [`toothed`]. Elsewhere
+    /// a band's edge is the ellipse's.)
+    #[allow(clippy::too_many_arguments)]
     fn bands(
         &self,
         iris: &Area,
@@ -1439,7 +1733,8 @@ impl Eye {
         radii: (f64, f64),
         inner: f64,
         count: usize,
-        calm: Option<&[(Point, f64)]>,
+        teeth: &[bool],
+        calm: &[(Point, f64)],
     ) -> Vec<(Area, Strand)> {
         // (Outward: its own thread at the pupil, the other at the rim.)
         let (rim, middle) = match self.iris_shading {
@@ -1448,7 +1743,7 @@ impl Eye {
         };
         // (As many teeth as are TOOTH apart halfway out the ring.)
         let halfway = (1.0 + inner) / 2.0 * (radii.0 + radii.1) / 2.0;
-        let teeth = ((std::f64::consts::TAU * halfway / TOOTH).round() as usize).max(8);
+        let how_many = ((std::f64::consts::TAU * halfway / TOOTH).round() as usize).max(8);
         (0..count)
             .map(|nth| {
                 let share = 1.0 - nth as f64 * (1.0 - inner) / count as f64;
@@ -1456,9 +1751,10 @@ impl Eye {
                     0 => iris.clone(),
                     _ => {
                         let radii = (share * radii.0, share * radii.1);
-                        match calm {
-                            Some(calm) => toothed(at, radii, teeth, calm),
-                            None => round(at, radii),
+                        if teeth.get(nth).is_some_and(|toothed| *toothed) {
+                            toothed(at, radii, how_many, calm)
+                        } else {
+                            round(at, radii)
                         }
                         .intersection(iris)
                     }
@@ -2131,6 +2427,66 @@ fn slit(at: Point, (wide, tall): (f64, f64)) -> Area {
     Area::from_rings(&[ring], FillRule::NonZero)
 }
 
+/// What a level slit about `at` covers, half as long as `radii.0` and
+/// half as thick as `radii.1`: a goat's, an upright slit laid on its
+/// side (since 0.3.17), on the grain (see [`grained`]), so it's the same
+/// on every system.
+fn level_slit(at: Point, (long, thick): (f64, f64)) -> Area {
+    let upright = slit(Point::ZERO, (thick, long));
+    let rings: Vec<Vec<Point>> = (upright.rings())
+        .map(|ring| ring.iter().map(|p| grained(pt(at.x + p.y, at.y + p.x))).collect())
+        .collect();
+    Area::from_rings(&rings, FillRule::NonZero)
+}
+
+/// What a bar about `at` covers, half as wide as `radii.0` and half as
+/// tall as `radii.1`, its corners rounded by [`BAR_ROUND`] of its
+/// smaller half (since 0.3.17), on the grain.
+fn rounded_bar(at: Point, (wide, tall): (f64, f64)) -> Area {
+    let (wide, tall) = (wide.max(1e-3), tall.max(1e-3));
+    let r = BAR_ROUND * wide.min(tall);
+    const EACH: usize = RIM / 4;
+    let corners = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
+    let ring: Vec<Point> = (corners.iter().enumerate())
+        .flat_map(|(nth, (sx, sy))| {
+            let middle = pt(at.x + sx * (wide - r), at.y + sy * (tall - r));
+            (0..=EACH).map(move |i| {
+                let t = std::f64::consts::FRAC_PI_2 * (nth as f64 + i as f64 / EACH as f64);
+                grained(pt(middle.x + r * t.cos(), middle.y + r * t.sin()))
+            })
+        })
+        .collect();
+    Area::from_rings(&[ring], FillRule::NonZero)
+}
+
+/// A level slit too narrow for a satin, as a line along its middle, as
+/// [`slit_line`] has an upright one: from near one end to near the other,
+/// the longest stretch of that inside `within` by [`SLIT_IN`] (since
+/// 0.3.17). None, where less than [`FEATURE`] of it is.
+fn level_slit_line(at: Point, long: f64, within: &Area) -> Option<Path> {
+    const STEP: f64 = 0.05;
+    let inside = within.offset(-SLIT_IN);
+    let steps = ((2.0 * long / STEP).ceil() as usize).max(1);
+    let on = |i: usize| pt(at.x - long + 2.0 * long * i as f64 / steps as f64, at.y);
+    let (mut longest, mut from): (Option<(usize, usize)>, Option<usize>) = (None, None);
+    for i in 0..=steps + 1 {
+        let shows = i <= steps && inside.contains(on(i));
+        match (shows, from) {
+            (true, None) => from = Some(i),
+            (false, Some(first)) => {
+                if longest.is_none_or(|(one, other)| i - 1 - first > other - one) {
+                    longest = Some((first, i - 1));
+                }
+                from = None;
+            }
+            _ => {}
+        }
+    }
+    let (left, right) = longest?;
+    let (left, right) = (on(left), on(right));
+    (left.distance(right) >= FEATURE).then(|| Path::polyline(&[left, right], false))
+}
+
 /// A slit too narrow for a satin, as a line down its middle: upright
 /// through `at`, from near one of its ends to near the other, the
 /// longest stretch of that inside `within` (what it's in, cut by the
@@ -2255,6 +2611,51 @@ fn narrow_fill(object: &Object) -> bool {
     !found.rails.is_empty() && found.widest < crate::checks::NARROW_FILL
 }
 
+/// How narrow a piece of a fill cut under a light may be, either side of
+/// its middle, mm, and how much of the fill all such pieces may be, mm²:
+/// a narrower piece is a row or two, in stitches too short to sew cleanly
+/// (since 0.3.17).
+const SLIVER: f64 = 0.5;
+const SLIVERS: f64 = 0.5;
+
+/// Whether an area has no more than [`SLIVERS`] of it in pieces narrower
+/// than twice [`SLIVER`].
+fn unsplintered(area: &Area) -> bool {
+    let core = area.offset(-SLIVER).offset(SLIVER);
+    area.difference(&core).area() < SLIVERS
+}
+
+/// How far inside a light's edge its underlay keeps, mm, where something
+/// was cut away under it: by its edge it's over what's round it, which
+/// holds it (since 0.3.17).
+const LIGHT_UNDERLAY_INSET: f64 = 1.0;
+
+/// How near a bar's edge a light of radius r about its middle
+/// may come from outside it and stay where it is, in radii, and how far
+/// over its edge one nearer is drawn, its middle that far from the edge
+/// (since 0.3.17).
+const LIGHT_NEAR: f64 = 1.6;
+const LIGHT_ONTO: f64 = 0.7;
+
+/// Where a light of radius r about `middle` goes beside a pupil: drawn
+/// onto its edge, its middle [`LIGHT_ONTO`] radii outside it, where it
+/// would come nearer than [`LIGHT_NEAR`] radii without reaching over it
+/// so far; left where it is otherwise.
+fn onto_edge(middle: Point, r: f64, pupil: &Area) -> Point {
+    if pupil.contains(middle) {
+        return middle;
+    }
+    let near = (pupil.rings())
+        .filter_map(|ring| polyline::nearest(&polyline::closed(ring), middle))
+        .min_by(|one, other| one.distance.total_cmp(&other.distance));
+    match near {
+        Some(near) if near.distance > LIGHT_ONTO * r && near.distance < LIGHT_NEAR * r => {
+            middle.lerp(near.point, (near.distance - LIGHT_ONTO * r) / near.distance)
+        }
+        _ => middle,
+    }
+}
+
 /// A line of thread as a running stitch sewn once, as lashes are.
 fn run_of(line: &[Point], thread: &Strand) -> Object {
     let run = RunStitch {
@@ -2374,18 +2775,20 @@ pub(super) fn cover(area: &Area, thread: &Strand, angle: f64) -> Option<Object> 
         return None;
     }
     let solid = round_and_large(area) && area.polygons.iter().all(|piece| piece.holes.is_empty());
-    let sides = (!solid).then(|| between(area).or_else(|| around(area))).flatten();
-    let sides = sides.filter(wide_enough);
-    if let Some(sides) = sides {
-        let object = Object::new(sides, Stitch::Satin(SatinStitch::between_rails()), thread.color);
+    // (A satin round a ring is spaced along its middle, since 0.3.17:
+    // spaced along its outside, its stitches would crowd on its inside,
+    // which is shorter, and too densely where a light is sewn over it.)
+    let sides = (!solid)
+        .then(|| (between(area).map(|sides| (sides, false))).or_else(|| around(area).map(|sides| (sides, true))))
+        .flatten();
+    let sides = sides.filter(|(sides, _)| wide_enough(sides));
+    if let Some((sides, ring)) = sides {
+        let mut satin = SatinStitch::between_rails();
+        satin.even = ring;
+        let object = Object::new(sides, Stitch::Satin(satin), thread.color);
         return Some(spooled(object, thread));
     }
-    let fill = FillStitch {
-        angle,
-        ..FillStitch::default()
-    };
-    let mut object = Object::new(FIT.outline(area), Stitch::Fill(fill), thread.color);
-    object.fill_rule = FillRule::EvenOdd;
+    let mut object = fill_of(area, thread, angle);
     // Narrow all over, in pieces no pair of sides goes along (a white
     // cut by its iris into two crescents, say): satin along the
     // strokes the engine finds in it, where they're all wide enough.
@@ -2395,6 +2798,52 @@ pub(super) fn cover(area: &Area, thread: &Strand, angle: f64) -> Option<Object> 
         object.stitch = Stitch::Satin(SatinStitch::auto());
     }
     Some(spooled(object, thread))
+}
+
+/// An area as a fill with its rows at `angle`.
+fn fill_of(area: &Area, thread: &Strand, angle: f64) -> Object {
+    let fill = FillStitch {
+        angle,
+        ..FillStitch::default()
+    };
+    let mut object = Object::new(FIT.outline(area), Stitch::Fill(fill), thread.color);
+    object.fill_rule = FillRule::EvenOdd;
+    spooled(object, thread)
+}
+
+/// A fill a light is sewn over, stopped where what's sewn over it next
+/// begins, under the light (`lit`), and not reaching under it there: the
+/// light covers the seam, and three layers would be too dense (since
+/// 0.3.17; a shaded iris's bands since 0.3.16). Where that would leave it
+/// too narrow a fill, and anything but a fill, as it is.
+fn stopped_under(
+    object: Object,
+    left: &Area,
+    (over, satin): (Option<&Area>, bool),
+    lit: &Area,
+    thread: &Strand,
+    angle: f64,
+) -> Object {
+    let Some(over) = over.filter(|_| !lit.is_empty()) else {
+        return object;
+    };
+    if !matches!(object.stitch, Stitch::Fill(_)) {
+        if !satin {
+            return object;
+        }
+        let even = matches!(&object.stitch, Stitch::Satin(satin) if satin.even);
+        return match cover(&left.difference(&over.intersection(lit)), thread, angle) {
+            Some(mut ring) if sewn_alike(&ring, &object) => {
+                if let Stitch::Satin(satin) = &mut ring.stitch {
+                    satin.even |= even;
+                }
+                ring
+            }
+            _ => object,
+        };
+    }
+    let fill = fill_of(&left.difference(&over.intersection(lit)), thread, angle);
+    if narrow_fill(&fill) { object } else { fill }
 }
 
 /// Whether a satin between two sides is as wide as a satin is made,
@@ -4074,6 +4523,215 @@ mod tests {
                 for times in sizes {
                     let sized = eye.transformed(Transform::scale(times, times).about(eye.at));
                     checks_clean(&sized, &format!("{style:?} {shading:?} {times}"));
+                }
+            }
+        }
+    }
+
+    // Since 0.3.17: a pupil's level slit and rounded bar (item 84).
+
+    /// An eye of a style the smaller way `across` mm, its pupil in a shape.
+    fn pupilled(style: EyeStyle, across: f64, shape: PupilShape) -> Eye {
+        let (wide, high) = style.usual();
+        let times = across / wide.min(high);
+        eye(style, wide * times, high * times).with_pupil_shape(shape)
+    }
+
+    #[test]
+    fn a_level_slit_and_a_rounded_bar_pupil_are_their_shapes_inside_the_iris() {
+        for style in [
+            EyeStyle::Cat,
+            EyeStyle::Animal,
+            EyeStyle::Cartoon,
+            EyeStyle::Realistic,
+            EyeStyle::Anime,
+        ] {
+            for across in [9.0, 14.0, 24.0] {
+                let said = format!("{style:?} {across}");
+                // A level slit: lying level, much longer than thick, about
+                // the iris's middle and inside it.
+                // (One too thin for a satin is a level line, as a hair-thin
+                // upright slit is a line.)
+                let level = pupilled(style, across, PupilShape::HorizontalSlit);
+                let made = level.made();
+                let sewn = made.part(EyePart::Pupil).expect("a pupil");
+                let drawn = level.drawn(level.width / 2.0, level.height / 2.0);
+                let bounds = sewn.path.tight_bounds();
+                assert!(bounds.width() > 3.0 * bounds.height(), "{said} level: {bounds:?}");
+                let iris_at = level.at + drawn.iris_at;
+                assert!(bounds.center().distance(iris_at) < 0.1, "{said} level: {bounds:?}");
+                let iris = round(iris_at, drawn.iris_radii).offset(0.05);
+                if beans(sewn) == Some(3) {
+                    let line = &sewn.path.flatten(0.01)[0].points;
+                    assert!(line.iter().all(|p| iris.contains(*p)), "{said} level line");
+                } else {
+                    let pupil = covered(&made, EyePart::Pupil);
+                    assert!(pupil.difference(&iris).area() < 1e-3, "{said} level");
+                }
+                sews_cleanly(&level, &format!("{said} level"));
+                // A rounded bar: wider than tall, its sides straight and its
+                // corners rounded off.
+                let bar = pupilled(style, across, PupilShape::RoundedRectangle);
+                let made = bar.made();
+                let pupil = covered(&made, EyePart::Pupil);
+                let bounds = pupil.bounds();
+                assert!(bounds.width() > 1.3 * bounds.height(), "{said} bar: {bounds:?}");
+                let (half_w, half_h) = (bounds.width() / 2.0, bounds.height() / 2.0);
+                let c = bounds.center();
+                for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                    let side = pt(c.x + x * (half_w - 0.15), c.y + y * (half_h - 0.15));
+                    assert!(pupil.contains(side), "{said} bar: its side at {side:?}");
+                }
+                // (A side straight: inside near its end, where an oval's
+                // edge has long turned in.)
+                let straight = pt(c.x + half_w - 0.15, c.y + 0.4 * half_h);
+                assert!(pupil.contains(straight), "{said} bar: straight at {straight:?}");
+                for (x, y) in [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)] {
+                    let corner = pt(c.x + x * (half_w - 0.1), c.y + y * (half_h - 0.1));
+                    assert!(!pupil.contains(corner), "{said} bar: its corner at {corner:?}");
+                }
+                let iris = round(iris_at, drawn.iris_radii).offset(0.05);
+                assert!(pupil.difference(&iris).area() < 1e-3, "{said} bar");
+                sews_cleanly(&bar, &format!("{said} bar"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_level_slit_and_a_rounded_bar_go_with_the_iris_where_the_eye_looks() {
+        for shape in [PupilShape::HorizontalSlit, PupilShape::RoundedRectangle] {
+            for style in [EyeStyle::Cat, EyeStyle::Cartoon, EyeStyle::Cute] {
+                let ahead = pupilled(style, 14.0, shape);
+                let mut aside = ahead.clone();
+                aside.look = pt(0.8, -0.5);
+                let at = |eye: &Eye| covered(&eye.made(), EyePart::Pupil).bounds().center();
+                let drawn = |eye: &Eye| eye.drawn(eye.width / 2.0, eye.height / 2.0).pupil_at;
+                let moved = at(&aside) - at(&ahead);
+                let meant = drawn(&aside) - drawn(&ahead);
+                assert!(meant.x > 0.5, "{shape:?} {style:?}: {meant:?}");
+                // (Moved the way the iris goes, and, where the opening cuts
+                // off its far end, not as far: its middle is then nearer.)
+                assert!(
+                    moved.x > 0.25 * meant.x && moved.x < meant.x + 0.35 && (moved.y - meant.y).abs() < 0.35,
+                    "{shape:?} {style:?}: {moved:?}, {meant:?}"
+                );
+                let whole = opening(&aside).offset(0.05);
+                let pupil = covered(&aside.made(), EyePart::Pupil);
+                assert!(pupil.contains(aside.at + drawn(&aside)), "{shape:?} {style:?}");
+                assert!(pupil.difference(&whole).area() < 1e-3, "{shape:?} {style:?}");
+                sews_cleanly(&aside, &format!("{shape:?} {style:?} aside"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_level_slit_too_narrow_for_satin_is_sewn_as_a_level_line() {
+        // As thin as a hair: a running stitch three times over along the
+        // slit's middle, level, nearly as long as the slit, in the pupil's
+        // thread and inside the opening; and so where it's 1.65 mm thick,
+        // and a satin from 1.7, as an upright slit is.
+        let mut hair = pupilled(EyeStyle::Cat, 7.0, PupilShape::HorizontalSlit);
+        hair.pupil_size = 0.05;
+        let made = hair.made();
+        assert!(!made.left_out.contains(&EyePart::Pupil), "{:?}", made.left_out);
+        let pupil = made.part(EyePart::Pupil).expect("a pupil");
+        assert_eq!(beans(pupil), Some(3));
+        assert_eq!(pupil.thread, hair.pupil_thread.color);
+        let line = pupil.path.tight_bounds();
+        let long = 2.0 * SLIT_TALL * hair.width / 2.0;
+        assert!(line.height() < 0.05 && line.width() > 0.6 * long, "{line:?}");
+        let whole = opening(&hair).offset(-0.2);
+        assert!(pupil.path.flatten(0.01)[0].points.iter().all(|p| whole.contains(*p)));
+        sews_cleanly(&hair, "hair");
+        // A bar as thin, the same (a fill too small to hold a row, or a
+        // satin too narrow, otherwise).
+        for across in [4.0, 9.0] {
+            let mut bar = pupilled(EyeStyle::Cartoon, across, PupilShape::RoundedRectangle);
+            bar.pupil_size = if across < 5.0 { bar.pupil_size } else { 0.2 };
+            let line = bar.made().part(EyePart::Pupil).cloned().expect("a pupil");
+            assert_eq!(beans(&line), Some(3), "{across}");
+            assert!(line.path.tight_bounds().height() < 0.05, "{across}");
+            checks_clean(&bar, &format!("a thin bar {across}"));
+        }
+        let mut cat = pupilled(EyeStyle::Cat, 12.0, PupilShape::HorizontalSlit);
+        let thick = |eye: &Eye| 2.0 * 0.4 * eye.pupil_size * eye.height / 2.0;
+        cat.pupil_size = 1.75 / (0.4 * cat.height);
+        assert!((thick(&cat) - 1.75).abs() < 1e-9);
+        let slit = cat.made().part(EyePart::Pupil).cloned().unwrap();
+        assert!(satin(&slit, SatinColumn::Rails), "{:?}", slit.stitch);
+        assert!(
+            (slit.path.tight_bounds().height() - 1.75).abs() < 0.05,
+            "{:?}",
+            slit.path.tight_bounds()
+        );
+        sews_cleanly(&cat, "a level slit 1.75 thick");
+        cat.pupil_size = 1.65 / (0.4 * cat.height);
+        assert_eq!(beans(cat.made().part(EyePart::Pupil).unwrap()), Some(3));
+        sews_cleanly(&cat, "a level slit 1.65 thick");
+    }
+
+    #[test]
+    fn a_pupils_shape_since_0_3_17_is_kept_in_the_file_and_the_others_as_they_were() {
+        for (shape, key) in [
+            (PupilShape::HorizontalSlit, "horizontal_slit"),
+            (PupilShape::RoundedRectangle, "rounded_rectangle"),
+        ] {
+            let eye = pupilled(EyeStyle::Cat, 12.0, shape);
+            assert_eq!(eye.pupil_shape_sewn(), shape);
+            let kept = serde_json::to_value(&eye).unwrap();
+            assert_eq!(kept["pupil_shape"], key);
+            let read: Eye = serde_json::from_value(kept).unwrap();
+            assert_eq!(read, eye);
+            assert_eq!(read.pupil_shape_sewn(), shape);
+        }
+        // Round, oval and an upright slit are kept as 0.3.16 kept them,
+        // with nothing more written; so is every style as it comes.
+        for shape in [PupilShape::Round, PupilShape::Oval, PupilShape::Slit] {
+            for style in [EyeStyle::Cat, EyeStyle::Cartoon] {
+                let eye = pupilled(style, 12.0, shape);
+                let kept = serde_json::to_value(&eye).unwrap();
+                assert!(kept.get("pupil_shape").is_none(), "{shape:?} {style:?}: {kept}");
+                assert_eq!(kept["pupil_slit"], shape == PupilShape::Slit);
+                let read: Eye = serde_json::from_value(kept).unwrap();
+                assert_eq!(read.pupil_shape_sewn(), shape, "{style:?}");
+            }
+        }
+        for style in EyeStyle::ALL {
+            let kept = serde_json::to_value(Eye::of(style)).unwrap();
+            assert!(kept.get("pupil_shape").is_none(), "{style:?}");
+        }
+        // One of 0.3.16's set in the new field is read as 0.3.16 keeps it.
+        let mut odd = Eye::of(EyeStyle::Cartoon);
+        odd.pupil_shape = Some(PupilShape::Slit);
+        let sound = odd.sound();
+        assert_eq!((sound.pupil_shape, sound.pupil_slit), (None, true));
+        // A slit made level and round again is as it was.
+        let cartoon = Eye::of(EyeStyle::Cartoon);
+        let back = (cartoon.with_pupil_shape(PupilShape::HorizontalSlit)).with_pupil_shape(PupilShape::Round);
+        assert_eq!(back, cartoon);
+    }
+
+    #[test]
+    fn a_level_slit_and_a_rounded_bar_are_sewn_the_same_a_hair_larger_or_smaller() {
+        for shape in [PupilShape::HorizontalSlit, PupilShape::RoundedRectangle] {
+            for (style, across) in [
+                (EyeStyle::Cat, 9.0),
+                (EyeStyle::Cartoon, 16.0),
+                (EyeStyle::Realistic, 31.0),
+            ] {
+                let sewn = |by: f64| {
+                    let mut design = Design::new("eye");
+                    let eye = pupilled(style, across * (1.0 + by), shape);
+                    design.add(eye.made().part(EyePart::Pupil).cloned().unwrap());
+                    let plan = plan::plan(&design);
+                    plan.runs().flat_map(|run| run.points.clone()).collect::<Vec<Point>>()
+                };
+                let at = sewn(0.0);
+                for by in [-1e-12, 1e-12] {
+                    let other = sewn(by);
+                    assert_eq!(at.len(), other.len(), "{shape:?} {style:?} {by}");
+                    let off = (at.iter().zip(&other)).map(|(a, b)| a.distance(*b)).fold(0.0, f64::max);
+                    assert!(off < 1e-6, "{shape:?} {style:?} {by}: {off}");
                 }
             }
         }
