@@ -10,16 +10,6 @@
       "link": "brother-wlan",
       "replaces": "brother-innov-is-nv880e",
       "source": "Brother New Zealand's Innov-is NV880E summary sheet: embroidery area 160 × 260 mm; frames included 160 × 260, 150 × 150 and 100 × 100 mm; one USB port for a flash drive, and Wireless LAN with Design Database Transfer. It reads PES, as Brother's home machines do. Sending over its Wireless LAN was tried from Broidy, on this machine, 2026-12-13. The list came to have the machine after (brother-innov-is-nv880e, its Wi-Fi not tried there); this one stands in its place."
-    },
-    {
-      "id": "brother-innov-is-750e",
-      "brand": "Brother",
-      "name": "Brother Innov-is 750E",
-      "hoops": ["130x180", "100x100", "20x60"],
-      "default_hoop": "130x180",
-      "format": "pes",
-      "link": "brother-usb",
-      "source": "Asked for by the user, 2026-12-16, after a machine proposed that day for the list Broidy's machines come from, which gave Brother Hong Kong's Innov-is 750E page and retailers' NV750E sheets: embroidery area 130 × 180 mm, that frame included, PES read from a USB stick, no Wireless LAN; frames of 100 × 100 and 20 × 60 mm sold for it. The 130 × 300 mm frame sold for it too is left out: as far as is known it's sewn a part at a time, the frame moved between them, and here a hoop is a field sewn whole. Not checked against Brother's manual, and not tried on the machine. It has the id proposed there, so that the list's own stands in its place if the list comes to have it."
     }
   ]
 }

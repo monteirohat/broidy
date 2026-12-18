@@ -3276,19 +3276,26 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     size, and takes the usual one where it hasn't; and its shortest
     stitch is the machine's, where the machine asks for one. Nothing
     sewn is moved. A press away from it, or the box again, puts it
-    away. The makers' machines are ninety-seven (since 0.3.14: the
-    list was taken again as it stood on 2026-12-15, with Necchi's
-    Logica NCH01AX and NCH05AX and Creator C2000 and VERITAS's
-    Florence and Isabelle, makers it hadn't; asked by the user
-    2026-12-16), and Broidy's own beside them are two: the user's
-    Innov-is NV880E, and (since 0.3.15, asked by the user 2026-12-16
-    after a machine proposed that day for the list) the **Brother
-    Innov-is 750E**, 130 × 180 with the 100 × 100 and 20 × 60 frames,
-    PES by USB, its figures not tried on the machine, and without the
+    away. The makers' machines are ninety-eight (since 0.3.16: the
+    list was taken again as its makers have it at their 0.1.25, which
+    brought the **Brother Innov-is 750E**; the user's item 31 for
+    0.3.16; before, since 0.3.14, ninety-seven, taken as the list
+    stood on 2026-12-15, with Necchi's Logica NCH01AX and NCH05AX and
+    Creator C2000 and VERITAS's Florence and Isabelle, makers it
+    hadn't). The Innov-is 750E is the list's (since 0.3.16; from 0.3.15
+    it was Broidy's own, asked by the user 2026-12-16, said to take a
+    design on a USB cable): 130 × 180 with the 100 × 100 and 20 × 60
+    frames, PES, its figures not tried on the machine, and without the
     130 × 300 frame sold for it, which is sewn a part at a time where
-    a hoop here is a field sewn whole. The Brother Innov-is NV880E is there once, Broidy's
-    own, which says the machine takes a design over its Wireless LAN
-    as was tried on one: the list came to have the machine too, and
+    a hoop here is a field sewn whole; a design goes to it on a USB
+    stick, there being no cable to a computer: Brother's manual for
+    its USB port (the Innov-is 750E's, the NV750E's, and the PE-770's
+    and PE-780D's in the US) says "Only a USB flash drive (USB flash
+    memory) can be connected to the USB port on this machine."
+    Broidy's own beside them is one, the user's: the Brother Innov-is
+    NV880E is there once, Broidy's own, which says the machine takes a
+    design over its Wireless LAN as was tried on one: the list came to
+    have the machine too, and
     that one isn't shown (`replaces`, in
     `engine/src/machines/more.json`); a design that names it by the
     list's word finds Broidy's.
