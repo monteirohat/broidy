@@ -14,6 +14,7 @@
 //! design's, to go back over like any other.
 
 use crate::document;
+use crate::flower_panel;
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
 use crate::theme::{self, SEMIBOLD};
@@ -25,7 +26,7 @@ use broidy_mcp::connect::{self, Agent, Reached, Step};
 use broidy_mcp::{Holds, Host, Listed, Session, protocol};
 use eframe::egui::{self, Align, Color32, Key, Layout, Modifiers, Rect, Sense, Ui, WidgetInfo, vec2};
 use serde_json::{Value, json};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -411,6 +412,12 @@ impl Host for Shelf {
         let object = design.object(id)?;
         Some(document::name_among(design, &object.stitch, Some(id)))
     }
+
+    /// As the Flower Generator names a new flower and its parts: "Flower
+    /// 2", "Petal 3", in the language the app speaks.
+    fn smart_names(&self, design: &Design, kind: &str) -> Option<(String, BTreeMap<String, String>)> {
+        (kind == "flower").then(|| (flower_panel::flower_name(design), flower_panel::part_names()))
+    }
 }
 
 // --- an extension's part of them ---------------------------------------------------
@@ -511,6 +518,10 @@ impl Host for Visitor {
 
     fn name_for(&self, design: &Design, id: ObjectId) -> Option<String> {
         self.shelf.name_for(design, id)
+    }
+
+    fn smart_names(&self, design: &Design, kind: &str) -> Option<(String, BTreeMap<String, String>)> {
+        self.shelf.smart_names(design, kind)
     }
 }
 

@@ -23,6 +23,7 @@ use std::path::{Path as FilePath, PathBuf};
 mod art;
 mod more;
 mod reshape;
+mod smart;
 
 /// What a tool answers with: the blocks of its result.
 pub type Said = Result<Vec<Value>, String>;
@@ -448,6 +449,17 @@ pub trait Host: Send {
     fn name_for(&self, _design: &Design, _id: ObjectId) -> Option<String> {
         None
     }
+    /// What a smart object of this kind ("flower"), new in the design,
+    /// is called, and what each kind of its parts is ("petal": each is
+    /// that and its number), as the host names its own, in its own
+    /// words ("Flower 2", "Petal"): none, unless it says.
+    fn smart_names(
+        &self,
+        _design: &Design,
+        _kind: &str,
+    ) -> Option<(String, std::collections::BTreeMap<String, String>)> {
+        None
+    }
 }
 
 /// What the server keeps between one call and the next. Nothing an
@@ -791,6 +803,9 @@ fn arrangement(design: &Design) -> (Value, Value) {
                 json!({"id": group.id.0, "name": group.name, "objects": ids(design.group_objects(group.id))});
             if let Some(parent) = group.parent {
                 said["in_group"] = json!(parent.0);
+            }
+            if let Some(made) = &group.smart {
+                said["smart"] = json!(smart::kind(&made.of));
             }
             said
         })
@@ -1867,11 +1882,18 @@ impl Session {
         let id = args::id(args, "id")?;
         let whole = args::flag(args, "outline")?;
         let open = self.at(args)?;
-        let stitches = open.plan().object_stitches().get(&id).copied().unwrap_or(0);
-        let object = open
-            .design
-            .object(id)
-            .ok_or_else(|| format!("There's no object {}.", id.0))?;
+        let counted = open.plan().object_stitches();
+        let stitches = counted.get(&id).copied().unwrap_or(0);
+        let Some(object) = open.design.object(id) else {
+            // A smart object, by its group: said whole. (Ids are never
+            // both an object's and a group's.)
+            if let Some(said_of) = smart::smart_said(&open.design, GroupId(id.0), Some(&counted)) {
+                return Ok(said(said_of));
+            }
+            return Err(
+                smart::not_an_object(&open.design, id).unwrap_or_else(|| format!("There's no object {}.", id.0))
+            );
+        };
         // Its parts, where it's sewn in more than one: a place on each,
         // in the order they're sewn.
         let parts: Vec<Value> = (plan::planned(&open.design).1.iter())
@@ -1906,6 +1928,9 @@ impl Session {
         if !parts.is_empty() {
             kept["parts"] = json!(parts);
         }
+        // A part of a smart object: what it's a part of, and what that's
+        // set as.
+        smart::part_said(&open.design, id, &mut kept);
         Ok(said(kept))
     }
 

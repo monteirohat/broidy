@@ -4106,6 +4106,22 @@ impl crate::Host for App {
         Some(format!("{} nº {}", object.stitch.kind(), design.objects.len()))
     }
 
+    fn smart_names(&self, design: &Design, kind: &str) -> Option<(String, std::collections::BTreeMap<String, String>)> {
+        // (In its own words, as it names its own flowers: "Flor 2", "Pétala 3".)
+        (kind == "flower").then(|| {
+            let parts = [
+                ("leaf", "Folha"),
+                ("stem", "Caule"),
+                ("petal", "Pétala"),
+                ("center", "Miolo"),
+                ("border", "Borda"),
+            ];
+            let name = format!("Flor {}", design.groups.len() + 1);
+            let parts = parts.map(|(part, name)| (part.to_string(), name.to_string()));
+            (name, parts.into_iter().collect())
+        })
+    }
+
     fn redo(&self, id: &str) -> Result<(), String> {
         let mut shelf = self.0.lock().expect("the shelf");
         let last = (shelf.again.iter())
@@ -4321,6 +4337,9 @@ fn a_hosts_designs_are_worked_on_where_they_are() {
         "set_stitches",
         "save_design",
         "get_selection",
+        "add_flower",
+        "update_flower",
+        "convert_to_paths",
     ] {
         assert!(!names.contains(&gone), "{gone} is offered");
     }
@@ -4497,15 +4516,16 @@ fn a_host_that_holds_more_is_offered_more() {
     ] {
         assert!(names.contains(&there), "{there} isn't offered");
     }
-    assert_eq!((tools.len(), crate::offered(false).len()), (62, 65));
+    assert_eq!((tools.len(), crate::offered(false).len()), (62, 68));
     // One that shows layers and groups too has their tools besides, and
-    // `group` and `layer` wherever objects are named.
+    // `group` and `layer` wherever objects are named; and, holding the
+    // whole of a design with its groups, the flower's.
     let arranged = crate::Holds {
         arranged: true,
         ..holds
     };
     let with = crate::offered_with(Some(arranged));
-    assert_eq!(with.len(), 69);
+    assert_eq!(with.len(), 72);
     for there in [
         "add_layer",
         "update_layer",
@@ -4514,6 +4534,9 @@ fn a_host_that_holds_more_is_offered_more() {
         "group_objects",
         "update_group",
         "ungroup_objects",
+        "add_flower",
+        "update_flower",
+        "convert_to_paths",
     ] {
         assert!(with.iter().any(|tool| tool.name == there), "{there} isn't offered");
     }
@@ -4890,4 +4913,588 @@ fn a_drawing_is_put_in_an_apps_design_as_one_change_of_its_own() {
     let back = agent.said("undo", json!({"design": "Dog"}));
     assert_eq!(back["objects"], json!([]));
     assert!(app.0.lock().expect("the shelf").designs[0].1.objects.is_empty());
+}
+
+/// What a flower's group is set as in the design's file, as the engine
+/// reads it: what the app would open.
+fn flower_kept(agent: &Agent, file: &str, group: u64) -> broidy_engine::model::Flower {
+    let bytes = std::fs::read(agent.path(file)).expect("the design's file");
+    let (kept, _) = broidy_engine::io::design_from_svg(&bytes, "flowers", &Default::default()).expect("read back");
+    let smart = kept
+        .smart(broidy_engine::model::GroupId(group))
+        .expect("a smart object");
+    smart.of.flower().expect("a flower").clone()
+}
+
+#[test]
+fn a_flower_is_made_by_its_preset_or_its_style_read_changed_and_made_ordinary() {
+    use broidy_engine::geom::pt;
+    use broidy_engine::model::{Flower, FlowerPreset, FlowerStyle, PetalProfile};
+    let mut agent = Agent::new("flowers");
+    agent.start("flowers.svg", json!({"hoop": {"width": 130, "height": 180}}));
+    let kept = |agent: &Agent| std::fs::read_to_string(agent.path("flowers.svg")).expect("the design's file");
+    let parts = |said: &Value| -> Vec<String> {
+        (said["objects"].as_array().expect("its parts").iter())
+            .map(|row| row["part"].as_str().expect("a part").to_string())
+            .collect()
+    };
+
+    // By a preset: the flower the Flower Generator makes at a click
+    // there, a group of its parts, each petal one, sewn last.
+    let daisy = agent.said("add_flower", json!({"preset": "classic_daisy", "at": [10, -5]}));
+    let group = daisy["group"].as_u64().expect("its group");
+    assert_eq!(
+        (&daisy["name"], &daisy["smart"], &daisy["preset"]),
+        (&json!("Flower 1"), &json!("flower"), &json!("classic_daisy")),
+        "{daisy}"
+    );
+    let set = &daisy["flower"];
+    assert_eq!(
+        (
+            &set["style"],
+            &set["width"],
+            &set["height"],
+            &set["at"],
+            &set["mode"],
+            &set["petals"]
+        ),
+        (
+            &json!("daisy"),
+            &json!(20.0),
+            &json!(20.0),
+            &json!([10.0, -5.0]),
+            &json!("satin"),
+            &json!(12)
+        ),
+        "{set}"
+    );
+    assert_eq!(set["petal_thread"], "#f6f1e3");
+    let mut petals: Vec<String> = (1..=12).map(|n| format!("petal-{n}")).collect();
+    petals.push("center".into());
+    assert_eq!(parts(&daisy), petals);
+    let rows = daisy["objects"].as_array().expect("its parts").clone();
+    assert_eq!(
+        (&rows[0]["name"], &rows[12]["name"]),
+        (&json!("Petal 1"), &json!("Center"))
+    );
+    assert!(rows.iter().all(|row| row["group"] == json!(group)), "{daisy}");
+    assert_eq!(rows[0]["kind"], "satin");
+    assert_eq!(
+        flower_kept(&agent, "flowers.svg", group),
+        FlowerPreset::ClassicDaisy.flower(pt(10.0, -5.0))
+    );
+    // The design lists it as a flower among its groups.
+    let design = agent.said("get_design", json!({}));
+    assert_eq!(design["groups"][0]["smart"], "flower", "{design}");
+    assert_eq!(design["objects"].as_array().map(Vec::len), Some(13));
+
+    // By a style, and set besides: the head's size given once is both
+    // ways; a thread from a maker's chart; a stem with leaves on it.
+    let sunflower = agent.said(
+        "add_flower",
+        json!({
+            "style": "sunflower", "at": [-20, 30], "width": 40, "turn": 15, "petals": 24, "seed": 7,
+            "mode": "fill", "direction": "along", "stem": true, "leaves": true, "leaf_count": 4,
+            "petal_thread": {"chart": "madeira", "near": "#f5b400"}, "name": "Big sunflower",
+        }),
+    );
+    let tall = sunflower["group"].as_u64().expect("its group");
+    assert_eq!(sunflower["name"], "Big sunflower");
+    let set = &sunflower["flower"];
+    assert_eq!(
+        (
+            &set["style"],
+            &set["width"],
+            &set["height"],
+            &set["turn"],
+            &set["petals"],
+            &set["seed"]
+        ),
+        (
+            &json!("sunflower"),
+            &json!(40.0),
+            &json!(40.0),
+            &json!(15.0),
+            &json!(24),
+            &json!(7)
+        ),
+        "{set}"
+    );
+    assert_eq!(set["petal_thread"]["chart"], "madeira", "{set}");
+    assert!(set["petal_thread"]["number"].is_string(), "{set}");
+    assert!(sunflower.get("preset").is_none(), "{sunflower}");
+    let made = parts(&sunflower);
+    assert_eq!(made[..5], ["leaf-1", "leaf-2", "leaf-3", "leaf-4", "stem"], "{made:?}");
+    assert!(made.contains(&"border".to_string()), "{made:?}");
+    let kept_flower = flower_kept(&agent, "flowers.svg", tall);
+    let mut asked = Flower {
+        at: pt(-20.0, 30.0),
+        width: 40.0,
+        height: 40.0,
+        turn: 15.0,
+        petals: 24,
+        seed: 7,
+        mode: broidy_engine::model::FlowerMode::Fill,
+        direction: broidy_engine::model::PetalDirection::Along,
+        stem: true,
+        leaves: true,
+        leaf_count: 4,
+        ..Flower::of(FlowerStyle::Sunflower)
+    };
+    asked.petal_thread = kept_flower.petal_thread.clone();
+    assert!(asked.petal_thread.spool.is_some());
+    assert_eq!(kept_flower, asked.sound());
+
+    // Read back, whole or by a part: that it's a flower, and what it's
+    // set as in the names the tools take.
+    let read = agent.said("get_object", json!({"id": group}));
+    for key in ["group", "name", "smart", "preset", "flower", "objects"] {
+        assert_eq!(read[key], daisy[key], "{key}");
+    }
+    assert!(read["stitch_count"].as_u64() > Some(500), "{read}");
+    let petal = rows[2]["id"].as_u64().expect("a petal");
+    let one = agent.said("get_object", json!({"id": petal}));
+    assert_eq!(
+        (&one["smart"], &one["part"], &one["group"], &one["flower"]),
+        (&json!("flower"), &json!("petal-3"), &json!(group), &daisy["flower"])
+    );
+    assert_eq!(one["stitch"]["kind"], "satin");
+
+    // Changed: only what's given, made again as one change, the parts
+    // there were keeping their ids.
+    let before = kept(&agent);
+    let eight = agent.said(
+        "update_flower",
+        json!({"id": group, "petals": 8, "center_thread": "#aa3300", "border": true}),
+    );
+    let set = &eight["flower"];
+    assert_eq!(
+        (
+            &set["petals"],
+            &set["center_thread"],
+            &set["border"],
+            &set["width"],
+            &set["mode"]
+        ),
+        (
+            &json!(8),
+            &json!("#aa3300"),
+            &json!(true),
+            &json!(20.0),
+            &json!("satin")
+        ),
+        "{set}"
+    );
+    let mut petals: Vec<String> = (1..=8).map(|n| format!("petal-{n}")).collect();
+    petals.extend(["center".into(), "border".into()]);
+    assert_eq!(parts(&eight), petals);
+    let ids = |said: &Value| -> Vec<Value> {
+        (said["objects"].as_array().expect("its parts").iter())
+            .map(|row| row["id"].clone())
+            .collect()
+    };
+    assert_eq!(ids(&eight)[..8], ids(&daisy)[..8]);
+    assert_eq!(ids(&eight)[8], ids(&daisy)[12]);
+    assert!(eight.get("preset").is_none(), "{eight}");
+    // By a part of it, the same.
+    let even = agent.said("update_flower", json!({"id": petal, "variation": 0}));
+    assert_eq!(even["flower"]["variation"], json!(0.0));
+    // What it reads as, given back with one thing otherwise: that alone
+    // is otherwise.
+    let mut whole = agent.said("get_object", json!({"id": group}))["flower"].clone();
+    whole["seed"] = json!(9);
+    whole["id"] = json!(group);
+    let again = agent.said("update_flower", whole.clone());
+    for (key, value) in again["flower"].as_object().expect("its settings") {
+        assert_eq!(value, &whole[key], "{key}");
+    }
+    // A preset: where it is and as large, as the preset has it.
+    let blossom = agent.said("update_flower", json!({"id": group, "preset": "cherry_blossom"}));
+    assert_eq!(
+        (
+            &blossom["preset"],
+            &blossom["flower"]["style"],
+            &blossom["flower"]["width"],
+            &blossom["flower"]["profile"]
+        ),
+        (
+            &json!("cherry_blossom"),
+            &json!("cherry_blossom"),
+            &json!(20.0),
+            &json!("notched")
+        )
+    );
+    // Another style: that style's petals and center, its threads kept.
+    let wild = agent.said("update_flower", json!({"id": group, "style": "wildflower"}));
+    assert_eq!(
+        (
+            &wild["flower"]["style"],
+            &wild["flower"]["petals"],
+            &wild["flower"]["mode"]
+        ),
+        (&json!("wildflower"), &json!(6), &json!("outline"))
+    );
+    assert_eq!(wild["flower"]["petal_thread"], blossom["flower"]["petal_thread"]);
+    // Made notched, a petal has a notch, as the panel gives it one.
+    let notched = agent.said("update_flower", json!({"id": group, "profile": "notched", "notch": 0}));
+    assert_eq!(notched["flower"]["notch"], json!(0.0));
+    let notched = agent.said("update_flower", json!({"id": group, "profile": "oval"}));
+    assert_eq!(notched["flower"]["profile"], "oval");
+    let notched = agent.said("update_flower", json!({"id": group, "profile": "notched"}));
+    assert_eq!(notched["flower"]["notch"], json!(0.16));
+    assert_eq!(flower_kept(&agent, "flowers.svg", group).profile, PetalProfile::Notched);
+    assert_ne!(kept(&agent), before);
+
+    // A bad value is refused, saying the setting and what it takes, and
+    // nothing changes.
+    let before = kept(&agent);
+    for (asked, why) in [
+        (
+            json!({"id": group, "petals": 2}),
+            "`petals` is a whole number from 3 to 48",
+        ),
+        (
+            json!({"id": group, "petals": 5.5}),
+            "`petals` is a whole number from 3 to 48",
+        ),
+        (
+            json!({"id": group, "width": 0}),
+            "`width` is a length in mm from 3 to 150",
+        ),
+        (
+            json!({"id": group, "petal_width": 3}),
+            "`petal_width` is a share from 0.2 to 2",
+        ),
+        (json!({"id": group, "turn": 400}), "`turn` is degrees from -360 to 360"),
+        (
+            json!({"id": group, "seed": 1000}),
+            "`seed` is a whole number from 0 to 999",
+        ),
+        (json!({"id": group, "stem": "yes"}), "`stem` is true or false"),
+        (
+            json!({"id": group, "style": "rose"}),
+            "`style` is one of: daisy, wildflower, forget_me_not",
+        ),
+        (
+            json!({"id": group, "preset": "rose"}),
+            "`preset` is one of: tiny_baby_flower, classic_daisy",
+        ),
+        (
+            json!({"id": group, "palette": "rose"}),
+            "`palette` is one of: soft_nursery",
+        ),
+        (
+            json!({"id": group, "mode": "zigzag"}),
+            "`mode` is one of: auto, outline, satin, fill",
+        ),
+        (json!({"id": group, "petal_thread": "pink"}), "`petal_thread`"),
+        (json!({"id": group, "at": [1]}), "`at` is a pair of numbers"),
+        (
+            json!({"id": group, "stem": false, "leaves": true}),
+            "`leaves` needs `stem`",
+        ),
+        (
+            json!({"id": group, "center": false, "border": true}),
+            "`border` needs `center`",
+        ),
+        (
+            json!({"id": group, "style": "daisy", "preset": "sunflower"}),
+            "one or the other",
+        ),
+        (
+            json!({"id": group, "colour": "#ff0000"}),
+            "update_flower has no argument `colour`",
+        ),
+        (json!({"id": 9999}), "no object or group 9999"),
+    ] {
+        agent.refused("update_flower", asked, why);
+    }
+    agent.refused(
+        "add_flower",
+        json!({"petals": 49}),
+        "`petals` is a whole number from 3 to 48",
+    );
+    agent.refused("add_flower", json!({"leaves": true}), "`leaves` needs `stem`");
+    assert_eq!(kept(&agent), before);
+    // What isn't a flower is said not to be.
+    let patch = agent.said(
+        "add_shape",
+        json!({"shape": {"kind": "rect", "width": 10, "height": 10}, "stitch": {"kind": "fill"}, "thread": "#c8102e"}),
+    )["objects"][0]["id"]
+        .clone();
+    agent.refused("update_flower", json!({"id": patch}), "isn't a flower");
+    agent.refused("convert_to_paths", json!({"id": patch}), "isn't a smart object");
+    agent.said("undo", json!({}));
+
+    // Moved whole, it's made again there, a flower still.
+    agent.said("transform_objects", json!({"group": tall, "move": [5, 0]}));
+    let moved = agent.said("get_object", json!({"id": tall}));
+    assert_eq!(moved["flower"]["at"], json!([-15.0, 30.0]));
+
+    // Made an ordinary group: its parts as they were, and no longer a
+    // flower to set.
+    let objects = agent.said("get_design", json!({}))["objects"].clone();
+    let ordinary = agent.said("convert_to_paths", json!({"id": group}));
+    assert_eq!(ordinary["group"], json!(group));
+    assert!(ordinary.get("smart").is_none(), "{ordinary}");
+    let design = agent.said("get_design", json!({}));
+    assert_eq!(design["objects"], objects);
+    let listed = (design["groups"].as_array().expect("groups").iter())
+        .find(|listed| listed["id"] == json!(group))
+        .expect("the group")
+        .clone();
+    assert!(listed.get("smart").is_none(), "{listed}");
+    assert!(agent.said("get_object", json!({"id": petal})).get("smart").is_none());
+    agent.refused("update_flower", json!({"id": group}), "isn't a flower");
+    agent.refused("convert_to_paths", json!({"id": group}), "isn't a smart object");
+    agent.refused("get_object", json!({"id": group}), "a group");
+
+    // Each a change of its own, taken back one at a time: a flower
+    // again, then as it was before.
+    agent.said("undo", json!({}));
+    assert_eq!(agent.said("get_object", json!({"id": group}))["smart"], "flower");
+    agent.said("undo", json!({}));
+    assert_eq!(
+        agent.said("get_object", json!({"id": tall}))["flower"]["at"],
+        json!([-20.0, 30.0])
+    );
+
+    // The SVG is the design: to another server it's the same flower.
+    let mut other = Agent::new("flowers-again");
+    let there = other.said("get_object", json!({"design": agent.path("flowers.svg"), "id": tall}));
+    assert_eq!(there, agent.said("get_object", json!({"id": tall})));
+    // And taken back to before it was made, it's gone, group and all.
+    for _ in 0..9 {
+        agent.said("undo", json!({}));
+    }
+    let design = agent.said("get_design", json!({}));
+    assert_eq!(design["objects"].as_array().map(Vec::len), Some(13), "{design}");
+    assert_eq!(design["groups"].as_array().map(Vec::len), Some(1), "{design}");
+    agent.said("undo", json!({}));
+    let design = agent.said("get_design", json!({}));
+    assert_eq!(design["objects"], json!([]));
+    assert!(design.get("groups").is_none(), "{design}");
+}
+
+#[test]
+fn a_flower_made_by_an_agent_is_checked_with_nothing_to_tell_of() {
+    use broidy_engine::model::FlowerPreset;
+    for preset in FlowerPreset::ALL {
+        let mut agent = Agent::new("checked-flower");
+        agent.start("checked.svg", json!({"hoop": {"width": 100, "height": 100}}));
+        let name = preset.name().to_lowercase().replace([' ', '-'], "_");
+        let made = agent.said("add_flower", json!({"preset": name}));
+        assert_eq!(made["preset"], json!(name));
+        let checked = agent.said("check_design", json!({}));
+        assert_eq!(checked["issues"], json!([]), "{name}: {checked}");
+    }
+}
+
+#[test]
+fn an_agent_learns_the_flowers_there_are_from_the_tools_themselves() {
+    use broidy_engine::model::{FlowerPreset, FlowerStyle};
+    let mut agent = Agent::new("flower-tools");
+    let tools = agent.ask("tools/list", json!({}))["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .clone();
+    let tool = |name: &str| {
+        (tools.iter())
+            .find(|tool| tool["name"] == name)
+            .unwrap_or_else(|| panic!("{name} isn't offered"))
+            .clone()
+    };
+    let add = tool("add_flower");
+    let properties = &add["inputSchema"]["properties"];
+    assert_eq!(
+        properties["style"]["enum"],
+        json!(["daisy", "wildflower", "forget_me_not", "cherry_blossom", "sunflower"])
+    );
+    assert_eq!(
+        properties["preset"]["enum"],
+        json!([
+            "tiny_baby_flower",
+            "classic_daisy",
+            "delicate_wildflower",
+            "chamomile",
+            "forget_me_not",
+            "cherry_blossom",
+            "sunflower"
+        ])
+    );
+    assert_eq!(properties["petals"]["minimum"], json!(3));
+    assert_eq!(properties["petals"]["maximum"], json!(48));
+    // Each style and preset at its size, in the words of the tool.
+    let said = add["description"].as_str().expect("what it's for");
+    for style in FlowerStyle::ALL {
+        let name = serde_json::to_value(style).expect("its name");
+        let size = format!("{} ({}", name.as_str().expect("a name"), style.usual());
+        assert!(said.contains(&size), "{size}: {said}");
+    }
+    for preset in FlowerPreset::ALL {
+        let name = preset.name().to_lowercase().replace([' ', '-'], "_");
+        assert!(said.contains(&format!("{name} (")), "{name}: {said}");
+        assert!(said.contains(&format!("{} mm", preset.size().0)), "{name}: {said}");
+    }
+    // Every setting a flower keeps is one of its arguments, and update_flower's.
+    let kept = serde_json::to_value(broidy_engine::model::Flower::default()).expect("a flower's settings");
+    let update = tool("update_flower");
+    for key in kept.as_object().expect("settings").keys() {
+        assert!(properties.get(key).is_some(), "add_flower: {key}");
+        assert!(
+            update["inputSchema"]["properties"].get(key).is_some(),
+            "update_flower: {key}"
+        );
+    }
+    assert_eq!(update["inputSchema"]["required"], json!(["design", "id"]));
+    let convert = tool("convert_to_paths");
+    assert_eq!(convert["inputSchema"]["required"], json!(["design", "id"]));
+}
+
+#[test]
+fn a_flower_is_made_in_an_apps_design_as_one_change_in_its_own_words_where_it_holds_groups() {
+    let app = App::default();
+    let holds = crate::Holds {
+        whole: true,
+        files: true,
+        arranged: true,
+        picks: true,
+    };
+    app.0.lock().expect("the shelf").holds = holds;
+    let mut agent = Agent::new("hosted-flower");
+    agent.session = Session::hosted(Box::new(app.clone()), broidy_engine::text::Fonts::new(), &[]);
+    agent.said("new_design", json!({"name": "Garden"}));
+    let revision = || app.0.lock().expect("the shelf").designs[0].2;
+    let before = revision();
+
+    // One change of the app's, the flower and its parts named as the
+    // app names its own.
+    let made = agent.said(
+        "add_flower",
+        json!({"design": "Garden", "style": "forget_me_not", "stem": true, "leaves": true}),
+    );
+    assert_eq!(revision(), before + 1);
+    assert_eq!(made["name"], "Flor 1", "{made}");
+    let names: Vec<&str> = (made["objects"].as_array().expect("its parts").iter())
+        .filter_map(|row| row["name"].as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Folha 1",
+            "Folha 2",
+            "Caule",
+            "Pétala 1",
+            "Pétala 2",
+            "Pétala 3",
+            "Pétala 4",
+            "Pétala 5",
+            "Miolo"
+        ]
+    );
+    let group = made["group"].clone();
+    {
+        let shelf = app.0.lock().expect("the shelf");
+        let design = &shelf.designs[0].1;
+        assert!(
+            design
+                .smart(broidy_engine::model::GroupId(group.as_u64().unwrap()))
+                .is_some()
+        );
+    }
+    let changed = agent.said("update_flower", json!({"design": "Garden", "id": group, "petals": 6}));
+    assert_eq!(changed["objects"].as_array().map(Vec::len), Some(10));
+    assert_eq!(changed["objects"][8]["name"], "Pétala 6");
+    assert_eq!(revision(), before + 2);
+    agent.said("convert_to_paths", json!({"design": "Garden", "id": group}));
+    assert_eq!(revision(), before + 3);
+    // Taken back there, one change at a time.
+    agent.said("undo", json!({"design": "Garden"}));
+    assert_eq!(
+        agent.said("get_object", json!({"design": "Garden", "id": group}))["smart"],
+        "flower"
+    );
+    agent.said("undo", json!({"design": "Garden"}));
+    agent.said("undo", json!({"design": "Garden"}));
+    assert!(app.0.lock().expect("the shelf").designs[0].1.objects.is_empty());
+
+    // Offered where a design is held whole with its groups (a flower is
+    // a group, and what it's set as is kept on it); not where it isn't.
+    let offered = |holds: Option<crate::Holds>| {
+        let names: Vec<&str> = crate::offered_with(holds).iter().map(|tool| tool.name).collect();
+        ["add_flower", "update_flower", "convert_to_paths"].map(|name| names.contains(&name))
+    };
+    assert_eq!(offered(None), [true; 3]);
+    assert_eq!(offered(Some(holds)), [true; 3]);
+    assert_eq!(offered(Some(crate::Holds::default())), [false; 3]);
+    assert_eq!(
+        offered(Some(crate::Holds {
+            arranged: false,
+            ..holds
+        })),
+        [false; 3]
+    );
+    assert_eq!(offered(Some(crate::Holds { whole: false, ..holds })), [false; 3]);
+}
+
+#[test]
+fn a_flower_whose_center_was_dragged_off_the_middle_is_read_and_given_back_whole() {
+    use broidy_engine::geom::{Point, pt};
+    use broidy_engine::model::{Design, FlowerHandle, FlowerPreset, SmartKind};
+    let mut agent = Agent::new("off-the-middle");
+    // A flower whose center was dragged off the middle by its handle on
+    // the cloth, as the app leaves it, kept in the design's file.
+    let daisy = FlowerPreset::ClassicDaisy.flower(Point::ZERO);
+    let off = daisy.handled(FlowerHandle::CenterAt, pt(2.0, -1.5));
+    assert_eq!(off.center_offset, pt(0.2, -0.15));
+    let mut design = Design::new("Off the middle");
+    let group = (design.add_smart(SmartKind::Flower(off.clone()), "Flower 1", Default::default()))
+        .expect("a flower")
+        .0;
+    std::fs::write(agent.path("off.svg"), broidy_engine::io::design_to_svg(&design)).expect("written");
+    agent.design = Some(agent.path("off.svg"));
+    let kept = |agent: &Agent| std::fs::read_to_string(agent.path("off.svg")).expect("the design's file");
+
+    // Read, it says where the center is; given back whole, it's the
+    // same flower, nothing changed.
+    let read = agent.said("get_object", json!({"id": group}));
+    assert_eq!(read["flower"]["center_offset"], json!([0.2, -0.15]), "{read}");
+    let before = kept(&agent);
+    let mut whole = read["flower"].clone();
+    whole["id"] = json!(group);
+    let again = agent.said("update_flower", whole);
+    assert_eq!(again["flower"], read["flower"]);
+    assert_eq!(kept(&agent), before);
+    assert_eq!(flower_kept(&agent, "off.svg", group), off);
+
+    // Set by an agent, as the panel's Offset X and Y set it.
+    let moved = agent.said("update_flower", json!({"id": group, "center_offset": [-0.3, 0.25]}));
+    assert_eq!(moved["flower"]["center_offset"], json!([-0.3, 0.25]));
+    assert_eq!(flower_kept(&agent, "off.svg", group).center_offset, pt(-0.3, 0.25));
+    // Back in the middle, it's said there too.
+    let middle = agent.said("update_flower", json!({"id": group, "center_offset": [0, 0]}));
+    assert_eq!(middle["flower"]["center_offset"], json!([0.0, 0.0]));
+    assert_eq!(flower_kept(&agent, "off.svg", group).center_offset, Point::ZERO);
+    let made = agent.said(
+        "add_flower",
+        json!({"style": "sunflower", "center_offset": [0.1, -0.05]}),
+    );
+    assert_eq!(made["flower"]["center_offset"], json!([0.1, -0.05]));
+
+    // Further than half the way to the head's edge is refused, nothing
+    // changed.
+    let before = kept(&agent);
+    for asked in [json!([0.6, 0]), json!([0, -0.51]), json!([0.2]), json!("left")] {
+        agent.refused(
+            "update_flower",
+            json!({"id": group, "center_offset": asked}),
+            "`center_offset` is a pair of shares from -0.5 to 0.5",
+        );
+    }
+    agent.refused(
+        "add_flower",
+        json!({"center_offset": [-0.7, 0]}),
+        "`center_offset` is a pair of shares from -0.5 to 0.5",
+    );
+    assert_eq!(kept(&agent), before);
 }

@@ -576,7 +576,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     and makes again as the person does). A design an agent starts is a
     new tab beside the rest; the one showing stays showing.
     The app tells the server what its designs hold, and the server
-    offers its tools by that (66 of them): the whole of a design (its
+    offers its tools by that (72 of them): the whole of a design (its
     name, notes, cloth and machine; stitches set by hand; a picture
     laid to draw over and made shapes; a swatch; besides what any
     program's designs have: shapes made of shapes, cut with a knife
@@ -594,7 +594,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     the person has picked, and picks others, which shows as picked),
     and how it's arranged: its groups, made and let go, and its
     layers, added, set, moved, merged and removed, which are the
-    Layers panel's folders (§7) and show there as an agent makes them.
+    Layers panel's folders (§7) and show there as an agent makes them;
+    and, with both the whole of a design and its groups, flowers made,
+    set and made ordinary as the Flower Generator and the Stitch panel
+    do (since 0.3.16; see A flower).
     What couldn't be read of a file an agent opens is said to the
     agent, not in a window here.
   - **The Agent panel** is an AI agent asked from inside the app: one of
@@ -1845,6 +1848,33 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     first (Leaf 1, Leaf 2, from the top down, the thread run on from
     one to the next along the stem, sewn over it), then the stem, the
     petals, the Center and its Border.
+    **Agents** (since 0.3.16; item 11 of the user's list for it, "Flower:
+    tools for agents (MCP)") make and set flowers as the tool and this
+    panel do, through the MCP server, here and on its own: `add_flower`
+    makes one from a preset (at the preset's size) or a style (at its
+    usual size), its head's middle where it's asked, a daisy at the
+    middle of the hoop where nothing's said, named as the tool names one
+    ("Flower 2", its parts Petal 1, Center and so on, in the app's
+    language), one change; `update_flower`, given the flower's group or
+    any part of it, sets only what it's given, as this panel does (a
+    style keeps the threads, stem and leaves; a preset keeps where it is
+    and how large; Notched with no notch has one of 16%), the flower
+    made again as one change, each part keeping its id and name; and
+    `convert_to_paths` is Convert to Editable Paths. Every setting here
+    is one of theirs, by the name the engine keeps it under (`petals`,
+    `center_size`, `stem_curve`…), each refused with what it takes where
+    it's given otherwise (a whole number of petals from 3 to 48; Leaves
+    without a stem, a Border without a center), the shares as shares (0.8
+    for 80%), and the stem's length up to 150 mm, a leaf's up to 60 and
+    Rotation from −360° to 360°, what a flower can be when it's resized
+    or turned by hand, where the sliders here stop sooner. Offset X and
+    Y, where the center's handle on the cloth leaves it too, are one
+    setting, `center_offset`, a pair of shares `[across, down]` each
+    from −0.5 to 0.5 (`[0, 0]` in the middle). `get_object` on the group
+    or a part says it's a flower and gives all it's set as in the same
+    names, to give back whole, a center dragged off the middle with it;
+    the design's groups say which are flowers. They're offered where a design is held whole and shows its
+    groups, as here, and not to the iPad app's server.
   - **Use as Motif** (a capsule in the accent, with a line under it
     that says what it does; under a contour's Coverage where that's
     there, never over it), while a line drawn is picked with one or

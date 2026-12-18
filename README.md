@@ -256,6 +256,10 @@ where each is and what it's on.
 Ask it for art in a style ("a sitting cat in flat design", "a kawaii
 puppy") and it draws the whole piece for embroidery, by a guide to each of
 nine styles: [Art drawn by an AI assistant](docs/drawing-art.md).
+It makes flowers as the Flower Generator does, from a style or a preset,
+sets them as the Stitch panel does, every setting of it, each change one
+undo step, reads back what a flower is set as, and makes one an ordinary
+group as Convert to Editable Paths does.
 
 **Extensions add what it doesn't do.** An extension is a small program,
 yours or someone else's, that works on the design that's open: from the

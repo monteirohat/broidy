@@ -682,7 +682,7 @@ pub(crate) fn add_flower(document: &mut Document, flower: Flower) -> Option<Grou
 
 /// What a new flower is called: "Flower" numbered, the first number no
 /// group has.
-fn flower_name(design: &Design) -> String {
+pub(crate) fn flower_name(design: &Design) -> String {
     let flower = words().flower.flower;
     (1..)
         .map(|n| format!("{flower} {n}"))
@@ -692,7 +692,7 @@ fn flower_name(design: &Design) -> String {
 
 /// What a flower's parts are called, in the language the app speaks, by
 /// what the engine calls them: a petal's and a leaf's are numbered.
-fn part_names() -> BTreeMap<String, String> {
+pub(crate) fn part_names() -> BTreeMap<String, String> {
     (FlowerPart::ALL.iter())
         .zip(words().flower.parts)
         .map(|(part, name)| (part.key().to_string(), name.to_string()))

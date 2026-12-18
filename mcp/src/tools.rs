@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 mod art;
 mod more;
 mod reshape;
+mod smart;
 
 /// How a thread is asked for, wherever one is.
 const THREAD: &str = "The thread: a color (\"#c8102e\"), or a spool of a maker's chart, by its number \
@@ -91,13 +92,16 @@ enum At {
     HostsFiles,
     /// With a host that has objects picked on its screen.
     Picks,
+    /// Where a design is held whole and has groups: smart objects, each
+    /// a group that keeps what it's made from.
+    Smart,
 }
 
 impl At {
     fn offered(self, host: Option<Holds>) -> bool {
         match (self, host) {
             (At::All, _) => true,
-            (At::OwnFiles | At::Files | At::Whole | At::WholeFiles | At::Arranged, None) => true,
+            (At::OwnFiles | At::Files | At::Whole | At::WholeFiles | At::Arranged | At::Smart, None) => true,
             (At::Hosts | At::HostsFiles | At::Picks, None) => false,
             (At::OwnFiles, Some(_)) => false,
             (At::Hosts, Some(_)) => true,
@@ -106,6 +110,7 @@ impl At {
             (At::WholeFiles, Some(holds)) => holds.whole && holds.files,
             (At::Arranged, Some(holds)) => holds.arranged,
             (At::Picks, Some(holds)) => holds.picks,
+            (At::Smart, Some(holds)) => holds.whole && holds.arranged,
         }
     }
 }
@@ -139,6 +144,7 @@ fn every() -> Vec<Tool> {
     let (fabric, replace) = (of("new_design", "fabric"), of("new_design", "replace"));
     every.extend(more::tools(&fabric, &replace));
     every.extend(art::tools());
+    every.extend(smart::tools());
     every
 }
 
@@ -341,7 +347,7 @@ grouped: `stitch` is passed over.",
         Tool {
             name: "get_object",
             title: "Describe an object",
-            description: "Everything about one object: its outline (SVG path data, mm), its stitch and every setting, its thread, its lettering, how many stitches it has. Of an object sewn in more than one part (a letter in satin: its columns), `parts` is a place on each, in the order they're sewn: where two meet, the one sewn later lies over the other, and update_object's `order` says which. Of a regular polygon or a star (as add_shape draws them, moved, turned or resized), `regular` says what it is: {\"sides\", \"radius\"}, or {\"points\", \"outer\", \"inner\"}, mm; update_object sets them.".into(),
+            description: "Everything about one object: its outline (SVG path data, mm), its stitch and every setting, its thread, its lettering, how many stitches it has. Of an object sewn in more than one part (a letter in satin: its columns), `parts` is a place on each, in the order they're sewn: where two meet, the one sewn later lies over the other, and update_object's `order` says which. Of a regular polygon or a star (as add_shape draws them, moved, turned or resized), `regular` says what it is: {\"sides\", \"radius\"}, or {\"points\", \"outer\", \"inner\"}, mm; update_object sets them.".to_string() + SMART_SAID,
             arguments: json!({
                 "id": {"type": "integer"},
                 "outline": {"type": "boolean", "description": "Its outline in full, however long it is (lettering's and a machine file's are long)."},
@@ -790,6 +796,9 @@ grouped: `stitch` is passed over.",
     ]
 }
 
+/// What get_object says of a smart object, where there are any.
+const SMART_SAID: &str = " Of a part of a smart object (a flower), `smart` says what it is, with its `part` and the flower's settings (`flower`, as update_flower takes them). Given a flower's group's id in place of an object's, it says the flower: its settings, the preset and palette it's set as, its parts and how many stitches it has; of an ordinary group, that it's a group.";
+
 /// What a tool about a design is called with, before anything else.
 const DESIGN: &str = "The design: the path of its SVG file (as given to new_design or import_design).";
 
@@ -833,6 +842,9 @@ fn tools(host: Option<Holds>) -> Vec<Tool> {
                 tool.description =
                     "Takes back the last change made to the design, whoever made it: an agent, or someone drawing."
                         .into();
+            }
+            "get_object" if !At::Smart.offered(Some(holds)) => {
+                tool.description = tool.description.replace(SMART_SAID, "");
             }
             "redo" => {
                 tool.description =

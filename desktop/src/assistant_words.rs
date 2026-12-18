@@ -45,11 +45,10 @@ impl Doing {
         match tool {
             "list_designs" | "get_design" | "get_object" | "get_stitches" | "list_fonts" | "list_shapes"
             | "list_machines" | "get_selection" | "list_art_styles" | "get_art_style" => Doing::Reading,
-            "add_shape" | "new_swatch" | "add_photo" | "repeat_objects" | "use_as_motif" | "add_drawing" => {
-                Doing::Drawing
-            }
+            "add_shape" | "new_swatch" | "add_photo" | "repeat_objects" | "use_as_motif" | "add_drawing"
+            | "add_flower" => Doing::Drawing,
             "add_text" | "adjust_text" | "text_to_shapes" => Doing::Lettering,
-            "update_object" | "aim_fill" | "set_after" | "find_thread" => Doing::Restyling,
+            "update_object" | "aim_fill" | "set_after" | "find_thread" | "update_flower" => Doing::Restyling,
             "transform_objects" | "fit_in_hoop" => Doing::Placing,
             "reorder_objects" | "arrange_objects" | "add_layer" | "update_layer" | "remove_layer" | "move_to_layer" => {
                 Doing::Ordering
@@ -59,9 +58,8 @@ impl Doing {
             "duplicate_objects" => Doing::Duplicating,
             "combine_shapes" | "build_shape" | "join_objects" => Doing::Combining,
             "cut_objects" | "add_border" | "add_outline" | "offset_objects" | "round_corners" | "clean_up"
-            | "smooth_objects" | "break_apart" | "distort_objects" | "narrow_to_satin" | "outline_stroke" | "snip" => {
-                Doing::Reshaping
-            }
+            | "smooth_objects" | "break_apart" | "distort_objects" | "narrow_to_satin" | "outline_stroke" | "snip"
+            | "convert_to_paths" => Doing::Reshaping,
             "set_stitches" => Doing::Stitching,
             "add_reference" | "trace_reference" => Doing::Tracing,
             "simplify_design" => Doing::Simplifying,

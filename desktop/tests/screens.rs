@@ -25995,6 +25995,104 @@ fn a_border_or_an_outline_an_agent_sews_is_named_as_the_apps_own_are() {
 }
 
 #[test]
+fn a_flower_an_agent_makes_through_the_app_is_one_of_the_apps_own_flowers() {
+    use broidy_engine::model::{FlowerPreset, GroupId};
+    use serde_json::json;
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    harness.get_by_label("MCP Server: Stopped").click();
+    harness.run_steps(3);
+    app(&mut harness).agents.listen_at(0);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+    let address = app(&mut harness).agents.address().expect("its address");
+    let design = app(&mut harness).document().title();
+    let names = |harness: &mut Harness<'_, App>| -> Vec<String> {
+        objects(harness).iter().map(|object| object.name.clone()).collect()
+    };
+
+    // Made as the Flower Generator makes one at a click there: a group of
+    // its parts, it and they named as the app names its own; one change.
+    let made = called(
+        &mut harness,
+        &address,
+        "add_flower",
+        json!({"design": design, "preset": "cherry_blossom", "at": [5, -5]}),
+    );
+    harness.run_steps(3);
+    let group = GroupId(made["group"].as_u64().expect("its group"));
+    assert_eq!(
+        flower_set(&mut harness, group),
+        FlowerPreset::CherryBlossom.flower(pt(5.0, -5.0))
+    );
+    assert_eq!(
+        names(&mut harness),
+        ["Petal 1", "Petal 2", "Petal 3", "Petal 4", "Petal 5", "Center"]
+    );
+    let called_as = app(&mut harness)
+        .document()
+        .design
+        .group_info(group)
+        .map(|info| info.name.clone());
+    assert_eq!(called_as.as_deref(), Some("Flower 1"));
+
+    // Picked, it's set in the Stitch panel as one the tool makes is.
+    let members: Vec<u64> = (app(&mut harness).document().design.smart_members(group).iter())
+        .map(|member| member.0)
+        .collect();
+    called(
+        &mut harness,
+        &address,
+        "select_objects",
+        json!({"design": design, "ids": members}),
+    );
+    harness.run_steps(3);
+    harness.get_by_label_contains("Flower Generator · 6");
+    harness.get_by_label("Convert to Editable Paths");
+
+    // Set by the agent: made again, the panel saying so; one change,
+    // taken back.
+    called(
+        &mut harness,
+        &address,
+        "update_flower",
+        json!({"design": design, "id": group.0, "petals": 7, "stem": true}),
+    );
+    harness.run_steps(3);
+    let set = flower_set(&mut harness, group);
+    assert_eq!((set.petals, set.stem), (7, true));
+    assert_eq!(names(&mut harness)[0], "Stem");
+    harness.get_by_label_contains("Flower Generator · 9");
+    // (The server's window shut, the flower is seen on the cloth; the
+    // server runs on.)
+    harness.get_by_label("Done").click();
+    harness.run_steps(3);
+    keep(&mut harness, "flower-by-agent");
+    called(&mut harness, &address, "undo", json!({"design": design}));
+    harness.run_steps(3);
+    assert_eq!(flower_set(&mut harness, group).petals, 5);
+
+    // Made ordinary by the agent: its parts as they were, an ordinary
+    // group, no longer a flower to set.
+    called(
+        &mut harness,
+        &address,
+        "convert_to_paths",
+        json!({"design": design, "id": group.0}),
+    );
+    harness.run_steps(3);
+    let now = &app(&mut harness).document().design;
+    assert!(now.smart(group).is_none() && now.group_info(group).is_some());
+    assert_eq!(names(&mut harness).len(), 6);
+    harness.get_by_label("MCP Server: Running").click();
+    harness.run_steps(3);
+    server_switch(&harness).click();
+    harness.run_steps(3);
+}
+
+#[test]
 fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app() {
     use serde_json::json;
     let folder = std::env::temp_dir().join(format!("broidy-screens-agent-files-{}", std::process::id()));
@@ -26016,7 +26114,7 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
     let said: serde_json::Value = serde_json::from_str(&said).unwrap();
     let tools = said["result"]["tools"].as_array().expect("the tools");
     let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
-    assert_eq!(names.len(), 69, "{names:?}");
+    assert_eq!(names.len(), 72, "{names:?}");
     for there in [
         "list_art_styles",
         "get_art_style",
@@ -26037,12 +26135,15 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
         "move_to_layer",
         "group_objects",
         "ungroup_objects",
+        "add_flower",
+        "update_flower",
+        "convert_to_paths",
     ] {
         assert!(names.contains(&there), "{there} isn't offered");
     }
     assert!(!names.contains(&"import_design"));
     // And the window says as many.
-    harness.get_by_label("Tools (69)");
+    harness.get_by_label("Tools (72)");
 
     // All that a design says is kept: its name, its notes, its machine.
     let designs = called(&mut harness, &address, "list_designs", json!({}));

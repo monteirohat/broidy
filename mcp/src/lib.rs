@@ -19,6 +19,7 @@ pub mod connect;
 mod picture;
 pub mod protocol;
 mod session;
+mod smart;
 #[cfg(test)]
 mod tests;
 mod tools;
