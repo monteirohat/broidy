@@ -388,6 +388,15 @@ impl EyePanel {
                     ..eye.clone()
                 }));
             }
+            // The crease over the upper lid, of a style that has one: the
+            // lid's own, sewn with its line (said under the panel where
+            // the eye's too small for it).
+            if open
+                && eye.style.crease()
+                && let Some(crease) = toggle_row(ui, part(EyePart::Crease), "", eye.crease)
+            {
+                wanted = Some(Wanted::Made(Eye { crease, ..eye.clone() }));
+            }
         }
 
         // The lashes: how many, and how long.
@@ -816,5 +825,27 @@ impl Document {
         let references = self.picked_references().to_vec();
         let whole: Vec<ObjectId> = picked.into_iter().chain(more).collect();
         self.pick(&whole, &references);
+    }
+
+    /// The parts of every smart object picked whole, an eye or a flower,
+    /// with anything else or not (since 0.3.16): it's set as itself and
+    /// never part by part, so none of them has a line or a ball of its
+    /// own on the cloth, which would set a part by itself and make it an
+    /// ordinary group. (A part picked by itself, as Nodes picks one, isn't
+    /// among them.)
+    pub(crate) fn picked_whole_smart(&self) -> Vec<ObjectId> {
+        let design = &self.design;
+        let picked = self.selection();
+        let mut groups: Vec<GroupId> = (picked.iter()).filter_map(|id| design.smart_of(*id)).collect();
+        groups.sort_unstable();
+        groups.dedup();
+        let mut parts: Vec<ObjectId> = Vec::new();
+        for group in groups {
+            let members = design.smart_members(group);
+            if members.iter().all(|member| picked.contains(member)) {
+                parts.extend(members);
+            }
+        }
+        parts
     }
 }

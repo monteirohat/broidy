@@ -37,7 +37,8 @@ after Shapes.
   14 × 16), or the preset's own size.
 - Let go, it's a new group of the eye's parts, each an object: Sclera,
   Iris (and Iris 2, Iris 3… where it's shaded), Iris Rim, Iris Fibers,
-  Pupil, Lower Lid, Lower Lashes, Outline, Highlight, Highlight 2 (a
+  Pupil, Lower Lid, Lower Lashes, Lid Crease, Outline, Highlight,
+  Highlight 2 (a
   closed eye's Lashes and Lid), those it has, named "Eye 1", "Eye 2"…,
   all of it picked so the Stitch panel shows how it's set. One change;
   the tool stays in hand.
@@ -91,15 +92,24 @@ Since 0.3.16:
   **Shades to**, the other thread. It's sewn in bands, each a ring in a
   thread between the two: two bands on an eye up to 12 mm the smaller
   way, three up to 18 mm, four from there, and as many as the iris has
-  room for. Under 8 mm, or where an iris is too narrow for two bands, it
+  room for. The bands meet in long and short stitches, their edges
+  toothed in and out a little, as a shade is blended by hand; smooth
+  under a highlight, which covers them. Under 8 mm, or where an iris is
+  too narrow for two bands, it
   is sewn in the iris's own thread, and the panel says so. **Iris Rim**
   (a dark line round the iris, from 12 mm) and **Iris Fibers** (short
   lines from the pupil toward the rim, from 18 mm) can be turned off.
 - **Pupil**: Round, Oval or **Slit**. A slit is kept inside the iris and
   the opening wherever the eye looks, and a cat's iris grows as it looks
-  aside so none of the eye is left bare.
+  aside so none of the eye is left bare. A slit 1.7 mm across or more is
+  a satin; a narrower one is a line down its middle, sewn three times.
 - **Lower Lashes**, for the styles that have them (Cartoon, Realistic,
-  Anime): on or off, how many and how long.
+  Anime): on or off, how many and how long. They come long and many
+  enough to show once sewn: a cartoon eye's 5 of 2 mm, a realistic one's
+  6 of 2.4, an anime one's 3 of 2.2.
+- **Lid Crease**, in the Outline section of a realistic eye: on or off.
+  The fold over the upper lid, a single running stitch in the outline's
+  thread, sewn with the outline, from 8 mm the smaller way.
 
 ## Where it looks, dragged on the cloth
 
@@ -131,5 +141,9 @@ Down say where it looks.
 - **One of its parts changed by itself** (a node moved, another thread
   or stitch, one part moved alone) makes it an ordinary group of its
   parts as they are.
+- **Picked whole** (since 0.3.16), it shows its frame and the sight on
+  its pupil, and none of its parts' own dashed lines or corner balls, so
+  nothing on the cloth sets one part by itself. A flower picked whole is
+  shown the same way.
 - Copied and pasted, it's an eye still. It's kept in the design's file,
   with the group.

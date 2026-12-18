@@ -37621,6 +37621,157 @@ fn the_eyes_since_0_3_16_are_sewn_on_the_cloth_each_an_eye_still() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// A person's eye drawn out 28 × 14 mm with the Eye Generator, its middle
+/// 14 mm over the hoop's, all of it picked, the tool still in hand: its
+/// group, and how it's set.
+fn persons_eye(harness: &mut Harness<'_, App>) -> (broidy_engine::model::GroupId, broidy_engine::model::Eye) {
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(harness).settings.collapses(over.name(), true);
+    }
+    app(harness).tools.take(Tool::Eye);
+    app(harness).tools.set.eye_style = broidy_engine::model::EyeStyle::Realistic;
+    harness.run_steps(2);
+    stroke(harness, &[(-14.0, -21.0), (0.0, -14.0), (14.0, -7.0)]);
+    let first = objects(harness)[0].id;
+    eye_of(harness, first)
+}
+
+#[test]
+fn an_eye_picked_whole_shows_none_of_its_parts_own_lines_or_corner_balls() {
+    use broidy_engine::model::Eye;
+    use broidy_engine::model::smart::SmartKind;
+    let mut harness = at_work(Tool::Select);
+    let (group, eye) = persons_eye(&mut harness);
+    let ctx = harness.ctx.clone();
+    // (Nearer, for an object's balls to show on its corners.)
+    app(&mut harness).run(Command::ZoomIn, &ctx);
+    harness.run_steps(2);
+    let members = |harness: &mut Harness<'_, App>| app(harness).document().design.smart_members(group);
+    let whole = |harness: &mut Harness<'_, App>, said: &str| {
+        assert!(
+            app(harness).document().design.smart(group).is_some(),
+            "{said}: an eye still"
+        );
+        let members = members(harness);
+        assert_eq!(picked(harness), members, "{said}");
+    };
+    // One of its parts picked by itself, as Nodes picks one: its white,
+    // which has its own line and a ball in each of its corners, as any
+    // object picked with the arrow has.
+    app(&mut harness).tools.take(Tool::Nodes);
+    harness.run_steps(1);
+    click_at(&mut harness, -9.0, -14.0);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let white = picked(&mut harness);
+    let [part] = white[..] else {
+        panic!("one part picked: {white:?}")
+    };
+    let named = (objects(&mut harness).into_iter())
+        .find(|object| object.id == part)
+        .unwrap()
+        .name;
+    assert_eq!(named, "Sclera");
+    let balls = app(&mut harness).corner_balls();
+    assert!(!balls.is_empty());
+    let own: Vec<ObjectId> = (app(&mut harness).own_lines_shown().into_iter())
+        .map(|(id, ..)| id)
+        .collect();
+    assert_eq!(own, [part]);
+
+    // The eye picked whole (Escape, then a click on it): its frame, its
+    // handles and the handle it looks by, as a smart object has, and none
+    // of its parts' own lines or balls, which would set a part by itself.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    click_at(&mut harness, -9.0, -14.0);
+    whole(&mut harness, "picked whole");
+    // A press where a ball was, dragged as a ball is to round its corner,
+    // is a press on the eye: it moves it, none of its parts rounded, an
+    // eye still and all of it picked.
+    let (from, to) = (
+        app(&mut harness).on_screen(balls[0].0),
+        app(&mut harness).on_screen(balls[0].0 + pt(4.0, 2.0)),
+    );
+    pull(&mut harness, from, to);
+    whole(&mut harness, "pressed where a ball was");
+    let moved = eye_set(&mut harness, group);
+    assert!(moved.at.distance(eye.at + pt(4.0, 2.0)) < 0.3, "{:?}", moved.at);
+    assert_eq!(
+        Eye {
+            at: eye.at,
+            ..moved.clone()
+        },
+        eye
+    );
+    let design = app(&mut harness).document().design.clone();
+    let made = SmartKind::Eye(moved).made();
+    let members = design.smart_members(group);
+    assert_eq!(made.len(), members.len());
+    for ((_, part), member) in made.iter().zip(&members) {
+        assert_eq!(design.object(*member).unwrap().path, part.path, "{}", part.name);
+    }
+    assert!(app(&mut harness).corner_balls().is_empty());
+    assert!(app(&mut harness).own_lines_shown().is_empty());
+    assert!(app(&mut harness).document().extent().is_some());
+    assert!(app(&mut harness).gaze_handle().is_some());
+    keep(&mut harness, "eye-picked-whole");
+    // Something else picked with it has its own line and balls still,
+    // and the eye none.
+    let square = shape(&mut harness, "square");
+    // (Moved off from under the eye, down and to the right.)
+    let (from, to) = (
+        app(&mut harness).on_screen(Point::ZERO),
+        app(&mut harness).on_screen(pt(30.0, 30.0)),
+    );
+    pull(&mut harness, from, to);
+    let white = eye_set(&mut harness, group).at + pt(-8.0, 0.0);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+    harness.run_steps(2);
+    click_at(&mut harness, white.x, white.y);
+    harness.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+    harness.run_steps(2);
+    let mut both: Vec<ObjectId> = std::iter::once(square).chain(members.iter().copied()).collect();
+    let mut now = picked(&mut harness);
+    both.sort();
+    now.sort();
+    assert_eq!(now, both);
+    let own: Vec<ObjectId> = (app(&mut harness).own_lines_shown().into_iter())
+        .map(|(id, ..)| id)
+        .collect();
+    assert_eq!(own, [square]);
+    assert_eq!(app(&mut harness).corner_balls().len(), 4);
+
+    // In the dark look, where the person works.
+    drop(harness);
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let _ = persons_eye(&mut dark);
+    app(&mut dark).tools.take(Tool::Select);
+    let ctx = dark.ctx.clone();
+    for _ in 0..2 {
+        app(&mut dark).run(Command::ZoomIn, &ctx);
+    }
+    dark.run_steps(2);
+    keep(&mut dark, "eye-picked-whole-dark");
+}
+
+#[test]
+fn a_flower_picked_whole_shows_none_of_its_parts_own_lines_or_corner_balls() {
+    // As an eye: its handles, and none of its parts' own lines or balls,
+    // which would set a part by itself.
+    let mut harness = at_work(Tool::Select);
+    let flower = daisy_with_a_stem(&mut harness);
+    let members = app(&mut harness).document().design.smart_members(flower);
+    assert_eq!(picked(&mut harness), members);
+    assert!(!app(&mut harness).flower_handles().is_empty());
+    let own = app(&mut harness).own_lines_shown();
+    assert!(own.is_empty(), "{} own lines", own.len());
+    let balls = app(&mut harness).corner_balls();
+    assert!(balls.is_empty(), "{} balls", balls.len());
+    keep(&mut harness, "flower-picked-whole");
+}
+
 /// The flower a part is of, in the design: its group, and what it's set
 /// as.
 fn flower_of(

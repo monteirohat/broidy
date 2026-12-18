@@ -1473,8 +1473,9 @@ const GRAIN: f64 = 2048.0;
 /// whole numbers, so what's worked out from them comes out the same
 /// too. (A point would come out on another grain only where its sine
 /// fell within the last place of halfway between two, once in many
-/// million flowers.)
-fn grained(p: Point) -> Point {
+/// million flowers.) An eye's shaded iris puts the toothed edges of its
+/// bands on it too (since 0.3.16).
+pub(super) fn grained(p: Point) -> Point {
     pt((p.x * GRAIN).round() / GRAIN, (p.y * GRAIN).round() / GRAIN)
 }
 

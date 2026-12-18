@@ -21,10 +21,11 @@ pub struct EyeWords {
     /// The parts, in the engine's order: the white, the iris, the
     /// pupil, the lashes, the line round it, a closed lid, the first
     /// highlight and the second; the lashes under it, the line under
-    /// it, the line round the iris's rim and the iris's fibers. They're
+    /// it, the line round the iris's rim and the iris's fibers; the
+    /// crease over a person's upper lid (since 0.3.16). They're
     /// the names its objects are given (a shaded iris's bands after the
     /// first numbered: "Iris 2"), and its sections' and switches'.
-    pub parts: [&'static str; 12],
+    pub parts: [&'static str; 13],
     /// How the iris is shaded: in its own thread, out from the pupil to
     /// another at its rim, or in from its rim.
     pub shading: &'static str,
@@ -96,6 +97,7 @@ pub const ENGLISH: EyeWords = EyeWords {
         "Lower Lid",
         "Iris Rim",
         "Iris Fibers",
+        "Lid Crease",
     ],
     shading: "Shading",
     shadings: ["Solid", "Outward", "Inward"],
@@ -156,6 +158,7 @@ pub const PORTUGUESE: EyeWords = EyeWords {
         "Pálpebra inferior",
         "Borda da íris",
         "Fibras da íris",
+        "Dobra da pálpebra",
     ],
     shading: "Sombreado",
     shadings: ["Sólido", "Para fora", "Para dentro"],
@@ -224,6 +227,7 @@ pub const GERMAN: EyeWords = EyeWords {
         "Unterlid",
         "Irisrand",
         "Irisfasern",
+        "Lidfalte",
     ],
     shading: "Schattierung",
     shadings: ["Einfarbig", "Nach außen", "Nach innen"],
@@ -284,6 +288,7 @@ pub const SPANISH: EyeWords = EyeWords {
         "Párpado inferior",
         "Borde del iris",
         "Fibras del iris",
+        "Pliegue del párpado",
     ],
     shading: "Sombreado",
     shadings: ["Liso", "Hacia fuera", "Hacia dentro"],
@@ -352,6 +357,7 @@ pub const FRENCH: EyeWords = EyeWords {
         "Paupière inférieure",
         "Bord de l'iris",
         "Fibres de l'iris",
+        "Pli de la paupière",
     ],
     shading: "Dégradé",
     shadings: ["Uni", "Vers l'extérieur", "Vers l'intérieur"],
@@ -420,6 +426,7 @@ pub const ITALIAN: EyeWords = EyeWords {
         "Palpebra inferiore",
         "Bordo dell'iride",
         "Fibre dell'iride",
+        "Piega della palpebra",
     ],
     shading: "Sfumatura",
     shadings: ["Tinta unita", "Verso l'esterno", "Verso l'interno"],
@@ -480,6 +487,7 @@ pub const DUTCH: EyeWords = EyeWords {
         "Onderooglid",
         "Irisrand",
         "Irisvezels",
+        "Ooglidplooi",
     ],
     shading: "Verloop",
     shadings: ["Effen", "Naar buiten", "Naar binnen"],
@@ -548,6 +556,7 @@ pub const POLISH: EyeWords = EyeWords {
         "Dolna powieka",
         "Obwódka tęczówki",
         "Włókna tęczówki",
+        "Fałd powieki",
     ],
     shading: "Cieniowanie",
     shadings: ["Jednolite", "Na zewnątrz", "Do środka"],
@@ -608,6 +617,7 @@ pub const TURKISH: EyeWords = EyeWords {
         "Alt göz kapağı",
         "İris kenarı",
         "İris lifleri",
+        "Göz kapağı kıvrımı",
     ],
     shading: "Gölgelendirme",
     shadings: ["Düz", "Dışa doğru", "İçe doğru"],

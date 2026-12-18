@@ -2213,8 +2213,18 @@ impl Document {
     /// The corners of what's picked that are rounded by hand, sharp
     /// and rounded, each with whose it is (see [`Design::corners_at`]):
     /// of the design as it's shown, a change being tried out and all.
+    /// None of the parts of a smart object picked whole (since 0.3.16):
+    /// it's set as itself, never a part by hand.
     pub fn corners(&self) -> Vec<(ObjectId, CornerAt)> {
-        self.design.corners_at(&self.selection, CORNERS_MOST)
+        let whole = self.picked_whole_smart();
+        if whole.is_empty() {
+            return self.design.corners_at(&self.selection, CORNERS_MOST);
+        }
+        let ids: Vec<ObjectId> = (self.selection.iter())
+            .filter(|id| !whole.contains(id))
+            .copied()
+            .collect();
+        self.design.corners_at(&ids, CORNERS_MOST)
     }
 
     /// Rounds every corner of `ids` to `radius`, mm, by hand (see

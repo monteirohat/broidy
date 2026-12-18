@@ -111,8 +111,9 @@ bar, draws an eye for a toy, an animal or a character: cute, animal,
 cartoon, realistic, anime, a cat's or sleeping, or one of sixteen presets
 from a tiny teddy bear's to a snake's, each shown drawn before you make
 it, its white, iris, pupil, highlights, outline and lashes set in the
-Stitch panel: an iris shaded from one thread to another, the line round
-its rim and its fibers, a slit for a pupil, lashes under the eye. Drag
+Stitch panel: an iris shaded from one thread to another in long and
+short stitches, the line round its rim and its fibers, a slit for a
+pupil, lashes under the eye, the crease over a person's upper lid. Drag
 the handle on its iris and it looks there, how far across and down said
 beside the pointer as you drag. It stays an eye: resized,
 it's made again to suit its size, simpler when small and with more

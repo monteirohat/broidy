@@ -862,7 +862,7 @@ objects.
 ### The eye
 
 `model::eye` makes an eye (`Eye`) of up to eight parts (`EyePart`; twelve
-since 0.3.16, below): the
+in 0.3.16's Phase 2 and thirteen with the lid's crease, below): the
 white (sclera), the iris, the pupil, the lashes, the outline or, on a
 sleeping eye, the closed lid, and two lights. Its four styles of 0.3.15
 (`EyeStyle`; seven since 0.3.16) are Cute (a dark eye with lights), Animal and Cartoon (an
@@ -908,7 +908,8 @@ eye where it is and at its size by `EyePreset::on`.
 **Since 0.3.16** (the Eye Generator's Phase 2) an eye has twelve parts:
 those, and the lashes under it (`LowerLashes`), a thin line under a
 person's or an anime eye (`LowerLid`), the line round the iris's rim
-(`Limbus`) and its fibers (`Fibers`); a shaded iris is several objects,
+(`Limbus`) and its fibers (`Fibers`), and thirteen with the crease over
+a person's upper lid (`Crease`, below); a shaded iris is several objects,
 its bands, the first keyed `iris` as an iris in one thread is and the
 rest `iris-2`, `iris-3`, `iris-4` (`EyeMade::keys`, `EyePart::numbered`,
 named "Iris 2" and so on by `eye::part_name` and the app's words). Three
@@ -918,7 +919,7 @@ styles more: **Realistic** (28 × 14 mm), **Anime** (14 × 16) and **Cat**
 Realistic Blue, Magical Girl, Anime Hero, Tabby Cat, Snake), sixteen in
 all. What's new in `Eye` (`iris_shading`, `iris_thread_2`, `limbus`,
 `fibers`, `pupil_slit`, `lower_lashes`, `lower_lash_count`,
-`lower_lash_length`) is read as it comes where a file of 0.3.15 hasn't
+`lower_lash_length`, `crease`) is read as it comes where a file of 0.3.15 hasn't
 it (the struct's `#[serde(default)]`), and as it comes it's Phase 1's eye:
 an eye kept in 0.3.15 is made, part for part and point for point, as it
 was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
@@ -950,7 +951,27 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   `BAND` (1.35 mm) wide; the count is the most the ring has room for at
   that detail, down to two while any band would be too narrow a fill to
   sew (`narrow_fill`, the checks' own measures); where two don't fit
-  it's sewn in its own thread (`EyeMade::solid`).
+  it's sewn in its own thread (`EyeMade::solid`). Bands meet in long
+  and short stitches: each disc after the first has a toothed edge
+  (`toothed`), out of the ellipse by `TOOTH_DEEP` (0.3 mm) and in by as
+  much in straight slopes, a tooth every `TOOTH` (2.4 mm) halfway out
+  the ring, its points on the flower's 1/2048 mm grain (`grained`), so
+  a satin round the band has stitches long and short at its edge. The
+  teeth fade to none within `CALM_NEAR` and `CALM_FADE` of a light, and
+  there a band stops where the next begins instead of reaching under
+  it, the light covering the edge (three layers would be too dense).
+  A band's satin over a toothed edge is spaced by its rails' mean
+  (`SatinStitch::even`), not by the longer, toothed rail. The bands are
+  made with and without teeth, and kept smooth where the teeth would
+  have any band sewn otherwise (`sewn_alike`). Always, with no setting.
+- **The crease** (`crease`, `EyePart::Crease`, of Realistic alone:
+  `EyeStyle::crease`; on as the style comes, off on an eye kept before)
+  is a running stitch once (`CREASE_WIDE`) in the outline's thread,
+  along the upper lid's line from 18% to 90% of the way from its inner
+  corner, `CREASE_CLEAR` (0.6 mm) over the line's edge at its ends and
+  higher over its middle by `CREASE_RISE` of half the eye's height
+  (`Lids::crease`), sewn after the upper lashes and before the line; only
+  with the outline, and left out (said) under 8 mm.
 - **The rim's line** is a line round the iris in the pupil's thread, 4%
   as wide as the eye is across, 0.45 to 1.2 mm (a triple run, a satin
   from 1 mm), where the ring is three times as wide as it: closed, or
@@ -960,13 +981,23 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   shade of the iris's thread (`shade_of`), inside what shows of the
   ring past the lights and the rim's line.
 - **A slit** (`pupil_slit`) is a lens nearly as tall as the iris, as
-  wide as its share says and no narrower than 1.7 mm where it's sewn at
-  all, inside the iris and the opening wherever the eye looks. A cat's
+  wide as its share says, inside the iris and the opening wherever the
+  eye looks: a satin from 1.7 mm across at its widest (`SLIT_LEAST`, its
+  half; a slit averages two thirds of its widest, so its satin is as
+  wide as one is made), and narrower a line down its middle, a triple
+  run in the pupil's thread from near one end to near the other, the
+  longest stretch of that `SLIT_IN` inside what it's in (`slit_line`).
+  Until that line (in 0.3.16's Phase 2) a slit was widened to 1.7 mm,
+  or left out where it was thinner than a part is sewn. A cat's
   iris, the whole opening with no white, grows as far as it looks aside,
   so none of the opening is left bare.
 - **The lashes under it** (`lower_lashes`, of Cartoon, Realistic and
   Anime: `EyeStyle::lower_lashes`) grow from the lower lid toward the
-  outer corner, before the lower lid's line, in the line's thread.
+  outer corner, before the lower lid's line, in the line's thread, a
+  running stitch. As they come they're long and many enough to be seen
+  sewn: `LOWER_LASHES` (5 of 2 mm, a cartoon's), a person's 6 of 2.4, an
+  anime eye's 3 of 2.2 (until then 4 of 1.2 mm, all of them). An eye kept
+  with its own count and length keeps them.
 - **Where it looks** (`look`, −1 to 1 each way) is set on the cloth by
   `Eye::looking_at`, the iris's (or with none the pupil's) middle taken
   toward a place as far as there's room (`Drawn::room`), on the way

@@ -4562,8 +4562,9 @@ impl Canvas {
     /// corner of what's picked that can be redrawn, sharp or rounded
     /// already, on the line between its two sides, a little way in
     /// from it and as much further as the middle of its round is. None
-    /// of an object too small on the screen for them, nor while the
-    /// nodes show or words are typed.
+    /// of an object too small on the screen for them, nor of the parts
+    /// of a smart object picked whole (see [`Document::corners`]), nor
+    /// while the nodes show or words are typed.
     pub(crate) fn corner_balls(&self, document: &Document, tool: Tool) -> Vec<(ObjectId, CornerAt, Point)> {
         let free = matches!(self.work.gesture, Gesture::None | Gesture::Cornering { .. });
         if tool != Tool::Select || !free || self.work.shown.is_some() || self.work.typing.is_some() {
@@ -4811,16 +4812,18 @@ impl Canvas {
     /// The objects picked whose own line is shown dashed on the cloth,
     /// with the points it goes through: each with that line.
     /// With the arrow in hand, every object picked that isn't hidden,
-    /// but for lettering whose satin's path shows in its place. None
-    /// while the nodes of what's picked show, which have the line
-    /// through them, or while words are typed.
+    /// but for lettering whose satin's path shows in its place, and the
+    /// parts of a smart object picked whole (since 0.3.16: it's set as
+    /// itself, not part by part). None while the nodes of what's picked
+    /// show, which have the line through them, or while words are typed.
     pub(crate) fn own_lines(&self, document: &Document, tool: Tool) -> Vec<(ObjectId, Rc<OwnLine>)> {
         if tool != Tool::Select || self.work.shown.is_some() || self.work.typing.is_some() {
             return Vec::new();
         }
         let satin: Vec<ObjectId> = (self.satin_paths(document, tool).iter()).map(|(id, _)| *id).collect();
+        let smart = document.picked_whole_smart();
         (document.selection().iter())
-            .filter(|id| !satin.contains(id))
+            .filter(|id| !satin.contains(id) && !smart.contains(id))
             .filter(|id| document.design.object(**id).is_some_and(|object| !object.hidden))
             .map(|id| (*id, document.own_line(*id)))
             .filter(|(_, own)| !own.lines.is_empty())

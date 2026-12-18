@@ -109,6 +109,9 @@ be taken again with the tools' pages after the next release.)
   center with no cut, and from leaf to leaf along the stem.
 - **One of its parts changed by itself** makes it an ordinary group of
   its parts as they are.
+- **Picked whole** (since 0.3.16), it shows its frame and its handles,
+  and none of its parts' own dashed lines or corner balls, so nothing on
+  the cloth sets one part by itself, as an eye picked whole.
 - Copied and pasted, it's a flower still.
 - A sampler of every style at 5, 8, 12, 18, 25 and 35 mm, to sew on a
   machine, is in
