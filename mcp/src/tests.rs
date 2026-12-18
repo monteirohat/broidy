@@ -700,6 +700,7 @@ fn the_placement_template_is_written_as_a_pdf_of_one_page_with_what_its_asked_wi
         margin: 5.0,
         paper: Paper::Letter,
         color: false,
+        ..Template::default()
     };
     let boxed = read(&agent, "boxed.pdf");
     assert!(String::from_utf8_lossy(&boxed).contains("/MediaBox [0 0 612 792]"));
@@ -749,17 +750,121 @@ fn the_placement_template_is_written_as_a_pdf_of_one_page_with_what_its_asked_wi
     std::fs::write(agent.path("large.svg"), broidy_engine::io::design_to_svg(&large)).expect("the design");
     agent.design = Some(agent.path("large.svg"));
     fails(&mut agent, json!({"path": to, "template": {}}), "doesn't fit the page");
-    // Nor at any margin on either paper: it's said, with nothing to ask
-    // for instead.
+    // Nor at any margin on either paper: it's said, with how many pages
+    // it takes and how to ask for them (since 0.3.16; nothing to ask for
+    // before).
     let said = agent
         .call("export", json!({"path": to, "template": {}}))
         .expect_err("refused");
     assert!(
-        said.contains("It's larger than a4 and letter paper at any margin."),
+        said.contains("It's larger than a4 and letter paper at any margin"),
         "{said}"
     );
-    assert!(!said.contains("ask again"), "{said}");
+    assert!(said.contains("ask again with `template`'s `pages`"), "{said}");
     assert!(!std::path::Path::new(&to).exists());
+}
+
+#[test]
+fn a_placement_template_larger_than_either_paper_is_written_on_several_pages_when_asked() {
+    use broidy_engine::geom::{Path, Rect, pt};
+    use broidy_engine::io::Template;
+    use broidy_engine::io::template::Pages;
+    use broidy_engine::model::{Color, Object, RunStitch, Stitch};
+    let mut agent = Agent::new("template-pages");
+    let boxed = |agent: &mut Agent, name: &str, wide: f64, tall: f64| {
+        let mut design = Design::new(name);
+        design.add(Object::new(
+            Path::rect(Rect::new(pt(0.0, 0.0), pt(wide, tall))),
+            Stitch::Run(RunStitch::default()),
+            Color::BLACK,
+        ));
+        let file = agent.path(&format!("{name}.svg"));
+        std::fs::write(&file, broidy_engine::io::design_to_svg(&design)).expect("the design");
+        agent.design = Some(file.clone());
+        // (The design as its file has it, which is what the server sews.)
+        let read = std::fs::read(&file).expect("the file");
+        let (kept, _) = broidy_engine::io::design_from_svg(&read, name, &Default::default()).expect("read back");
+        broidy_engine::plan::plan(&kept)
+    };
+    let to = agent.path("placed.pdf");
+    let several = Template {
+        pages: Pages::Several,
+        ..Template::default()
+    };
+    // Larger than either paper at any margin, on one page: refused, with
+    // how many pages of the paper it takes and how to ask for them.
+    let mut plan = boxed(&mut agent, "huge", 300.0, 300.0);
+    let said = agent
+        .call("export", json!({"path": to, "template": {}}))
+        .expect_err("refused");
+    assert!(
+        said.contains(
+            "It's larger than a4 and letter paper at any margin: it takes 4 pages of a4, to cut and tape together; ask again with `template`'s `pages` at \"several\"."
+        ),
+        "{said}"
+    );
+    assert!(!std::path::Path::new(&to).exists());
+    // Asked so, they're written, the engine's pages of it, and said.
+    let written = agent.said("export", json!({"path": to, "template": {"pages": "several"}}));
+    plan.name = "placed".into();
+    let file = std::fs::read(&to).expect("written");
+    assert!(
+        file == broidy_engine::io::template_pdf(&plan, &several).unwrap(),
+        "not the engine's pages"
+    );
+    assert!(String::from_utf8_lossy(&file).contains("/Count 4"));
+    let placed = &written["template"];
+    assert_eq!(placed["pages"], json!(4), "{written}");
+    assert_eq!((placed["across"].clone(), placed["down"].clone()), (json!(2), json!(2)));
+    assert_eq!(placed["page"], json!([210.0, 297.0]));
+    assert_eq!(placed["turned"], json!(false));
+    assert_eq!(placed["printed"], json!(["A1", "A2", "B1", "B2"]));
+    assert_eq!(placed["left_out"], json!([]));
+    let note = written["note"].as_str().expect("a note");
+    assert!(
+        note.contains("4 pages") && note.contains("tape") && note.contains("actual size"),
+        "{note}"
+    );
+    std::fs::remove_file(&to).expect("taken away");
+    // Several asked for a design that fits one page: one page, as it was.
+    let mut plan = boxed(&mut agent, "small", 100.0, 100.0);
+    let written = agent.said("export", json!({"path": to, "template": {"pages": "several"}}));
+    plan.name = "placed".into();
+    assert!(
+        std::fs::read(&to).expect("written") == broidy_engine::io::template_pdf(&plan, &Template::default()).unwrap()
+    );
+    assert!(written["template"].get("pages").is_none(), "{written}");
+    // Larger than a hundred pages: refused either way, with nothing to
+    // ask for.
+    boxed(&mut agent, "wall", 3000.0, 3000.0);
+    for pages in ["one", "several"] {
+        let said = agent
+            .call(
+                "export",
+                json!({"path": agent.path("wall.pdf"), "template": {"pages": pages}}),
+            )
+            .expect_err("refused");
+        assert!(said.contains("more than 100 pages"), "{said}");
+        assert!(!said.contains("ask again"), "{said}");
+    }
+    // What isn't a choice is said.
+    let said = agent
+        .call("export", json!({"path": to, "template": {"pages": "many"}}))
+        .expect_err("refused");
+    assert!(said.contains("`pages`") && said.contains("one, several"), "{said}");
+    // The tool says so.
+    let tools = agent.ask("tools/list", json!({}));
+    let export = (tools["result"]["tools"].as_array().expect("the tools").iter())
+        .find(|tool| tool["name"] == "export")
+        .expect("export");
+    assert!(
+        export["inputSchema"]["properties"]["template"]["properties"]["pages"].is_object(),
+        "{export}"
+    );
+    assert!(
+        (export["description"].as_str()).is_some_and(|said| said.contains("several pages")),
+        "{export}"
+    );
 }
 
 #[test]

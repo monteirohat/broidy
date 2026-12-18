@@ -19,7 +19,7 @@ use broidy_desktop::export::{self, Kind};
 use broidy_desktop::settings::Settings;
 use broidy_desktop::unit::Unit;
 use broidy_engine::geom::{Path as Outline, Rect, pt};
-use broidy_engine::io::template::{Instead, NoSheet, Shape, Sheet, Side};
+use broidy_engine::io::template::{Instead, NoSheet, Pages, Shape, Sheet, Side};
 use broidy_engine::io::{self, Paper, Template};
 use broidy_engine::model::{Color, Design, FillStitch, Object, RunStitch, SatinStitch, Stitch};
 use eframe::egui;
@@ -622,7 +622,8 @@ fn the_window_shows_the_sheet_and_what_is_chosen_is_remembered() {
                 shape: Shape::Rectangle,
                 margin: 3.0,
                 paper: Paper::Letter,
-                color: false
+                color: false,
+                pages: Pages::One,
             }
         );
     }
@@ -666,12 +667,17 @@ fn the_paper_is_letter_at_first_where_sizes_are_in_inches_and_the_page_turns_for
     open(&mut harness, &folder, &boxed("Huge", 250.0, 250.0));
     asked(&mut harness);
     let window = app(&mut harness).print_template().unwrap();
-    assert_eq!(window.sheet().unwrap().clone(), Err(NoSheet::TooBig(Instead::Neither)));
+    assert_eq!(
+        window.sheet().unwrap().clone(),
+        Err(NoSheet::TooBig(Instead::Pages(Paper::Letter, 4)))
+    );
     harness.get_by_label("The design at its own size doesn't fit this paper.");
-    // Larger than the other paper too, at any margin: said, with
-    // nothing to set.
+    // Larger than the other paper too, at any margin: said, with how
+    // many pages of this one it takes and a button for them (since
+    // 0.3.16; nothing to set before).
     harness.get_by_label("It's larger than A4 and Letter at any margin.");
-    assert!(harness.query_by_label_contains("Use ").is_none());
+    harness.get_by_label("It takes 4 pages of Letter.");
+    harness.get_by_label("Use 4 pages");
     assert!(harness.get_by_label("Save PDF…").accesskit_node().is_disabled());
     assert!(harness.get_by_label("Print…").accesskit_node().is_disabled());
     keep(&mut harness, "template-too-big");
@@ -982,6 +988,188 @@ fn print_hands_the_sheet_to_the_systems_printing_with_no_file_saved() {
     assert_eq!(lines, ["No printer is set up."]);
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+/// Rings sewn round with a run, each about a middle and so wide.
+fn rings(name: &str, rings: &[(broidy_engine::geom::Point, f64)]) -> Design {
+    let mut design = Design::new(name);
+    for &(middle, radius) in rings {
+        design.add(Object::new(
+            Outline::circle(middle, radius),
+            Stitch::Run(RunStitch::default()),
+            Color::BLACK,
+        ));
+    }
+    design
+}
+
+/// The names of the pages the window's picture shows, left to right
+/// and top to bottom as they lie in it.
+fn pages_shown(harness: &Harness<'_, App>, names: &[&str]) -> Vec<egui::Rect> {
+    names
+        .iter()
+        .map(|name| {
+            let found: Vec<_> = harness.query_all_by_label(name).collect();
+            assert_eq!(found.len(), 1, "{name}, once in the picture");
+            found[0].rect()
+        })
+        .collect()
+}
+
+#[test]
+fn larger_than_either_paper_it_is_offered_on_several_pages_and_printed_on_them() {
+    let folder = folder("pages");
+    let several = Template {
+        pages: Pages::Several,
+        ..Template::default()
+    };
+    for (theme, name) in [
+        (egui::Theme::Light, "template-pages"),
+        (egui::Theme::Dark, "template-pages-dark"),
+    ] {
+        let mut harness = harness(theme, MenuBar::Systems, Settings::default());
+        // Larger than a hundred pages: said as it was, with nothing to set.
+        open(&mut harness, &folder, &boxed("Wall", 3000.0, 3000.0));
+        asked(&mut harness);
+        assert_eq!(shown(&mut harness), Err(NoSheet::TooBig(Instead::Neither)));
+        harness.get_by_label("It's larger than A4 and Letter at any margin.");
+        assert!(harness.query_by_label_contains("Use ").is_none());
+        assert!(harness.query_by_label_contains("pages of").is_none());
+        tap(&mut harness, "Cancel");
+        // Larger than A4 and Letter at any margin: no sheet on one page;
+        // that's said, how many pages of the paper it takes, and a button
+        // that has it printed on them.
+        open(&mut harness, &folder, &boxed("Huge", 300.0, 300.0));
+        asked(&mut harness);
+        assert_eq!(shown(&mut harness), Err(NoSheet::TooBig(Instead::Pages(Paper::A4, 4))));
+        harness.get_by_label("The design at its own size doesn't fit this paper.");
+        harness.get_by_label("It's larger than A4 and Letter at any margin.");
+        harness.get_by_label("It takes 4 pages of A4.");
+        assert!(harness.get_by_label("Save PDF…").accesskit_node().is_disabled());
+        assert!(harness.get_by_label("Print…").accesskit_node().is_disabled());
+        keep(&mut harness, &format!("{name}-offered"));
+        tap(&mut harness, "Use 4 pages");
+        // Set, and remembered as any choice is.
+        assert_eq!(app(&mut harness).settings.template(), several);
+        let sheet = shown(&mut harness).unwrap();
+        let mut named = app(&mut harness).document().plan.clone();
+        named.name = "Huge".into();
+        assert_eq!(sheet, io::template::sheet(&named, &several).unwrap());
+        let tiles = sheet.tiles.as_ref().expect("on several pages");
+        assert_eq!((tiles.across, tiles.down, tiles.count()), (2, 2, 4));
+        // Said under the choices: how many, how they lie, how they're put
+        // together; the error and its button gone.
+        harness.get_by_label("Print it at actual size (100%) and check its rulers with a real one.");
+        harness.get_by_label("It takes 4 pages of A4, 2 across and 2 down.");
+        harness.get_by_label("Cut each page along its solid lines and tape it on the dotted lines with its name.");
+        assert!(
+            harness
+                .query_by_label("The design at its own size doesn't fit this paper.")
+                .is_none()
+        );
+        assert!(harness.query_by_label_contains("Use ").is_none());
+        assert!(
+            harness
+                .query_by_label("Pages with nothing of the design on them are left out.")
+                .is_none()
+        );
+        assert!(!harness.get_by_label("Save PDF…").accesskit_node().is_disabled());
+        // The picture shows the pages over the sheet, each named where it
+        // lies: A2 right of A1, B1 under it.
+        let [a1, a2, b1, b2] = pages_shown(&harness, &["A1", "A2", "B1", "B2"])[..] else {
+            unreachable!()
+        };
+        let picture = within(&harness, "Shape").rect().left();
+        assert!(a1.right() < picture && a2.left() > a1.left() && b1.top() > a1.top());
+        assert!((a1.center().y - a2.center().y).abs() < 1.0 && (a1.center().x - b1.center().x).abs() < 1.0);
+        assert!(b2.left() > b1.left() && b2.top() > a2.top());
+        keep(&mut harness, name);
+        if let Some(screens) = std::env::var_os("BROIDY_SCREENS") {
+            let app = app(&mut harness);
+            let (_, file) = (app.print_template().unwrap().file(app.document())).expect("a sheet");
+            std::fs::write(Path::new(&screens).join(format!("{name}.pdf")), file).unwrap();
+        }
+        // Print… hands every page to the system's printing; Save PDF…
+        // writes them all in one file.
+        app(&mut harness).template_print = |sheet, name| {
+            PAGES_PRINTED.lock().unwrap().push((sheet.to_vec(), name.to_string()));
+            Ok(true)
+        };
+        tap(&mut harness, "Print…");
+        assert!(app(&mut harness).print_template().is_none());
+        let printed = std::mem::take(&mut *PAGES_PRINTED.lock().unwrap());
+        assert_eq!(printed.len(), 1);
+        let file = io::template_pdf(&named, &several).unwrap();
+        assert_eq!(printed[0], (file.clone(), "Huge template".to_string()));
+        assert_eq!(broidy_desktop::worksheet::pages(&printed[0].0), 4);
+        #[cfg(target_os = "macos")]
+        {
+            let (wide, high) = broidy_desktop::printing::page_size(&printed[0].0).expect("the Mac reads it");
+            assert!(
+                (wide - 595.28).abs() < 0.01 && (high - 841.89).abs() < 0.01,
+                "{wide} × {high}"
+            );
+        }
+        asked(&mut harness);
+        let into = folder.join(format!("saved-{name}"));
+        std::fs::create_dir_all(&into).unwrap();
+        SAVED_IN.lock().unwrap().replace(into.clone());
+        app(&mut harness).template_file = |_, name| {
+            assert_eq!(name, "Huge-template.pdf");
+            SAVED_IN.lock().unwrap().clone().map(|into| into.join(name))
+        };
+        tap(&mut harness, "Save PDF…");
+        assert!(app(&mut harness).print_template().is_none());
+        assert_eq!(std::fs::read(into.join("Huge-template.pdf")).unwrap(), file);
+
+        // Remembered: the next design larger than the paper is on several
+        // pages straight away; here, two rings far apart, the page at the
+        // foot on the left with nothing on it left out, which is said and
+        // shown.
+        open(
+            &mut harness,
+            &folder,
+            &rings("Apart", &[(pt(0.0, 0.0), 40.0), (pt(400.0, 300.0), 40.0)]),
+        );
+        asked(&mut harness);
+        let tiles = shown(&mut harness).unwrap().tiles.expect("on several pages");
+        assert_eq!((tiles.across, tiles.down, tiles.count()), (3, 2, 5));
+        harness.get_by_label("It takes 5 pages of A4, 3 across and 2 down.");
+        harness.get_by_label("Pages with nothing of the design on them are left out.");
+        let shown_names = pages_shown(&harness, &["A1", "A2", "A3", "B2", "B3"]);
+        assert!(harness.query_by_label("B1").is_none());
+        assert!(shown_names[2].left() > shown_names[1].left());
+        keep(&mut harness, &format!("{name}-left-out"));
+        tap(&mut harness, "Cancel");
+
+        // On their side where fewer are needed so: said.
+        open(&mut harness, &folder, &boxed("Banner", 700.0, 100.0));
+        asked(&mut harness);
+        let tiles = shown(&mut harness).unwrap().tiles.expect("on several pages");
+        assert!(tiles.turned && tiles.count() == 3);
+        harness.get_by_label("It takes 3 pages of A4, 3 across and 1 down.");
+        harness.get_by_label("The pages are on their side, for fewer of them.");
+        keep(&mut harness, &format!("{name}-turned"));
+        tap(&mut harness, "Cancel");
+
+        // And a design that fits one page is that page, as it was, with
+        // nothing said of pages.
+        open(&mut harness, &folder, &flower());
+        asked(&mut harness);
+        let sheet = shown(&mut harness).unwrap();
+        assert!(sheet.tiles.is_none() && sheet.page == (210.0, 297.0));
+        let mut flower_plan = app(&mut harness).document().plan.clone();
+        flower_plan.name = "Flower".into();
+        assert_eq!(sheet, io::template::sheet(&flower_plan, &Template::default()).unwrap());
+        assert!(harness.query_by_label_contains("pages of A4").is_none());
+        assert!(harness.query_by_label("A1").is_none());
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// What the tests' printing was handed of a sheet on several pages; and
+/// where Save PDF… is to write it.
+static PAGES_PRINTED: std::sync::Mutex<Vec<(Vec<u8>, String)>> = std::sync::Mutex::new(Vec::new());
+static SAVED_IN: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 /// The windows as they're seen in each language the app speaks, for
 /// someone to look the pictures over, with the File menu's Print that

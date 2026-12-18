@@ -31,6 +31,19 @@ pub enum Shape {
     Rectangle,
 }
 
+/// How many pages a template may be printed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Pages {
+    /// One: a design larger than either paper at any margin has no
+    /// sheet, and how many pages it would take is said.
+    #[default]
+    One,
+    /// As many as it takes, where no one page holds the design at any
+    /// margin on either paper, to be cut and taped together; one where
+    /// one does.
+    Several,
+}
+
 /// What a template is made with.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Template {
@@ -41,6 +54,8 @@ pub struct Template {
     /// The design in its threads' colors; a grey silhouette otherwise,
     /// for a printer with black alone.
     pub color: bool,
+    /// One page, or several where one won't do.
+    pub pages: Pages,
 }
 
 impl Template {
@@ -60,6 +75,7 @@ impl Default for Template {
             margin: Template::MARGIN,
             paper: Paper::default(),
             color: true,
+            pages: Pages::One,
         }
     }
 }
@@ -76,7 +92,9 @@ pub enum NoSheet {
 }
 
 /// What would fit, where the design with its margin doesn't fit the
-/// paper: never the design made smaller, nor spread over more pages.
+/// paper: never the design made smaller. One page comes first, being
+/// easier than several: a narrower margin, then the other paper; then,
+/// where neither paper holds it at any margin, several pages.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Instead {
     /// The same paper with a narrower margin: the widest that fits, in
@@ -87,7 +105,10 @@ pub enum Instead {
     /// The other paper with a narrower margin, the widest that fits
     /// there, mm: the paper asked for doesn't take the design at any.
     PaperAndMargin(Paper, f64),
-    /// Neither paper, at any margin.
+    /// Neither paper at any margin; so many pages of the paper asked
+    /// for, at the margin asked for ([`Pages::Several`]).
+    Pages(Paper, usize),
+    /// Neither paper, at any margin, nor [`Tiles::MOST`] pages of it.
     Neither,
 }
 
@@ -110,6 +131,7 @@ impl std::fmt::Display for Instead {
                 paper_name(paper),
                 super::num(margin)
             ),
+            Instead::Pages(paper, pages) => write!(f, "It takes {pages} pages of {}.", paper_name(paper)),
             Instead::Neither => f.write_str("It's larger than A4 and Letter at any margin."),
         }
     }
@@ -190,12 +212,16 @@ impl Ruler {
 
 /// A template laid out: where everything is on its page, in the page's
 /// millimetres from its top left corner, a millimetre of the cloth
-/// being a millimetre of the page.
+/// being a millimetre of the page. A sheet on several pages
+/// ([`Sheet::tiles`]) is laid out whole, as it is once they're taped
+/// together, and each page prints a part of it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sheet {
     /// The page, so wide and tall: the paper on its side when `turned`.
+    /// On several pages, the whole sheet they make.
     pub page: (f64, f64),
-    /// The paper is on its side, the design not fitting it upright.
+    /// The paper is on its side, the design not fitting it upright; or,
+    /// on several pages, for fewer of them.
     pub turned: bool,
     /// What's added to a place of the cloth for its place on the page.
     pub shift: Point,
@@ -224,10 +250,84 @@ pub struct Sheet {
     pub facts: String,
     /// The line at the foot: how it's to be printed.
     pub foot: String,
+    /// The pages it's printed on, where it's more than one. None: it's
+    /// one page, `page`.
+    pub tiles: Option<Tiles>,
+}
+
+/// A sheet larger than its paper, printed a part on each page of a grid
+/// of them, to be cut and taped together: each page prints so much of
+/// the sheet ([`Tiles::window`]), and goes over the next by
+/// [`Tiles::OVERLAP`], so that what's printed near an edge is on both
+/// and they're laid one on the other by it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tiles {
+    /// Each page, so wide and tall as it's printed: the paper, on its
+    /// side where `turned`.
+    pub paper: (f64, f64),
+    pub turned: bool,
+    /// How many pages the grid has across, and down.
+    pub across: usize,
+    pub down: usize,
+    /// Every page of the grid, row by row from the top left: printed, or
+    /// left out where there's nothing of the design on it.
+    pub pages: Vec<Tile>,
+}
+
+/// A page of a sheet on several.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tile {
+    /// Its row, from the top, and its column, from the left, from 0.
+    pub row: usize,
+    pub column: usize,
+    /// Its name: its row's letter and its column's number ("B2").
+    pub name: String,
+    /// The part of the sheet it prints, in the sheet's millimetres.
+    pub shows: Rect,
+    /// The part of the sheet that's this page's own: what it shows less
+    /// the strip where it goes over the page before it, across and down,
+    /// which that page prints too. The pages' own parts lie side by
+    /// side and cover the grid once.
+    pub own: Rect,
+    /// Something of the design, the line round it or its cross is in its
+    /// own part; a page with none of them is left out.
+    pub printed: bool,
+}
+
+impl Tiles {
+    /// How far a page goes over the next, mm.
+    pub const OVERLAP: f64 = 10.0;
+    /// The most pages a sheet is printed on: a design that would take
+    /// more has none.
+    pub const MOST: usize = 100;
+
+    /// The pages printed, in the order they're printed: row by row.
+    pub fn printed(&self) -> impl Iterator<Item = &Tile> {
+        self.pages.iter().filter(|tile| tile.printed)
+    }
+
+    /// How many pages are printed.
+    pub fn count(&self) -> usize {
+        self.printed().count()
+    }
+
+    /// Where on each page its part of the sheet is printed: within the
+    /// paper's clear edge, under the line that names the page.
+    pub fn window(&self) -> Rect {
+        Rect::new(pt(EDGE, EDGE + STRIP), pt(self.paper.0 - EDGE, self.paper.1 - EDGE))
+    }
+
+    /// The page at a row and a column, printed or not; none past the
+    /// grid's edge.
+    pub fn at(&self, row: usize, column: usize) -> Option<&Tile> {
+        (row < self.down && column < self.across).then(|| &self.pages[row * self.across + column])
+    }
 }
 
 /// The page's edge, kept clear: a printer leaves a few millimetres.
 const EDGE: f64 = 10.0;
+/// The room the line naming a page of several takes, at its top.
+const STRIP: f64 = 12.0;
 /// The room the name and the line under it take.
 const HEAD: f64 = 12.0;
 /// The room the line at the foot takes.
@@ -242,9 +342,16 @@ const THREAD: f64 = 0.6;
 const NAME: f64 = 12.0;
 const SMALL: f64 = 8.5;
 const FIGURES: f64 = 6.0;
+/// A page's name on the line the page after it is laid on, points.
+const LABEL: f64 = 7.0;
+/// How tall the map of a sheet's pages is at most, and a page of it,
+/// mm.
+const MAP: f64 = 9.0;
+const MAP_CELL: f64 = 3.0;
 const INK: Color = Color::rgb(17, 17, 17);
 const QUIET: Color = Color::rgb(102, 102, 102);
 const GREY: Color = Color::rgb(190, 190, 190);
+const LIGHT: Color = Color::rgb(225, 225, 225);
 
 /// The cloth a plan's stitches cover, each a thread wide: what the
 /// contour goes round, and the design in grey. It's the long part of
@@ -316,6 +423,19 @@ pub fn sheet_of(plan: &StitchPlan, body: &Silhouette, template: &Template) -> Re
     };
     let outline = outline_of(body, stitched, template.shape, margin);
     let content = reach(stitched, &outline);
+    let laid = |page: (f64, f64), turned: bool, room: Rect, rulers: (bool, bool)| Laid {
+        plan,
+        body,
+        template,
+        margin,
+        stitched,
+        outline: &outline,
+        content,
+        page,
+        turned,
+        room,
+        rulers,
+    };
     let (wide, tall) = size(template.paper);
     let Some(Placed {
         turned,
@@ -325,67 +445,265 @@ pub fn sheet_of(plan: &StitchPlan, body: &Silhouette, template: &Template) -> Re
     }) = placed(content, template.paper)
     else {
         let reach_at = |margin: f64| reach(stitched, &outline_of(body, stitched, template.shape, margin));
-        return Err(NoSheet::TooBig(instead(reach_at, content, margin, template.paper)));
+        let instead = instead(reach_at, content, margin, template.paper);
+        if instead != Instead::Neither {
+            return Err(NoSheet::TooBig(instead));
+        }
+        // Larger than either paper at any margin: on several pages,
+        // laid out whole with both rulers, as it is once they're taped
+        // together, with no words at its foot (each page says how it's
+        // printed, a page with nothing but those words being left out).
+        let page = (
+            SPARE + RULER + content.width() + SPARE,
+            SPARE + HEAD + RULER + content.height() + SPARE,
+        );
+        let room = Rect::new(pt(SPARE + RULER, SPARE + HEAD + RULER), pt(page.0, page.1));
+        let mut whole = laid(page, false, room, (true, true)).sheet();
+        whole.foot = String::new();
+        let Some(tiles) = tiles_of(&whole, template.paper) else {
+            return Err(NoSheet::TooBig(Instead::Neither));
+        };
+        if template.pages == Pages::One {
+            return Err(NoSheet::TooBig(Instead::Pages(template.paper, tiles.count())));
+        }
+        return Ok(Sheet {
+            turned: tiles.turned,
+            tiles: Some(tiles),
+            ..whole
+        });
     };
-    // Up against the rulers, which begin level with the design: what's
-    // cut away is one corner of the paper.
-    let shift = room.min - content.min;
-    let moved = |ring: &Vec<Point>| ring.iter().map(|&p| p + shift).collect::<Vec<Point>>();
-    let design = Rect::new(stitched.min + shift, stitched.max + shift);
-    let centre = design.center();
-    let (from, to) = (content.min + shift, content.max + shift);
-    let mut rulers = Vec::new();
-    if top {
-        rulers.push(Ruler {
-            side: Side::Top,
-            from: pt(design.min.x, room.min.y - 1.0),
-            length: design.width(),
-        });
-    }
-    if left {
-        rulers.push(Ruler {
-            side: Side::Left,
-            from: pt(room.min.x - 1.0, design.min.y),
-            length: design.height(),
-        });
-    }
-    let tenth = |v: f64| super::num((v * 10.0).round() / 10.0);
-    Ok(Sheet {
-        page: if turned { (tall, wide) } else { (wide, tall) },
+    Ok(laid(
+        if turned { (tall, wide) } else { (wide, tall) },
         turned,
-        shift,
-        design,
-        outline: outline.iter().map(moved).collect(),
-        color: template.color,
-        body: if template.color {
-            Vec::new()
-        } else {
-            body.rings().map(|ring| moved(&thinned(ring))).collect()
-        },
-        centre,
-        cross: [
-            (pt(from.x, centre.y), pt(to.x, centre.y)),
-            (pt(centre.x, from.y), pt(centre.x, to.y)),
-        ],
-        rulers,
-        name: if plan.name.is_empty() {
-            "Untitled".into()
-        } else {
-            plan.name.clone()
-        },
-        facts: format!(
-            "Design {} × {} mm  ·  {} {} mm from the stitches",
-            tenth(stitched.width()),
-            tenth(stitched.height()),
-            match template.shape {
-                Shape::Contour => "Contour",
-                Shape::Rectangle => "Rectangle",
+        room,
+        (top, left),
+    )
+    .sheet())
+}
+
+/// The room round a sheet on several pages, mm: each page keeps the
+/// paper's edge clear itself.
+const SPARE: f64 = 2.0;
+
+/// What a sheet is laid out of: the plan, the line round it and what it
+/// needs room for, on a page so large, with room left for the design
+/// and the rulers it has.
+struct Laid<'a> {
+    plan: &'a StitchPlan,
+    body: &'a Area,
+    template: &'a Template,
+    margin: f64,
+    stitched: Rect,
+    outline: &'a [Vec<Point>],
+    content: Rect,
+    page: (f64, f64),
+    turned: bool,
+    room: Rect,
+    /// A ruler along the top, and one down the left.
+    rulers: (bool, bool),
+}
+
+impl Laid<'_> {
+    /// The sheet, on one page.
+    fn sheet(&self) -> Sheet {
+        let Laid {
+            plan,
+            body,
+            template,
+            margin,
+            stitched,
+            content,
+            room,
+            ..
+        } = *self;
+        // Up against the rulers, which begin level with the design: what's
+        // cut away is one corner of the paper.
+        let shift = room.min - content.min;
+        let moved = |ring: &Vec<Point>| ring.iter().map(|&p| p + shift).collect::<Vec<Point>>();
+        let design = Rect::new(stitched.min + shift, stitched.max + shift);
+        let centre = design.center();
+        let (from, to) = (content.min + shift, content.max + shift);
+        let mut rulers = Vec::new();
+        if self.rulers.0 {
+            rulers.push(Ruler {
+                side: Side::Top,
+                from: pt(design.min.x, room.min.y - 1.0),
+                length: design.width(),
+            });
+        }
+        if self.rulers.1 {
+            rulers.push(Ruler {
+                side: Side::Left,
+                from: pt(room.min.x - 1.0, design.min.y),
+                length: design.height(),
+            });
+        }
+        let tenth = |v: f64| super::num((v * 10.0).round() / 10.0);
+        Sheet {
+            page: self.page,
+            turned: self.turned,
+            shift,
+            design,
+            outline: self.outline.iter().map(moved).collect(),
+            color: template.color,
+            body: if template.color {
+                Vec::new()
+            } else {
+                body.rings().map(|ring| moved(&thinned(ring))).collect()
             },
-            tenth(margin),
-        ),
-        foot: "Print at actual size (100%, no fitting to the page), then hold a ruler against the ones printed here."
-            .into(),
-    })
+            centre,
+            cross: [
+                (pt(from.x, centre.y), pt(to.x, centre.y)),
+                (pt(centre.x, from.y), pt(centre.x, to.y)),
+            ],
+            rulers,
+            name: if plan.name.is_empty() {
+                "Untitled".into()
+            } else {
+                plan.name.clone()
+            },
+            facts: format!(
+                "Design {} × {} mm  ·  {} {} mm from the stitches",
+                tenth(stitched.width()),
+                tenth(stitched.height()),
+                match template.shape {
+                    Shape::Contour => "Contour",
+                    Shape::Rectangle => "Rectangle",
+                },
+                tenth(margin),
+            ),
+            foot:
+                "Print at actual size (100%, no fitting to the page), then hold a ruler against the ones printed here."
+                    .into(),
+            tiles: None,
+        }
+    }
+}
+
+/// The pages a sheet laid out whole is printed on, of a paper: a grid of
+/// them from its top left corner, each printing [`Tiles::window`]'s
+/// worth and going [`Tiles::OVERLAP`] over the next; upright, or on
+/// their side where fewer are printed so (and where as many, fewer in
+/// the grid). None: more than [`Tiles::MOST`] either way.
+fn tiles_of(whole: &Sheet, paper: Paper) -> Option<Tiles> {
+    let (wide, tall) = size(paper);
+    let mut best: Option<Tiles> = None;
+    for turned in [false, true] {
+        let paper = if turned { (tall, wide) } else { (wide, tall) };
+        let each = (paper.0 - 2.0 * EDGE, paper.1 - 2.0 * EDGE - STRIP);
+        // As many as cover it, each beginning the overlap before the one
+        // before ends.
+        let count = |whole: f64, each: f64| match whole <= each + 1e-9 {
+            true => 1,
+            false => ((whole - each) / (each - Tiles::OVERLAP) - 1e-9).ceil() as usize + 1,
+        };
+        let (across, down) = (count(whole.page.0, each.0), count(whole.page.1, each.1));
+        if across * down > 4 * Tiles::MOST {
+            continue;
+        }
+        let step = (each.0 - Tiles::OVERLAP, each.1 - Tiles::OVERLAP);
+        let pages = (0..down)
+            .flat_map(|row| (0..across).map(move |column| (row, column)))
+            .map(|(row, column)| {
+                let at = pt(step.0 * column as f64, step.1 * row as f64);
+                let shows = Rect::new(at, at + pt(each.0, each.1));
+                let own = Rect::new(
+                    at + pt(
+                        if column > 0 { Tiles::OVERLAP } else { 0.0 },
+                        if row > 0 { Tiles::OVERLAP } else { 0.0 },
+                    ),
+                    shows.max,
+                );
+                Tile {
+                    row,
+                    column,
+                    name: format!("{}{}", row_name(row), column + 1),
+                    shows,
+                    own,
+                    printed: something_in(whole, own),
+                }
+            })
+            .collect();
+        let tiles = Tiles {
+            paper,
+            turned,
+            across,
+            down,
+            pages,
+        };
+        let fewer = |than: &Tiles| (tiles.count(), tiles.pages.len()) < (than.count(), than.pages.len());
+        if best.as_ref().is_none_or(fewer) {
+            best = Some(tiles);
+        }
+    }
+    best.filter(|tiles| tiles.count() <= Tiles::MOST)
+}
+
+/// A row's letter, as a spreadsheet's columns are lettered: A to Z, then
+/// AA, AB and on.
+fn row_name(row: usize) -> String {
+    let mut name = Vec::new();
+    let mut left = row + 1;
+    while left > 0 {
+        left -= 1;
+        name.push(char::from(b'A' + (left % 26) as u8));
+        left /= 26;
+    }
+    name.iter().rev().collect()
+}
+
+/// Whether something of the design, the line round it or its cross is
+/// within a part of a sheet: the design being within its line, that's
+/// the line or what it goes round, and the cross.
+fn something_in(sheet: &Sheet, part: Rect) -> bool {
+    let ring_in = |ring: &Vec<Point>| {
+        Rect::of(ring).intersects(&part)
+            && ((0..ring.len()).any(|i| crosses(ring[i], ring[(i + 1) % ring.len()], part))
+                || encloses(ring, part.center()))
+    };
+    sheet.outline.iter().any(ring_in) || sheet.cross.iter().any(|&(from, to)| crosses(from, to, part))
+}
+
+/// Whether a straight line from one point to another has any of it in a
+/// box, its edge included.
+fn crosses(from: Point, to: Point, part: Rect) -> bool {
+    let along = to - from;
+    let (mut first, mut last) = (0.0_f64, 1.0_f64);
+    for (towards, room) in [
+        (-along.x, from.x - part.min.x),
+        (along.x, part.max.x - from.x),
+        (-along.y, from.y - part.min.y),
+        (along.y, part.max.y - from.y),
+    ] {
+        if towards.abs() < 1e-12 {
+            if room < 0.0 {
+                return false;
+            }
+        } else {
+            let at = room / towards;
+            if towards < 0.0 {
+                first = first.max(at);
+            } else {
+                last = last.min(at);
+            }
+            if first > last {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Whether a point is within a closed ring.
+fn encloses(ring: &[Point], point: Point) -> bool {
+    let mut inside = false;
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        if (a.y > point.y) != (b.y > point.y) && point.x < a.x + (point.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 /// The template of a plan as a PDF of one page; or why there's none.
@@ -538,15 +856,45 @@ fn placed(content: Rect, paper: Paper) -> Option<Placed> {
 }
 
 impl Sheet {
-    /// The sheet as a PDF of one page, of the plan it was laid out for.
+    /// The sheet as a PDF, of the plan it was laid out for: one page, or
+    /// on several each page printed of it, in the order they're named.
     pub fn pdf(&self, plan: &StitchPlan) -> Vec<u8> {
-        let mut pdf = Pdf::new(&self.name, self.page);
-        if self.color {
-            pdf.stitches(plan, Point::ZERO, (self.shift.x, self.shift.y), 1.0);
-        } else {
-            pdf.filled(&self.body, GREY);
+        let Some(tiles) = &self.tiles else {
+            let mut pdf = Pdf::new(&self.name, self.page);
+            self.draw(&mut pdf, plan, None);
+            return pdf.finish();
+        };
+        let mut pdf = Pdf::new(&self.name, tiles.paper);
+        let window = tiles.window();
+        for (at, tile) in tiles.printed().enumerate() {
+            if at > 0 {
+                pdf.page();
+            }
+            // Its part of the sheet, moved into the window and cut to it.
+            pdf.clipped(window, window.min - tile.shows.min);
+            self.draw(&mut pdf, plan, Some(tile.shows));
+            pdf.unclipped();
+            self.marks(&mut pdf, tiles, tile, at + 1);
         }
-        for ring in &self.outline {
+        pdf.finish()
+    }
+
+    /// What's on the sheet, on a page of it: all of it, or what's within
+    /// a part of it (what's wholly outside it left out; what's partly in
+    /// it drawn whole, the page cutting it).
+    fn draw(&self, pdf: &mut Pdf, plan: &StitchPlan, within: Option<Rect>) {
+        let shows = |around: Rect| within.is_none_or(|part| around.intersects(&part));
+        if self.color {
+            let on_cloth = within.map(|part| Rect::new(part.min - self.shift, part.max - self.shift));
+            pdf.stitches_within(plan, Point::ZERO, (self.shift.x, self.shift.y), 1.0, on_cloth);
+        } else {
+            let rings: Vec<Vec<Point>> = (self.body.iter())
+                .filter(|ring| shows(Rect::of(ring)))
+                .cloned()
+                .collect();
+            pdf.filled(&rings, GREY);
+        }
+        for ring in self.outline.iter().filter(|ring| shows(Rect::of(ring))) {
             pdf.outline(ring, true, INK, 0.25, Some((2.0, 1.2)));
         }
         for (from, to) in self.cross {
@@ -556,6 +904,9 @@ impl Sheet {
             let (from, to) = ruler.line();
             pdf.line((from.x, from.y), (to.x, to.y), INK, 0.2);
             for tick in ruler.ticks() {
+                if !shows(Rect::of(&[tick.from, tick.to]).inflated(FIGURES)) {
+                    continue;
+                }
                 pdf.line((tick.from.x, tick.from.y), (tick.to.x, tick.to.y), INK, 0.15);
                 let Some(number) = tick.number else { continue };
                 let said = number.to_string();
@@ -569,26 +920,138 @@ impl Sheet {
             } else {
                 (Face::Regular, QUIET)
             };
-            pdf.words((said.at.x, said.at.y), face, said.size, ink, &said.words);
+            // (Points to the millimetre, near enough for whether they're
+            // on a page.)
+            let tall = said.size * 0.36;
+            let wide = pdf::width(&said.words, said.size) * 1.1;
+            if shows(Rect::new(said.at - pt(0.0, tall), said.at + pt(wide, tall * 0.3))) {
+                pdf.words((said.at.x, said.at.y), face, said.size, ink, &said.words);
+            }
         }
-        pdf.finish()
+    }
+
+    /// What a page of several has of its own, outside its part of the
+    /// sheet, `number` being its place among those printed: its name,
+    /// which page it is, how they're printed and put together, and a map
+    /// of them; a solid line to cut along where it's laid on the page
+    /// before it, across or down; and a dotted line where the page after
+    /// it is laid on it, named for that page.
+    fn marks(&self, pdf: &mut Pdf, tiles: &Tiles, tile: &Tile, number: usize) {
+        let window = tiles.window();
+        let printed = |row: Option<usize>, column: Option<usize>| tiles.at(row?, column?).filter(|other| other.printed);
+        let (row, column) = (tile.row, tile.column);
+        // The map, at the right of the line that names the page: a box
+        // for each page of the grid, shaped as they are, this one dark,
+        // the others printed grey, those left out an empty frame.
+        let cell = (MAP / tiles.down as f64).min(MAP_CELL);
+        let cell = (cell * window.width() / window.height(), cell);
+        let gap = cell.1 * 0.15;
+        let map_wide = tiles.across as f64 * cell.0;
+        let map_at = pt(window.max.x - map_wide, EDGE);
+        for other in &tiles.pages {
+            let at = map_at + pt(other.column as f64 * cell.0, other.row as f64 * cell.1);
+            let size = (cell.0 - gap, cell.1 - gap);
+            let (fill, edge) = match (other.printed, other.row == row && other.column == column) {
+                (_, true) => (Some(INK), None),
+                (true, false) => (Some(LIGHT), Some((QUIET, 0.1))),
+                (false, false) => (None, Some((GREY, 0.1))),
+            };
+            pdf.boxed((at.x, at.y), size, fill, edge);
+        }
+        // Its name, then the design's and which page it is; and under
+        // them how they're put together.
+        let wide = window.width() - map_wide - 4.0;
+        pdf.words((EDGE, EDGE + 4.5), Face::Bold, NAME, INK, &tile.name);
+        let after = EDGE + pdf::width(&tile.name, NAME) * 1.1 + 3.0;
+        let which = format!(
+            "{}  ·  page {number} of {}  ·  print at actual size (100%)",
+            self.name,
+            tiles.count()
+        );
+        let which = pdf::fitted(&which, SMALL, wide - (after - EDGE));
+        pdf.words((after, EDGE + 4.5), Face::Regular, SMALL, QUIET, &which);
+        let how = "Cut each page along its solid lines, lay it on the dotted lines with its name, and tape it there.";
+        pdf.words(
+            (EDGE, EDGE + 9.5),
+            Face::Regular,
+            SMALL,
+            QUIET,
+            &pdf::fitted(how, SMALL, wide),
+        );
+        // Cut along where it's laid on the page before it.
+        if printed(row.checked_sub(1), Some(column)).is_some() {
+            let (from, to) = (window.min, pt(window.max.x, window.min.y));
+            pdf.line((from.x, from.y), (to.x, to.y), QUIET, 0.25);
+        }
+        if printed(Some(row), column.checked_sub(1)).is_some() {
+            let (from, to) = (window.min, pt(window.min.x, window.max.y));
+            pdf.line((from.x, from.y), (to.x, to.y), QUIET, 0.25);
+        }
+        // Where the page after it goes, named for it a few times along,
+        // each name on a patch of white to be read over the design.
+        let named = |pdf: &mut Pdf, middle: Point, name: &str| {
+            let (wide, tall) = (pdf::width(name, LABEL) * 1.1, LABEL * 0.26);
+            let patch = Rect::centered(middle, wide + 1.6, tall + 1.6);
+            pdf.boxed(
+                (patch.min.x, patch.min.y),
+                (patch.width(), patch.height()),
+                Some(Color::WHITE),
+                None,
+            );
+            pdf.words(
+                (middle.x - wide / 2.0, middle.y + tall / 2.0),
+                Face::Bold,
+                LABEL,
+                QUIET,
+                name,
+            );
+        };
+        if let Some(next) = printed(Some(row), Some(column + 1)) {
+            let x = window.max.x - Tiles::OVERLAP;
+            pdf.outline(
+                &[pt(x, window.min.y), pt(x, window.max.y)],
+                false,
+                QUIET,
+                0.25,
+                Some((0.3, 0.9)),
+            );
+            for along in [0.15, 0.5, 0.85] {
+                let middle = pt(x + Tiles::OVERLAP / 2.0, window.min.y + window.height() * along);
+                named(pdf, middle, &next.name);
+            }
+        }
+        if let Some(next) = printed(Some(row + 1), Some(column)) {
+            let y = window.max.y - Tiles::OVERLAP;
+            pdf.outline(
+                &[pt(window.min.x, y), pt(window.max.x, y)],
+                false,
+                QUIET,
+                0.25,
+                Some((0.3, 0.9)),
+            );
+            for along in [0.15, 0.5, 0.85] {
+                let middle = pt(window.min.x + window.width() * along, y + Tiles::OVERLAP / 2.0);
+                named(pdf, middle, &next.name);
+            }
+        }
     }
 
     /// The sheet's words where they're printed: the name, the line
     /// under it and the line at the foot, each cut short where it's
     /// longer than the page is wide.
     pub fn said(&self) -> [Said; 3] {
-        let wide = self.page.0 - 2.0 * EDGE;
+        let edge = if self.tiles.is_some() { SPARE } else { EDGE };
+        let wide = self.page.0 - 2.0 * edge;
         let said = |down: f64, size: f64, heading: bool, words: &str| Said {
-            at: pt(EDGE, down),
+            at: pt(edge, down),
             size,
             heading,
             words: pdf::fitted(words, size, wide),
         };
         [
-            said(EDGE + 4.5, NAME, true, &self.name),
-            said(EDGE + 9.5, SMALL, false, &self.facts),
-            said(self.page.1 - EDGE, SMALL, false, &self.foot),
+            said(edge + 4.5, NAME, true, &self.name),
+            said(edge + 9.5, SMALL, false, &self.facts),
+            said(self.page.1 - edge, SMALL, false, &self.foot),
         ]
     }
 
@@ -943,9 +1406,16 @@ mod tests {
                 assert!(page.contains(point), "{point:?} on {:?}", sheet.page);
             }
         }
-        // Larger than the paper: no sheet, and nothing made smaller.
-        assert_eq!(laid(300.0, 300.0, Paper::A4), Err(NoSheet::TooBig(Instead::Neither)));
-        assert_eq!(laid(160.0, 260.0, Paper::A4), Err(NoSheet::TooBig(Instead::Neither)));
+        // Larger than the paper: no sheet on one page, and nothing made
+        // smaller; how many pages it takes is said.
+        assert_eq!(
+            laid(300.0, 300.0, Paper::A4),
+            Err(NoSheet::TooBig(Instead::Pages(Paper::A4, 4)))
+        );
+        assert_eq!(
+            laid(160.0, 260.0, Paper::A4),
+            Err(NoSheet::TooBig(Instead::Pages(Paper::A4, 2)))
+        );
         // Letter is wider and shorter than A4.
         assert_eq!(laid(100.0, 100.0, Paper::Letter).unwrap().page, (215.9, 279.4));
         assert_eq!(sides(&laid(150.0, 225.0, Paper::Letter).unwrap()), [Side::Left]);
@@ -1024,13 +1494,15 @@ mod tests {
 
     #[test]
     fn larger_than_either_paper_at_any_margin_is_said() {
+        // On one page, at no margin on either paper: the pages it takes
+        // of the paper asked for are said instead.
         for (wide, tall) in [(300.0, 300.0), (160.0, 260.0), (250.0, 250.0)] {
             for paper in [Paper::A4, Paper::Letter] {
                 for margin in [0.0, 2.0, 20.0] {
-                    assert_eq!(
-                        laid(wide, tall, Shape::Contour, paper, margin),
-                        Err(NoSheet::TooBig(Instead::Neither)),
-                        "{wide} × {tall} on {paper:?} at {margin}"
+                    let said = laid(wide, tall, Shape::Contour, paper, margin);
+                    assert!(
+                        matches!(said, Err(NoSheet::TooBig(Instead::Pages(on, pages))) if on == paper && pages >= 2),
+                        "{wide} × {tall} on {paper:?} at {margin}: {said:?}"
                     );
                 }
             }
@@ -1041,6 +1513,293 @@ mod tests {
             laid(181.0, 165.0, Shape::Contour, Paper::A4, 0.0),
             Err(NoSheet::TooBig(Instead::Paper(Paper::Letter)))
         );
+    }
+
+    /// A box so wide and tall on a paper, on as many pages as it takes.
+    fn spread(wide: f64, tall: f64, paper: Paper) -> Result<Sheet, NoSheet> {
+        sheet(
+            &boxed(wide, tall),
+            &Template {
+                paper,
+                pages: Pages::Several,
+                ..Template::default()
+            },
+        )
+    }
+
+    #[test]
+    fn larger_than_either_paper_it_takes_several_pages_which_are_offered() {
+        // 300 × 300 mm with its line 2 mm away and the cross's arms past
+        // it is a sheet of 327 × 345 mm with its rulers and words: on A4,
+        // each page printing 190 × 265 mm of it and going 10 mm over the
+        // next, two pages across and two down, upright as across.
+        assert_eq!(
+            laid(300.0, 300.0, Shape::Contour, Paper::A4, 2.0),
+            Err(NoSheet::TooBig(Instead::Pages(Paper::A4, 4)))
+        );
+        assert_eq!(
+            laid(300.0, 300.0, Shape::Contour, Paper::Letter, 2.0),
+            Err(NoSheet::TooBig(Instead::Pages(Paper::Letter, 4)))
+        );
+        assert_eq!(
+            NoSheet::TooBig(Instead::Pages(Paper::A4, 4)).to_string(),
+            "The design at its own size doesn't fit the page. It takes 4 pages of A4."
+        );
+        // One page comes first, being easier than several: a narrower
+        // margin, or the other paper, is said as it was, several pages
+        // or not.
+        for pages in [Pages::One, Pages::Several] {
+            let asked = |wide: f64, tall: f64, margin: f64| {
+                sheet(
+                    &boxed(wide, tall),
+                    &Template {
+                        margin,
+                        pages,
+                        ..Template::default()
+                    },
+                )
+            };
+            assert_eq!(asked(157.4, 200.0, 15.0), Err(NoSheet::TooBig(Instead::Margin(11.0))));
+            assert_eq!(
+                asked(181.0, 165.0, 2.0),
+                Err(NoSheet::TooBig(Instead::Paper(Paper::Letter)))
+            );
+            // And a design that fits one page is that page, as it was.
+            let one = asked(100.0, 100.0, 2.0).unwrap();
+            assert!(one.tiles.is_none());
+            assert_eq!(one, laid(100.0, 100.0, Shape::Contour, Paper::A4, 2.0).unwrap());
+        }
+        // Larger than a hundred pages of it: neither.
+        assert_eq!(
+            laid(3000.0, 3000.0, Shape::Rectangle, Paper::A4, 2.0),
+            Err(NoSheet::TooBig(Instead::Neither))
+        );
+        assert_eq!(
+            spread(3000.0, 3000.0, Paper::A4),
+            Err(NoSheet::TooBig(Instead::Neither))
+        );
+    }
+
+    #[test]
+    fn on_several_pages_each_prints_its_part_of_the_sheet_and_goes_over_the_next() {
+        let sheet = spread(300.0, 300.0, Paper::A4).unwrap();
+        let tiles = sheet.tiles.as_ref().expect("several pages");
+        // Upright A4 pages, two across and two down, all four printed,
+        // named by their row's letter and their column's number.
+        assert!(!tiles.turned && !sheet.turned);
+        assert_eq!(tiles.paper, (210.0, 297.0));
+        assert_eq!((tiles.across, tiles.down, tiles.count()), (2, 2, 4));
+        let names: Vec<&str> = tiles.printed().map(|tile| tile.name.as_str()).collect();
+        assert_eq!(names, ["A1", "A2", "B1", "B2"]);
+        // Each prints 190 × 265 mm of the sheet: within the paper's 10 mm
+        // edge, under 12 mm that name the page. The next across begins
+        // 180 mm on and the next down 255 mm on, 10 mm before the one
+        // before ends.
+        assert_eq!(tiles.window(), Rect::new(pt(10.0, 22.0), pt(200.0, 287.0)));
+        for tile in &tiles.pages {
+            let begins = pt(180.0 * tile.column as f64, 255.0 * tile.row as f64);
+            assert!(
+                tile.shows.min.distance(begins) < 0.05,
+                "{} at {:?}",
+                tile.name,
+                tile.shows.min
+            );
+            assert!((tile.shows.width() - 190.0).abs() < 0.05 && (tile.shows.height() - 265.0).abs() < 0.05);
+        }
+        let [a1, a2, b1, _] = &tiles.pages[..] else {
+            panic!("{:?}", tiles.pages)
+        };
+        assert!((a1.shows.max.x - a2.shows.min.x - Tiles::OVERLAP).abs() < 0.05);
+        assert!((a1.shows.max.y - b1.shows.min.y - Tiles::OVERLAP).abs() < 0.05);
+        // The sheet is laid out whole, as large as it sews, with both
+        // rulers, its words at its head and foot, the pages covering it.
+        assert!((sheet.design.width() - 300.0).abs() < 1e-9);
+        assert_eq!(sheet.rulers.len(), 2);
+        let grid = Rect::new(pt(0.0, 0.0), pt(370.0, 520.0));
+        assert!(grid.contains_rect(&Rect::new(pt(0.0, 0.0), pt(sheet.page.0, sheet.page.1))));
+        // Every point of the line round the design is on a page that's
+        // printed, and so is every stitch, and the cross.
+        let printed = |at: Point| tiles.printed().any(|tile| tile.shows.contains(at));
+        for &point in sheet.outline.iter().flatten() {
+            assert!(printed(point), "{point:?}");
+        }
+        for run in boxed(300.0, 300.0).runs() {
+            for &stitch in &run.points {
+                assert!(printed(stitch + sheet.shift), "{stitch:?}");
+            }
+        }
+        for (from, to) in sheet.cross {
+            assert!(printed(from) && printed(to) && printed(sheet.centre));
+        }
+        // Letter: 195.9 × 247.4 mm a page, two by two as well.
+        let letter = spread(300.0, 300.0, Paper::Letter).unwrap();
+        let tiles = letter.tiles.as_ref().unwrap();
+        assert_eq!((tiles.paper, tiles.across, tiles.down), ((215.9, 279.4), 2, 2));
+        assert!(tiles.pages[3].shows.min.distance(pt(185.9, 237.4)) < 0.05);
+    }
+
+    #[test]
+    fn the_pages_are_upright_or_across_whichever_are_fewer() {
+        // 500 × 150 mm: three pages upright, one row of them, where on
+        // their side it would be four.
+        let banner = spread(500.0, 150.0, Paper::A4).unwrap();
+        let tiles = banner.tiles.as_ref().unwrap();
+        assert!(!tiles.turned);
+        assert_eq!((tiles.across, tiles.down, tiles.count()), (3, 1, 3));
+        // 700 × 100 mm: three on their side, where upright it would be
+        // four.
+        let long = spread(700.0, 100.0, Paper::A4).unwrap();
+        let tiles = long.tiles.as_ref().unwrap();
+        assert!(tiles.turned && long.turned);
+        assert_eq!(tiles.paper, (297.0, 210.0));
+        assert_eq!((tiles.across, tiles.down, tiles.count()), (3, 1, 3));
+        assert_eq!(tiles.window(), Rect::new(pt(10.0, 22.0), pt(287.0, 200.0)));
+        assert!(tiles.pages[2].shows.min.distance(pt(534.0, 0.0)) < 0.05);
+        // 150 × 600 mm: three upright, down.
+        let tall = spread(150.0, 600.0, Paper::A4).unwrap();
+        let tiles = tall.tiles.as_ref().unwrap();
+        assert!(!tiles.turned);
+        assert_eq!((tiles.across, tiles.down), (1, 3));
+        let names: Vec<&str> = tiles.printed().map(|tile| tile.name.as_str()).collect();
+        assert_eq!(names, ["A1", "B1", "C1"]);
+    }
+
+    /// Two rings far apart, top left and bottom right, the cross between
+    /// them.
+    fn apart() -> StitchPlan {
+        rings(&[(pt(0.0, 0.0), 40.0), (pt(400.0, 300.0), 40.0)])
+    }
+
+    #[test]
+    fn a_page_with_nothing_of_the_design_on_it_is_left_out() {
+        // Three pages across and two down, and the one at the foot on the
+        // left has nothing on it but the paper round the design.
+        let plan = apart();
+        let several = Template {
+            pages: Pages::Several,
+            ..Template::default()
+        };
+        assert_eq!(
+            sheet(&plan, &Template::default()),
+            Err(NoSheet::TooBig(Instead::Pages(Paper::A4, 5)))
+        );
+        let sheet = sheet(&plan, &several).unwrap();
+        let tiles = sheet.tiles.as_ref().unwrap();
+        assert_eq!((tiles.across, tiles.down, tiles.turned), (3, 2, false));
+        let left_out: Vec<&str> = (tiles.pages.iter())
+            .filter(|tile| !tile.printed)
+            .map(|tile| tile.name.as_str())
+            .collect();
+        assert_eq!(left_out, ["B1"]);
+        assert_eq!(tiles.count(), 5);
+        assert_eq!(tiles.at(1, 0).map(|tile| tile.name.as_str()), Some("B1"));
+        assert!(tiles.at(2, 0).is_none() && tiles.at(0, 3).is_none());
+        // Each page's own part of the sheet is what it shows less where
+        // it goes under the page before it, across and down: the parts
+        // lie side by side, and cover the grid once.
+        for tile in &tiles.pages {
+            let from = pt(
+                tile.shows.min.x + if tile.column > 0 { Tiles::OVERLAP } else { 0.0 },
+                tile.shows.min.y + if tile.row > 0 { Tiles::OVERLAP } else { 0.0 },
+            );
+            assert!(tile.own.min.distance(from) < 1e-9 && tile.own.max.distance(tile.shows.max) < 1e-9);
+        }
+        // Nothing of the design, its line or its cross is in the part of
+        // a page left out; and every page printed has some of it in its
+        // own.
+        let on = |tile: &Tile| {
+            let inner = tile.own;
+            (sheet.outline.iter().flatten()).any(|&point| inner.contains(point))
+                || sheet.cross.iter().any(|&(from, to)| {
+                    (0..=400).any(|step| inner.contains(from + (to - from) * (f64::from(step) / 400.0)))
+                })
+        };
+        for tile in &tiles.pages {
+            assert_eq!(on(tile), tile.printed, "{}", tile.name);
+        }
+        // What's at the edge of a page and on the one before it too, in
+        // the strip where they overlap, doesn't cost a page of its own:
+        // a box whose line and cross end in that strip of the first row
+        // is printed on that row alone, the second being left out.
+        let shallow = spread(300.0, 227.0, Paper::A4).unwrap();
+        let tiles = shallow.tiles.as_ref().unwrap();
+        let reaches = (shallow.outline.iter().flatten()).fold(0.0_f64, |lowest, point| lowest.max(point.y));
+        let cross = shallow.cross[1].1.y;
+        assert!(
+            reaches > 255.0 && cross > reaches && cross < 265.0,
+            "{reaches}, {cross}"
+        );
+        assert!(shallow.page.1 > 265.0);
+        assert_eq!((tiles.across, tiles.down, tiles.count()), (2, 2, 2));
+    }
+
+    #[test]
+    fn the_file_of_several_pages_has_each_page_with_its_name_and_its_part() {
+        let plan = boxed(300.0, 300.0);
+        let several = Template {
+            pages: Pages::Several,
+            ..Template::default()
+        };
+        let laid = sheet(&plan, &several).unwrap();
+        let file = template_pdf(&plan, &several).unwrap();
+        assert_eq!(file, laid.pdf(&plan));
+        let text = String::from_utf8_lossy(&file).into_owned();
+        // Four pages of A4, upright.
+        assert!(text.contains("/Count 4"), "{text}");
+        assert_eq!(text.matches("/MediaBox [0 0 595.28 841.89]").count(), 4);
+        let pages = pdf::drawn(&file);
+        assert_eq!(pages.len(), 4);
+        for (page, (name, at)) in pages.iter().zip([
+            ("A1", (0.0, 0.0)),
+            ("A2", (180.0, 0.0)),
+            ("B1", (0.0, 255.0)),
+            ("B2", (180.0, 255.0)),
+        ]) {
+            // Its part of the sheet, cut to the window and moved there: a
+            // place of the sheet less where the page begins on it, plus
+            // where the window is on the paper.
+            assert!(
+                page.contains(&format!(
+                    "q 10 22 190 265 re W n 1 0 0 1 {} {} cm",
+                    crate::io::num(10.0 - at.0),
+                    crate::io::num(22.0 - at.1)
+                )),
+                "{name}: {page}"
+            );
+            // Its name, and which page of how many it is, and how they're
+            // printed and put together, on each.
+            assert!(page.contains(&format!("({name}) Tj")), "{page}");
+            let number = ["A1", "A2", "B1", "B2"].iter().position(|n| *n == name).unwrap() + 1;
+            assert!(page.contains(&format!("page {number} of 4")), "{page}");
+            assert!(page.contains("print at actual size \\(100%\\)"), "{page}");
+            assert!(page.contains("(Cut each page along its solid lines"), "{page}");
+            // The stitches, the line round them and the words.
+            assert!(page.contains("0.000 0.000 0.000 RG"), "{page}");
+            assert!(page.contains("[2 1.2] 0 d"), "{page}");
+        }
+        // The first page has the sheet's heading, and no other: what's
+        // on another page alone isn't drawn on it.
+        assert!(pages[0].contains("(Box) Tj") && pages[0].contains("Contour 2 mm from the stitches"));
+        assert!(pages[1..].iter().all(|page| !page.contains("(Box) Tj")));
+        // Where the next page goes, the line it's laid on is dotted and
+        // named for it: on A1, A2's down its right and B1's across its
+        // foot, 10 mm in from the edge of what it prints; and a solid
+        // line to cut along where a page is laid on one before it.
+        assert!(pages[0].contains("(A2) Tj") && pages[0].contains("(B1) Tj"));
+        assert!(pages[0].contains("190 22 m 190 287 l"), "{}", pages[0]);
+        assert!(pages[0].contains("10 277 m 200 277 l"), "{}", pages[0]);
+        assert!(pages[3].contains("10 22 m 10 287 l") && pages[3].contains("10 22 m 200 22 l"));
+        // A page left out isn't in the file, nor a line for it to be laid
+        // on; and the pages are numbered as they're printed.
+        let file = template_pdf(&apart(), &several).unwrap();
+        assert!(String::from_utf8_lossy(&file).contains("/Count 5"));
+        let pages = pdf::drawn(&file);
+        for page in &pages {
+            assert!(!page.contains("(B1) Tj"), "{page}");
+        }
+        assert!(pages[3].contains("(B2) Tj") && pages[3].contains("page 4 of 5"));
+        // The same sheet, the same bytes.
+        assert_eq!(file, template_pdf(&apart(), &several).unwrap());
     }
 
     #[test]

@@ -1123,7 +1123,28 @@ paper, `NoSheet::TooBig` carries what would (`Instead`): the widest
 narrower margin in steps of `Template::STEP`, found by halving the steps
 with the line worked out again at each (the room it takes only grows
 with the margin), else the other paper at that margin or a narrower
-one, else neither.
+one, else how many pages of the paper it takes (`Instead::Pages`),
+else, past `Tiles::MOST` (100), neither.
+
+Asked with `Template::pages` at `Pages::Several` (since 0.3.16), a
+design larger than either paper at any margin is laid out whole, on a
+page as large as it needs, with both rulers and no words at its foot,
+and `Sheet::tiles` has the pages it's printed on: a grid from its top
+left, each page printing `Tiles::window` of it (the paper less 10 mm
+round and a 12 mm strip at the top for the page's own words) and going
+`Tiles::OVERLAP` (10 mm) over the next, upright or turned whichever
+prints fewer. A page whose own part (what it shows less the strip the
+page before it has too, so the own parts cover the sheet once) has
+none of the outline or the cross (an edge of a ring crossing it, or it
+inside a ring, the design being inside its line) is left out, its
+place in the grid kept. `Sheet::pdf` writes each page printed: its
+part of the sheet clipped and moved into its window (`Pdf::clipped`,
+`Pdf::unclipped`), with what's drawn of the design kept to its part
+(`Pdf::stitches_within`, the worksheet's bytes as they were), then its
+name, the design's, which page it is, how they're put together, a map
+of the grid, a solid line where it's laid on the page before it and a
+dotted one, named, where the page after it is laid. The same sheet and
+pages always the same bytes.
 
 **Thread as wide as it lies.** Every picture of a plan's stitches draws
 each thread `plan::THREAD_WIDTH` wide (0.4 mm), how wide a thread lies

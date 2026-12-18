@@ -2398,13 +2398,16 @@ impl Session {
             None | Some(Value::Null) => None,
             Some(asked) => {
                 let asked = asked.as_object().ok_or(
-                    "`template` is what the placement template is made with: {\"shape\": \"contour\" or \"rectangle\", \"margin\": mm, \"color\": true or false}, each as it is at first where it isn't said ({} for all three)",
+                    "`template` is what the placement template is made with: {\"shape\": \"contour\" or \"rectangle\", \"margin\": mm, \"color\": true or false, \"pages\": \"one\" or \"several\"}, each as it is at first where it isn't said ({} for all of them)",
                 )?;
-                if let Some(other) = (asked.keys()).find(|key| !["shape", "margin", "color"].contains(&key.as_str())) {
-                    return Err(format!("`template` has no `{other}`. It has: shape, margin, color."));
+                let known = ["shape", "margin", "color", "pages"];
+                if let Some(other) = (asked.keys()).find(|key| !known.contains(&key.as_str())) {
+                    return Err(format!(
+                        "`template` has no `{other}`. It has: shape, margin, color, pages."
+                    ));
                 }
                 if ending != "pdf" {
-                    return Err("`template` goes with a pdf: the placement template is one page to print.".into());
+                    return Err("`template` goes with a pdf: the placement template is pages to print.".into());
                 }
                 Some(io::Template {
                     shape: match asked.get("shape") {
@@ -2427,6 +2430,18 @@ impl Session {
                         Some(color) => color
                             .as_bool()
                             .ok_or("`color` is true for the design in its threads' colors, false for a grey shape")?,
+                    },
+                    pages: match asked.get("pages") {
+                        None | Some(Value::Null) => io::template::Pages::One,
+                        Some(pages) => match pages.as_str() {
+                            Some("one") => io::template::Pages::One,
+                            Some("several") => io::template::Pages::Several,
+                            _ => {
+                                return Err(format!(
+                                    "{pages} isn't what `pages` is: one page, or several where the design is larger than either paper at any margin. There are: one, several."
+                                ));
+                            }
+                        },
                     },
                 })
             }
@@ -2561,9 +2576,14 @@ impl Session {
                                     "It fits on {0} paper with a margin of {margin} mm: ask again with `paper` at \"{0}\" and `template`'s `margin` at {margin}.",
                                     paper_is(paper)
                                 ),
-                                io::template::Instead::Neither => {
-                                    "It's larger than a4 and letter paper at any margin.".to_string()
-                                }
+                                io::template::Instead::Pages(paper, pages) => format!(
+                                    "It's larger than a4 and letter paper at any margin: it takes {pages} pages of {}, to cut and tape together; ask again with `template`'s `pages` at \"several\".",
+                                    paper_is(paper)
+                                ),
+                                io::template::Instead::Neither => format!(
+                                    "It's larger than a4 and letter paper at any margin, and would take more than {} pages.",
+                                    io::template::Tiles::MOST
+                                ),
                             }
                         ),
                         io::template::NoSheet::NothingSewn => why.to_string(),
@@ -2575,11 +2595,33 @@ impl Session {
                             io::template::Side::Left => "left",
                         })
                         .collect();
-                    placed = Some(json!({
-                        "page": [laid.page.0, laid.page.1],
-                        "turned": laid.turned,
-                        "rulers": rulers,
-                    }));
+                    placed = Some(match &laid.tiles {
+                        None => json!({
+                            "page": [laid.page.0, laid.page.1],
+                            "turned": laid.turned,
+                            "rulers": rulers,
+                        }),
+                        // On several pages: each page as it's printed, how
+                        // many and how they lie, and which are printed.
+                        Some(tiles) => {
+                            let names = |printed: bool| {
+                                (tiles.pages.iter())
+                                    .filter(|tile| tile.printed == printed)
+                                    .map(|tile| tile.name.clone())
+                                    .collect::<Vec<String>>()
+                            };
+                            json!({
+                                "page": [tiles.paper.0, tiles.paper.1],
+                                "turned": tiles.turned,
+                                "rulers": rulers,
+                                "pages": tiles.count(),
+                                "across": tiles.across,
+                                "down": tiles.down,
+                                "printed": names(true),
+                                "left_out": names(false),
+                            })
+                        }
+                    });
                 }
                 None => write_whole(&file, &io::worksheet_pdf(&plan, hoop, &sheet))?,
             },
@@ -2617,10 +2659,15 @@ impl Session {
             done["note"] = json!("This format doesn't say its threads' colors: whoever sews it needs the list above.");
         }
         if let Some(placed) = placed {
+            done["note"] = match placed["pages"].as_u64() {
+                None => json!(
+                    "One page, to print at actual size (100%, no fitting to the page): the rulers on it are as long as the design, to hold a real one against. `page` is the paper as it's printed, mm, on its side where `turned`; a ruler that had no room isn't in `rulers`."
+                ),
+                Some(pages) => json!(format!(
+                    "{pages} pages, to print at actual size (100%, no fitting to the page), then cut and tape together into one sheet: each page is named by its row's letter and its column's number (A1 at the top left, A2 to its right, B1 under it), goes 10 mm over the next, and is cut along its solid lines and taped on the dotted lines with its name on the pages before it. The rulers along the top and down the left are as long as the design, to hold a real one against. `page` is each page as it's printed, mm, on its side where `turned` (for fewer of them); `across` and `down` are the grid's, and a page with nothing of the design, its outline or its cross on it is left out (`left_out`)."
+                )),
+            };
             done["template"] = placed;
-            done["note"] = json!(
-                "One page, to print at actual size (100%, no fitting to the page): the rulers on it are as long as the design, to hold a real one against. `page` is the paper as it's printed, mm, on its side where `turned`; a ruler that had no room isn't in `rulers`."
-            );
         }
         if !wrong.is_empty() {
             done["errors"] = json!(wrong);

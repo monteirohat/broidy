@@ -8,15 +8,29 @@
 //! the File Explorer does. On Linux it's sent to the printer that's set
 //! as the one to print on, by CUPS's `lp`, at its own size.
 //!
-//! A template is one page ([`print_pdf`]); a worksheet may be more
-//! ([`print_pages`]): on Windows and Linux they're printed alike, every
-//! page there is.
+//! A template is one page ([`print_pdf`]), or, since 0.3.16, several
+//! where the design is larger than the paper ([`print_template`]); a
+//! worksheet may be more ([`print_pages`]): on Windows and Linux
+//! they're printed alike, every page there is.
 
 /// The system's printing asks itself what's printed and where, before
 /// anything is: a Mac's print panel does. Linux's `lp` prints at once,
 /// on the printer set as the default, and the program that prints PDF
 /// files on Windows may.
 pub const ASKS: bool = cfg!(target_os = "macos");
+
+/// Prints a placement template, called `name` where the system says
+/// what's being printed: its one page as [`print_pdf`] prints it, as it
+/// always has; on several pages, every one, as [`print_pages`] prints a
+/// worksheet's (on a Mac, PDFKit's printing: [`print_pdf`]'s prints a
+/// page alone). Whether it was printed, or why it couldn't be.
+pub fn print_template(sheet: &[u8], name: &str) -> Result<bool, String> {
+    if crate::worksheet::pages(sheet) > 1 {
+        print_pages(sheet, name)
+    } else {
+        print_pdf(sheet, name)
+    }
+}
 
 /// Prints `pages`, a PDF of as many pages as it has, each at its own
 /// size, called `name` where the system says what's being printed: as

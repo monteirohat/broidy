@@ -10,7 +10,7 @@ use crate::machines::{self, OwnMachine};
 use crate::shapes::{DownloadedShape, OwnShape};
 use crate::threads::{self, NoTable, OwnChart, Thread};
 use crate::unit::Unit;
-use broidy_engine::io::template::Shape as TemplateShape;
+use broidy_engine::io::template::{Pages as TemplatePages, Shape as TemplateShape};
 use broidy_engine::io::{Paper, Template};
 use broidy_engine::machines::{Machine, same_hoop};
 use broidy_engine::model::{Hoop, OwnPattern};
@@ -19,13 +19,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// What Print Template's sheet is made with, as it's kept: the line
-/// round the design and the paper by their names.
+/// round the design and the paper by their names; and "several" where
+/// a design larger than the paper was had on several pages (none: one).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct TemplateKept {
     shape: String,
     margin: f64,
     paper: String,
     color: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pages: Option<String>,
 }
 
 /// How many files Open Recent lists.
@@ -714,6 +717,10 @@ impl Settings {
                     _ => paper,
                 },
                 color: kept.color,
+                pages: match kept.pages.as_deref() {
+                    Some("several") => TemplatePages::Several,
+                    _ => TemplatePages::One,
+                },
             },
             None => Template {
                 paper,
@@ -740,6 +747,7 @@ impl Settings {
             }
             .to_string(),
             color: template.color,
+            pages: (template.pages == TemplatePages::Several).then(|| "several".to_string()),
         });
         self.save();
     }
@@ -1115,6 +1123,7 @@ mod tests {
             margin: 4.5,
             paper: Paper::A4,
             color: false,
+            pages: TemplatePages::One,
         };
         settings.set_template(chosen);
         assert_eq!(settings.template(), chosen);
@@ -1125,6 +1134,17 @@ mod tests {
         );
         let read: Settings = serde_json::from_str(&kept).unwrap();
         assert_eq!(read.template(), chosen);
+        // Several pages, where a design larger than the paper was had on
+        // them, is kept too; one, as it was, isn't said.
+        let several = Template {
+            pages: TemplatePages::Several,
+            ..chosen
+        };
+        settings.set_template(several);
+        let kept = serde_json::to_string(&settings).unwrap();
+        assert!(kept.contains(r#""color":false,"pages":"several"}"#), "{kept}");
+        let read: Settings = serde_json::from_str(&kept).unwrap();
+        assert_eq!(read.template(), several);
         // What a file says that isn't a choice is read as the first.
         let odd: Settings =
             serde_json::from_str(r#"{"print_template":{"shape":"star","margin":900.0,"paper":"a0","color":true}}"#)

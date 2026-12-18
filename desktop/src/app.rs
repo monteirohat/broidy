@@ -589,10 +589,10 @@ pub struct App {
     /// own dialog.
     template: Option<(crate::template::Window, usize)>,
     pub template_file: fn(Option<&Path>, &str) -> Option<PathBuf>,
-    /// What prints a template's sheet, a PDF, called by the name given
-    /// (see [`crate::printing`]): whether it was printed (not, where
-    /// it was given up in the system's print panel), or why it couldn't
-    /// be.
+    /// What prints a template's sheet, a PDF of one page or of several,
+    /// called by the name given (see [`crate::printing`]): whether it
+    /// was printed (not, where it was given up in the system's print
+    /// panel), or why it couldn't be.
     pub template_print: fn(&[u8], &str) -> Result<bool, String>,
     /// The Print Worksheet window, while it's open, with the tab of the
     /// design it's of; and what prints a worksheet, a PDF of as many
@@ -738,7 +738,7 @@ impl App {
             send_means: send::Means::default(),
             template: None,
             template_file: template_asked,
-            template_print: crate::printing::print_pdf,
+            template_print: crate::printing::print_template,
             worksheet: None,
             worksheet_print: crate::printing::print_pages,
             printing_asks: crate::printing::ASKS,

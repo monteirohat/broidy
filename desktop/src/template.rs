@@ -4,7 +4,8 @@
 //! (the line round the design, how far from the stitches it is, the
 //! paper, and color or black alone), and saves it as a PDF. Where the
 //! design doesn't fit the paper, it says what would, with a button that
-//! sets it.
+//! sets it; larger than either paper at any margin, that's several
+//! pages, the sheet then shown whole with each page over it.
 //!
 //! The sheet itself is the engine's ([`broidy_engine::io::template`]):
 //! the window lays it out again when the design or a choice changes,
@@ -18,7 +19,7 @@ use crate::theme::{self, SEMIBOLD, TILE};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::Point;
-use broidy_engine::io::template::{self, Instead, NoSheet, Shape, Sheet, Side};
+use broidy_engine::io::template::{self, Instead, NoSheet, Pages, Shape, Sheet, Side};
 use broidy_engine::io::{Paper, Silhouette, Template};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Key, Layout, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2, vec2,
@@ -231,11 +232,33 @@ impl Window {
                         match sheet {
                             Some(Ok(sheet)) => {
                                 widgets::quiet(ui, own.actual_size, 11.0);
-                                if sheet.turned {
-                                    widgets::quiet(ui, own.on_its_side, 11.0);
-                                }
-                                if sheet.rulers.len() < 2 {
-                                    widgets::quiet(ui, own.one_ruler, 11.0);
+                                match &sheet.tiles {
+                                    None => {
+                                        if sheet.turned {
+                                            widgets::quiet(ui, own.on_its_side, 11.0);
+                                        }
+                                        if sheet.rulers.len() < 2 {
+                                            widgets::quiet(ui, own.one_ruler, 11.0);
+                                        }
+                                    }
+                                    // On several pages: how many, how
+                                    // they lie, and how they're put
+                                    // together.
+                                    Some(tiles) => {
+                                        let on = (own.on_pages)
+                                            .replace("{n}", &tiles.count().to_string())
+                                            .replace("{paper}", template::paper_name(template.paper))
+                                            .replace("{across}", &tiles.across.to_string())
+                                            .replace("{down}", &tiles.down.to_string());
+                                        widgets::quiet(ui, on, 11.0);
+                                        if tiles.turned {
+                                            widgets::quiet(ui, own.pages_turned, 11.0);
+                                        }
+                                        if tiles.count() < tiles.pages.len() {
+                                            widgets::quiet(ui, own.pages_left_out, 11.0);
+                                        }
+                                        widgets::quiet(ui, own.pages_join, 11.0);
+                                    }
                                 }
                             }
                             Some(Err(NoSheet::TooBig(instead))) => {
@@ -248,9 +271,16 @@ impl Window {
                                 // it where there's something to set.
                                 let (fits, set) = instead_said(own, *instead, &template);
                                 widgets::quiet(ui, fits, 11.0);
-                                if let Some((what, instead)) = set {
+                                // Larger than either paper at any margin:
+                                // how many pages of this one it takes.
+                                if let Instead::Pages(paper, pages) = *instead {
+                                    let takes = (own.fits_pages)
+                                        .replace("{n}", &pages.to_string())
+                                        .replace("{paper}", template::paper_name(paper));
+                                    widgets::quiet(ui, takes, 11.0);
+                                }
+                                if let Some((called, instead)) = set {
                                     ui.add_space(4.0);
-                                    let called = own.use_instead.replace("{what}", &what);
                                     if widgets::capsule(ui, &called, false, true).clicked() {
                                         template = instead;
                                     }
@@ -297,17 +327,22 @@ fn millimetres(margin: f64) -> String {
 }
 
 /// What would fit where the design doesn't, in words; and, where there's
-/// something to set, what its button says it sets and what the sheet is
-/// then made with.
+/// something to set, what its button says and what the sheet is then
+/// made with. (Larger than either paper, the words are that; how many
+/// pages it takes is said after them.)
 fn instead_said(own: &TemplateWords, instead: Instead, asked: &Template) -> (String, Option<(String, Template)>) {
+    let using = |what: &str| own.use_instead.replace("{what}", what);
     match instead {
         Instead::Margin(margin) => (
             own.fits_margin.replace("{mm}", &millimetres(margin)),
-            Some((format!("{} mm", millimetres(margin)), Template { margin, ..*asked })),
+            Some((
+                using(&format!("{} mm", millimetres(margin))),
+                Template { margin, ..*asked },
+            )),
         ),
         Instead::Paper(paper) => (
             own.fits_paper.replace("{paper}", template::paper_name(paper)),
-            Some((template::paper_name(paper).into(), Template { paper, ..*asked })),
+            Some((using(template::paper_name(paper)), Template { paper, ..*asked })),
         ),
         Instead::PaperAndMargin(paper, margin) => {
             let (paper_is, mm) = (template::paper_name(paper), millimetres(margin));
@@ -316,7 +351,7 @@ fn instead_said(own: &TemplateWords, instead: Instead, asked: &Template) -> (Str
                     .replace("{paper}", paper_is)
                     .replace("{mm}", &mm),
                 Some((
-                    format!("{paper_is}, {mm} mm"),
+                    using(&format!("{paper_is}, {mm} mm")),
                     Template {
                         paper,
                         margin,
@@ -325,6 +360,16 @@ fn instead_said(own: &TemplateWords, instead: Instead, asked: &Template) -> (Str
                 )),
             )
         }
+        Instead::Pages(_, pages) => (
+            own.fits_neither.into(),
+            Some((
+                own.use_pages.replace("{n}", &pages.to_string()),
+                Template {
+                    pages: Pages::Several,
+                    ..*asked
+                },
+            )),
+        ),
         Instead::Neither => (own.fits_neither.into(), None),
     }
 }
@@ -332,18 +377,27 @@ fn instead_said(own: &TemplateWords, instead: Instead, asked: &Template) -> (Str
 /// The sheet as it will be printed, small: its page, white whatever the
 /// window's look, with the design, the line round it, the cross, the
 /// rulers and the words where they are on it. With no sheet, the paper
-/// bare.
+/// bare. On several pages, the sheet whole, as they make it once taped
+/// together, with each page's edge over it and its name where it lies
+/// (a page left out is no paper).
 fn picture(ui: &mut Ui, document: &Document, sheet: Option<&Result<Sheet, NoSheet>>, paper: Paper) {
     let colors = theme::palette(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(PICTURE, Sense::hover());
     if !ui.is_rect_visible(rect) {
         return;
     }
-    let painter = ui.painter_at(rect);
+    let frame = ui.painter_at(rect);
+    let painter = &frame;
     painter.rect_filled(rect, CornerRadius::same(10), colors.field);
     let sheet = sheet.and_then(|sheet| sheet.as_ref().ok());
     let (wide, tall) = match (sheet, paper) {
-        (Some(sheet), _) => sheet.page,
+        (Some(sheet), _) => match &sheet.tiles {
+            // (The pages reach past the sheet, at its right and foot.)
+            Some(tiles) => tiles.pages.iter().fold((0.0, 0.0), |(wide, tall): (f64, f64), tile| {
+                (wide.max(tile.shows.max.x), tall.max(tile.shows.max.y))
+            }),
+            None => sheet.page,
+        },
         (None, Paper::A4) => (210.0, 297.0),
         (None, Paper::Letter) => (215.9, 279.4),
     };
@@ -424,7 +478,7 @@ fn picture(ui: &mut Ui, document: &Document, sheet: Option<&Result<Sheet, NoShee
     // The words, where they're large enough to be more than a smudge.
     for said in sheet.said() {
         let size = (said.size * POINT) as f32 * scale;
-        if size < 3.0 {
+        if size < 3.0 || said.words.is_empty() {
             continue;
         }
         let (font, ink) = match said.heading {
@@ -432,5 +486,92 @@ fn picture(ui: &mut Ui, document: &Document, sheet: Option<&Result<Sheet, NoShee
             false => (theme::regular(size), QUIET),
         };
         painter.text(at(said.at), Align2::LEFT_BOTTOM, &said.words, font, ink);
+    }
+    let Some(tiles) = &sheet.tiles else {
+        return;
+    };
+    // Where no page is printed there's no paper; each page printed has
+    // its edge drawn, the strip where it goes over the next showing
+    // between two, and its name in the middle of its own part.
+    let edge = |part: broidy_engine::geom::Rect| Rect::from_min_max(at(part.min), at(part.max));
+    // A page left out is bare only where no page printed goes over it,
+    // with no shadow under it: the window's own fill under the field's,
+    // as round the paper (the field's is see-through in the dark look).
+    let window_fill = ui.visuals().window_fill();
+    for tile in tiles.pages.iter().filter(|tile| !tile.printed) {
+        for mut bare in uncovered(edge(tile.own), tiles.printed().map(|tile| edge(tile.shows))) {
+            if bare.max.y >= page.max.y - 0.5 {
+                bare.max.y += 2.0;
+            }
+            frame.rect_filled(bare, 0.0, window_fill);
+            frame.rect_filled(bare, 0.0, colors.field);
+        }
+    }
+    for tile in tiles.printed() {
+        painter.rect_stroke(
+            edge(tile.shows).shrink(0.5),
+            0.0,
+            Stroke::new(1.0, colors.accent),
+            egui::StrokeKind::Middle,
+        );
+    }
+    for tile in tiles.printed() {
+        let middle = edge(tile.own).center();
+        let words = painter.layout_no_wrap(tile.name.clone(), theme::font(11.0, SEMIBOLD), colors.accent);
+        let pill = Rect::from_center_size(middle, words.size() + vec2(10.0, 4.0));
+        painter.rect_filled(pill, CornerRadius::same(8), Color32::from_white_alpha(230));
+        painter.galley(pill.center() - words.size() / 2.0, words, colors.accent);
+        // (Named, for whoever can't see the picture.)
+        let id = ui.scope_id().with(("template-page", tile.row, tile.column));
+        let named = ui.interact(pill, id, Sense::hover());
+        named.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &tile.name));
+    }
+}
+
+/// What of `part` none of `over` covers, as rectangles side by side.
+fn uncovered(part: Rect, over: impl Iterator<Item = Rect>) -> Vec<Rect> {
+    let mut left = vec![part];
+    for cover in over {
+        left = left
+            .into_iter()
+            .flat_map(|piece| {
+                let cut = piece.intersect(cover);
+                if cut.width() <= 0.0 || cut.height() <= 0.0 {
+                    return vec![piece];
+                }
+                [
+                    Rect::from_min_max(piece.min, egui::pos2(piece.max.x, cut.min.y)),
+                    Rect::from_min_max(egui::pos2(piece.min.x, cut.max.y), piece.max),
+                    Rect::from_min_max(egui::pos2(piece.min.x, cut.min.y), egui::pos2(cut.min.x, cut.max.y)),
+                    Rect::from_min_max(egui::pos2(cut.max.x, cut.min.y), egui::pos2(piece.max.x, cut.max.y)),
+                ]
+                .into_iter()
+                .filter(|rest| rest.width() > 0.0 && rest.height() > 0.0)
+                .collect()
+            })
+            .collect();
+    }
+    left
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_left_out_is_bare_only_where_no_page_printed_goes_over_it() {
+        let page = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(100.0, 100.0));
+        // The next page over its right, the one below over its foot.
+        let right = Rect::from_min_max(egui::pos2(90.0, -10.0), egui::pos2(190.0, 100.0));
+        let below = Rect::from_min_max(egui::pos2(-10.0, 90.0), egui::pos2(100.0, 190.0));
+        let bare = uncovered(page, [right, below].into_iter());
+        let area: f32 = bare.iter().map(|rest| rest.area()).sum();
+        assert_eq!(area, 90.0 * 90.0, "{bare:?}");
+        assert!(bare.iter().all(|rest| page.contains_rect(*rest)
+            && !rest.intersects(right.shrink(0.01))
+            && !rest.intersects(below.shrink(0.01))));
+        // Nothing over it: all of it; all of it covered: none.
+        assert_eq!(uncovered(page, std::iter::empty()), vec![page]);
+        assert!(uncovered(page, [page.expand(1.0)].into_iter()).is_empty());
     }
 }

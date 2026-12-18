@@ -57,6 +57,19 @@ pub struct TemplateWords {
     /// The button that sets it: `{what}` is the margin ("11 mm"), the
     /// paper ("Letter") or both ("Letter, 1 mm").
     pub use_instead: &'static str,
+    /// Larger than either paper at any margin: how many pages of the
+    /// paper it takes (`{n}`, 2 or more; `{paper}`), and the button that
+    /// has it printed on them.
+    pub fits_pages: &'static str,
+    pub use_pages: &'static str,
+    /// Under the choices, where it's on several pages: how many, and how
+    /// many across (`{across}`) and down (`{down}`); that they're on
+    /// their side, for fewer of them; that pages with nothing of the
+    /// design on them are left out; and how they're put together.
+    pub on_pages: &'static str,
+    pub pages_turned: &'static str,
+    pub pages_left_out: &'static str,
+    pub pages_join: &'static str,
     /// Over why the file wasn't written.
     pub couldnt_save: &'static str,
     /// Over why it wasn't printed.
@@ -91,6 +104,12 @@ pub const ENGLISH: TemplateWords = TemplateWords {
     fits_paper_margin: "It fits on {paper} with a margin of {mm} mm.",
     fits_neither: "It's larger than A4 and Letter at any margin.",
     use_instead: "Use {what}",
+    fits_pages: "It takes {n} pages of {paper}.",
+    use_pages: "Use {n} pages",
+    on_pages: "It takes {n} pages of {paper}, {across} across and {down} down.",
+    pages_turned: "The pages are on their side, for fewer of them.",
+    pages_left_out: "Pages with nothing of the design on them are left out.",
+    pages_join: "Cut each page along its solid lines and tape it on the dotted lines with its name.",
     couldnt_save: "The template couldn't be saved",
     couldnt_print: "The template couldn't be printed",
 };
@@ -123,6 +142,12 @@ pub const PORTUGUESE: TemplateWords = TemplateWords {
     fits_paper_margin: "Cabe no papel {paper} com uma margem de {mm} mm.",
     fits_neither: "É maior que A4 e Letter com qualquer margem.",
     use_instead: "Usar {what}",
+    fits_pages: "Cabe em {n} páginas {paper}.",
+    use_pages: "Usar {n} páginas",
+    on_pages: "Ocupa {n} páginas {paper}, {across} na horizontal e {down} na vertical.",
+    pages_turned: "As páginas ficam deitadas, para serem menos.",
+    pages_left_out: "Páginas sem nada do design ficam de fora.",
+    pages_join: "Recorte cada página nas linhas contínuas e prenda-a com fita sobre as linhas pontilhadas com o nome dela.",
     couldnt_save: "Não foi possível salvar o gabarito",
     couldnt_print: "Não foi possível imprimir o gabarito",
 };
@@ -155,6 +180,12 @@ pub const GERMAN: TemplateWords = TemplateWords {
     fits_paper_margin: "Auf {paper} passt es mit einem Rand von {mm} mm.",
     fits_neither: "Es ist bei jedem Rand größer als A4 und Letter.",
     use_instead: "{what} verwenden",
+    fits_pages: "Auf {n} Seiten {paper} passt es.",
+    use_pages: "{n} Seiten verwenden",
+    on_pages: "Es braucht {n} Seiten {paper}, {across} nebeneinander und {down} untereinander.",
+    pages_turned: "Die Seiten liegen quer, damit es weniger sind.",
+    pages_left_out: "Seiten ohne etwas vom Stickmuster werden weggelassen.",
+    pages_join: "Jede Seite an den durchgezogenen Linien zuschneiden und auf die gepunkteten Linien mit ihrem Namen kleben.",
     couldnt_save: "Die Schablone konnte nicht gespeichert werden",
     couldnt_print: "Die Schablone konnte nicht gedruckt werden",
 };
@@ -187,6 +218,12 @@ pub const SPANISH: TemplateWords = TemplateWords {
     fits_paper_margin: "Cabe en papel {paper} con un margen de {mm} mm.",
     fits_neither: "Es más grande que A4 y Letter con cualquier margen.",
     use_instead: "Usar {what}",
+    fits_pages: "Cabe en {n} páginas {paper}.",
+    use_pages: "Usar {n} páginas",
+    on_pages: "Ocupa {n} páginas {paper}, {across} a lo ancho y {down} a lo alto.",
+    pages_turned: "Las páginas van apaisadas, para que sean menos.",
+    pages_left_out: "Las páginas sin nada del diseño se omiten.",
+    pages_join: "Recorta cada página por sus líneas continuas y pégala con cinta sobre las líneas de puntos con su nombre.",
     couldnt_save: "No se pudo guardar la plantilla",
     couldnt_print: "No se pudo imprimir la plantilla",
 };
@@ -219,6 +256,12 @@ pub const FRENCH: TemplateWords = TemplateWords {
     fits_paper_margin: "Il tient sur le format {paper} avec une marge de {mm} mm.",
     fits_neither: "Il est plus grand que l'A4 et le Letter, quelle que soit la marge.",
     use_instead: "Utiliser {what}",
+    fits_pages: "Il tient sur {n} pages {paper}.",
+    use_pages: "Utiliser {n} pages",
+    on_pages: "Il prend {n} pages {paper}, {across} en largeur et {down} en hauteur.",
+    pages_turned: "Les pages sont en paysage, pour qu'il en faille moins.",
+    pages_left_out: "Les pages sans rien du dessin sont laissées de côté.",
+    pages_join: "Découpez chaque page le long de ses traits pleins et scotchez-la sur les pointillés portant son nom.",
     couldnt_save: "Impossible d'enregistrer le gabarit",
     couldnt_print: "Impossible d'imprimer le gabarit",
 };
@@ -251,6 +294,12 @@ pub const ITALIAN: TemplateWords = TemplateWords {
     fits_paper_margin: "Ci sta su carta {paper} con un margine di {mm} mm.",
     fits_neither: "È più grande di A4 e Letter con qualsiasi margine.",
     use_instead: "Usa {what}",
+    fits_pages: "Ci sta su {n} pagine {paper}.",
+    use_pages: "Usa {n} pagine",
+    on_pages: "Occupa {n} pagine {paper}, {across} in larghezza e {down} in altezza.",
+    pages_turned: "Le pagine sono in orizzontale, perché ne servano meno.",
+    pages_left_out: "Le pagine senza nulla del disegno vengono tralasciate.",
+    pages_join: "Ritaglia ogni pagina lungo le linee continue e fissala con il nastro sulle linee punteggiate con il suo nome.",
     couldnt_save: "Impossibile salvare la dima",
     couldnt_print: "Impossibile stampare la dima",
 };
@@ -283,6 +332,12 @@ pub const DUTCH: TemplateWords = TemplateWords {
     fits_paper_margin: "Het past op {paper} met een marge van {mm} mm.",
     fits_neither: "Het is bij elke marge groter dan A4 en Letter.",
     use_instead: "{what} gebruiken",
+    fits_pages: "Het past op {n} pagina's {paper}.",
+    use_pages: "{n} pagina's gebruiken",
+    on_pages: "Het neemt {n} pagina's {paper}, {across} naast elkaar en {down} onder elkaar.",
+    pages_turned: "De pagina's liggen op hun kant, zodat het er minder zijn.",
+    pages_left_out: "Pagina's zonder iets van het ontwerp worden weggelaten.",
+    pages_join: "Knip elke pagina langs de doorgetrokken lijnen en plak hem op de stippellijnen met zijn naam.",
     couldnt_save: "Het sjabloon kon niet worden opgeslagen",
     couldnt_print: "Het sjabloon kon niet worden afgedrukt",
 };
@@ -315,6 +370,12 @@ pub const POLISH: TemplateWords = TemplateWords {
     fits_paper_margin: "Zmieści się na papierze {paper} z marginesem {mm} mm.",
     fits_neither: "Przy każdym marginesie jest większy niż A4 i Letter.",
     use_instead: "Użyj {what}",
+    fits_pages: "Zmieści się na {n} stronach {paper}.",
+    use_pages: "Drukuj na {n} stronach",
+    on_pages: "Drukuje się na {n} stronach {paper}: {across} w poziomie i {down} w pionie.",
+    pages_turned: "Strony leżą poziomo, żeby było ich mniej.",
+    pages_left_out: "Strony bez żadnej części projektu są pomijane.",
+    pages_join: "Przytnij każdą stronę wzdłuż ciągłych linii i przyklej ją taśmą na kropkowanych liniach z jej nazwą.",
     couldnt_save: "Nie udało się zapisać szablonu",
     couldnt_print: "Nie udało się wydrukować szablonu",
 };
@@ -347,6 +408,12 @@ pub const TURKISH: TemplateWords = TemplateWords {
     fits_paper_margin: "{paper} kâğıda {mm} mm kenar payıyla sığıyor.",
     fits_neither: "Hangi kenar payıyla olursa olsun A4 ve Letter'dan büyük.",
     use_instead: "{what} kullan",
+    fits_pages: "{n} sayfa {paper} kâğıda sığıyor.",
+    use_pages: "{n} sayfa kullan",
+    on_pages: "{n} sayfa {paper} kâğıt tutuyor: yan yana {across}, alt alta {down}.",
+    pages_turned: "Daha az sayfa olsun diye sayfalar yatay duruyor.",
+    pages_left_out: "Tasarımdan hiçbir şey olmayan sayfalar atlanıyor.",
+    pages_join: "Her sayfayı düz çizgileri boyunca kesin ve adının yazdığı noktalı çizgilerin üzerine bantlayın.",
     couldnt_save: "Şablon kaydedilemedi",
     couldnt_print: "Şablon yazdırılamadı",
 };
@@ -415,6 +482,23 @@ mod tests {
             assert!(said.fits_paper_margin.contains("{paper}") && said.fits_paper_margin.contains("{mm} mm"));
             assert!(said.fits_neither.contains("A4") && said.fits_neither.contains("Letter"));
             assert!(said.use_instead.contains("{what}") && !said.use_instead.ends_with('.'));
+            // Several pages: how many of which paper, and how many across
+            // and down, in sentences; the button that sets it says how
+            // many, and isn't one.
+            for sentence in [
+                said.fits_pages,
+                said.on_pages,
+                said.pages_turned,
+                said.pages_left_out,
+                said.pages_join,
+            ] {
+                assert!(sentence.ends_with('.') && !sentence.trim().is_empty(), "{sentence}");
+            }
+            assert!(said.fits_pages.contains("{n}") && said.fits_pages.contains("{paper}"));
+            for part in ["{n}", "{paper}", "{across}", "{down}"] {
+                assert!(said.on_pages.contains(part), "{}: {part}", said.on_pages);
+            }
+            assert!(said.use_pages.contains("{n}") && !said.use_pages.ends_with('.'));
         }
         // No two languages have the same name for either window.
         for (i, one) in all.iter().enumerate() {

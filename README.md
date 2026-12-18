@@ -214,7 +214,12 @@ with a real one, and lay it on the cloth where the design is to go. A4
 or Letter, in color or in black alone, saved as a PDF or printed
 straight away with your computer's own printing. A design that doesn't
 fit the paper is never made smaller: Broidy says what would fit, a
-narrower margin or the other paper, with a button that sets it. File ›
+narrower margin or the other paper, with a button that sets it; and one
+larger than either paper at any margin is printed on several pages,
+upright or on their side, whichever takes fewer, each named (A1, A2,
+B1…) with a small map of them, going 10 mm over the next, with lines to
+cut along and to tape the next one on; pages with nothing of the design
+on them are left out. File ›
 Print › **Worksheet…** (⌘P, Ctrl+P) prints the production worksheet,
 the pages Export writes as its PDF: on a Mac in the system's print
 panel, and on Windows and Linux after a small window has said what's to

@@ -6589,9 +6589,10 @@ Not there yet, and set out part by part after this:
   where it doesn't; with one ruler alone where it fits neither way
   with both (the one that had no room goes: the one along the top for
   a design too tall, the one down the left for one too wide); and
-  where it still doesn't fit there's no sheet, which is said. It's
-  never made smaller, and never spread over more pages (offered, not
-  built): a design that fills a 160 × 260 mm hoop doesn't fit A4.
+  where it still doesn't fit there's no sheet on one page, which is
+  said. It's never made smaller: a design that fills a 160 × 260 mm
+  hoop doesn't fit A4 or Letter at any margin, and since 0.3.16 is
+  printed on two pages instead, where that's asked for (below).
 - **What would fit is said** (since 0.3.16, the user's item 34), the
   engine working it out (`io::template::Instead`) by laying the sheet
   out again, the line round the design with it, at narrower margins:
@@ -6602,11 +6603,47 @@ Not there yet, and set out part by part after this:
   or Letter, at the margin chosen ("It fits on Letter.") or at the
   widest narrower one that fits it ("It fits on Letter with a margin of
   1 mm."); and where neither paper takes it at any margin, that ("It's
-  larger than A4 and Letter at any margin."), with nothing offered in
-  its place. A margin found is one that fits: wider by a step, it
+  larger than A4 and Letter at any margin."), and, since 0.3.16 (the
+  user's item 24), how many pages of the paper chosen it takes at the
+  margin chosen ("It takes 4 pages of A4."), with nothing offered in its
+  place only where that's more than a hundred. One page comes first,
+  being easier: several are offered only where no margin on either
+  paper will do. A margin found is one that fits: wider by a step, it
   doesn't. It's worked out only where the sheet doesn't fit, a few
   times over halving the steps, each margin's line once for both
   papers.
+- **On several pages** (since 0.3.16, the user's item 24: "coloque
+  outro agente para fazer o 24."): a design larger than either paper at
+  any margin is laid out whole, as it will be once the pages are taped
+  together, the design, its line, the cross and both rulers as on one
+  page, with no words at its foot; and printed a part on each page of a
+  grid of them (`io::template::Tiles`), from its top left corner. Each
+  page keeps 10 mm of the paper's edge clear and 12 mm more at its top
+  for its own line, and goes 10 mm over the next across and down, so
+  what's near an edge is on both pages, a page of A4 upright printing
+  190 × 265 mm of the sheet and stepping 180 × 255. The pages are
+  upright, or on their side where fewer are printed so (as many: fewer
+  in the grid; as many again: upright). A page with nothing of the
+  design, its line or its cross in its own part (what it prints less
+  the strip it goes over the page before it by, which that page has)
+  is left out, rulers and words alone not being worth a page, and the
+  grid keeps its places: two rings far apart take five pages of six,
+  B1 left out. A design that would take more than a hundred pages has
+  none. Each page has at its top its name, its row's letter and its
+  column's number, A1 at the top left, then B1 under it (Z, then AA);
+  the design's name, which page it is of how many printed ("page 2 of
+  4") and that it's to be printed at actual size; how they're put
+  together ("Cut each page along its solid lines, lay it on the dotted
+  lines with its name, and tape it there."); and at the right a small
+  map of the grid, the page itself dark, the others printed grey, those
+  left out an empty frame. Where the page before it, across or down, is
+  printed, a solid grey line is along its part's edge on that side, to
+  cut along; where the page after it is, a dotted line 10 mm in from
+  its part's edge on that side, named three times along for that page
+  on a patch of white, where that page's cut edge is laid. The design's
+  name and size are at the sheet's head, on A1 (each page names the
+  design too). Laid by their lines, the pages meet to a tenth of a
+  millimetre, the rulers going on from one to the next.
 - **The window** is over the app, centred, in the look of Export's (640
   wide, corners 14, 20 round its contents): its name and the design's,
   the round grey close; at the left the sheet as it will be printed,
@@ -6630,8 +6667,27 @@ Not there yet, and set out part by part after this:
   any choice is, and the sheet is laid out at once, the words gone with
   the error. It's a button because it's one step to what the window was
   asked for, where the slider would have to be found and stepped down,
-  and it changes nothing until it's pressed; there's none where
-  neither paper fits. And at the foot's right **Cancel**, **Print…**
+  and it changes nothing until it's pressed. Where neither paper fits
+  at any margin, since 0.3.16, the pages it takes are said under that,
+  quiet, with **Use 4 pages** under them, the same capsule: pressed, the
+  template is on several pages, remembered as any choice is, and the
+  sheet is laid out on them at once. It's that capsule, and not a choice
+  of One or Several among the others, because several pages are only
+  ever needed where one won't do: a choice would say Several over a
+  sheet of one page, and remembered, it changes nothing for a design
+  that fits, which is printed on one page as it was. There's none where
+  it would take more than a hundred pages. On several pages, the words
+  under the choices are, quiet, that it's to be printed at actual size,
+  how many pages it takes and how they're laid ("It takes 4 pages of A4,
+  2 across and 2 down."), that they're on their side where they are,
+  that pages with nothing of the design on them are left out where any
+  is, and how they're put together ("Cut each page along its solid lines
+  and tape it on the dotted lines with its name."); and the picture is
+  the sheet whole, each page printed edged in the accent's color, the
+  strips where they go over each other showing between two lines, its
+  name in a white capsule in the middle of its own part, and where a
+  page is left out, no paper, the window's own field. And at the foot's
+  right **Cancel**, **Print…**
   (since 0.3.15, secondary) and **Save PDF…**, the one that goes ahead;
   the two wait where there's no sheet. The margin
   is said in millimetres whatever the unit sizes are shown in: the
@@ -6645,7 +6701,9 @@ Not there yet, and set out part by part after this:
 - **Save PDF…**, or Enter, asks where with the system's dialog, which
   starts in the design's folder and offers its name with `-template.pdf`
   after it; a name typed without its ending gets `.pdf`. The file is a
-  PDF of one page, written whole or not at all, and the window is put
+  PDF of one page, or, since 0.3.16, of every page printed where the
+  sheet is on several, in the order of their names, row by row, written
+  whole or not at all, and the window is put
   away; where it can't be written it's said why. Cancel, the close
   button, Escape or a click outside the window puts it away with
   nothing written.
@@ -6661,7 +6719,13 @@ Not there yet, and set out part by part after this:
     the panel (Cancel), it stays, as it was. The page is drawn from the
     PDF itself, its lines as fine as the printer prints, at its size to
     a hundredth of a point (CoreGraphics', the picture AppKit makes of
-    a PDF being a point larger, A4 596 × 842).
+    a PDF being a point larger, A4 596 × 842). On several pages (since
+    0.3.16) every one is printed, as the worksheet's are, by the Mac's
+    PDFKit (`print_template` choosing by how many pages the sheet has),
+    each at 100% on paper upright or on its side as the pages are; the
+    Mac puts each in the middle of what the printer can print, a few
+    millimetres from where it is on the paper, which the pages, laid by
+    their own lines, don't mind.
   - On Windows, the sheet is handed to the program that prints PDF
     files there, as Print in a PDF's menu in the File Explorer, from a
     file of the design's name in the system's temporary folder; where
@@ -6676,19 +6740,30 @@ Not there yet, and set out part by part after this:
   from the MCP server's `export`, a `.pdf` asked for with `template`,
   its lines the same; where it doesn't fit, the error says what would,
   as the window does, in the tool's own words (`template`'s `margin`,
-  `paper`).
-- Offered, not built: a design larger than the paper spread over
-  several pages to tape together; the saved file opened once it's
-  written; on Windows and Linux, a print dialog of the app's own to
-  choose the printer.
+  `paper`, and since 0.3.16 `pages`: "several" prints one larger than
+  either paper on as many pages as it takes, the answer saying how many,
+  how they're laid, which are printed and which left out).
+- Offered, not built: the saved file opened once it's written; on
+  Windows and Linux, a print dialog of the app's own to choose the
+  printer; on several pages (since 0.3.16), the other paper offered where
+  it takes fewer pages, marks at the pages' corners to lay them by as
+  well as their lines, and a page kept that has only the rulers or the
+  design's name on it.
 - Seen in the tests' pictures, in the light look and the dark, and the
   PDF turned into a picture and looked at (since 0.3.16 a ring with a
   dot in it too, before and after, and each of what would fit with its
   button, before it's pressed and after); the Mac's printing run to a
   PDF file in place of a printer, the ink where it is on the sheet to a
-  tenth of a millimetre. Not yet: the real window, the system's dialog,
-  the Mac's print panel, Windows' and Linux's printing, and a sheet on
-  paper from a real printer with a ruler held against it.
+  tenth of a millimetre. Since 0.3.16, on several pages: Use 4 pages
+  before it's pressed and after, pages left out and pages on their side
+  in the window; the pages' PDF turned into pictures, the rulers going
+  on from one page to the next and two pages' overlapping strips laid
+  one on the other meeting to a tenth of a millimetre; and the Mac's
+  PDFKit printing run to a PDF file in place of a printer, every page
+  there at 100%, upright and on their side. Not yet: the real window,
+  the system's dialog, the Mac's print panel, Windows' and Linux's
+  printing, and a sheet on paper from a real printer with a ruler held
+  against it, nor pages cut and taped together.
 
 ### Printing the worksheet
 

@@ -5,7 +5,7 @@
 //! file doesn't say when it was made.
 
 use super::num;
-use crate::geom::Point;
+use crate::geom::{Point, Rect};
 use crate::model::Color;
 use crate::plan::StitchPlan;
 use std::fmt::Write as _;
@@ -288,11 +288,45 @@ impl Pdf {
         self.drawn().push_str(&said);
     }
 
+    /// What's drawn from here on is moved by `by` and cut to `window`, a
+    /// box on the page, till [`Pdf::unclipped`].
+    pub(crate) fn clipped(&mut self, window: Rect, by: Point) {
+        let _ = writeln!(
+            self.drawn(),
+            "q {} {} {} {} re W n 1 0 0 1 {} {} cm",
+            num(window.min.x),
+            num(window.min.y),
+            num(window.width()),
+            num(window.height()),
+            num(by.x),
+            num(by.y),
+        );
+    }
+
+    /// What's drawn from here on is where it's said again, and uncut.
+    pub(crate) fn unclipped(&mut self) {
+        self.drawn().push_str("Q\n");
+    }
+
     /// A plan's stitches, each thread in its color and as wide as it
     /// lies on the cloth ([`crate::plan::THREAD_WIDTH`]): the place
     /// `from` of the cloth is at `at` on the page, and a millimetre of
     /// cloth is `scale` of the page's.
     pub(crate) fn stitches(&mut self, plan: &StitchPlan, from: Point, at: (f64, f64), scale: f64) {
+        self.stitches_within(plan, from, at, scale, None);
+    }
+
+    /// A plan's stitches ([`Pdf::stitches`]), those of each run alone
+    /// that has some of it within a part of the cloth, where one is
+    /// given.
+    pub(crate) fn stitches_within(
+        &mut self,
+        plan: &StitchPlan,
+        from: Point,
+        at: (f64, f64),
+        scale: f64,
+        within: Option<Rect>,
+    ) {
         let mut said = format!(
             "q {s} 0 0 {s} {} {} cm {} w 1 J 1 j\n",
             num(at.0 - from.x * scale),
@@ -300,9 +334,16 @@ impl Pdf {
             num(crate::plan::THREAD_WIDTH),
             s = format!("{scale:.4}"),
         );
+        let shown = |points: &[Point]| within.is_none_or(|part| Rect::of(points).intersects(&part));
         for block in &plan.blocks {
+            let runs: Vec<_> = (block.runs.iter())
+                .filter(|run| run.points.len() >= 2 && shown(&run.points))
+                .collect();
+            if runs.is_empty() && within.is_some() {
+                continue;
+            }
             let _ = writeln!(said, "{} RG", parts(block.color));
-            for run in block.runs.iter().filter(|run| run.points.len() >= 2) {
+            for run in runs {
                 for (i, point) in run.points.iter().enumerate() {
                     let _ = write!(
                         said,
