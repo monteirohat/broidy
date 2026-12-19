@@ -1,4 +1,4 @@
-<!-- Broidy's own: the satin column tool. -->
+<!-- Broidy's own: the satin column tool, a column as wide all along bending one way and back, closed at its ends, its two sides with rungs across. -->
 <svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -10,7 +10,6 @@
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M1.92 7.2 Q12 9.6 22.08 3.36" />
-  <path d="M1.92 15.84 Q12 14.88 22.08 20.64" />
-  <path d="M1.92 7.2 L1.92 15.84 M8.64 7.92 L8.64 15.36 M15.36 6.72 L15.36 16.8 M22.08 3.36 L22.08 20.64" />
+  <path d="M2.04 14.25A8 8 0 0 0 8.97 10.25A15 15 0 0 1 21.96 2.75V9.75A8 8 0 0 0 15.03 13.75A15 15 0 0 1 2.04 21.25Z" />
+  <path d="M7.18 12.38 11.68 17.74M16.82 11.62 12.32 6.26" />
 </svg>

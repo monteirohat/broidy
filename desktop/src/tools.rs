@@ -355,9 +355,11 @@ impl Tool {
     /// The figure by the pen the pointer is, while it's in hand, that
     /// says which tool it is: Curvature's own, the curve through its
     /// points that its button has; and for Satin Column a column
-    /// bending, its two sides with rungs across (its button's column,
-    /// that small, reads as a loudspeaker). None for the Pen, whose pen
-    /// is its own figure, nor any tool that places no points.
+    /// bending, its two sides with rungs across: a quarter of a ring,
+    /// which bends the once, in the lines of its button's column, which
+    /// bends one way and back and reads less well that small. None
+    /// for the Pen, whose pen is its own figure, nor any tool that
+    /// places no points.
     pub fn pen_figure(self) -> Option<Icon> {
         match self {
             Tool::Curvature => Some(Icon::Curvature),

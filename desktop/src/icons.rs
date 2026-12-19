@@ -839,6 +839,33 @@ mod tests {
     }
 
     #[test]
+    fn the_satin_columns_icon_is_a_column_alike_at_both_ends_not_a_horn() {
+        // A column as wide all along, bending one way and back, closed
+        // at both ends: turned end for end (a half turn about its middle)
+        // it's the same drawing. (Until 0.3.17 its two sides drew apart
+        // from one upright end to the other, and in the bar it read as
+        // a loudspeaker.) How much of an icon's ink is otherwise so
+        // turned, in fiftieths:
+        let otherwise = |icon: Icon| {
+            let size = 36;
+            let drawn = pixels(icon, size as u32).unwrap();
+            let ink = |x: usize, y: usize| i32::from(drawn.pixels[y * size + x].a());
+            let every = || (0..size).flat_map(|y| (0..size).map(move |x| (x, y)));
+            let all: i32 = every().map(|(x, y)| ink(x, y)).sum();
+            let turned: i32 = every()
+                .map(|(x, y)| (ink(x, y) - ink(size - 1 - x, size - 1 - y)).abs())
+                .sum();
+            turned * 50 / all
+        };
+        assert_eq!(otherwise(Icon::SatinColumn), 0);
+        // Which tells it from the satin's zigzag and from the column by
+        // the pen the pointer is, which bends the once.
+        for other in [Icon::Satin, Icon::BendingColumn] {
+            assert!(otherwise(other) >= 10, "{other:?}: {}", otherwise(other));
+        }
+    }
+
+    #[test]
     fn an_icon_to_tint_is_white_where_it_has_ink() {
         let image = pixels(Icon::Save, 48).unwrap();
         assert!(
