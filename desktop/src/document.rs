@@ -177,6 +177,10 @@ const REFERENCE_SPARE: f64 = 5.0;
 /// Why a file wasn't opened or saved, in words to show.
 pub type Refusal = String;
 
+/// A design's file (what Save writes to), the folder it was opened from
+/// and the file it's known by among those open (see [`Document::file`]).
+pub type Files = (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>);
+
 /// The speed a design's time is reckoned at, stitches a minute: what
 /// the engine's worksheet takes a machine to sew at.
 pub const SPEED: f64 = 600.0;
@@ -387,6 +391,18 @@ pub fn read_for(
     }
 }
 
+/// A design as Save keeps it in its file, read back: with the fonts
+/// there are, for its lettering.
+pub fn design_of(svg: &[u8], name: &str) -> Result<Design, Refusal> {
+    let options = SvgOptions {
+        fonts: fonts().clone(),
+        ..SvgOptions::default()
+    };
+    io::design_from_svg(svg, name, &options)
+        .map(|(design, _)| design)
+        .map_err(|why| why.to_string())
+}
+
 impl Document {
     /// A new design, with nothing in it, called `name` until it's saved.
     pub fn new(name: &str) -> Document {
@@ -489,6 +505,41 @@ impl Document {
     /// isn't one.
     pub fn unsaved(&self) -> bool {
         self.unsaved
+    }
+
+    /// The design as it was opened or last saved, where it's changed
+    /// since: what its changes are set against.
+    pub fn saved(&self) -> Option<&Design> {
+        self.unsaved.then_some(&self.kept)
+    }
+
+    /// Whether it's a new design not yet given a name: it takes its
+    /// file's when it's first saved.
+    pub fn is_unnamed(&self) -> bool {
+        self.unnamed
+    }
+
+    /// A design opened again as it was kept (see [`crate::relaunch`]):
+    /// with its file, its folder and the file it's known by; and, where
+    /// it had changes that weren't saved, what they're set against, so
+    /// that they're unsaved still. Nothing of it is a change to go back
+    /// over.
+    pub fn reopened(design: Design, saved: Option<Design>, files: Files, unnamed: bool) -> Document {
+        let mut document = Document::of(design);
+        if let Some(saved) = saved {
+            document.kept = saved;
+            document.unsaved = true;
+        }
+        (document.file, document.folder, document.source) = files;
+        document.unnamed = unnamed;
+        document
+    }
+
+    /// Settles what's being tried out, as saving does: what's kept of it
+    /// is what's there.
+    pub fn settled(&mut self) -> &Document {
+        self.settle();
+        self
     }
 
     /// Works the design's stitches out again, after it's changed. What

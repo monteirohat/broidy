@@ -368,8 +368,11 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   - Beside that, to its left and 8 from it, once there's a version of the
     app newer than this one: **Update**, a solid accent capsule, with
     "Broidy 1.0.1 is available" to hover for. Pressed, the app downloads
-    the new version, puts it in its own place and starts it. The start
-    screen's bar and the gallery's have it as
+    the new version, puts it in its own place and starts it. Since
+    0.3.17, once the new version has been downloaded by itself, it's
+    **Relaunch to Update** there instead, the same capsule, with "Broidy
+    1.0.1 is ready. Your designs open again as they are." to hover for.
+    The start screen's bar and the gallery's have it as
     well, each at its right end; with no newer version there's no button,
     nor anything said (see "Versions and updates", §12).
 - **The tabs**, 30 tall, solid, with a line under them: one for each design
@@ -4922,8 +4925,10 @@ question that's up as the app's quit goes on as the quitting's, its
 design asked about first. The window down in the Dock or the taskbar is
 brought back up for the question to be seen. A newer version being
 started (Update) closes this one without asking: Update downloads
-nothing while a design's changes aren't saved ("Versions and updates",
-below).
+nothing while a design's changes aren't saved (since 0.3.17 only a
+pattern's drawing's, or any where the settings are kept nowhere: the
+others are kept, saved or not, for the newer version to open again;
+"Versions and updates", below).
 
 ### Start screen (iPad)
 
@@ -6830,7 +6835,10 @@ needs saying is said under its row (12, secondary).
     pulg, po, cal, inç, or the sign ″).
   - **Updates:** a switch, "Check for updates when Broidy opens", on
     to begin with: off, the app doesn't look for a newer version as
-    it starts ("Versions and updates", below). Under it "Version
+    it starts ("Versions and updates", below). Under it, since 0.3.17,
+    "Download updates automatically", on to begin with: off, a newer
+    version found isn't downloaded until Update is pressed, as before
+    0.3.17. Under them "Version
     0.1.0" and **Check Now**, a quiet capsule: Check for Updates…,
     what it finds said over the window.
 - **Appearance.**
@@ -7067,8 +7075,45 @@ Not there yet, and set out part by part after this:
   that's out (not a draft, nor a pre-release, nor one whose version isn't
   three numbers), by its numbers: 1.0.10 is after 1.0.9.
   Where that's newer than the version it is, **Update** is in the bar
-  (§7). Where there's none, or the list can't be reached or read, nothing
-  is said.
+  (§7), and, since 0.3.17, **Relaunch to Update** in its place once it's
+  downloaded (below). Where there's none, or the list can't be reached
+  or read, nothing is said.
+- **A newer version is downloaded by itself** (since 0.3.17, the user's
+  item 75; `Updates::tend` in `desktop/src/update.rs`), as the app is
+  used, on a thread of its own so the window never waits, unless
+  Settings › General's "Download updates automatically" is off; never
+  for the Microsoft Store's copy, nor for one whose Update shows the
+  release's page (see below), nor where the release has no file for
+  this copy. It goes where Update
+  downloads (`broidy-update` in the system's temporary folder): into a
+  file of its name with `.part` after it, given its name once its size
+  and its check sum (SHA-256) are what GitHub's list says, and then
+  looked into as it would be to put it in place (the Mac's app unpacked
+  beside the folder and its signature checked, then taken away; the
+  Windows zip has to hold `Broidy.exe`, the Linux file `broidy`).
+  - A download that fails, or doesn't check out, is taken away, nothing
+    put anywhere, and tried again an hour after, or as soon as the newer
+    version is found again (Check for Updates…); meanwhile the bar has
+    Update, which downloads it as before.
+  - A download cut short (the app closed, the connection lost) isn't
+    gone on with: it's begun again from the start, over the `.part`
+    file. A file downloaded by an earlier run that still checks out is
+    taken as it is.
+  - What else is in the folder (another version's file, what's left of
+    one) is taken away as a download begins; the whole folder once
+    there's nothing newer, and once the version it was for has started
+    (or been put back); and the file put in place, as soon as it is
+    (the installer, run from there, once there's nothing newer).
+  - Switched off while it's downloading, it's given up.
+  - A version put in place before that didn't start (below) isn't
+    downloaded by itself again; Update, pressed, still does.
+
+  Once it's ready, **Relaunch to Update** is in the bars in Update's
+  place, the same capsule in the accent, saying to hover "Broidy 0.3.17
+  is ready. Your designs open again as they are."; Check for Updates…
+  offers it in Update's place too. Pressed, it does what Update does
+  with the file that's there (Update, pressed while it's downloading,
+  takes that download over and shows how far it is).
 - **Update installs the new version itself** (`desktop/src/install.rs`):
   it downloads the release's file for the copy of the app it is, checks
   it, puts it where this copy is, starts the new version and closes.
@@ -7087,9 +7132,11 @@ Not there yet, and set out part by part after this:
   - Windows, **Broidy.exe** from the zip: the one in the release's
     `-windows-x64.zip` takes its place; the one before stays beside it
     as `Broidy.exe.old` while it's still running, and is taken away as
-    the new one starts;
+    the new one starts (since 0.3.17, once the new one has said it
+    started: see below);
   - Linux, `broidy` from the `.tar.gz`: the one in the release's file
-    takes its place;
+    takes its place (since 0.3.17 the one before kept beside it as
+    `broidy.old` until the new one has said it started);
   - the Microsoft Store's copy (under `WindowsApps`): the store updates
     it. It doesn't look for releases as it starts, has no Update in its
     bars, and its Check for Updates… shows the store's own Downloads
@@ -7107,7 +7154,10 @@ Not there yet, and set out part by part after this:
   What it shows, in the panel things are told in (380 wide):
   - a design with changes not saved: "Save your designs first", "Not
     saved yet: Rose, Untitled. Save or close them, then press Update
-    again.", OK; nothing's downloaded, as the app closes at the end;
+    again.", OK; nothing's downloaded, as the app closes at the end.
+    Since 0.3.17 that's only a pattern's drawing whose changes aren't
+    kept, or any design where the settings are kept nowhere: the others
+    are kept for the newer version to open (below);
   - while it downloads: "Updating to Broidy 0.2.0", "Downloading: 12.4
     of 31 MB" over a bar that fills in the accent, with Cancel, which
     gives it up with nothing changed; then "Installing…";
@@ -7116,8 +7166,70 @@ Not there yet, and set out part by part after this:
     again.", "What was downloaded isn't the file the release has.
     Nothing was changed.", "The new version isn't signed as this one
     is. Nothing was changed.", or "The new version couldn't be put in
-    this one's place: " and what the system said), OK and **Release
+    this one's place: " and what the system said, or, since 0.3.17,
+    "Your designs couldn't be kept for the new version: " and why,
+    "Nothing was changed."), OK and **Release
     Page**, which shows the release's page.
+- **The designs open are kept for the newer version** (since 0.3.17;
+  `desktop/src/relaunch.rs`). As the app closes for it, every design
+  open, saved or not, is kept as it is (what's being placed or typed in
+  it ended first, as Save does), but a pattern's drawing and the new
+  design that's there for there to be one, untouched. They're kept in
+  the app's own folder, beside the settings, in `update/designs` (on
+  the Mac `~/Library/Application Support/Broidy/update/designs`, on
+  Windows under `%APPDATA%\Broidy`, on Linux under `~/.config/broidy`),
+  never in a design's own file: each as Save writes a design, an SVG,
+  by its place among the tabs (`0.svg`, `1.svg`…), with what its changes
+  are set against beside it where it has any not saved (`0-saved.svg`),
+  and the list last (`designs.json`: its name, its file, the folder it
+  came from, whether it's a new design not yet named, whether it was
+  saved, and which tab was showing). The newer version opens them in
+  their tabs in place of the new design it starts with, in the work
+  area, the one that was showing showing: a design with changes not
+  saved still unsaved (with its dot, asked about as the app closes),
+  its file still its file, so Save writes there. One that can't be read
+  back is passed over. The folder is taken away once the version that
+  opened them has started; where the newer one didn't start, the one
+  put back opens them instead. What isn't kept: the changes to go back
+  over (Undo starts afresh), what was picked, the view. Where they
+  can't all be kept nothing is, the version before is put back, and
+  that's said (above).
+- **The version before is kept until the newer one has started** (since
+  0.3.17; `install::place`, `install::watching`, `install::settle`):
+  - a Mac's Broidy.app is moved into `.broidy-before` beside it (in
+    Applications: `/Applications/.broidy-before/Broidy.app`) and the
+    newer one put in its place;
+  - Windows' `Broidy.exe` from the zip stays beside it as
+    `Broidy.exe.old`, and Linux's `broidy` as `broidy.old`;
+  - Windows, put there by the installer: the installer writes the new
+    version over the old, its uninstaller, its Start menu entries and
+    what Windows lists of it, and keeps nothing to go back to; nothing
+    there can be put back safely, so that's as it was: the installer
+    starts the newer version, and nothing watches it.
+
+  The newer version is then started watched: the version before, run
+  from where it's kept with `--broidy-watch-update` and the folder of
+  marks (`update` in the app's own folder), waits for this one to have
+  closed, starts the newer one, and waits up to a minute for it to say
+  it started, which it does as its window is first drawn. The version
+  before leaves a mark, `waiting`, with the newer version's number in
+  it; the newer one says it started by taking it away, and the one
+  watching gives up by renaming it `given-up`: whichever does it first
+  has it, so the two can't both. Said in time, the version before is
+  taken away (on Windows, where the program is still running a moment,
+  tried again for ten seconds, and otherwise as the app next starts).
+  Not said in a minute, or the newer one ended before it said it, it's
+  stopped, put aside and taken away, the version before put back in
+  its place and started, the designs open again as they were; it says
+  once, in the panel things are told in, "Broidy 0.3.17 didn't start",
+  "This version was put back, with your designs as they were.", OK;
+  and that version isn't downloaded by itself again. A newer version
+  that says it started after it was given up on closes at once, with
+  nothing asked. Where the version before can't be started to watch,
+  the newer one isn't started at all: the version before is put back
+  there and then, the app stays open with the designs as they are, and
+  says it couldn't update; where the newer one can't be started, it's
+  as where it didn't start.
 - **Check for Updates…** (the Broidy menu on the Mac, under About; the
   Help menu on Windows and Linux) looks again, now, and says what it
   finds whatever it is, in the panel things are told in (380 wide):

@@ -53,10 +53,14 @@ The Mac and Windows have a zip too. `Broidy-…-macos.zip` is the same Mac
 app, zipped. `Broidy-…-windows-x64.zip` needs no installing: unzip it and
 open **Broidy.exe**.
 
-**Broidy updates itself.** When a newer version is out, **Update** shows
-in its bar. Press it, and Broidy downloads the new version, puts it in
-place and opens again. (Versions up to 0.2.2 open the release's page
-instead. Get the newer file there, once.)
+**Broidy updates itself.** When a newer version is out, Broidy downloads
+it while you work, and **Relaunch to Update** shows in its bar. Press it,
+and Broidy puts the new version in place and opens again, with your
+designs as they were, saved or not. If the new version doesn't start, the
+one before is put back (but where the Windows installer put Broidy).
+Settings can leave the download for later: then **Update** shows, and
+downloads when you press it. (Versions up to 0.2.2 open the release's
+page instead. Get the newer file there, once.)
 
 <details>
 <summary>If the system asks whether you're sure</summary>

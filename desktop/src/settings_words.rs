@@ -12,6 +12,8 @@ pub struct SettingsWords {
     pub language_of_computer: &'static str,
     pub updates: &'static str,
     pub updates_at_start: &'static str,
+    /// The switch for a newer version found to be downloaded by itself.
+    pub download_updates: &'static str,
     pub check_now: &'static str,
     pub theme: &'static str,
     /// As the computer is, light, dark.
@@ -56,6 +58,7 @@ pub const ENGLISH: SettingsWords = SettingsWords {
     language_of_computer: "Same as the Computer",
     updates: "Updates",
     updates_at_start: "Check for updates when Broidy opens",
+    download_updates: "Download updates automatically",
     check_now: "Check Now",
     theme: "Theme",
     themes: ["System", "Light", "Dark"],
@@ -94,6 +97,7 @@ pub const PORTUGUESE: SettingsWords = SettingsWords {
     language_of_computer: "O mesmo do computador",
     updates: "Atualizações",
     updates_at_start: "Buscar atualizações ao abrir o Broidy",
+    download_updates: "Baixar atualizações automaticamente",
     check_now: "Buscar agora",
     theme: "Tema",
     themes: ["Sistema", "Claro", "Escuro"],

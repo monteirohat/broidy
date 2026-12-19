@@ -216,6 +216,10 @@ pub struct Settings {
     /// A newer version of the app isn't looked for as it opens.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub updates_unasked: bool,
+    /// A newer version found isn't downloaded by itself as the app is
+    /// used: only once Update is pressed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub updates_undownloaded: bool,
     /// The machine a new design is made for, by what it goes by.
     /// None: any machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -652,6 +656,22 @@ impl Settings {
     pub fn asks_for_updates(&mut self, asks: bool) {
         if self.updates_unasked == asks {
             self.updates_unasked = !asks;
+            self.save();
+        }
+    }
+
+    /// Whether a newer version found is downloaded by itself as the app
+    /// is used, to be put in place by Relaunch to Update: so to begin
+    /// with.
+    pub fn downloads_updates_by_themselves(&self) -> bool {
+        !self.updates_undownloaded
+    }
+
+    /// A newer version found is downloaded by itself as the app is used,
+    /// or only once Update is pressed.
+    pub fn downloads_updates(&mut self, by_themselves: bool) {
+        if self.updates_undownloaded == by_themselves {
+            self.updates_undownloaded = !by_themselves;
             self.save();
         }
     }

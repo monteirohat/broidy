@@ -571,6 +571,12 @@ pub struct App {
     /// How the newer version was started, once this one was asked to
     /// close for it.
     restarting: Option<crate::install::Restart>,
+    /// What an update left has been seen to, as the window was first
+    /// drawn ([`App::settle_update`]); and this version, a newer one
+    /// given up on before it said it started, is closing for the one
+    /// before, put back.
+    update_settled: bool,
+    giving_way: bool,
     /// The Settings window, while it's open; and whether the language
     /// was set in it since that was last asked (see
     /// [`App::speaks_anew`]).
@@ -750,6 +756,8 @@ impl App {
             last_shown: settings.recent.first().cloned().map(Which::File),
             updates: Updates::default(),
             restarting: None,
+            update_settled: false,
+            giving_way: false,
             settings_window: None,
             spoke_anew: false,
             help: Help::default(),
@@ -818,6 +826,12 @@ impl App {
         }
         app.new_design();
         app.spare = true;
+        // What an update keeps across the restart for the newer version
+        // is kept in the app's own folder, beside the settings; and the
+        // designs it kept as the app closed for this version are open.
+        app.updates.means.marks = (app.settings.folder()).map(|folder| crate::install::Marks(folder.join("update")));
+        app.updates.downloads = app.settings.downloads_updates_by_themselves();
+        app.reopen_kept();
         app
     }
 
@@ -1855,8 +1869,9 @@ impl App {
     /// is drawn, the window down in the Dock or the taskbar: it's
     /// brought back up then, for the question to be seen.)
     pub fn heed_close(&mut self, ctx: &egui::Context) {
-        // (Closed for the newer version, which has been started.)
-        if !ctx.input(|input| input.viewport().close_requested()) || self.restarting.is_some() {
+        // (Closed for the newer version, which has been started; or, the
+        // newer version given up on, for the one before, put back.)
+        if !ctx.input(|input| input.viewport().close_requested()) || self.restarting.is_some() || self.giving_way {
             return;
         }
         let let_go = self.quitting.take().unwrap_or_default();
@@ -2860,27 +2875,47 @@ impl App {
     }
 
     /// Shows what's said of a newer version (what a look for one came
-    /// to, how far it is on its way to this one's place); and once
-    /// it's in place, starts it and closes this one. The designs with
-    /// changes that aren't saved are named instead, before anything is
-    /// fetched: closing would lose them.
+    /// to, how far it is on its way to this one's place), and sees to
+    /// its file downloaded off to the side, as Settings says; and once
+    /// it's in place, keeps the designs open as they are, saved or not,
+    /// for it to open again, starts it and closes this one. A pattern's
+    /// drawing whose changes aren't kept is no design to keep, and is
+    /// named instead, before anything's put in place; and so is every
+    /// design with changes not saved, where there's nowhere to keep them
+    /// (the settings are kept nowhere): closing would lose them.
     fn tend_updates(&mut self, ctx: &egui::Context) {
+        self.updates.downloads = self.settings.downloads_updates_by_themselves();
+        let keeps = self.updates.means.marks.is_some();
         let unsaved: Vec<String> = (self.tabs.iter())
-            .filter(|tab| tab.document.unsaved())
+            .filter(|tab| tab.document.unsaved() && (tab.pattern.is_some() || !keeps))
             .map(|tab| tab.document.title())
             .collect();
         let Some(restart) = self.updates.show(ctx, &unsaved) else {
             return;
         };
+        // The designs, kept for the newer version to open; where they
+        // can't be, the one before is put back, and that's said.
+        if let Err(why) = self.keep_designs() {
+            self.updates.put_back();
+            self.updates.couldnt_keep(why);
+            return;
+        }
         // (What's kept between runs is written before the newer one
         // reads it.)
         self.settings.keep();
+        let restart = self.updates.watched(restart);
         match (self.updates.means.restart)(&restart) {
             Ok(()) => {
                 self.restarting = Some(restart);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
-            Err(why) => self.updates.couldnt_restart(why),
+            Err(why) => {
+                self.updates.put_back();
+                if let Some(marks) = &self.updates.means.marks {
+                    crate::relaunch::forget(&marks.designs());
+                }
+                self.updates.couldnt_restart(why);
+            }
         }
     }
 
@@ -3532,6 +3567,100 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.titled = title;
         }
+        // (Drawn whole once: it's started.)
+        self.settle_update(&ctx);
+    }
+
+    /// Once, as the window has first been drawn: says this version has
+    /// started, where it's a newer one put in place and waited for (the
+    /// one before is taken away then), and sees to what an update left
+    /// (see [`crate::install::settle`]). The version before, put back
+    /// where a newer one didn't start, says so, once. A newer version
+    /// given up on before it said it started closes at once, with
+    /// nothing asked: the one before is back. The designs an update
+    /// kept, open since the app started, are let go of.
+    fn settle_update(&mut self, ctx: &egui::Context) {
+        if std::mem::replace(&mut self.update_settled, true) {
+            return;
+        }
+        let marks = self.updates.means.marks.clone();
+        let settled = crate::install::settle(marks.as_ref(), &self.updates.means.copy, update::VERSION);
+        match &settled {
+            crate::install::Settled::GivenUp => {
+                self.giving_way = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                return;
+            }
+            crate::install::Settled::PutBack(newer) => {
+                self.notice = Some(Notice {
+                    title: words().didnt_start(newer),
+                    lines: vec![words().put_back.to_string()],
+                });
+            }
+            crate::install::Settled::AsEver | crate::install::Settled::Started => {}
+        }
+        // (What was downloaded for an update that's over is old now.)
+        let over = matches!(
+            settled,
+            crate::install::Settled::Started | crate::install::Settled::PutBack(_)
+        );
+        if over && self.updates.means.copy.updates_itself() {
+            let _ = std::fs::remove_dir_all(&self.updates.means.room);
+        }
+        if let Some(marks) = marks {
+            crate::relaunch::forget(&marks.designs());
+        }
+    }
+
+    /// Opens the designs an update kept as the app closed for this
+    /// version (or for a newer one that didn't start), in their tabs, in
+    /// place of the new design it starts with: each as it was, saved or
+    /// not, the one that was showing showing, in the work area.
+    fn reopen_kept(&mut self) {
+        let Some(marks) = &self.updates.means.marks else {
+            return;
+        };
+        let (documents, showing) = crate::relaunch::take(&marks.designs());
+        if documents.is_empty() {
+            return;
+        }
+        // (A new design is called after those that are open.)
+        let untitled = words().untitled;
+        self.made = (documents.iter())
+            .filter(|document| document.is_unnamed())
+            .filter_map(|document| match document.design.name.strip_prefix(untitled)?.trim() {
+                "" => Some(1),
+                number => number.parse::<usize>().ok(),
+            })
+            .max()
+            .unwrap_or(0);
+        self.tabs = documents.into_iter().map(Tab::of).collect();
+        self.current = showing.min(self.tabs.len() - 1);
+        (self.spare, self.at_home, self.reveal_tab) = (false, false, true);
+    }
+
+    /// Keeps the designs open, as they are, saved or not, for the newer
+    /// version to open again ([`crate::relaunch::keep`]): all but a
+    /// pattern's drawing, and the new design that's there for there to
+    /// be one, which nobody asked for. What's being placed or typed is
+    /// in them, as it is when one is saved.
+    fn keep_designs(&mut self) -> Result<(), String> {
+        let Some(marks) = self.updates.means.marks.clone() else {
+            return Ok(());
+        };
+        for tab in 0..self.tabs.len() {
+            self.finish_work(tab);
+        }
+        let spare = self.spare;
+        let kept: Vec<usize> = (0..self.tabs.len())
+            .filter(|at| self.tabs[*at].pattern.is_none() && !(spare && !self.tabs[*at].document.unsaved()))
+            .collect();
+        let showing = kept.iter().position(|at| *at == self.current).unwrap_or(0);
+        let mut documents: Vec<&mut Document> = (self.tabs.iter_mut().enumerate())
+            .filter(|(at, _)| kept.contains(at))
+            .map(|(_, tab)| &mut tab.document)
+            .collect();
+        crate::relaunch::keep(&marks.designs(), &mut documents, showing)
     }
 
     /// Adds a color table from its file (a GIMP palette) to the charts

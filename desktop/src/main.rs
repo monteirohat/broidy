@@ -183,6 +183,13 @@ fn viewport() -> egui::ViewportBuilder {
 }
 
 fn main() -> eframe::Result {
+    // Run to watch a newer version start (the version before is, from
+    // where it's kept, as the app closes for the newer one): that alone,
+    // with no window, before anything else.
+    if let Some(marks) = broidy_desktop::install::watched_from(std::env::args_os()) {
+        broidy_desktop::install::watch(&marks);
+        return Ok(());
+    }
     // (The language the settings say, or the computer's: before
     // anything is said.)
     let settings = Settings::load();
@@ -224,8 +231,8 @@ fn main() -> eframe::Result {
             // Whether there's a newer version is looked for once, as the
             // app starts, unless the settings say not to; not by a copy
             // the Microsoft Store put there, which the store updates.
-            // (And what an update left beside this copy is taken away.)
-            broidy_desktop::install::tidy();
+            // (What an update left beside this copy is seen to as the
+            // window is first drawn: see `App::settle_update`.)
             let stores = window.app.updates.means.copy == broidy_desktop::install::Copy::Store;
             if !window.app.settings.updates_unasked && !stores {
                 (window.app.updates).look(ctx, broidy_desktop::update::Source::Repository);

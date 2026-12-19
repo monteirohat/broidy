@@ -7163,11 +7163,18 @@ fn update_fetches_the_newer_version_puts_it_in_this_ones_place_and_starts_it() {
         copy: Copy::WindowsFile(program.clone()),
         fetch: fetched_by_half_and_held,
         restart: started_on_paper,
+        room: folder.join("room"),
+        ..update::Means::default()
     };
+    // (Downloaded once Update is pressed, as Settings has it when
+    // updates aren't downloaded by themselves.)
+    app(&mut harness).settings.downloads_updates(false);
     found(&mut harness, listing(&sum));
 
-    // With a design that isn't saved, it's named, and nothing's fetched:
-    // closing the app would lose it.
+    // With a design that isn't saved, where there's nowhere to keep it
+    // for the newer version to open (the settings kept nowhere), it's
+    // named, and nothing's fetched: closing the app would lose it.
+    assert_eq!(app(&mut harness).updates.means.marks, None);
     stroke(&mut harness, &wave(-20.0));
     harness.get_by_label("Update").click();
     harness.run_steps(3);
@@ -7264,6 +7271,388 @@ fn update_fetches_the_newer_version_puts_it_in_this_ones_place_and_starts_it() {
     );
     assert!(!app(&mut harness).updates.installing());
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A trial of the app updating itself as it's used: in a folder of its
+/// own, a copy of the app as the Windows zip leaves it, a release with
+/// a newer one, the room it's downloaded into, and the app's own folder
+/// (its settings, and what an update keeps there across the restart).
+struct Relaunching {
+    folder: PathBuf,
+    program: PathBuf,
+    newer: Vec<u8>,
+    listed: update::Source,
+}
+
+impl Relaunching {
+    fn new(name: &str) -> Relaunching {
+        use broidy_engine::io::zip::Filed;
+        let folder = std::env::temp_dir().join(format!("broidy-screens-relaunch-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        for inside in ["release", "Broidy", "Own"] {
+            std::fs::create_dir_all(folder.join(inside)).unwrap();
+        }
+        let program = folder.join("Broidy/Broidy.exe");
+        std::fs::write(&program, "the one before").unwrap();
+        let newer = b"the newer one ".repeat(1000);
+        let zipped = folder.join("release/Broidy-9.9.9-windows-x64.zip");
+        let filed = Filed {
+            name: "Broidy-9.9.9-windows-x64/Broidy.exe".to_string(),
+            bytes: newer.clone(),
+        };
+        std::fs::write(&zipped, io::zip::zip(&[filed])).unwrap();
+        let size = std::fs::metadata(&zipped).unwrap().len();
+        let sum = {
+            let mut read = std::fs::File::open(&zipped).unwrap();
+            let progress = broidy_desktop::install::Progress::default();
+            broidy_desktop::install::pour(&mut read, &folder.join("summed"), &progress).unwrap()
+        };
+        let listed = format!(
+            r#"[{{"tag_name": "v9.9.9", "assets": [{{"name": "Broidy-9.9.9-windows-x64.zip", "size": {size},
+            "digest": "sha256:{sum}", "browser_download_url": "file://{}"}}]}}]"#,
+            zipped.to_string_lossy()
+        );
+        Relaunching {
+            folder,
+            program,
+            newer,
+            listed: update::Source::Handed(listed.into_bytes()),
+        }
+    }
+
+    /// The app's own folder's update folder: the marks, and the designs.
+    fn marks(&self) -> broidy_desktop::install::Marks {
+        broidy_desktop::install::Marks(self.folder.join("Own/update"))
+    }
+
+    /// The app as it opens with the trial's settings: the copy it is the
+    /// trial's, fetched from the trial's folder (never the network) into
+    /// its room, started on paper. In the work area on a new design; or,
+    /// `starting`, as it is when it's started, with whatever an update
+    /// kept for it open. (Not checked for names as it's built, as other
+    /// harnesses are, empty then: a design open at once whose objects
+    /// have none, as [`flower`] makes them, has rows in the Layers panel
+    /// that are buttons without one.)
+    fn harness<'a>(&self, theme: egui::Theme, starting: bool) -> Harness<'a, App> {
+        let settings = Settings::kept_in(self.folder.join("Own/settings.json"));
+        let (program, room) = (self.program.clone(), self.folder.join("room"));
+        Harness::builder()
+            .with_size(egui::vec2(1180.0, 760.0))
+            .with_pixels_per_point(2.0)
+            .with_theme(theme)
+            .with_step_dt(0.25)
+            .with_accessibility_check(false)
+            .wgpu()
+            .build_eframe(move |created| {
+                let mut app = App::new(&created.egui_ctx, settings, MenuBar::Systems);
+                app.clipboard = Clipboard::Handed(None);
+                app.updates.means.copy = broidy_desktop::install::Copy::WindowsFile(program);
+                app.updates.means.fetch = fetched_from_its_address;
+                app.updates.means.restart = started_beside_the_marks;
+                app.updates.means.room = room;
+                if !starting {
+                    app.run(Command::New, &created.egui_ctx);
+                }
+                app
+            })
+    }
+
+    /// Looks for a newer version past 1.0.0 in the trial's release.
+    fn look(&self, harness: &mut Harness<'_, App>) {
+        let ctx = harness.ctx.clone();
+        (app(harness).updates).look_past(&ctx, self.listed.clone(), "1.0.0");
+    }
+
+    /// What's in the room it's downloaded into.
+    fn in_room(&self) -> Vec<String> {
+        (std::fs::read_dir(self.folder.join("room")).into_iter().flatten())
+            .filter_map(|inside| Some(inside.ok()?.file_name().to_string_lossy().into_owned()))
+            .collect()
+    }
+}
+
+impl Drop for Relaunching {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// A release's file as these tests fetch it: from where its address
+/// says on this computer, a piece at a time. Never from the network.
+fn fetched_from_its_address(
+    file: &broidy_desktop::install::Asset,
+    into: &Path,
+    progress: &broidy_desktop::install::Progress,
+) -> Result<String, broidy_desktop::install::Failure> {
+    use broidy_desktop::install::Failure;
+    let from = file.url.strip_prefix("file://").ok_or(Failure::Unreached)?;
+    let mut read = std::fs::File::open(from).map_err(|_| Failure::Unreached)?;
+    broidy_desktop::install::pour(&mut read, into, progress)
+}
+
+/// The newer version as these tests start it: written down beside the
+/// app's own folder, not run.
+fn started_beside_the_marks(how: &broidy_desktop::install::Restart) -> Result<(), String> {
+    let broidy_desktop::install::Restart::Watched(watch) = how else {
+        return Err(format!("started unwatched: {how:?}"));
+    };
+    let beside = watch.marks.parent().and_then(Path::parent).ok_or("nowhere")?;
+    std::fs::write(beside.join("started"), format!("{how:?}")).map_err(|why| why.to_string())
+}
+
+#[test]
+fn a_newer_version_is_downloaded_as_the_app_is_used_and_relaunch_to_update_puts_it_in_place() {
+    use broidy_desktop::install::{Restart, WITHIN, Watch};
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let dark = theme == egui::Theme::Dark;
+        let trial = Relaunching::new(if dark { "bar-dark" } else { "bar" });
+        let mut harness = trial.harness(theme, false);
+        harness.run_steps(3);
+        assert!(app(&mut harness).settings.downloads_updates_by_themselves());
+        trial.look(&mut harness);
+        // Found, it's downloaded off to the side, while the bar offers
+        // Update; once it's come and checked out, Relaunch to Update, in
+        // Update's place before the clean view.
+        until(&mut harness, "Relaunch to Update", |harness| {
+            harness.query_by_label("Relaunch to Update").is_some()
+        });
+        assert!(harness.query_by_label("Update").is_none());
+        let relaunch = harness.get_by_label("Relaunch to Update").rect();
+        let clean = harness.get_by_label("Clean view").rect();
+        assert!(relaunch.right() <= clean.left() && clean.left() - relaunch.right() < 16.0);
+        assert!((relaunch.center().y - clean.center().y).abs() < 1.0);
+        keep(
+            &mut harness,
+            if dark {
+                "update-relaunch-dark"
+            } else {
+                "update-relaunch"
+            },
+        );
+        // Nothing's been put in place yet.
+        assert_eq!(std::fs::read_to_string(&trial.program).unwrap(), "the one before");
+        assert_eq!(trial.in_room(), ["Broidy-9.9.9-windows-x64.zip"]);
+        if dark {
+            // It's on the start screen's bar too.
+            harness.get_by_label("Designs").click();
+            harness.run_steps(3);
+            assert!(app(&mut harness).at_home());
+            harness.get_by_label("Relaunch to Update");
+            continue;
+        }
+
+        // A design saved and changed since, and one never saved: nothing
+        // asks for them to be saved first.
+        app(&mut harness).tools.take(Tool::Run);
+        harness.run_steps(1);
+        stroke(&mut harness, &wave(-20.0));
+        let mine = trial.folder.join("Mine.svg");
+        assert!(app(&mut harness).save(&mine));
+        let saved = std::fs::read(&mine).unwrap();
+        stroke(&mut harness, &wave(20.0));
+        assert!(app(&mut harness).document().unsaved());
+        let ctx = harness.ctx.clone();
+        app(&mut harness).run(Command::New, &ctx);
+        harness.run_steps(2);
+        stroke(&mut harness, &wave(0.0));
+        assert!(app(&mut harness).document().unsaved());
+        assert_eq!(app(&mut harness).tab_names(), ["Mine", "Untitled 2"]);
+        harness.get_by_label("Relaunch to Update").click();
+        until(&mut harness, "the newer version started", |harness| {
+            app(harness).restarting().is_some()
+        });
+        assert!(harness.query_by_label("Save your designs first").is_none());
+        // The newer program is where this one was, the one before kept
+        // beside it, and the newer one started watched: the one before
+        // is put back where it doesn't say it started in time.
+        assert_eq!(std::fs::read(&trial.program).unwrap(), trial.newer);
+        let before = trial.folder.join("Broidy/Broidy.exe.old");
+        assert_eq!(std::fs::read_to_string(&before).unwrap(), "the one before");
+        let watched = Restart::Watched(Watch {
+            at: trial.program.clone(),
+            app: false,
+            before,
+            marks: trial.folder.join("Own/update"),
+            version: "9.9.9".to_string(),
+            within: WITHIN,
+        });
+        assert_eq!(app(&mut harness).restarting(), Some(&watched));
+        assert_eq!(
+            std::fs::read_to_string(trial.folder.join("started")).unwrap(),
+            format!("{watched:?}")
+        );
+        // The designs were kept for it, as they are; nothing was written
+        // over a design's own file; and what was downloaded is gone.
+        assert!(trial.folder.join("Own/update/designs/designs.json").is_file());
+        assert_eq!(std::fs::read(&mine).unwrap(), saved);
+        assert!(trial.in_room().is_empty(), "{:?}", trial.in_room());
+
+        // The newer version opens them again in their tabs, the one that
+        // was showing showing, each unsaved still, with its file; and
+        // says it started, and the one before is taken away.
+        trial.marks().wait_for("9.9.9").unwrap();
+        let mut newer = trial.harness(theme, true);
+        assert_eq!(app(&mut newer).tab_names(), ["Mine", "Untitled 2"]);
+        assert!(!app(&mut newer).at_home());
+        newer.run_steps(3);
+        assert_eq!(app(&mut newer).current_tab(), 1);
+        assert!(app(&mut newer).document().unsaved());
+        assert_eq!(app(&mut newer).document().file, None);
+        app(&mut newer).show_tab(0);
+        assert!(app(&mut newer).document().unsaved());
+        assert_eq!(app(&mut newer).document().file.as_deref(), Some(mine.as_path()));
+        app(&mut newer).show_tab(1);
+        newer.run_steps(2);
+        keep(&mut newer, "update-reopened");
+        assert!(!trial.marks().waited_for());
+        assert!(!trial.folder.join("Broidy/Broidy.exe.old").exists());
+        assert!(!trial.folder.join("Own/update/designs").exists());
+        assert_eq!(app(&mut newer).notice(), None);
+        // Saved now, the design's file is what's open.
+        app(&mut newer).show_tab(0);
+        assert!(app(&mut newer).save(&mine));
+        assert_ne!(std::fs::read(&mine).unwrap(), saved);
+    }
+}
+
+#[test]
+fn where_the_newer_version_didnt_start_the_one_put_back_says_so_once_with_the_designs_as_they_were() {
+    use broidy_desktop::document::Document;
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let dark = theme == egui::Theme::Dark;
+        let trial = Relaunching::new(if dark { "put-back-dark" } else { "put-back" });
+        // As what watched the newer version leaves it: given up on, and
+        // the designs that were open kept.
+        let marks = trial.marks();
+        marks.wait_for("9.9.9").unwrap();
+        assert!(marks.give_up());
+        let mut rose = Document::of(flower("Rose", Color::rgb(0xC8, 0x10, 0x2E)));
+        rose.change(|design| design.objects.pop().map(|_| ()));
+        broidy_desktop::relaunch::keep(&marks.designs(), &mut [&mut rose], 0).unwrap();
+
+        let mut harness = trial.harness(theme, true);
+        harness.run_steps(3);
+        harness.get_by_label("Broidy 9.9.9 didn't start");
+        harness.get_by_label("This version was put back, with your designs as they were.");
+        assert_eq!(app(&mut harness).tab_names(), ["Rose"]);
+        assert!(app(&mut harness).document().unsaved());
+        keep(
+            &mut harness,
+            if dark {
+                "update-put-back-dark"
+            } else {
+                "update-put-back"
+            },
+        );
+        harness.get_by_label("OK").click();
+        harness.run_steps(3);
+        assert_eq!(app(&mut harness).notice(), None);
+        assert!(!marks.designs().exists());
+        assert_eq!(marks.failed().as_deref(), Some("9.9.9"));
+        if dark {
+            continue;
+        }
+        // The version that didn't start isn't downloaded by itself again:
+        // found, the bar has Update, which downloads it when pressed.
+        trial.look(&mut harness);
+        until(&mut harness, "Update", |harness| {
+            harness.query_by_label("Update").is_some()
+        });
+        for _ in 0..10 {
+            harness.run_steps(2);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(harness.query_by_label("Relaunch to Update").is_none());
+        assert!(trial.in_room().is_empty());
+        // Told once: opened again, nothing's said.
+        let mut again = trial.harness(theme, true);
+        again.run_steps(3);
+        assert_eq!(app(&mut again).notice(), None);
+    }
+}
+
+#[test]
+fn updates_are_downloaded_by_themselves_unless_settings_say_not_to() {
+    use broidy_desktop::settings_window::Section;
+    let (checks, downloads) = ("Check for updates when Broidy opens", "Download updates automatically");
+    let trial = Relaunching::new("switch");
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let mut harness = trial.harness(theme, false);
+        app(&mut harness).show_settings(Section::General);
+        harness.run_steps(3);
+        // A switch under the one that looks for a newer version as the
+        // app opens, on to begin with.
+        assert!(ringed(&in_settings(&harness, downloads)[0]));
+        let (above, switch) = (
+            in_settings(&harness, checks)[0].rect(),
+            in_settings(&harness, downloads)[0].rect(),
+        );
+        let version = in_settings(&harness, "Check Now")[0].rect();
+        assert!(
+            above.bottom() <= switch.top() && switch.bottom() <= version.top(),
+            "{above:?} {switch:?} {version:?}"
+        );
+        let dark = theme == egui::Theme::Dark;
+        keep(
+            &mut harness,
+            if dark {
+                "settings-updates-dark"
+            } else {
+                "settings-updates"
+            },
+        );
+    }
+    let mut harness = trial.harness(egui::Theme::Light, false);
+    app(&mut harness).show_settings(Section::General);
+    harness.run_steps(3);
+    // Off, it's kept so, in the settings' file.
+    tap_settings(&mut harness, downloads);
+    assert!(!ringed(&in_settings(&harness, downloads)[0]));
+    assert!(!app(&mut harness).settings.downloads_updates_by_themselves());
+    let kept = Settings::kept_in(trial.folder.join("Own/settings.json"));
+    assert!(!kept.downloads_updates_by_themselves());
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+
+    // A newer version found isn't downloaded: the bar has Update, as it
+    // always had, which downloads it when it's pressed.
+    trial.look(&mut harness);
+    until(&mut harness, "Update", |harness| {
+        harness.query_by_label("Update").is_some()
+    });
+    for _ in 0..10 {
+        harness.run_steps(2);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(harness.query_by_label("Relaunch to Update").is_none());
+    assert!(trial.in_room().is_empty());
+
+    // On again, it's downloaded, and Relaunch to Update offered.
+    app(&mut harness).show_settings(Section::General);
+    harness.run_steps(3);
+    tap_settings(&mut harness, downloads);
+    assert!(app(&mut harness).settings.downloads_updates_by_themselves());
+    harness.key_press(egui::Key::Escape);
+    until(&mut harness, "Relaunch to Update", |harness| {
+        harness.query_by_label("Relaunch to Update").is_some()
+    });
+
+    // The store's copy downloads nothing by itself, whatever Settings
+    // says: the store updates it.
+    let store = Relaunching::new("switch-store");
+    let mut harness = store.harness(egui::Theme::Light, false);
+    app(&mut harness).updates.means.copy = broidy_desktop::install::Copy::Store;
+    harness.run_steps(3);
+    store.look(&mut harness);
+    until(&mut harness, "Update", |harness| {
+        harness.query_by_label("Update").is_some()
+    });
+    for _ in 0..10 {
+        harness.run_steps(2);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(harness.query_by_label("Relaunch to Update").is_none());
+    assert!(store.in_room().is_empty());
 }
 
 #[test]

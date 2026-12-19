@@ -1,15 +1,16 @@
 //! The app's version, whether there's a newer one, and the newer one
 //! put in this one's place.
 
-use crate::install::{self, Asset, Copy, Failure, Fetch, Progress, Restart, Restarts};
+use crate::install::{self, Asset, Copy, Failure, Fetch, Marks, Progress, Restart, Restarts, Watch};
 use crate::theme::{self, SEMIBOLD};
 use crate::widgets;
 use crate::words::words;
 use eframe::egui::{self, Align, Key, Layout, Modifiers};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::{Duration, Instant};
 
 /// The version this is: the repository's, which the engine has too.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -39,6 +40,10 @@ pub struct Release {
     pub page: String,
     /// Its files, one of which takes this copy's place.
     pub files: Vec<Asset>,
+    /// Its file for this copy has been downloaded and checked off to the
+    /// side, and is ready to be put in place: the bars offer Relaunch
+    /// to Update.
+    pub ready: bool,
 }
 
 /// A release's files, as GitHub lists them with it: those that say
@@ -97,6 +102,7 @@ pub fn newest(json: &[u8], than: &str) -> Option<Release> {
             version: version.to_string(),
             page: format!("{PAGE}{TAG}{version}"),
             files: files(release),
+            ready: false,
         })
 }
 
@@ -201,13 +207,17 @@ fn pressed_in_a_bar() -> egui::Id {
 }
 
 /// The way to a newer version, in a bar: a capsule that says Update,
-/// with which version it is to hover for. Pressed, the newer version
-/// is put in this one's place (see [`Updates::show`], which sees to
-/// the press).
+/// with which version it is to hover for; or, once its file has been
+/// downloaded off to the side, Relaunch to Update. Pressed, the newer
+/// version is put in this one's place (see [`Updates::show`], which
+/// sees to the press).
 pub fn button(ui: &mut egui::Ui, release: &Release) {
     let said = crate::words::words();
-    let hint = said.update_available(&release.version);
-    if crate::widgets::capsule(ui, said.update, true, true)
+    let (name, hint) = match release.ready {
+        true => (said.relaunch_to_update, said.update_ready(&release.version)),
+        false => (said.update, said.update_available(&release.version)),
+    };
+    if crate::widgets::capsule(ui, name, true, true)
         .on_hover_text(hint)
         .clicked()
     {
@@ -225,7 +235,23 @@ pub struct Means {
     pub fetch: Fetch,
     /// What starts the newer version.
     pub restart: Restarts,
+    /// The folder a newer version's file is downloaded into, the same
+    /// each time: `broidy-update` in the system's temporary folder.
+    pub room: PathBuf,
+    /// The folder of the app's own where an update keeps what's to
+    /// outlast the app closing for the newer version: the designs open,
+    /// and the marks the two versions tell each other by (beside the
+    /// settings: see `App::new`). None, where the settings are kept
+    /// nowhere: the designs can't be kept then, and nothing's put back.
+    pub marks: Option<Marks>,
+    /// How long after a download off to the side failed it's tried
+    /// again, while the app is open (and at once, where a newer version
+    /// is looked for again).
+    pub again_after: Duration,
 }
+
+/// How long after a download off to the side failed it's tried again.
+pub const AGAIN_AFTER: Duration = Duration::from_secs(60 * 60);
 
 impl Default for Means {
     fn default() -> Means {
@@ -233,14 +259,17 @@ impl Default for Means {
             copy: Copy::of_this(),
             fetch: install::fetch,
             restart: install::restart,
+            room: std::env::temp_dir().join("broidy-update"),
+            marks: None,
+            again_after: AGAIN_AFTER,
         }
     }
 }
 
 /// A newer version on its way to this one's place.
 enum Installing {
-    /// Designs have changes that aren't saved: they're named, and
-    /// nothing's fetched.
+    /// Designs have changes that aren't saved, and can't be kept for the
+    /// newer version: they're named, and nothing's fetched.
     Unsaved(Vec<String>),
     /// Its file is being fetched, checked and put in place, off to
     /// the side: how far it is, and what it comes to.
@@ -252,6 +281,77 @@ enum Installing {
     },
     /// It couldn't be: why, with the page it can be got from by hand.
     Failed { page: String, why: Failure },
+}
+
+/// The newer version's file, downloaded and checked off to the side as
+/// the app is used, before anything is asked (unless Settings says not
+/// to): Update is Relaunch to Update once it's ready.
+enum Background {
+    /// On its way: how far it is (to give it up by), and where it is
+    /// once it's come and checked out.
+    Coming {
+        version: String,
+        progress: Arc<Progress>,
+        coming: Receiver<Result<PathBuf, Failure>>,
+    },
+    /// Downloaded and checked, where it is: ready to be put in place.
+    Ready { version: String, at: PathBuf },
+    /// It failed, or didn't check out, and was taken away (or Update took
+    /// it, to put in place): tried again once [`Means::again_after`] is
+    /// past since, or the newer version is found again.
+    Dropped { version: String, since: Instant },
+    /// A version put in place before that didn't start: not downloaded
+    /// by itself again. Update still downloads it, pressed.
+    Passed(String),
+}
+
+/// A release's file for this copy, fetched into the room it's downloaded
+/// into ([`Means::room`]) and checked by its size and sum: where it is.
+/// One that's there already and checks out (downloaded before, by this
+/// run or an earlier one) is taken as it is. Otherwise it's downloaded
+/// into a file of its own beside it (its name and `.part`), begun again
+/// from the start whatever's there (a download cut short isn't gone on
+/// with), and given its name once it checks out; what doesn't is taken
+/// away. Anything else in the room is taken away first: other versions'
+/// files, and what was left of them.
+pub fn fetched(means: &Means, file: &Asset, progress: &Progress) -> Result<PathBuf, Failure> {
+    let room = &means.room;
+    std::fs::create_dir_all(room).map_err(|why| Failure::NotPlaced(why.to_string()))?;
+    let at = room.join(&file.name);
+    let part = room.join(format!("{}.part", file.name));
+    for inside in std::fs::read_dir(room).into_iter().flatten().flatten() {
+        let other = inside.path();
+        if other != at && other != part {
+            let _ = std::fs::remove_file(&other);
+            let _ = std::fs::remove_dir_all(&other);
+        }
+    }
+    let checks = |at: &Path| install::summed(at).is_some_and(|sum| install::check(file, at, &sum).is_ok());
+    if at.is_file() && checks(&at) {
+        progress.come.store(file.size, Ordering::Relaxed);
+        return Ok(at);
+    }
+    let _ = std::fs::remove_file(&at);
+    let came = (means.fetch)(file, &part, progress).and_then(|sum| install::check(file, &part, &sum));
+    let named = came.and_then(|()| std::fs::rename(&part, &at).map_err(|why| Failure::NotPlaced(why.to_string())));
+    if named.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    named.map(|()| at)
+}
+
+/// A release's file for this copy, downloaded and checked off to the
+/// side ([`fetched`]), and what's in it looked into as it would be to
+/// put it in place ([`install::verify`]), unpacked beside the room: a
+/// file that doesn't hold it is taken away.
+fn quietly(means: &Means, file: &Asset, progress: &Progress) -> Result<PathBuf, Failure> {
+    let at = fetched(means, file, progress)?;
+    let mut looking = means.room.file_name().unwrap_or_default().to_owned();
+    looking.push("-looked-into");
+    install::verify(&means.copy, &at, &means.room.with_file_name(looking)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&at);
+    })?;
+    Ok(at)
 }
 
 /// Where the releases are read from.
@@ -301,7 +401,10 @@ pub enum Looked {
 /// window never waits; and what was found. Looked for as the app
 /// starts, nothing's said unless there is one (the bars have Update
 /// then); looked for because it was asked for (Check for Updates…),
-/// what it comes to is said, whatever it is.
+/// what it comes to is said, whatever it is. A newer version found is
+/// downloaded and checked off to the side as the app is used, unless
+/// Settings says not to ([`Updates::downloads`]): the bars' Update is
+/// Relaunch to Update once it's ready.
 #[derive(Default)]
 pub struct Updates {
     found: Option<Release>,
@@ -315,6 +418,11 @@ pub struct Updates {
     /// What a newer version is put in this one's place with.
     pub means: Means,
     installing: Option<Installing>,
+    /// The newer version's file, downloaded off to the side.
+    background: Option<Background>,
+    /// A newer version found is downloaded off to the side by itself
+    /// (Settings › General: Download updates automatically).
+    pub downloads: bool,
 }
 
 impl Updates {
@@ -363,8 +471,18 @@ impl Updates {
                 // (A newer one found before stays found where the
                 // releases can't be read now.)
                 match &looked {
-                    Looked::Newer(release) => self.found = Some(release.clone()),
-                    Looked::Newest => self.found = None,
+                    Looked::Newer(release) => {
+                        // (Found again: what failed to come is tried
+                        // again now.)
+                        if matches!(self.background, Some(Background::Dropped { .. })) {
+                            self.background = None;
+                        }
+                        self.found = Some(release.clone());
+                    }
+                    Looked::Newest => {
+                        self.found = None;
+                        self.forget_downloads();
+                    }
                     Looked::Unreached => {}
                 }
                 self.looking = None;
@@ -372,9 +490,9 @@ impl Updates {
                     self.answer = Some(looked);
                 }
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(TryRecvError::Empty) => {}
             // (What was looking went away without a word.)
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+            Err(TryRecvError::Disconnected) => {
                 self.looking = None;
                 if self.asked {
                     self.answer = Some(Looked::Unreached);
@@ -383,10 +501,127 @@ impl Updates {
         }
     }
 
-    /// The newer version there is, once it's been found.
+    /// Lets go of what's downloaded, and takes it away: there's nothing
+    /// newer than this version. (Only of a copy that updates itself:
+    /// another downloads nothing, and the room isn't its own to touch.)
+    fn forget_downloads(&mut self) {
+        if let Some(Background::Coming { progress, .. }) = &self.background {
+            progress.stop.store(true, Ordering::Relaxed);
+        }
+        self.background = None;
+        if self.means.copy.updates_itself() {
+            let _ = std::fs::remove_dir_all(&self.means.room);
+        }
+    }
+
+    /// The newer version there is, once it's been found; and whether its
+    /// file is ready, downloaded off to the side.
     pub fn found(&mut self) -> Option<&Release> {
         self.take_in();
+        let ready = self.ready().is_some();
+        if let Some(found) = &mut self.found {
+            found.ready = ready;
+        }
         self.found.as_ref()
+    }
+
+    /// The newer version's file, where it's been downloaded and checked
+    /// off to the side, ready to be put in place.
+    pub fn ready(&self) -> Option<&Path> {
+        match (&self.background, &self.found) {
+            (Some(Background::Ready { version, at }), Some(found)) if *version == found.version => Some(at),
+            _ => None,
+        }
+    }
+
+    /// Whether the newer version's file is being downloaded off to the
+    /// side.
+    pub fn downloading(&self) -> bool {
+        matches!(self.background, Some(Background::Coming { .. }))
+    }
+
+    /// Sees to what's off to the side, as the window is drawn: what the
+    /// look for a newer version came to, and its file downloaded and
+    /// checked as the app is used, where Settings says so and this copy
+    /// updates itself. A download that fails, or doesn't check out, is
+    /// taken away and tried again later ([`Means::again_after`], or as
+    /// soon as the newer version is found again); one that's coming is
+    /// given up once Settings says not to. A version that was put in
+    /// place before and didn't start isn't downloaded by itself.
+    pub fn tend(&mut self, ctx: &egui::Context) {
+        self.take_in();
+        if let Some(Background::Coming { version, coming, .. }) = &self.background {
+            let came = match coming.try_recv() {
+                Ok(came) => Some(came),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some(Err(Failure::Unreached)),
+            };
+            if let Some(came) = came {
+                let version = version.clone();
+                self.background = Some(match came {
+                    Ok(at) => Background::Ready { version, at },
+                    Err(_) => Background::Dropped {
+                        version,
+                        since: Instant::now(),
+                    },
+                });
+            }
+        }
+        let Some(release) = &self.found else {
+            return;
+        };
+        if !self.downloads {
+            // (Given up; what's come stays, as ready as it was.)
+            if let Some(Background::Coming { progress, .. }) = &self.background {
+                progress.stop.store(true, Ordering::Relaxed);
+                self.background = None;
+            }
+            return;
+        }
+        // (Not while it's on its way to this one's place: Update has it.)
+        if self.installing.is_some() {
+            return;
+        }
+        let Some(file) = self.means.copy.file(&release.version, &release.files).cloned() else {
+            return;
+        };
+        let due = match &self.background {
+            None => true,
+            Some(
+                Background::Coming { version, .. } | Background::Ready { version, .. } | Background::Passed(version),
+            ) => *version != release.version,
+            Some(Background::Dropped { version, since }) => {
+                let due = *version != release.version || since.elapsed() >= self.means.again_after;
+                if !due {
+                    ctx.request_repaint_after(self.means.again_after.saturating_sub(since.elapsed()));
+                }
+                due
+            }
+        };
+        if !due {
+            return;
+        }
+        if let Some(Background::Coming { progress, .. }) = &self.background {
+            progress.stop.store(true, Ordering::Relaxed);
+        }
+        let version = release.version.clone();
+        if self.means.marks.as_ref().and_then(Marks::failed).as_deref() == Some(version.as_str()) {
+            self.background = Some(Background::Passed(version));
+            return;
+        }
+        let progress = Arc::new(Progress::default());
+        let (done, coming) = channel();
+        let (means, shared, ctx) = (self.means.clone(), progress.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            if done.send(quietly(&means, &file, &shared)).is_ok() {
+                ctx.request_repaint();
+            }
+        });
+        self.background = Some(Background::Coming {
+            version,
+            progress,
+            coming,
+        });
     }
 
     /// Whether a newer version is on its way to this one's place, or
@@ -396,11 +631,13 @@ impl Updates {
     }
 
     /// Puts the newer version there is in this one's place, the way
-    /// this copy came to be where it is (see [`Copy`]): its file is
-    /// fetched from the release, checked and installed off to the side,
-    /// with how far it is shown, and the app is then started again as
-    /// the newer one ([`Updates::show`] says when). `unsaved`: the
-    /// designs with changes that aren't saved, which are named instead,
+    /// this copy came to be where it is (see [`Copy`]): its file, where
+    /// it's been downloaded off to the side already or is on its way,
+    /// or else fetched from the release now and checked, is installed
+    /// off to the side, with how far it is shown, and the app is then
+    /// started again as the newer one ([`Updates::show`] says when).
+    /// `unsaved`: designs with changes that aren't saved and can't be
+    /// kept for the newer version to open, which are named instead,
     /// and nothing done, where there are any. A copy the Microsoft Store
     /// put there is shown the store's updates; and one that nothing can
     /// be put over, or a release without the file for it, the release's
@@ -421,25 +658,54 @@ impl Updates {
             self.installing = Some(Installing::Unsaved(unsaved.to_vec()));
             return;
         }
-        let progress = Arc::new(Progress::default());
+        let size = file.size;
+        type Got = Box<dyn FnOnce(&Means, &Progress) -> Result<PathBuf, Failure> + Send>;
+        // What's downloaded already, or on its way, is what's put in
+        // place: it's fetched now only where it's neither.
+        let (progress, got): (Arc<Progress>, Got) = match self.background.take() {
+            Some(Background::Ready { version, at }) if version == release.version && at.is_file() => {
+                let progress = Arc::new(Progress::default());
+                progress.come.store(size, Ordering::Relaxed);
+                (progress, Box::new(move |_: &Means, _: &Progress| Ok(at)))
+            }
+            Some(Background::Coming {
+                version,
+                progress,
+                coming,
+            }) if version == release.version => (
+                progress,
+                Box::new(move |_: &Means, _: &Progress| coming.recv().unwrap_or(Err(Failure::Unreached))),
+            ),
+            other => {
+                if let Some(Background::Coming { progress, .. }) = &other {
+                    progress.stop.store(true, Ordering::Relaxed);
+                }
+                (
+                    Arc::new(Progress::default()),
+                    Box::new(move |means: &Means, progress: &Progress| fetched(means, &file, progress)),
+                )
+            }
+        };
+        // (Taken to be put in place: not downloaded by itself again, the
+        // app closing for the newer one, unless that comes to nothing.)
+        self.background = Some(Background::Dropped {
+            version: release.version.clone(),
+            since: Instant::now(),
+        });
         let (done, coming) = channel();
         let (means, shared, ctx) = (self.means.clone(), progress.clone(), ctx.clone());
-        let size = file.size;
         std::thread::spawn(move || {
-            let room = std::env::temp_dir().join("broidy-update");
-            let fetched = room.join(&file.name);
-            let placed = (std::fs::create_dir_all(&room))
-                .map_err(|why| Failure::NotPlaced(why.to_string()))
-                .and_then(|()| (means.fetch)(&file, &fetched, &shared))
-                .and_then(|sum| install::check(&file, &fetched, &sum))
-                .and_then(|()| match shared.stop.load(Ordering::Relaxed) {
+            let placed = got(&means, &shared).and_then(|at| {
+                let placed = match shared.stop.load(Ordering::Relaxed) {
                     true => Err(Failure::Stopped),
-                    false => install::place(&means.copy, &fetched),
-                });
-            // (The installer is run from where it was fetched.)
-            if !matches!(placed, Ok(Restart::Setup(_))) {
-                let _ = std::fs::remove_file(&fetched);
-            }
+                    false => install::place(&means.copy, &at),
+                };
+                // (The installer is run from where it was fetched.)
+                if !matches!(placed, Ok(Restart::Setup(_))) {
+                    let _ = std::fs::remove_file(&at);
+                }
+                placed
+            });
             if done.send(placed).is_ok() {
                 ctx.request_repaint();
             }
@@ -452,13 +718,57 @@ impl Updates {
         });
     }
 
+    /// How the newer version, put in place, is to be started: watched as
+    /// it starts by the version before, where that's kept beside it and
+    /// there's a folder of the app's own for the marks, to be put back
+    /// where the newer one doesn't say it started in time
+    /// ([`install::watching`]); as it is otherwise (the installer's copy,
+    /// whose installer starts it).
+    pub fn watched(&self, restart: Restart) -> Restart {
+        let (Some(marks), Some(before), Some(release)) =
+            (&self.means.marks, self.means.copy.kept_before(), &self.found)
+        else {
+            return restart;
+        };
+        if std::fs::symlink_metadata(&before).is_err() {
+            return restart;
+        }
+        let watch = |at: PathBuf, app: bool| {
+            Restart::Watched(Watch {
+                at,
+                app,
+                before,
+                marks: marks.0.clone(),
+                version: release.version.clone(),
+                within: install::WITHIN,
+            })
+        };
+        match restart {
+            Restart::Open(at) => watch(at, true),
+            Restart::Run(at) => watch(at, false),
+            other => other,
+        }
+    }
+
+    /// Puts the version before back, where the newer one was put in its
+    /// place but isn't to be started after all.
+    pub fn put_back(&self) {
+        if let (Some(at), Some(before)) = (self.means.copy.path(), self.means.copy.kept_before())
+            && std::fs::symlink_metadata(&before).is_ok()
+        {
+            let _ = install::put_back(at, &before);
+        }
+    }
+
     /// Says that the newer version, in place, couldn't be started.
     pub fn couldnt_restart(&mut self, why: String) {
-        let page = self.found.as_ref().map(|release| release.page.clone());
-        self.installing = Some(Installing::Failed {
-            page: page.unwrap_or_else(|| ALL_RELEASES.to_string()),
-            why: Failure::NotPlaced(why),
-        });
+        self.couldnt(Failure::NotPlaced(why));
+    }
+
+    /// Says that the designs open couldn't be kept for the newer version
+    /// to open: the one before is back.
+    pub fn couldnt_keep(&mut self, why: String) {
+        self.couldnt(Failure::Unkept(why));
     }
 
     /// Shows how far the newer version is on its way, in the panel
@@ -476,11 +786,14 @@ impl Updates {
                     self.installing = None;
                     return Some(restart);
                 }
-                Ok(Ok(_)) => self.installing = Some(Installing::Unsaved(unsaved.to_vec())),
+                Ok(Ok(_)) => {
+                    self.put_back();
+                    self.installing = Some(Installing::Unsaved(unsaved.to_vec()));
+                }
                 Ok(Err(Failure::Stopped)) => self.installing = None,
                 Ok(Err(why)) => self.couldnt(why),
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.couldnt(Failure::Unreached),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.couldnt(Failure::Unreached),
             }
         }
         let colors = theme::palette(ctx);
@@ -514,6 +827,7 @@ impl Updates {
                     Failure::Damaged => said.update_damaged.to_string(),
                     Failure::NotSigned => said.update_not_signed.to_string(),
                     Failure::NotPlaced(why) => said.update_not_placed(why),
+                    Failure::Unkept(why) => said.designs_not_kept(why),
                 };
                 (said.couldnt_update.to_string(), under, None, said.ok, said.release_page)
             }
@@ -598,16 +912,19 @@ impl Updates {
 
     /// Says what a look that was asked for is at, until it's answered:
     /// that it's looking (Cancel gives it up); that this is the newest
-    /// version; that there's a newer one, with Update, which puts it in
+    /// version; that there's a newer one, with Update (Relaunch to
+    /// Update, where it's been downloaded already), which puts it in
     /// this one's place ([`Updates::install`]), and Not now; or that the
     /// releases couldn't be read. Enter is the button in the accent;
     /// Escape, or a press outside, puts it away. It sees to a press of
-    /// a bar's Update too, and shows how far a newer version is on its
-    /// way. `unsaved`: the designs with changes that aren't saved. What
-    /// it answers with, once the newer version is in place, is how it's
-    /// to be started: for the app to do, and then close.
+    /// a bar's Update too, shows how far a newer version is on its way,
+    /// and sees to what's off to the side ([`Updates::tend`]).
+    /// `unsaved`: the designs with changes that aren't saved that can't
+    /// be kept for the newer version. What it answers with, once the
+    /// newer version is in place, is how it's to be started: for the
+    /// app to do, and then close.
     pub fn show(&mut self, ctx: &egui::Context, unsaved: &[String]) -> Option<Restart> {
-        self.take_in();
+        self.tend(ctx);
         let pressed = ctx.data_mut(|kept| kept.remove_temp::<bool>(pressed_in_a_bar()));
         if pressed == Some(true) && self.installing.is_none() {
             self.install(ctx, unsaved);
@@ -619,6 +936,7 @@ impl Updates {
         let colors = theme::palette(ctx);
         let said = words();
         let this = self.than.unwrap_or(VERSION);
+        let ready = self.ready().is_some();
         let (title, under, goes, leaves) = match &self.answer {
             None => (said.checking_for_updates.to_string(), None, None, said.cancel),
             Some(Looked::Newest) => (
@@ -630,7 +948,7 @@ impl Updates {
             Some(Looked::Newer(release)) => (
                 said.update_available(&release.version),
                 Some(said.you_have(this)),
-                Some(said.update),
+                Some(if ready { said.relaunch_to_update } else { said.update }),
                 said.not_now,
             ),
             Some(Looked::Unreached) => (
@@ -787,5 +1105,309 @@ mod tests {
                 Noted::Words(said("See CREDITS.md.")),
             ]
         );
+    }
+
+    /// A release's file as these tests fetch it: from where its address
+    /// says on this computer (never the network), a mark left beside it
+    /// each time, to count them by.
+    fn fetched_here(file: &Asset, into: &std::path::Path, progress: &Progress) -> Result<String, Failure> {
+        use std::io::Write as _;
+        let from = std::path::PathBuf::from(file.url.strip_prefix("file://").ok_or(Failure::Unreached)?);
+        let counted = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(from.with_extension("fetched"));
+        counted.and_then(|mut counted| counted.write_all(b"x")).unwrap();
+        let mut read = std::fs::File::open(&from).map_err(|_| Failure::Unreached)?;
+        install::pour(&mut read, into, progress)
+    }
+
+    /// A trial of the newer version downloaded off to the side: a copy
+    /// of the app as the Windows zip leaves it, in a folder of its own,
+    /// and a release with a newer one in its zip.
+    struct Trial {
+        folder: std::path::PathBuf,
+        program: std::path::PathBuf,
+        zipped: std::path::PathBuf,
+        sum: String,
+    }
+
+    impl Trial {
+        fn new(name: &str, holds: &[u8]) -> Trial {
+            use broidy_engine::io::zip::{Filed, zip};
+            let folder = std::env::temp_dir().join(format!("broidy-update-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(folder.join("release")).unwrap();
+            std::fs::create_dir_all(folder.join("Broidy")).unwrap();
+            let program = folder.join("Broidy/Broidy.exe");
+            std::fs::write(&program, "the one before").unwrap();
+            let zipped = folder.join("release/Broidy-9.9.9-windows-x64.zip");
+            let filed = Filed {
+                name: "Broidy-9.9.9-windows-x64/Broidy.exe".to_string(),
+                bytes: holds.to_vec(),
+            };
+            std::fs::write(&zipped, zip(&[filed])).unwrap();
+            let sum = install::pour(
+                &mut std::fs::File::open(&zipped).unwrap(),
+                &folder.join("summed"),
+                &Progress::default(),
+            )
+            .unwrap();
+            Trial {
+                folder,
+                program,
+                zipped,
+                sum,
+            }
+        }
+
+        /// The releases, as GitHub would list them, the file's sum the one given.
+        fn listed(&self, sum: &str) -> Source {
+            let size = std::fs::metadata(&self.zipped).unwrap().len();
+            let at = self.zipped.to_string_lossy();
+            let listed = format!(
+                r#"[{{"tag_name": "v9.9.9", "assets": [{{"name": "Broidy-9.9.9-windows-x64.zip", "size": {size},
+                "digest": "sha256:{sum}", "browser_download_url": "file://{at}"}}]}}]"#
+            );
+            Source::Handed(listed.into_bytes())
+        }
+
+        /// What it's done with: this copy, fetched from the folder, into
+        /// a room of the trial's own, the marks in its own folder too.
+        fn means(&self, copy: Copy) -> Means {
+            Means {
+                copy,
+                fetch: fetched_here,
+                restart: |_| Ok(()),
+                room: self.folder.join("room"),
+                marks: Some(install::Marks(self.folder.join("update"))),
+                again_after: Duration::from_secs(3600),
+            }
+        }
+
+        fn updates(&self, copy: Copy) -> Updates {
+            Updates {
+                means: self.means(copy),
+                downloads: true,
+                ..Updates::default()
+            }
+        }
+
+        /// How many times the release's file was fetched.
+        fn fetches(&self) -> usize {
+            std::fs::read(self.zipped.with_extension("fetched")).map_or(0, |marks| marks.len())
+        }
+
+        /// What's in the room it's downloaded into.
+        fn in_room(&self) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(self.folder.join("room"))
+                .map(|listed| {
+                    (listed.filter_map(|inside| Some(inside.ok()?.file_name().to_string_lossy().into_owned())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for Trial {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    /// Looks for the newer version past 1.0.0 in a list handed over, and
+    /// waits until it's found.
+    fn found(updates: &mut Updates, ctx: &egui::Context, listed: Source) {
+        updates.look_past(ctx, listed, "1.0.0");
+        for _ in 0..500 {
+            if updates.looking.is_none() {
+                updates.found();
+                return;
+            }
+            updates.found();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("never found");
+    }
+
+    /// Sees to it, as each drawing of the window does, until what's
+    /// downloading off to the side has come to something.
+    fn tended(updates: &mut Updates, ctx: &egui::Context) {
+        for _ in 0..1000 {
+            updates.tend(ctx);
+            if !updates.downloading() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("it never came");
+    }
+
+    #[test]
+    fn a_newer_version_found_is_downloaded_and_checked_off_to_the_side() {
+        let trial = Trial::new("quietly", b"the newer one");
+        let ctx = egui::Context::default();
+        let mut updates = trial.updates(Copy::WindowsFile(trial.program.clone()));
+        found(&mut updates, &ctx, trial.listed(&trial.sum));
+        // Until it's come, the bar offers Update, which downloads it as
+        // it always did.
+        assert!(!updates.found().unwrap().ready);
+        assert_eq!(updates.ready(), None);
+        updates.tend(&ctx);
+        assert!(updates.downloading() || updates.ready().is_some());
+        tended(&mut updates, &ctx);
+        // Once it's come and checked out, it's ready, where it was
+        // downloaded, and the bar offers Relaunch to Update; nothing's
+        // been put in this copy's place, and it was fetched once.
+        let ready = trial.folder.join("room/Broidy-9.9.9-windows-x64.zip");
+        assert_eq!(updates.ready(), Some(ready.as_path()));
+        assert!(updates.found().unwrap().ready);
+        assert_eq!(std::fs::read(&ready).unwrap(), std::fs::read(&trial.zipped).unwrap());
+        assert_eq!(trial.in_room(), ["Broidy-9.9.9-windows-x64.zip"]);
+        assert_eq!(std::fs::read_to_string(&trial.program).unwrap(), "the one before");
+        for _ in 0..5 {
+            updates.tend(&ctx);
+        }
+        assert_eq!(trial.fetches(), 1);
+        // Found again, it's ready still, not downloaded again.
+        found(&mut updates, &ctx, trial.listed(&trial.sum));
+        tended(&mut updates, &ctx);
+        assert_eq!((updates.ready(), trial.fetches()), (Some(ready.as_path()), 1));
+
+        // One downloaded before, by an earlier run, is taken as it is
+        // where it still checks out, without downloading it again.
+        let mut again = trial.updates(Copy::WindowsFile(trial.program.clone()));
+        found(&mut again, &ctx, trial.listed(&trial.sum));
+        tended(&mut again, &ctx);
+        assert_eq!((again.ready(), trial.fetches()), (Some(ready.as_path()), 1));
+    }
+
+    #[test]
+    fn a_download_that_doesnt_check_out_is_dropped_and_tried_again_later() {
+        let trial = Trial::new("dropped", b"the newer one");
+        let ctx = egui::Context::default();
+        let mut updates = trial.updates(Copy::WindowsFile(trial.program.clone()));
+        // Another check sum than the file has: it's taken away, nothing
+        // ready, nothing put anywhere, and the bar's Update as it was.
+        found(&mut updates, &ctx, trial.listed(&"00".repeat(32)));
+        updates.tend(&ctx);
+        tended(&mut updates, &ctx);
+        assert_eq!(trial.fetches(), 1);
+        assert_eq!(updates.ready(), None);
+        assert!(!updates.found().unwrap().ready);
+        assert!(trial.in_room().is_empty(), "{:?}", trial.in_room());
+        assert_eq!(std::fs::read_to_string(&trial.program).unwrap(), "the one before");
+        // Not tried again at once...
+        for _ in 0..5 {
+            updates.tend(&ctx);
+        }
+        assert_eq!(trial.fetches(), 1);
+        // ...but once the while it waits is up (and then not again until
+        // it's up once more).
+        updates.means.again_after = Duration::ZERO;
+        updates.tend(&ctx);
+        assert!(updates.downloading());
+        updates.means.again_after = Duration::from_secs(3600);
+        tended(&mut updates, &ctx);
+        assert_eq!(trial.fetches(), 2);
+        assert_eq!(updates.ready(), None);
+        // And as soon as it's found again: this time it checks out.
+        found(&mut updates, &ctx, trial.listed(&trial.sum));
+        updates.tend(&ctx);
+        tended(&mut updates, &ctx);
+        assert_eq!(trial.fetches(), 3);
+        assert!(updates.ready().is_some() && updates.found().unwrap().ready);
+
+        // The size and the sum right, but no program in the zip: what's
+        // in it is looked into, and it's dropped as well.
+        let empty = Trial::new("dropped-empty", b"");
+        let zipped = broidy_engine::io::zip::zip(&[]);
+        std::fs::write(&empty.zipped, &zipped).unwrap();
+        let sum = install::pour(&mut &zipped[..], &empty.folder.join("summed"), &Progress::default()).unwrap();
+        let mut updates = empty.updates(Copy::WindowsFile(empty.program.clone()));
+        found(&mut updates, &ctx, empty.listed(&sum));
+        updates.tend(&ctx);
+        tended(&mut updates, &ctx);
+        assert_eq!((empty.fetches(), updates.ready()), (1, None));
+        assert!(empty.in_room().is_empty(), "{:?}", empty.in_room());
+    }
+
+    #[test]
+    fn a_download_cut_short_is_begun_again_and_other_versions_files_are_taken_away() {
+        let trial = Trial::new("cut-short", b"the newer one");
+        let room = trial.folder.join("room");
+        std::fs::create_dir_all(&room).unwrap();
+        std::fs::write(room.join("Broidy-9.9.8-windows-x64.zip"), "an older one").unwrap();
+        std::fs::write(room.join("Broidy-9.9.9-windows-x64.zip.part"), "half of").unwrap();
+        let ctx = egui::Context::default();
+        let mut updates = trial.updates(Copy::WindowsFile(trial.program.clone()));
+        found(&mut updates, &ctx, trial.listed(&trial.sum));
+        updates.tend(&ctx);
+        tended(&mut updates, &ctx);
+        assert_eq!(trial.fetches(), 1);
+        assert_eq!(trial.in_room(), ["Broidy-9.9.9-windows-x64.zip"]);
+        let ready = room.join("Broidy-9.9.9-windows-x64.zip");
+        assert_eq!(std::fs::read(&ready).unwrap(), std::fs::read(&trial.zipped).unwrap());
+        // And where nothing's newer, whatever's in the room is old.
+        found(
+            &mut updates,
+            &ctx,
+            Source::Handed(br#"[{"tag_name": "v1.0.0"}]"#.to_vec()),
+        );
+        assert!(updates.found().is_none());
+        assert!(trial.in_room().is_empty(), "{:?}", trial.in_room());
+    }
+
+    #[test]
+    fn nothing_is_downloaded_by_itself_for_a_copy_that_doesnt_update_itself_or_where_its_not_to_be() {
+        let trial = Trial::new("not-downloaded", b"the newer one");
+        let ctx = egui::Context::default();
+        let tried = |mut updates: Updates| {
+            found(&mut updates, &ctx, trial.listed(&trial.sum));
+            for _ in 0..5 {
+                updates.tend(&ctx);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(!updates.downloading());
+            assert_eq!(updates.ready(), None);
+            assert!(!updates.found().unwrap().ready);
+        };
+        // The store's copy, which the store updates; and one that's shown
+        // the release's page, nothing being put over it.
+        tried(trial.updates(Copy::Store));
+        tried(trial.updates(Copy::Elsewhere));
+        // Switched off in Settings: only once Update is pressed.
+        tried(Updates {
+            downloads: false,
+            ..trial.updates(Copy::WindowsFile(trial.program.clone()))
+        });
+        // A version that was put in place before and didn't start.
+        std::fs::create_dir_all(trial.folder.join("update")).unwrap();
+        std::fs::write(trial.folder.join("update/failed"), "9.9.9").unwrap();
+        tried(trial.updates(Copy::WindowsFile(trial.program.clone())));
+        assert_eq!(trial.fetches(), 0);
+        assert!(trial.in_room().is_empty());
+    }
+
+    #[test]
+    fn switched_off_while_its_downloading_its_given_up() {
+        let trial = Trial::new("switched-off", &b"the newer one ".repeat(1_000_000));
+        let ctx = egui::Context::default();
+        let mut updates = trial.updates(Copy::WindowsFile(trial.program.clone()));
+        updates.means.fetch = |_, _, progress| {
+            while !progress.stop.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(Failure::Stopped)
+        };
+        found(&mut updates, &ctx, trial.listed(&trial.sum));
+        updates.tend(&ctx);
+        assert!(updates.downloading());
+        updates.downloads = false;
+        updates.tend(&ctx);
+        assert!(!updates.downloading());
+        assert_eq!(updates.ready(), None);
     }
 }

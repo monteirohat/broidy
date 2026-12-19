@@ -180,6 +180,10 @@ pub struct Words {
     /// what it says of it to hover for: "Broidy 1.0.1 is available".
     pub update: &'static str,
     update_available: &'static str,
+    /// What the button is once the newer version has been downloaded by
+    /// itself, and what it says of it to hover for: "{}" is the version.
+    pub relaunch_to_update: &'static str,
+    update_ready: &'static str,
     /// Looking for a newer version because it was asked for: the
     /// menu's item, what's said while it's looked for, and what's
     /// found: none newer, with which this one is; a newer one, with
@@ -204,6 +208,13 @@ pub struct Words {
     pub update_not_signed: &'static str,
     /// "{}" is why, as the system says it.
     update_not_placed: &'static str,
+    /// Where the designs open couldn't be kept for the newer version to
+    /// open again: "{}" is why, as the system says it.
+    designs_not_kept: &'static str,
+    /// Where the newer version didn't start and this one was put back in
+    /// its place: what's said of it once, "{}" the newer version.
+    didnt_start: &'static str,
+    pub put_back: &'static str,
     pub save_before_update: &'static str,
     /// "{names}" are the designs, "{update}" the button's name.
     unsaved_before_update: &'static str,
@@ -1302,6 +1313,8 @@ const ENGLISH: Words = Words {
     your_designs: "Your designs",
     update: "Update",
     update_available: "Broidy {} is available",
+    relaunch_to_update: "Relaunch to Update",
+    update_ready: "Broidy {} is ready. Your designs open again as they are.",
     check_for_updates: "Check for Updates…",
     checking_for_updates: "Checking for updates…",
     up_to_date: "Broidy is up to date",
@@ -1318,6 +1331,9 @@ const ENGLISH: Words = Words {
     update_damaged: "What was downloaded isn't the file the release has. Nothing was changed.",
     update_not_signed: "The new version isn't signed as this one is. Nothing was changed.",
     update_not_placed: "The new version couldn't be put in this one's place: {}",
+    designs_not_kept: "Your designs couldn't be kept for the new version: {}. Nothing was changed.",
+    didnt_start: "Broidy {} didn't start",
+    put_back: "This version was put back, with your designs as they were.",
     save_before_update: "Save your designs first",
     unsaved_before_update: "Not saved yet: {names}. Save or close them, then press {update} again.",
     release_page: "Release Page",
@@ -2407,6 +2423,8 @@ const PORTUGUESE: Words = Words {
     your_designs: "Seus bordados",
     update: "Atualizar",
     update_available: "O Broidy {} está disponível",
+    relaunch_to_update: "Reabrir para Atualizar",
+    update_ready: "O Broidy {} está pronto. Seus bordados abrem de novo como estão.",
     check_for_updates: "Buscar atualizações…",
     checking_for_updates: "Buscando atualizações…",
     up_to_date: "O Broidy está atualizado",
@@ -2423,6 +2441,9 @@ const PORTUGUESE: Words = Words {
     update_damaged: "O que foi baixado não é o arquivo que a versão tem. Nada foi alterado.",
     update_not_signed: "A nova versão não está assinada como esta. Nada foi alterado.",
     update_not_placed: "Não foi possível colocar a nova versão no lugar desta: {}",
+    designs_not_kept: "Não foi possível guardar seus bordados para a nova versão: {}. Nada foi alterado.",
+    didnt_start: "O Broidy {} não iniciou",
+    put_back: "Esta versão foi colocada de volta, com seus bordados como estavam.",
     save_before_update: "Salve seus bordados primeiro",
     unsaved_before_update: "Ainda não salvos: {names}. Salve ou feche, e clique em {update} de novo.",
     release_page: "Página da versão",
@@ -3735,6 +3756,21 @@ impl Words {
         self.update_available.replace("{}", version)
     }
 
+    /// "Broidy 1.0.1 is ready. Your designs open again as they are."
+    pub fn update_ready(&self, version: &str) -> String {
+        self.update_ready.replace("{}", version)
+    }
+
+    /// "Broidy 1.0.1 didn't start".
+    pub fn didnt_start(&self, version: &str) -> String {
+        self.didnt_start.replace("{}", version)
+    }
+
+    /// "Your designs couldn't be kept for the new version: …".
+    pub fn designs_not_kept(&self, why: &str) -> String {
+        self.designs_not_kept.replace("{}", why)
+    }
+
     /// "Version 0.1.0 is the newest there is."
     pub fn newest_there_is(&self, version: &str) -> String {
         self.newest_there_is.replace("{}", version)
@@ -4263,6 +4299,9 @@ mod tests {
             has(said.update_not_placed("the why"), "the why");
             has(said.unsaved_before_update("Rose, Violet"), "Rose, Violet");
             has(said.unsaved_before_update("Rose, Violet"), said.update);
+            has(said.update_ready("1.2.3"), "1.2.3");
+            has(said.didnt_start("1.2.3"), "1.2.3");
+            has(said.designs_not_kept("the why"), "the why");
             for told in [
                 said.update_installing,
                 said.couldnt_update,
@@ -4271,9 +4310,18 @@ mod tests {
                 said.update_not_signed,
                 said.save_before_update,
                 said.release_page,
+                said.relaunch_to_update,
+                said.put_back,
+                said.settings.download_updates,
             ] {
                 whole(told.to_string());
             }
+            // (Relaunch to Update isn't Update, nor what checks for one.)
+            assert_ne!(said.relaunch_to_update, said.update, "{language:?}");
+            assert_ne!(
+                said.settings.download_updates, said.settings.updates_at_start,
+                "{language:?}"
+            );
             whole(said.not_all_exported.to_string());
             for why in [
                 said.too_many_threads("Rose.pes", 300, 256),

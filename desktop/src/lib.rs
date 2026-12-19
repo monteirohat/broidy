@@ -38,6 +38,8 @@
 //! | [`path`]        | the Path panel: objects made from the ones picked         |
 //! | [`player`]      | the design sewn a stitch at a time, and the bar it's in   |
 //! | [`update`]      | whether there's a newer version, and a version's notes    |
+//! | [`install`]     | a newer version put in place, and the one before kept     |
+//! | [`relaunch`]    | the designs open kept across a restart for a newer version |
 //! | [`wifi`]        | a design sent to a machine over the network               |
 //! | [`drives`]      | the USB drives plugged in, and a design put on one        |
 //! | [`send`]        | the Send to Machine window: where to, and which designs   |
@@ -110,6 +112,7 @@ mod pictures;
 pub mod player;
 pub mod printing;
 mod references;
+pub mod relaunch;
 mod rows;
 mod ruled;
 mod selection_bar;

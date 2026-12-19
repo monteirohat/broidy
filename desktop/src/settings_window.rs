@@ -634,6 +634,10 @@ fn general(ui: &mut Ui, settings: &mut Settings, asked: &mut Vec<Asked>) {
     if let Some(asks) = switch_row(ui, said.settings.updates_at_start, !settings.updates_unasked) {
         settings.asks_for_updates(asks);
     }
+    let downloads = settings.downloads_updates_by_themselves();
+    if let Some(downloads) = switch_row(ui, said.settings.download_updates, downloads) {
+        settings.downloads_updates(downloads);
+    }
     let mut inside = row(ui, &said.version_is(update::VERSION));
     if widgets::capsule(&mut inside, said.settings.check_now, false, true).clicked() {
         asked.push(Asked::Run(Command::CheckForUpdates));
