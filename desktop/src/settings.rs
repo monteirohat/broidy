@@ -140,6 +140,10 @@ pub struct Settings {
     /// shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rulers_hidden: bool,
+    /// The guides ruled across the cloth aren't shown, the rulers shown
+    /// or not: View › Guides is off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guides_hidden: bool,
     /// The Gantt chart is shown under the cloth; and how tall it is
     /// there, once its top edge was dragged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -494,6 +498,15 @@ impl Settings {
     pub fn shows_rulers(&mut self, shown: bool) {
         if self.rulers_hidden == shown {
             self.rulers_hidden = !shown;
+            self.save();
+        }
+    }
+
+    /// The guides ruled across the cloth are shown, or aren't, from now
+    /// on: the rulers as they are.
+    pub fn shows_guides(&mut self, shown: bool) {
+        if self.guides_hidden == shown {
+            self.guides_hidden = !shown;
             self.save();
         }
     }

@@ -4,8 +4,9 @@
 //! taken elsewhere, or back onto a ruler, where it's gone, and with
 //! Shift held it's turned about the place it was last let go. What's
 //! moved or resized is taken to those that aren't turned as it is into
-//! line with other objects (see `work`). They're there while the rulers
-//! are, and kept with the design as how it's shown.
+//! line with other objects (see `work`). They're there while View ›
+//! Guides is on, the rulers shown or not (with none, there's nothing to
+//! draw a new one out of), and kept with the design as how it's shown.
 
 use crate::canvas::Canvas;
 use crate::document::Document;
@@ -46,7 +47,7 @@ struct Held {
 /// The guides on the cloth of one tab.
 #[derive(Debug, Default)]
 pub(crate) struct Ruling {
-    /// The rulers are shown, and the guides with them.
+    /// The guides are shown: View › Guides is on.
     shown: bool,
     held: Option<Held>,
 }
@@ -93,11 +94,12 @@ impl Canvas {
         (self.ruled.held.filter(|held| !held.off)).map(|held| held.ruled)
     }
 
-    /// What the pointer does to the guides, with the rulers `shown`:
-    /// pressed on a ruler it draws one out, and pressed with the arrow
-    /// on one that's on bare cloth it takes it, to turn it where Shift
-    /// is held. Whether the pointer is theirs, and so not the tool's in
-    /// hand.
+    /// What the pointer does to the guides, with them `shown`: pressed
+    /// on a ruler it draws one out, and pressed with the arrow on one
+    /// that's on bare cloth it takes it, to turn it where Shift is
+    /// held; let go off the cloth's room (on a ruler, or out of the
+    /// work area), it's gone. Hidden, it does nothing to them. Whether
+    /// the pointer is theirs, and so not the tool's in hand.
     pub(crate) fn rule(
         &mut self,
         ui: &Ui,
@@ -187,7 +189,8 @@ impl Canvas {
 
     /// A guide drawn out of the ruler a place of the screen is on: a
     /// level one out of the top ruler, an upright one out of the left.
-    /// None, off the rulers, or in the corner where they meet.
+    /// None, off the rulers, or in the corner where they meet; and so
+    /// with the rulers hidden, when the cloth has all the room.
     fn out_of_a_ruler(&self, at: Pos2, whole: Rect) -> Option<Held> {
         let (above, beside) = (at.y < self.view.top(), at.x < self.view.left());
         if !whole.contains(at) || above == beside {

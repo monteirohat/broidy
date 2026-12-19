@@ -107,6 +107,9 @@ pub struct Seen<'a> {
     pub fabrics: &'a mut Fabrics,
     /// The rulers are shown along the top and the left.
     pub rulers: bool,
+    /// The guides ruled across the cloth are shown, the rulers shown or
+    /// not.
+    pub guides: bool,
     /// The player is sewing the design: how far it's got.
     pub played: Option<Played>,
     /// An agent is at work on the design: what on, and what it's doing.
@@ -487,7 +490,7 @@ impl Canvas {
         // (While the player sews the design, the tools do nothing to it.)
         // (A guide drawn out of a ruler, or held by the arrow, has the
         // pointer before the tool in hand.)
-        let free = played.is_none() && !self.rule(ui, &response, document, tools.in_hand(), seen.rulers);
+        let free = played.is_none() && !self.rule(ui, &response, document, tools.in_hand(), seen.guides);
         if free {
             self.attend(ui, &response, document, tools);
             self.point_at_ruled(ui, &response, document, tools.in_hand());

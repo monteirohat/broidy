@@ -3984,13 +3984,26 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       nothing's taken to a guide that's turned: it's to see.
     - They're how the design is shown: kept in its file, and not a
       change to go back over (going back over a move leaves them where
-      they are). They're there while the rulers are: with the rulers
-      hidden (View, or the eye) they aren't shown and nothing's taken
-      to them, and they're back with the rulers. Not while the player
-      sews. Each tab has its design's.
+      they are). Not while the player sews. Each tab has its design's.
+    - **Shown or hidden** by **View › Guides** (Ctrl+;, ⌘; on the Mac;
+      §12), apart from the rulers (since 0.3.17, the user's item 74;
+      until then they were there while the rulers were, and hidden
+      with them). It's on to begin with, and the app remembers it as it
+      does the rulers, whatever the design. Off, they aren't drawn,
+      nothing's taken to them, the arrow doesn't take them (a press on
+      one is the tool's, as on bare cloth) and none is drawn out of a
+      ruler (a press there does nothing); but they're the design's as
+      they were, kept in its file, and on again they're back where
+      they were. With the rulers hidden (View, or the eye) and Guides
+      on, they're shown and taken to as ever, and the arrow takes one
+      and moves it; dragged off the work area and let go there (where
+      a ruler would be, or further), it's gone, as one let go on a
+      ruler is. With no ruler there, none is drawn out: a press at the
+      cloth's edge is the tool's.
     - **Clear Guides**, in the View menu after what the eye turns on
       and off, takes them all off the cloth of the design that's
-      showing; it waits where there's none (§12).
+      showing; it waits where there's none (§12), and is to be chosen
+      with Guides off as well, for those that are hidden.
   - What's being drawn, moved or typed is shown sewn as it will be.
 - **The tool's bar**, floating over the foot of the work area, in the
   middle, 16 from its edge: how the tool in hand is set. Solid, with a line
@@ -4541,7 +4554,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     - **Rulers** (the desktop's alone): the rulers along the top and the
       left of the work area, shown to begin with; off, the table has
       their room. It's what Rulers in the View menu turns on and off
-      (§12), and the app's to remember.
+      (§12), and the app's to remember. The guides aren't hidden with
+      them: View › Guides hides those (since 0.3.17).
     - **Needle points**: in the Thread view, a dot at each needle point
       as the Stitch Lines view has them (§8).
     - **Jump stitches**: the way the needle goes without sewing, from the
@@ -6331,14 +6345,15 @@ The View menu, after that:
 | Actual Size | Ctrl+1 | The cloth at the size it is: 100% |
 | *(a line)* | | |
 | Grid | | With a check while the grid is ruled on the cloth of the design that's showing: chosen, it's taken off; chosen again, it's back as far apart as it was. It's the design's own, kept with it, and the item waits where no design is showing (the start screen, the gallery) |
-| Rulers | | With a check while the rulers are shown along the top and the left of the work area, as they are to begin with: chosen, they're hidden, and the table has their room; chosen again, they're back. The app remembers |
+| Rulers | | With a check while the rulers are shown along the top and the left of the work area, as they are to begin with: chosen, they're hidden, and the table has their room; chosen again, they're back. The guides stay as Guides has them (since 0.3.17; until then they went with the rulers). The app remembers |
+| Guides | Ctrl+; | With a check while the guides ruled across the cloth are shown, as they are to begin with, the rulers shown or not (since 0.3.17, the user's item 74; until then they were shown only with the rulers): chosen, they're hidden, and chosen again they're back as they were (*Guides*, §7). Hidden, they're kept with the design, but nothing's taken to them and they aren't taken with the arrow, and none is drawn out of a ruler. The app remembers, as it does the rulers, and it isn't a change to the design. ⌘; on the Mac, as drawing programs have it; no other command's. Heard while a field has the keys too, as the menus' other keys are |
 | Needle Points | | With a check while a dot shows where the needle goes down at each stitch. The app remembers |
 | Jump Stitches | | With a check while the way the needle goes without sewing, from one piece of thread to the next, shows on the cloth. The app remembers |
 | Realistic Thread | | With a check while thread is drawn as yarn. The app remembers |
 | Sewing Order | | With a check while each object has its number in the sewing order over it on the cloth: chosen, the numbers are shown; chosen again, they're gone. The app remembers |
 | Embroidery Area | | With a check while a dashed line goes round all the design sews, with its size in a tag on it. The app remembers |
 | Density Heatmap | | With a check while the cloth shows where the design is heavy with thread, over its stitches, with its legend (§7). The app remembers |
-| Clear Guides | | Takes the guides off the cloth of the design that's showing (since 0.3.14): all of them, level, upright and turned. It waits where the design has none, or none is showing. As the guides themselves, it isn't a change to go back over |
+| Clear Guides | | Takes the guides off the cloth of the design that's showing (since 0.3.14): all of them, level, upright and turned. It waits where the design has none, or none is showing; with Guides off it's still to be chosen, for the guides that are hidden (since 0.3.17). As the guides themselves, it isn't a change to go back over |
 | *(a line)* | | |
 | Gantt Chart | | With a check while the Gantt chart is shown under the cloth: chosen, it's shown; chosen again, it's closed (§7). The app remembers. The Sequence panel's head has the same |
 | *(a line)* | | |
@@ -6346,10 +6361,11 @@ The View menu, after that:
 | *(a line)* | | |
 | Ask Agent… | Ctrl+K | The Agent panel shown wherever it is, with the keys in its field to write in (since 0.3.16; §7, the Agent panel): opened out where it's folded, taken out where the panels are put away; where it's shown already, its field has the keys again; with no agent set up, it's on its Setup. Heard while a field has the keys too, as the menus' other keys are. It waits on the start screen, in the gallery, under a window that waits for an answer, and while the AI features are off |
 
-Those eight between the lines are all that the eye in the foot turns
-on and off (§7), in its order and named as it names them, in a menu's
-capitals: either turns one on and the other shows it on. What the eye
-has under them, the cloth's color and its weave, are the eye's alone.
+Grid, Rulers and the six after Guides are all that the eye in the foot
+turns on and off (§7), in its order and named as it names them, in a
+menu's capitals: either turns one on and the other shows it on. Guides,
+after Rulers, is the View menu's alone (since 0.3.17). What the eye has
+under them, the cloth's color and its weave, are the eye's alone.
 
 The Extensions menu, after it:
 

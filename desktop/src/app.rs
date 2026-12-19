@@ -129,6 +129,9 @@ pub enum Command {
     Grid,
     /// Shows the rulers along the work area, or hides them.
     Rulers,
+    /// Shows the guides ruled across the cloth, or hides them: apart
+    /// from the rulers.
+    Guides,
     /// Takes the guides off the cloth of the design that's showing.
     ClearGuides,
     /// Shows a dot where the needle goes down at each stitch, or takes
@@ -203,6 +206,9 @@ pub(crate) const CUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAN
 pub(crate) const COPY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::C);
 /// The View menu's Ask Agent…: the Agent panel, to write in.
 const ASK_AGENT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
+/// The View menu's Guides, as drawing programs have it: no other
+/// command's.
+const GUIDES: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Semicolon);
 
 /// The zoom while it's being typed.
 #[derive(Default)]
@@ -1462,6 +1468,11 @@ impl App {
         !self.settings.rulers_hidden
     }
 
+    /// Whether the guides ruled across the cloth are shown.
+    pub fn guides_shown(&self) -> bool {
+        !self.settings.guides_hidden
+    }
+
     /// Where on the screen all the design sews is, in the design
     /// that's showing: the embroidery's area. None, with nothing sewn.
     pub fn sewn_area_on_screen(&self) -> Option<egui::Rect> {
@@ -2355,6 +2366,10 @@ impl App {
                 let shown = self.rulers_shown();
                 self.settings.shows_rulers(!shown);
             }
+            Command::Guides => {
+                let shown = self.guides_shown();
+                self.settings.shows_guides(!shown);
+            }
             // (Of the design that's showing: the guides are its own.)
             Command::ClearGuides if self.at_work() => self.tabs[self.current].document.clear_ruled(),
             Command::ClearGuides => {}
@@ -2933,6 +2948,7 @@ impl App {
                 (&PRINT, Command::PrintWorksheet),
                 (&FULL_SCREEN, Command::FullScreen),
                 (&ASK_AGENT, Command::AskAgent),
+                (&GUIDES, Command::Guides),
             ] {
                 if pressed(shortcut) {
                     commands.push(command);
@@ -3202,6 +3218,7 @@ impl App {
                 look,
                 fabrics: &mut self.fabrics,
                 rulers: !self.settings.rulers_hidden,
+                guides: !self.settings.guides_hidden,
                 played,
                 agent,
             };
@@ -3895,13 +3912,15 @@ impl App {
                         };
                         // Between two lines, what the eye in the foot
                         // turns on and off, in its order, each with a
-                        // check while it's shown. The grid is the
+                        // check while it's shown, and after the rulers
+                        // the guides, apart from them. The grid is the
                         // design's own: it waits where none is showing.
                         line(ui);
                         let (grid, look) = (self.grid_shown(), self.settings.look);
                         for (name, shown, command) in [
                             (said.grid, grid, Command::Grid),
                             (said.rulers, Some(self.rulers_shown()), Command::Rulers),
+                            (said.guides, Some(self.guides_shown()), Command::Guides),
                             (said.view_needle_points, Some(look.needle_points), Command::NeedlePoints),
                             (said.view_jump_stitches, Some(look.jumps), Command::JumpStitches),
                             (
@@ -3913,8 +3932,10 @@ impl App {
                             (said.view_sewing_area, Some(look.sewing_area), Command::SewingArea),
                             (said.view_density_heatmap, Some(look.density), Command::DensityHeatmap),
                         ] {
+                            // (The guides' alone have keys.)
+                            let keys = (command == Command::Guides).then(|| ui.ctx().format_shortcut(&GUIDES));
                             let row = ui.add_enabled_ui(shown.is_some(), |ui| {
-                                widgets::menu_row(ui, name, None, Some(shown.unwrap_or(false)))
+                                widgets::menu_row(ui, name, keys.as_deref(), Some(shown.unwrap_or(false)))
                             });
                             if row.inner.clicked() {
                                 commands.push(command);

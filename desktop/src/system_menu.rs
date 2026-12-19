@@ -41,9 +41,11 @@ pub struct SystemMenu {
     restore_lettering: MenuItem,
     /// What the eye in the foot turns on and off, in the View menu:
     /// each with a check while it's shown. The grid is the design's
-    /// own, and waits where none is showing.
+    /// own, and waits where none is showing. After the rulers, the
+    /// guides, shown or hidden apart from them.
     grid: CheckMenuItem,
     rulers: CheckMenuItem,
+    guides: CheckMenuItem,
     /// Takes the guides off the cloth: it waits where the design that's
     /// showing has none.
     clear_guides: MenuItem,
@@ -164,18 +166,24 @@ impl SystemMenu {
         )
         .ok()?;
         // What the cloth is seen at; between two lines, what the eye in
-        // the foot turns on and off, in its order, each with a check
-        // while it's shown; and the panels, each with a check while
-        // it's shown.
+        // the foot turns on and off, in its order, and the guides after
+        // the rulers, each with a check while it's shown; and the
+        // panels, each with a check while it's shown.
         let check = |id: &str, name: &str, checked: bool| CheckMenuItem::with_id(id, name, true, checked, None);
-        let grid = check("grid", said.grid, true);
-        let rulers = check("rulers", said.rulers, true);
-        let needle_points = check("needle-points", said.view_needle_points, false);
-        let jump_stitches = check("jump-stitches", said.view_jump_stitches, false);
-        let realistic_thread = check("realistic-thread", said.view_realistic_thread, false);
-        let sewing_order = check("sewing-order", said.view_sewing_order, false);
-        let sewing_area = check("sewing-area", said.view_sewing_area, false);
-        let density = check("density-heatmap", said.view_density_heatmap, false);
+        // (The grid, the rulers and the guides are on to begin with.)
+        let [
+            grid,
+            rulers,
+            guides,
+            needle_points,
+            jump_stitches,
+            realistic_thread,
+            sewing_order,
+            sewing_area,
+            density,
+        ] = view_checks(said).map(|(id, name, keys)| {
+            CheckMenuItem::with_id(id, name, true, matches!(id, "grid" | "rulers" | "guides"), keys)
+        });
         let gantt = check("gantt", said.gantt_chart, false);
         let clear_guides = MenuItem::with_id("clear-guides", said.clear_ruled, false, None);
         let view = Submenu::with_items(
@@ -189,6 +197,7 @@ impl SystemMenu {
                 &line(),
                 &grid,
                 &rulers,
+                &guides,
                 &needle_points,
                 &jump_stitches,
                 &realistic_thread,
@@ -268,6 +277,7 @@ impl SystemMenu {
             restore_lettering,
             grid,
             rulers,
+            guides,
             clear_guides,
             needle_points,
             jump_stitches,
@@ -424,18 +434,29 @@ impl SystemMenu {
 
     /// Has the View menu check what the eye in the foot has on (the
     /// grid, of the design that's showing: it waits where there's
-    /// none), the Gantt chart while it's shown, and the panels that
-    /// are shown, in their order, and no others.
-    pub fn shows(&self, shown: &[bool], grid: Option<bool>, rulers: bool, guides: bool, look: Look, gantt: bool) {
+    /// none), the guides while they're shown, the Gantt chart while
+    /// it's shown, and the panels that are shown, in their order, and
+    /// no others; and offer Clear Guides where the design that's
+    /// showing has guides (`guides`: shown, and there are some).
+    pub fn shows(
+        &self,
+        shown: &[bool],
+        grid: Option<bool>,
+        rulers: bool,
+        guides: (bool, bool),
+        look: Look,
+        gantt: bool,
+    ) {
         if self.grid.is_enabled() != grid.is_some() {
             self.grid.set_enabled(grid.is_some());
         }
-        if self.clear_guides.is_enabled() != guides {
-            self.clear_guides.set_enabled(guides);
+        if self.clear_guides.is_enabled() != guides.1 {
+            self.clear_guides.set_enabled(guides.1);
         }
         for (item, on) in [
             (&self.grid, grid.unwrap_or(false)),
             (&self.rulers, rulers),
+            (&self.guides, guides.0),
             (&self.needle_points, look.needle_points),
             (&self.jump_stitches, look.jumps),
             (&self.realistic_thread, look.realistic_thread),
@@ -496,6 +517,29 @@ fn file_menu(said: &Words) -> Vec<(&'static str, String, Option<Accelerator>)> {
     ]
 }
 
+/// What the View menu turns on and off between two lines, in its order:
+/// all that the eye in the foot does, in its order, and after the
+/// rulers the guides (the View menu's alone), with the key drawing
+/// programs have for them. Each item by what it goes by, its name and
+/// its keys.
+fn view_checks(said: &Words) -> [(&'static str, &'static str, Option<Accelerator>); 9] {
+    [
+        ("grid", said.grid, None),
+        ("rulers", said.rulers, None),
+        (
+            "guides",
+            said.guides,
+            Some(Accelerator::new(CMD_OR_CTRL, Code::Semicolon)),
+        ),
+        ("needle-points", said.view_needle_points, None),
+        ("jump-stitches", said.view_jump_stitches, None),
+        ("realistic-thread", said.view_realistic_thread, None),
+        ("sewing-order", said.view_sewing_order, None),
+        ("sewing-area", said.view_sewing_area, None),
+        ("density-heatmap", said.view_density_heatmap, None),
+    ]
+}
+
 /// What's asked for by an item that's always in the menu bar, by what
 /// it goes by. None, of one that isn't such an item: a file Open Recent
 /// lists, an extension or a panel, which are the menu's own to tell.
@@ -524,6 +568,7 @@ fn chosen(id: &str) -> Option<Command> {
         "actual-size" => Command::ActualSize,
         "grid" => Command::Grid,
         "rulers" => Command::Rulers,
+        "guides" => Command::Guides,
         "clear-guides" => Command::ClearGuides,
         "needle-points" => Command::NeedlePoints,
         "jump-stitches" => Command::JumpStitches,
@@ -590,5 +635,41 @@ mod tests {
         assert_eq!(chosen("import"), Some(Command::Import));
         assert_eq!(chosen("open"), Some(Command::Open));
         assert_eq!(chosen("recent-0"), None);
+    }
+
+    #[test]
+    fn the_view_menu_has_guides_right_after_rulers_with_its_keys() {
+        let checks = view_checks(words());
+        let ids: Vec<&str> = checks.iter().map(|(id, _, _)| *id).collect();
+        assert_eq!(
+            ids,
+            [
+                "grid",
+                "rulers",
+                "guides",
+                "needle-points",
+                "jump-stitches",
+                "realistic-thread",
+                "sewing-order",
+                "sewing-area",
+                "density-heatmap"
+            ]
+        );
+        let (_, name, keys) = &checks[2];
+        assert_eq!(*name, "Guides");
+        assert_eq!(keys, &Some(Accelerator::new(CMD_OR_CTRL, Code::Semicolon)));
+        // Keys no other item has, here or in the File menu.
+        assert_eq!(checks.iter().filter(|(_, _, other)| other == keys).count(), 1);
+        assert!(file_menu(words()).iter().all(|(_, _, other)| other != keys));
+        // The others named as they were, with no keys.
+        assert_eq!(checks[1].1, "Rulers");
+        assert!(
+            checks
+                .iter()
+                .filter(|(id, _, _)| *id != "guides")
+                .all(|(_, _, keys)| keys.is_none())
+        );
+        assert_eq!(chosen("guides"), Some(Command::Guides));
+        assert_eq!(chosen("rulers"), Some(Command::Rulers));
     }
 }

@@ -19624,10 +19624,12 @@ fn a_guide_is_dragged_out_of_a_ruler_and_whats_moved_is_taken_to_it() {
     assert_eq!(picked(&mut harness), [ids[1]]);
     assert_eq!(app(&mut harness).document().changes(), changes);
 
-    // With the rulers hidden the guides aren't shown, and nothing's
-    // taken to them; shown again, they're where they were.
+    // With View › Guides off the guides aren't shown, and nothing's
+    // taken to them; on again, they're where they were. (The rulers
+    // hide nothing of them: see the test of the guides with the rulers
+    // hidden.)
     let ctx = harness.ctx.clone();
-    app(&mut harness).run(Command::Rulers, &ctx);
+    app(&mut harness).run(Command::Guides, &ctx);
     harness.run_steps(2);
     let held = carry(&mut harness, (upright - moved.min.x + 0.3, 0.0));
     assert!(app(&mut harness).lined_up().is_empty());
@@ -19636,7 +19638,7 @@ fn a_guide_is_dragged_out_of_a_ruler_and_whats_moved_is_taken_to_it() {
     assert!((extent(&mut harness, ids[1]).min.x - upright - 0.3).abs() < 0.1);
     harness.get_by_label("Undo").click();
     harness.run_steps(2);
-    app(&mut harness).run(Command::Rulers, &ctx);
+    app(&mut harness).run(Command::Guides, &ctx);
     harness.run_steps(2);
     assert_eq!(ruled(&mut harness).len(), 2);
 
@@ -19742,6 +19744,424 @@ fn clear_guides_is_in_the_view_menu_and_waits_where_there_are_none() {
     harness.run_steps(3);
     assert!(app(&mut harness).document().design.view.ruled.is_empty());
     assert!(waits(&mut harness));
+}
+
+/// Whether a guide is drawn through a place on the cloth (mm from the
+/// hoop's middle): the screen there in a guide's blue. A level one is
+/// drawn along the middle of the row of points it's on, an upright one
+/// down the middle of its column.
+fn guide_drawn(harness: &mut Harness<'_, App>, at: Point, upright: bool) -> bool {
+    let on = app(harness).on_screen(at);
+    let on = match upright {
+        true => egui::pos2(on.x.round() + 0.5, on.y),
+        false => egui::pos2(on.x, on.y.round() + 0.5),
+    };
+    let picture = harness.render().expect("the screen is drawn");
+    let [r, g, b, _] = picture.get_pixel((on.x * 2.0) as u32, (on.y * 2.0) as u32).0;
+    let near = |ink: u8, of: u8| (i32::from(ink) - i32::from(of)).abs() < 40;
+    near(r, 0x00) && near(g, 0xA6) && near(b, 0xD6)
+}
+
+/// Two boxes on the cloth with a level guide drawn out of the top ruler
+/// to about 3 mm over the hoop's middle and an upright one out of the
+/// left ruler to about 7 mm left of it: the harness, the boxes, the
+/// folder and the guides, level then upright.
+fn two_boxes_ruled<'a>(
+    theme: egui::Theme,
+    tag: &str,
+) -> (
+    Harness<'a, App>,
+    Vec<ObjectId>,
+    PathBuf,
+    Vec<broidy_engine::model::Ruled>,
+) {
+    let (mut harness, ids, folder) = two_boxes_in(theme, tag, 0.25);
+    let room = app(&mut harness).cloth_room();
+    let to = app(&mut harness).on_screen(pt(43.0, -3.0));
+    pull(&mut harness, egui::pos2(to.x, room.top() - 11.0), to);
+    let to = app(&mut harness).on_screen(pt(-7.0, 33.0));
+    pull(&mut harness, egui::pos2(room.left() - 11.0, to.y), to);
+    let lines = app(&mut harness).document().design.view.ruled.clone();
+    assert!(lines.len() == 2 && !lines[0].upright && lines[1].upright, "{lines:?}");
+    (harness, ids, folder, lines)
+}
+
+#[test]
+fn view_guides_is_right_after_rulers_and_it_and_its_keys_hide_and_show_the_guides() {
+    let shut = |harness: &mut Harness<'_, App>| {
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+    };
+    let open = |harness: &mut Harness<'_, App>| {
+        harness.get_by_label("View").click();
+        harness.run_steps(2);
+    };
+    for (theme, name) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        let mut harness = harness(theme, MenuBar::InWindow);
+        harness.run_steps(3);
+        // A guide on the cloth, out of the top ruler.
+        let room = app(&mut harness).cloth_room();
+        let to = app(&mut harness).on_screen(pt(13.0, 17.0));
+        pull(&mut harness, egui::pos2(to.x, room.top() - 11.0), to);
+        let lines = app(&mut harness).document().design.view.ruled.clone();
+        assert_eq!(lines.len(), 1);
+        assert!(guide_drawn(&mut harness, pt(43.0, lines[0].at), false));
+
+        // In the View menu, right under Rulers (as far under it as
+        // Rulers is under Grid) and over Needle Points, with a check:
+        // the guides are shown to begin with.
+        open(&mut harness);
+        let (grid, rulers, guides, needles) = (
+            in_menu(&harness, "Grid").rect(),
+            in_menu(&harness, "Rulers").rect(),
+            in_menu(&harness, "Guides").rect(),
+            in_menu(&harness, "Needle Points").rect(),
+        );
+        let apart = rulers.top() - grid.bottom();
+        assert!(
+            (guides.top() - rulers.bottom() - apart).abs() < 0.5,
+            "{rulers:?} {guides:?}"
+        );
+        assert!(
+            (needles.top() - guides.bottom() - apart).abs() < 0.5,
+            "{guides:?} {needles:?}"
+        );
+        assert!((guides.left() - rulers.left()).abs() < 0.5);
+        assert!(ringed(&in_menu(&harness, "Guides")) && ringed(&in_menu(&harness, "Rulers")));
+        assert!(!in_menu(&harness, "Guides").accesskit_node().is_disabled());
+        assert!(app(&mut harness).guides_shown());
+        keep(&mut harness, &format!("view-menu-guides{name}"));
+
+        // Chosen, they're hidden, and the item has no check: the rulers
+        // are still shown, and the guide is still the design's, nothing
+        // of it changed. Clear Guides is still to be chosen: there's a
+        // guide to take off, hidden or not.
+        let (changes, unsaved) = (
+            app(&mut harness).document().changes(),
+            app(&mut harness).document().unsaved(),
+        );
+        in_menu(&harness, "Guides").click();
+        harness.run_steps(3);
+        assert!(!app(&mut harness).guides_shown() && app(&mut harness).settings.guides_hidden);
+        assert!(app(&mut harness).rulers_shown());
+        assert_eq!(app(&mut harness).document().design.view.ruled, lines);
+        assert_eq!(app(&mut harness).document().changes(), changes);
+        assert_eq!(app(&mut harness).document().unsaved(), unsaved);
+        assert!(!guide_drawn(&mut harness, pt(43.0, lines[0].at), false));
+        open(&mut harness);
+        assert!(!ringed(&in_menu(&harness, "Guides")) && ringed(&in_menu(&harness, "Rulers")));
+        assert!(!in_menu(&harness, "Clear Guides").accesskit_node().is_disabled());
+        keep(&mut harness, &format!("view-menu-guides-off{name}"));
+        shut(&mut harness);
+
+        // Its keys, Ctrl+; (⌘; on a Mac), show them again, and hide them.
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Semicolon);
+        harness.run_steps(2);
+        assert!(app(&mut harness).guides_shown() && !app(&mut harness).settings.guides_hidden);
+        assert!(guide_drawn(&mut harness, pt(43.0, lines[0].at), false));
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Semicolon);
+        harness.run_steps(2);
+        assert!(!app(&mut harness).guides_shown());
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Semicolon);
+        harness.run_steps(2);
+        assert!(app(&mut harness).guides_shown());
+
+        // Rulers hides the rulers alone: Guides keeps its check.
+        open(&mut harness);
+        in_menu(&harness, "Rulers").click();
+        harness.run_steps(3);
+        assert!(!app(&mut harness).rulers_shown() && app(&mut harness).guides_shown());
+        open(&mut harness);
+        assert!(!ringed(&in_menu(&harness, "Rulers")) && ringed(&in_menu(&harness, "Guides")));
+        shut(&mut harness);
+        assert!(guide_drawn(&mut harness, pt(43.0, lines[0].at), false));
+
+        // The system's menu does the same by its command.
+        let ctx = harness.ctx.clone();
+        app(&mut harness).run(Command::Guides, &ctx);
+        harness.run_steps(2);
+        assert!(!app(&mut harness).guides_shown() && !app(&mut harness).rulers_shown());
+        app(&mut harness).run(Command::Guides, &ctx);
+        harness.run_steps(2);
+        assert!(app(&mut harness).guides_shown());
+    }
+
+    // Where the menu is the Mac's own, the keys are its: the window
+    // doesn't take them as well.
+    let mut harness = at_work(Tool::Select);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Semicolon);
+    harness.run_steps(2);
+    assert!(app(&mut harness).guides_shown());
+}
+
+#[test]
+fn with_view_guides_off_the_guides_are_kept_but_not_shown_lined_up_with_or_taken() {
+    for (theme, name) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        let (mut harness, ids, folder, lines) = two_boxes_ruled(theme, &format!("guides-off{name}"));
+        let extent = |harness: &mut Harness<'_, App>, id: ObjectId| app(harness).document().plan.extent_of(&[id]);
+        let ruled = |harness: &mut Harness<'_, App>| app(harness).document().design.view.ruled.clone();
+        let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+        let (level, upright) = (lines[0].at, lines[1].at);
+        let drawn = |harness: &mut Harness<'_, App>| {
+            (
+                guide_drawn(harness, pt(43.0, level), false),
+                guide_drawn(harness, pt(upright, 33.0), true),
+            )
+        };
+        assert!(app(&mut harness).guides_shown() && app(&mut harness).rulers_shown());
+        assert_eq!(drawn(&mut harness), (true, true));
+        keep(&mut harness, &format!("guides-on{name}"));
+        // Holds the second box by its middle and carries it so far, mm,
+        // from where it is; where it's to be let go.
+        let moved = extent(&mut harness, ids[1]);
+        let carry = |harness: &mut Harness<'_, App>, by: (f64, f64)| {
+            let at = extent(harness, ids[1]).center();
+            let taken = app(harness).on_screen(at);
+            press(harness, taken);
+            for share in [0.5, 1.0] {
+                let to = app(harness).on_screen(pt(at.x + by.0 * share, at.y + by.1 * share));
+                harness.hover_at(to);
+                harness.run_steps(1);
+            }
+            app(harness).on_screen(pt(at.x + by.0, at.y + by.1))
+        };
+
+        // Off, with the rulers still shown: the guides are the design's
+        // as they were, nothing of it changed, but they aren't drawn.
+        let (changes, unsaved) = (
+            app(&mut harness).document().changes(),
+            app(&mut harness).document().unsaved(),
+        );
+        let ctx = harness.ctx.clone();
+        app(&mut harness).run(Command::Guides, &ctx);
+        harness.run_steps(2);
+        assert!(!app(&mut harness).guides_shown() && app(&mut harness).rulers_shown());
+        assert_eq!(ruled(&mut harness), lines);
+        assert_eq!(app(&mut harness).document().changes(), changes);
+        assert_eq!(app(&mut harness).document().unsaved(), unsaved);
+        assert_eq!(drawn(&mut harness), (false, false));
+        keep(&mut harness, &format!("guides-off-rulers-on{name}"));
+
+        // Nothing's taken to them: the box goes where it's carried, a
+        // third of a mm off each.
+        let held = carry(&mut harness, (3.0, level - moved.min.y + 0.3));
+        assert!(app(&mut harness).lined_up().is_empty());
+        harness.drop_at(held);
+        harness.run_steps(2);
+        assert!((extent(&mut harness, ids[1]).min.y - level - 0.3).abs() < 0.1);
+        harness.get_by_label("Undo").click();
+        harness.run_steps(2);
+        let held = carry(&mut harness, (upright - moved.min.x + 0.3, 0.0));
+        assert!(app(&mut harness).lined_up().is_empty());
+        harness.drop_at(held);
+        harness.run_steps(2);
+        assert!((extent(&mut harness, ids[1]).min.x - upright - 0.3).abs() < 0.1);
+        harness.get_by_label("Undo").click();
+        harness.run_steps(2);
+
+        // Nor is one taken with the arrow where it lies on bare cloth:
+        // the press is Select's, and the guide stays where it is.
+        let (from, to) = (
+            app(&mut harness).on_screen(pt(-60.0, level)),
+            app(&mut harness).on_screen(pt(-60.0, level - 6.0)),
+        );
+        press(&mut harness, from);
+        harness.hover_at(to);
+        harness.run_steps(1);
+        assert!(app(&mut harness).ruling().is_none());
+        harness.drop_at(to);
+        harness.run_steps(2);
+        assert_eq!(ruled(&mut harness), lines);
+        // And none is drawn out of a ruler.
+        let room = app(&mut harness).cloth_room();
+        let out = app(&mut harness).on_screen(pt(25.0, 40.0));
+        press(&mut harness, egui::pos2(out.x, room.top() - 11.0));
+        harness.hover_at(out);
+        harness.run_steps(1);
+        assert!(app(&mut harness).ruling().is_none());
+        harness.drop_at(out);
+        harness.run_steps(2);
+        assert_eq!(ruled(&mut harness), lines);
+
+        // On again, they're back as they were: drawn, taken to, and
+        // taken with the arrow.
+        app(&mut harness).run(Command::Guides, &ctx);
+        harness.run_steps(2);
+        assert!(app(&mut harness).guides_shown());
+        assert_eq!(ruled(&mut harness), lines);
+        assert_eq!(drawn(&mut harness), (true, true));
+        let held = carry(&mut harness, (3.0, level - moved.min.y + 0.3));
+        let lined = app(&mut harness).lined_up();
+        assert!(lined.len() == 1 && near(lined[0].0.y, level), "{lined:?}");
+        harness.drop_at(held);
+        harness.run_steps(2);
+        assert!(near(extent(&mut harness, ids[1]).min.y, level));
+        harness.get_by_label("Undo").click();
+        harness.run_steps(2);
+        pull(&mut harness, from, to);
+        let now = ruled(&mut harness);
+        assert!(now.len() == 2 && (now[0].at - level + 6.0).abs() < 0.2, "{now:?}");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}
+
+#[test]
+fn with_the_rulers_hidden_the_guides_are_still_shown_lined_up_with_and_taken() {
+    for (theme, name) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        let (mut harness, ids, folder, lines) = two_boxes_ruled(theme, &format!("guides-no-rulers{name}"));
+        let extent = |harness: &mut Harness<'_, App>, id: ObjectId| app(harness).document().plan.extent_of(&[id]);
+        let ruled = |harness: &mut Harness<'_, App>| app(harness).document().design.view.ruled.clone();
+        let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+        let (level, upright) = (lines[0].at, lines[1].at);
+        let moved = extent(&mut harness, ids[1]);
+        let carry = |harness: &mut Harness<'_, App>, by: (f64, f64)| {
+            let at = extent(harness, ids[1]).center();
+            let taken = app(harness).on_screen(at);
+            press(harness, taken);
+            for share in [0.5, 1.0] {
+                let to = app(harness).on_screen(pt(at.x + by.0 * share, at.y + by.1 * share));
+                harness.hover_at(to);
+                harness.run_steps(1);
+            }
+            app(harness).on_screen(pt(at.x + by.0, at.y + by.1))
+        };
+
+        // The rulers hidden, the cloth has their room, and the guides
+        // are drawn where they lie, View › Guides on.
+        let ctx = harness.ctx.clone();
+        app(&mut harness).run(Command::Rulers, &ctx);
+        harness.run_steps(2);
+        assert!(!app(&mut harness).rulers_shown() && app(&mut harness).guides_shown());
+        assert_eq!(ruled(&mut harness), lines);
+        assert!(guide_drawn(&mut harness, pt(43.0, level), false));
+        assert!(guide_drawn(&mut harness, pt(upright, 33.0), true));
+        keep(&mut harness, &format!("guides-without-rulers{name}"));
+
+        // What's moved is taken to them as ever, a line along the one
+        // it's taken to.
+        let held = carry(&mut harness, (3.0, level - moved.min.y + 0.3));
+        let lined = app(&mut harness).lined_up();
+        assert!(
+            lined.len() == 1 && near(lined[0].0.y, level) && near(lined[0].1.y, level),
+            "{lined:?}"
+        );
+        keep(&mut harness, &format!("guides-without-rulers-lined-up{name}"));
+        harness.drop_at(held);
+        harness.run_steps(2);
+        assert!(near(extent(&mut harness, ids[1]).min.y, level));
+        harness.get_by_label("Undo").click();
+        harness.run_steps(2);
+        let held = carry(&mut harness, (upright - moved.min.x + 0.3, 0.0));
+        let lined = app(&mut harness).lined_up();
+        assert!(lined.len() == 1 && near(lined[0].0.x, upright), "{lined:?}");
+        harness.drop_at(held);
+        harness.run_steps(2);
+        assert!(near(extent(&mut harness, ids[1]).min.x, upright));
+        harness.get_by_label("Undo").click();
+        harness.run_steps(2);
+
+        // With the arrow, one is taken where it lies on bare cloth and
+        // moved.
+        let (from, to) = (
+            app(&mut harness).on_screen(pt(-60.0, level)),
+            app(&mut harness).on_screen(pt(-60.0, level - 6.0)),
+        );
+        pull(&mut harness, from, to);
+        let now = ruled(&mut harness);
+        assert!(now.len() == 2 && (now[0].at - level + 6.0).abs() < 0.2, "{now:?}");
+        // With no ruler to draw one out of, a press at the top of the
+        // cloth's room dragged down is Select's: there's no new one.
+        let room = app(&mut harness).cloth_room();
+        let out = app(&mut harness).on_screen(pt(25.0, 40.0));
+        press(&mut harness, egui::pos2(out.x, room.top() + 2.0));
+        harness.hover_at(out);
+        harness.run_steps(1);
+        assert!(app(&mut harness).ruling().is_none());
+        harness.drop_at(out);
+        harness.run_steps(2);
+        assert_eq!(ruled(&mut harness).len(), 2);
+        // Dragged off the work area, where a ruler would be, one's gone,
+        // as it is let go on a ruler.
+        let from = app(&mut harness).on_screen(pt(upright, 33.0));
+        pull(&mut harness, from, egui::pos2(room.left() - 20.0, from.y));
+        let now = ruled(&mut harness);
+        assert!(now.len() == 1 && !now[0].upright, "{now:?}");
+
+        // The rulers back, the one left is where it was.
+        app(&mut harness).run(Command::Rulers, &ctx);
+        harness.run_steps(2);
+        assert_eq!(ruled(&mut harness), now);
+        assert!(guide_drawn(&mut harness, pt(43.0, now[0].at), false));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}
+
+#[test]
+fn view_guides_is_the_apps_to_remember_as_rulers_is_and_apart_from_it() {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-guides-kept-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("settings.json");
+    let opened_with = |file: &Path| {
+        let settings = Settings::kept_in(file.to_path_buf());
+        let mut harness = harness_remembering(egui::Theme::Light, MenuBar::InWindow, 0.25, settings);
+        harness.run_steps(3);
+        harness
+    };
+    let written = |file: &Path| std::fs::read_to_string(file).unwrap_or_default();
+    let shown = |harness: &mut Harness<'_, App>| (app(harness).rulers_shown(), app(harness).guides_shown());
+
+    // With nothing kept, they're shown, with the rulers.
+    let mut harness = opened_with(&file);
+    assert_eq!(shown(&mut harness), (true, true));
+    let room = app(&mut harness).cloth_room();
+    let to = app(&mut harness).on_screen(pt(13.0, 17.0));
+    pull(&mut harness, egui::pos2(to.x, room.top() - 11.0), to);
+    assert_eq!(app(&mut harness).document().design.view.ruled.len(), 1);
+    let (changes, unsaved) = (
+        app(&mut harness).document().changes(),
+        app(&mut harness).document().unsaved(),
+    );
+
+    // Hidden, the app writes it down, as it does the rulers: nothing
+    // of the design's changes, and its guide is there still.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Guides, &ctx);
+    harness.run_steps(2);
+    assert!(app(&mut harness).settings.guides_hidden);
+    assert!(written(&file).contains("\"guides_hidden\": true"), "{}", written(&file));
+    let kept = Settings::kept_in(file.clone());
+    assert!(kept.guides_hidden && !kept.rulers_hidden);
+    assert_eq!(app(&mut harness).document().changes(), changes);
+    assert_eq!(app(&mut harness).document().unsaved(), unsaved);
+    assert_eq!(app(&mut harness).document().design.view.ruled.len(), 1);
+
+    // Opened again, they're hidden and the rulers shown.
+    let mut harness = opened_with(&file);
+    assert_eq!(shown(&mut harness), (true, false));
+    // Shown again, nothing's kept for them: as at first.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Guides, &ctx);
+    harness.run_steps(2);
+    assert_eq!(shown(&mut harness), (true, true));
+    assert!(!written(&file).contains("guides_hidden"), "{}", written(&file));
+    // The rulers hidden, the guides are kept shown.
+    app(&mut harness).run(Command::Rulers, &ctx);
+    harness.run_steps(2);
+    let kept = Settings::kept_in(file.clone());
+    assert!(kept.rulers_hidden && !kept.guides_hidden);
+
+    // Each is read apart from the other.
+    std::fs::write(&file, r#"{"guides_hidden": true}"#).unwrap();
+    let mut harness = opened_with(&file);
+    assert_eq!(shown(&mut harness), (true, false));
+    std::fs::write(&file, r#"{"rulers_hidden": true}"#).unwrap();
+    let mut harness = opened_with(&file);
+    assert_eq!(shown(&mut harness), (false, true));
+    std::fs::write(&file, r#"{"rulers_hidden": true, "guides_hidden": true}"#).unwrap();
+    let mut harness = opened_with(&file);
+    assert_eq!(shown(&mut harness), (false, false));
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 #[test]
