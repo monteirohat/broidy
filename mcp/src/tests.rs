@@ -6001,10 +6001,32 @@ fn an_eye_is_made_by_its_preset_or_its_style_read_changed_and_made_ordinary() {
     agent.said("undo", json!({}));
     assert_eq!(agent.said("get_object", json!({"id": group}))["smart"], "eye");
 
-    // The SVG is the design: to another server it's the same eye.
+    // The SVG is the design: to another server it's the same eye. (Its
+    // parts' outlines are kept to a 10,000th of a millimetre: where one
+    // reaches within that of a half hundredth, as the person's lid's
+    // shading does, it's said a hundredth otherwise.)
     let mut other = Agent::new("eyes-again");
     let there = other.said("get_object", json!({"design": agent.path("eyes.svg"), "id": tall}));
-    assert_eq!(there, agent.said("get_object", json!({"id": tall})));
+    let here = agent.said("get_object", json!({"id": tall}));
+    assert!(alike_to_a_hundredth(&there, &here), "{there}\n{here}");
+}
+
+/// Whether two answers are the same, but numbers a hundredth apart.
+fn alike_to_a_hundredth(one: &Value, other: &Value) -> bool {
+    match (one, other) {
+        (Value::Number(a), Value::Number(b)) => {
+            (a.as_f64().unwrap_or(f64::NAN) - b.as_f64().unwrap_or(f64::NAN)).abs() <= 0.010_001
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| alike_to_a_hundredth(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(key, a)| b.get(key).is_some_and(|b| alike_to_a_hundredth(a, b)))
+        }
+        _ => one == other,
+    }
 }
 
 #[test]
@@ -6194,6 +6216,367 @@ fn a_pair_of_eyes_is_made_and_set_as_one_its_eyes_alike_or_apart_and_unlinked_in
 }
 
 #[test]
+fn an_eyes_pupil_pattern_expression_eyebrow_and_lids_shading_are_set_read_back_and_refused() {
+    use broidy_engine::geom::pt;
+    use broidy_engine::model::{
+        BrowShape, BrowStitch, Color, Expression, Eye, EyeStyle, Eyebrow, IrisPattern, PupilShape, SmartKind, Strand,
+    };
+    let mut agent = Agent::new("eyes-dressed");
+    agent.start("dressed.svg", json!({"hoop": {"width": 130, "height": 180}}));
+    let kept = |agent: &Agent| std::fs::read_to_string(agent.path("dressed.svg")).expect("the design's file");
+    let the_eye = |agent: &Agent, group: u64| match eye_kept(agent, "dressed.svg", group) {
+        SmartKind::Eye(eye) => eye,
+        other => panic!("not an eye: {other:?}"),
+    };
+
+    // An eye as it comes says its pupil's shape and its iris's pattern by
+    // their names, and its switches since 0.3.17 off; what isn't set of
+    // the rest isn't said.
+    let plain = agent.said("add_eye", json!({"style": "cartoon", "at": [-35, -40]}));
+    let first = plain["group"].as_u64().expect("its group");
+    let set = &plain["eye"];
+    assert_eq!(
+        (
+            &set["pupil_shape"],
+            &set["iris_pattern"],
+            &set["inner_ring"],
+            &set["lid_shading"]
+        ),
+        (&json!("round"), &json!("solid"), &json!(false), &json!(false)),
+        "{set}"
+    );
+    for key in [
+        "expression",
+        "eyebrow",
+        "spiral_turn",
+        "limbus_width",
+        "lid_shade_thread",
+    ] {
+        assert!(set.get(key).is_none(), "{key}: {set}");
+    }
+
+    // Made with all of them: each as asked, kept in the file as the engine
+    // keeps it, and its parts made.
+    let dressed = agent.said(
+        "add_eye",
+        json!({
+            "style": "cartoon", "at": [20, 0], "width": 24,
+            "pupil_shape": "rounded_rectangle", "iris_pattern": "spiral", "spiral_turn": -20,
+            "texture_amount": 0.7, "texture_variation": 0.4, "fibre_spacing": 0.8, "fibre_length": 0.6,
+            "inner_ring": true, "limbus": true, "limbus_width": 0.5,
+            "expression": "happy", "expression_intensity": 0.8,
+            "eyebrow": {"on": true, "shape": "angled", "thickness": 2, "rise": 0.4, "stitch": "satin", "thread": "#3b2618"},
+            "lid_shading": true, "lid_shade_thread": "#552211",
+        }),
+    );
+    let group = dressed["group"].as_u64().expect("its group");
+    let set = &dressed["eye"];
+    for (key, value) in [
+        ("pupil_shape", json!("rounded_rectangle")),
+        ("pupil_slit", json!(false)),
+        ("iris_pattern", json!("spiral")),
+        ("fibers", json!(false)),
+        ("spiral_turn", json!(-20.0)),
+        ("texture_amount", json!(0.7)),
+        ("texture_variation", json!(0.4)),
+        ("fibre_spacing", json!(0.8)),
+        ("fibre_length", json!(0.6)),
+        ("inner_ring", json!(true)),
+        ("limbus_width", json!(0.5)),
+        ("expression", json!("happy")),
+        ("expression_intensity", json!(0.8)),
+        (
+            "eyebrow",
+            json!({"on": true, "shape": "angled", "thickness": 2.0, "rise": 0.4, "stitch": "satin", "thread": "#3b2618"}),
+        ),
+        ("lid_shading", json!(true)),
+        ("lid_shade_thread", json!("#552211")),
+    ] {
+        assert_eq!(set[key], value, "{key}: {set}");
+    }
+    let made = parts_of(&dressed);
+    for part in [
+        "fibers",
+        "inner_ring",
+        "limbus",
+        "pupil",
+        "lid_shading",
+        "outline",
+        "eyebrow",
+    ] {
+        assert!(made.contains(&part.to_string()), "{part}: {made:?}");
+    }
+    let base = Eye {
+        at: pt(20.0, 0.0),
+        ..Eye::of(EyeStyle::Cartoon)
+    };
+    let mut wanted = Eye {
+        width: 24.0,
+        height: base.height * 24.0 / base.width,
+        limbus: true,
+        ..base
+    }
+    .with_pupil_shape(PupilShape::RoundedRectangle)
+    .with_iris_pattern(IrisPattern::Spiral);
+    (wanted.spiral_turn, wanted.texture_amount, wanted.texture_variation) = (Some(-20.0), Some(0.7), Some(0.4));
+    (wanted.fibre_spacing, wanted.fibre_length, wanted.limbus_width) = (Some(0.8), Some(0.6), Some(0.5));
+    (wanted.inner_ring, wanted.lid_shading) = (true, true);
+    (wanted.expression, wanted.expression_intensity) = (Some(Expression::Happy), Some(0.8));
+    wanted.eyebrow = Some(Eyebrow {
+        on: true,
+        shape: BrowShape::Angled,
+        thickness: 2.0,
+        rise: 0.4,
+        stitch: BrowStitch::Satin,
+        thread: Strand::of(Color::rgb(0x3b, 0x26, 0x18)),
+    });
+    wanted.lid_shade_thread = Some(Strand::of(Color::rgb(0x55, 0x22, 0x11)));
+    let kept_eye = the_eye(&agent, group);
+    assert_eq!(kept_eye, wanted.sound());
+    // Sewn with nothing to tell of (but where the two are in the hoop).
+    let checked = agent.said("check_design", json!({}));
+    let told: Vec<&Value> = (checked["issues"].as_array().expect("its issues").iter())
+        .filter(|issue| issue["problem"] != "off_center")
+        .collect();
+    assert!(told.is_empty(), "{checked}");
+
+    // Read back, they're said as they were made; given back whole, the eye
+    // is as it was, to the last figure; with one thing otherwise, that
+    // alone is otherwise.
+    let read = agent.said("get_object", json!({"id": group}));
+    assert_eq!(read["eye"], dressed["eye"]);
+    let mut whole = read["eye"].clone();
+    whole["id"] = json!(group);
+    agent.said("update_eye", whole.clone());
+    assert_eq!(the_eye(&agent, group), kept_eye);
+    whole["expression"] = json!("sad");
+    let sad = agent.said("update_eye", whole.clone());
+    for (key, value) in sad["eye"].as_object().expect("its settings") {
+        assert_eq!(value, &whole[key], "{key}");
+    }
+    assert_eq!(the_eye(&agent, group).expression, Some(Expression::Sad));
+
+    // An eyebrow's settings given in part: those alone changed.
+    let thicker = agent.said(
+        "update_eye",
+        json!({"id": group, "eyebrow": {"thickness": 3, "stitch": "run"}}),
+    );
+    assert_eq!(
+        thicker["eye"]["eyebrow"],
+        json!({"on": true, "shape": "angled", "thickness": 3.0, "rise": 0.4, "stitch": "run", "thread": "#3b2618"})
+    );
+    // Off, kept as it's set, and not sewn.
+    let off = agent.said("update_eye", json!({"id": group, "eyebrow": false}));
+    assert_eq!(off["eye"]["eyebrow"]["on"], json!(false));
+    assert_eq!(off["eye"]["eyebrow"]["shape"], json!("angled"));
+    assert!(!parts_of(&off).contains(&"eyebrow".to_string()));
+    // On an eye that has none, one as it comes, in its line's thread.
+    let browed = agent.said("update_eye", json!({"id": first, "eyebrow": true}));
+    assert_eq!(browed["eye"]["eyebrow"]["on"], json!(true));
+    assert_eq!(browed["eye"]["eyebrow"]["thread"], browed["eye"]["outline_thread"]);
+    assert_eq!(browed["eye"]["eyebrow"]["thickness"], json!(1.6));
+    assert!(parts_of(&browed).contains(&"eyebrow".to_string()));
+
+    // 0.3.16's switches given alone set the pupil and the pattern as they
+    // say; the shape and the pattern given set those switches.
+    let slit = agent.said("update_eye", json!({"id": group, "pupil_slit": true}));
+    assert_eq!(slit["eye"]["pupil_shape"], json!("slit"));
+    let level = agent.said("update_eye", json!({"id": group, "pupil_shape": "horizontal_slit"}));
+    assert_eq!(
+        (&level["eye"]["pupil_shape"], &level["eye"]["pupil_slit"]),
+        (&json!("horizontal_slit"), &json!(false))
+    );
+    let oval = agent.said("update_eye", json!({"id": group, "pupil_shape": "oval"}));
+    assert_eq!(
+        (&oval["eye"]["pupil_shape"], &oval["eye"]["pupil_round"]),
+        (&json!("oval"), &json!(false))
+    );
+    assert_eq!(the_eye(&agent, group).pupil_shape, None);
+    let radial = agent.said("update_eye", json!({"id": group, "fibers": true}));
+    assert_eq!(radial["eye"]["iris_pattern"], json!("radial"));
+    let collar = agent.said("update_eye", json!({"id": group, "iris_pattern": "two_tone"}));
+    assert_eq!(
+        (&collar["eye"]["iris_pattern"], &collar["eye"]["fibers"]),
+        (&json!("two_tone"), &json!(false))
+    );
+
+    // A bad value is refused, saying the setting and what it takes, and
+    // nothing changes.
+    let before = kept(&agent);
+    for (asked, why) in [
+        (
+            json!({"pupil_shape": "star"}),
+            "`pupil_shape` is one of: round, oval, slit, horizontal_slit, rounded_rectangle",
+        ),
+        (
+            json!({"iris_pattern": "plaid"}),
+            "`iris_pattern` is one of: solid, radial, natural_fibres, spiral, two_tone, irregular_fibres",
+        ),
+        (
+            json!({"texture_amount": 0}),
+            "`texture_amount` is a share from 0.1 to 1",
+        ),
+        (
+            json!({"texture_variation": 2}),
+            "`texture_variation` is a share from 0 to 1",
+        ),
+        (
+            json!({"fibre_spacing": 5}),
+            "`fibre_spacing` is a length in mm from 0.4 to 4",
+        ),
+        (json!({"fibre_length": 0.05}), "`fibre_length` is a share from 0.1 to 1"),
+        (json!({"spiral_turn": 90}), "`spiral_turn` is degrees from -80 to 80"),
+        (json!({"inner_ring": "yes"}), "`inner_ring` is true or false"),
+        (
+            json!({"limbus_width": 4}),
+            "`limbus_width` is a length in mm from 0.1 to 3",
+        ),
+        (
+            json!({"expression": "smug"}),
+            "`expression` is one of: neutral, happy, sad, angry, surprised, sleepy, curious, friendly",
+        ),
+        (
+            json!({"expression_intensity": 1.5}),
+            "`expression_intensity` is a share from 0 to 1",
+        ),
+        (
+            json!({"eyebrow": "bushy"}),
+            "`eyebrow` is true or false, or an object of any of `on`, `shape`, `thickness`, `rise`, `stitch`, `thread`",
+        ),
+        (
+            json!({"eyebrow": {"colour": "#000000"}}),
+            "(`eyebrow.colour` isn't one)",
+        ),
+        (
+            json!({"eyebrow": {"thickness": 5}}),
+            "`eyebrow.thickness` is a length in mm from 0.4 to 4",
+        ),
+        (
+            json!({"eyebrow": {"shape": "bushy"}}),
+            "`eyebrow.shape` is one of: arched, soft, straight, angled",
+        ),
+        (
+            json!({"eyebrow": {"rise": 0}}),
+            "`eyebrow.rise` is a share from 0.1 to 1",
+        ),
+        (
+            json!({"eyebrow": {"stitch": "fill"}}),
+            "`eyebrow.stitch` is one of: satin, run",
+        ),
+        (json!({"eyebrow": {"on": 1}}), "`eyebrow.on` is true or false"),
+        (json!({"eyebrow": {"thread": "dark"}}), "`eyebrow.thread`"),
+        (json!({"lid_shading": 1}), "`lid_shading` is true or false"),
+        (json!({"lid_shade_thread": "dark"}), "`lid_shade_thread`"),
+    ] {
+        let mut on = asked.clone();
+        on["id"] = json!(group);
+        agent.refused("update_eye", on, why);
+        agent.refused("add_eye", asked, why);
+    }
+    assert_eq!(kept(&agent), before);
+}
+
+#[test]
+fn a_pair_of_eyes_has_an_expression_an_eyebrow_and_a_pattern_on_both_eyes_and_keeps_them_unlinked() {
+    use broidy_engine::model::{Expression, EyeSide, IrisPattern, SmartKind};
+    let mut agent = Agent::new("eye-pair-dressed");
+    agent.start("pair.svg", json!({"hoop": {"width": 130, "height": 180}}));
+    let made = agent.said(
+        "add_eye",
+        json!({
+            "style": "cartoon", "pair": true, "width": 26, "iris_pattern": "natural_fibres", "inner_ring": true,
+            "expression": "angry", "expression_intensity": 1, "eyebrow": {"on": true, "shape": "soft"},
+            "lid_shading": true, "pupil_shape": "horizontal_slit",
+        }),
+    );
+    let group = made["group"].as_u64().expect("its group");
+    // Each eye has each, by its side.
+    let parts = parts_of(&made);
+    for part in ["fibers", "inner_ring", "eyebrow", "lid_shading", "pupil"] {
+        for side in ["left", "right"] {
+            let part = format!("{side}/{part}");
+            assert!(parts.contains(&part), "{part}: {parts:?}");
+        }
+    }
+    let set = &made["eye"];
+    assert_eq!(
+        (
+            &set["pair"],
+            &set["expression"],
+            &set["iris_pattern"],
+            &set["pupil_shape"],
+            &set["eyebrow"]["shape"]
+        ),
+        (
+            &json!(true),
+            &json!("angry"),
+            &json!("natural_fibres"),
+            &json!("horizontal_slit"),
+            &json!("soft")
+        ),
+        "{set}"
+    );
+    let SmartKind::EyePair(pair) = eye_kept(&agent, "pair.svg", group) else {
+        panic!("a pair");
+    };
+    for side in EyeSide::BOTH {
+        let eye = pair.settings(side);
+        assert_eq!(eye.expression, Some(Expression::Angry), "{side:?}");
+        assert_eq!(eye.iris_pattern_sewn(), IrisPattern::NaturalFibres, "{side:?}");
+        assert!(eye.eyebrow_sewn().on && eye.lid_shading && eye.inner_ring, "{side:?}");
+    }
+    let checked = agent.said("check_design", json!({}));
+    assert_eq!(checked["issues"], json!([]), "{checked}");
+    // Read back, the same; set apart, the left eye's own as `left_eye`,
+    // given back by its side.
+    assert_eq!(agent.said("get_object", json!({"id": group}))["eye"], made["eye"]);
+    agent.said("update_eye", json!({"id": group, "linked": false}));
+    let one = agent.said(
+        "update_eye",
+        json!({"id": group, "side": "left", "expression": "sad", "eyebrow": {"shape": "straight"}}),
+    );
+    assert_eq!(
+        (&one["left_eye"]["expression"], &one["left_eye"]["eyebrow"]["shape"]),
+        (&json!("sad"), &json!("straight"))
+    );
+    assert_eq!(
+        (&one["eye"]["expression"], &one["eye"]["eyebrow"]["shape"]),
+        (&json!("angry"), &json!("soft"))
+    );
+    // Unlinked into two eyes, each keeps what it had.
+    let two = agent.said("unlink_eye_pair", json!({"id": group}));
+    let eyes = two["eyes"].as_array().expect("two eyes");
+    assert_eq!(
+        (&eyes[0]["eye"]["expression"], &eyes[1]["eye"]["expression"]),
+        (&json!("sad"), &json!("angry"))
+    );
+    for eye in eyes {
+        let set = &eye["eye"];
+        assert_eq!(
+            (
+                &set["iris_pattern"],
+                &set["pupil_shape"],
+                &set["inner_ring"],
+                &set["lid_shading"],
+                &set["eyebrow"]["on"]
+            ),
+            (
+                &json!("natural_fibres"),
+                &json!("horizontal_slit"),
+                &json!(true),
+                &json!(true),
+                &json!(true)
+            ),
+            "{set}"
+        );
+        let parts = parts_of(eye);
+        assert!(parts.contains(&"eyebrow".to_string()), "{parts:?}");
+    }
+    let checked = agent.said("check_design", json!({}));
+    assert_eq!(checked["issues"], json!([]), "{checked}");
+}
+
+#[test]
 fn an_eye_made_by_an_agent_alone_or_a_pair_is_checked_with_nothing_to_tell_of() {
     use broidy_engine::model::EyePreset;
     for preset in EyePreset::ALL {
@@ -6246,6 +6629,45 @@ fn an_agent_learns_the_eyes_there_are_from_the_tools_themselves() {
         );
     }
     assert_eq!(properties["look"]["items"]["minimum"], json!(-1.0));
+    // The settings 0.3.17 brought, each with the engine's own range.
+    for (key, least, most) in [
+        ("texture_amount", 0.1, 1.0),
+        ("texture_variation", 0.0, 1.0),
+        ("fibre_spacing", 0.4, 4.0),
+        ("fibre_length", 0.1, 1.0),
+        ("spiral_turn", -80.0, 80.0),
+        ("limbus_width", 0.1, 3.0),
+        ("expression_intensity", 0.0, 1.0),
+    ] {
+        assert_eq!(
+            (&properties[key]["minimum"], &properties[key]["maximum"]),
+            (&json!(least), &json!(most)),
+            "{key}"
+        );
+    }
+    for (key, many) in [("pupil_shape", 5), ("iris_pattern", 6), ("expression", 8)] {
+        assert_eq!(properties[key]["enum"].as_array().map(Vec::len), Some(many), "{key}");
+    }
+    assert_eq!(properties["expression"]["enum"][0], "neutral");
+    for key in ["inner_ring", "lid_shading"] {
+        assert_eq!(properties[key]["type"], "boolean", "{key}");
+    }
+    assert!(properties["lid_shade_thread"]["description"].is_string());
+    let brow = &properties["eyebrow"]["anyOf"];
+    assert_eq!(brow[0]["type"], "boolean");
+    let fields = &brow[1]["properties"];
+    assert_eq!(
+        (&fields["thickness"]["minimum"], &fields["thickness"]["maximum"]),
+        (&json!(0.4), &json!(4.0))
+    );
+    assert_eq!(
+        (&fields["rise"]["minimum"], &fields["rise"]["maximum"]),
+        (&json!(0.1), &json!(1.0))
+    );
+    assert_eq!(fields["shape"]["enum"], json!(["arched", "soft", "straight", "angled"]));
+    assert_eq!(fields["stitch"]["enum"], json!(["satin", "run"]));
+    assert_eq!(fields["on"]["type"], "boolean");
+    assert!(fields["thread"]["description"].is_string());
     // Each style and preset at its size, in the words of the tool.
     let said = add["description"].as_str().expect("what it's for");
     for style in EyeStyle::ALL {
@@ -6273,6 +6695,20 @@ fn an_agent_learns_the_eyes_there_are_from_the_tools_themselves() {
             "linked",
             "shared_gaze",
             "shared_light",
+            "pupil_shape",
+            "iris_pattern",
+            "texture_amount",
+            "texture_variation",
+            "fibre_spacing",
+            "fibre_length",
+            "spiral_turn",
+            "inner_ring",
+            "limbus_width",
+            "expression",
+            "expression_intensity",
+            "eyebrow",
+            "lid_shading",
+            "lid_shade_thread",
         ]
         .map(String::from),
     );

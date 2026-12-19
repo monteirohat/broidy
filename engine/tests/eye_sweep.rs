@@ -144,6 +144,30 @@ fn expressions(intensity: f64) -> Vec<(String, Eye)> {
     all
 }
 
+/// Every open style with a level slit and with a bar, at each expression
+/// that makes its pupil larger or smaller, as strongly as it goes (since
+/// 0.3.17): "Anime RoundedRectangle Curious".
+fn expressed_pupils() -> Vec<(String, Eye)> {
+    let mut all = Vec::new();
+    for (name, eye) in pupils(PupilShape::HorizontalSlit)
+        .into_iter()
+        .chain(pupils(PupilShape::RoundedRectangle))
+    {
+        for expression in [
+            Expression::Happy,
+            Expression::Angry,
+            Expression::Surprised,
+            Expression::Curious,
+            Expression::Friendly,
+        ] {
+            let mut eye = eye.clone();
+            (eye.expression, eye.expression_intensity) = (Some(expression), Some(1.0));
+            all.push((format!("{name} {expression:?}"), eye));
+        }
+    }
+    all
+}
+
 fn every() -> Vec<(String, Eye)> {
     let mut all = presets();
     for shading in IrisShading::ALL {
@@ -280,6 +304,51 @@ fn every_style_with_a_level_slit_or_a_bar_sews_with_nothing_to_tell_of_from_3_to
     eyes.extend(pupils(PupilShape::RoundedRectangle));
     let found = swept(&eyes, &sizes(3.0));
     assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
+}
+
+/// What a level slit or a bar with an expression has to tell of every
+/// three millimetres, left as found (since 0.3.17, when the pupils and the
+/// expressions were first swept together): ten slivers of cloth between
+/// two fills with a satin over the cloth between them, which the checks
+/// count as bare (a person's white and inmost band where its expression
+/// stops the band short of the lid, an anime eye's second light and a fill
+/// band, a person's level slit and its iris's edge at 51 mm), three more
+/// by a bar in a person's iris, and one a hair over the density by an
+/// anime eye's level slit. Each by its name and size.
+const TOLD_WITH_A_PUPIL_EXPRESSED: &[(&str, f64)] = &[
+    ("Realistic HorizontalSlit Happy", 9.0),
+    ("Realistic HorizontalSlit Angry", 9.0),
+    ("Realistic HorizontalSlit Curious", 51.0),
+    ("Realistic HorizontalSlit Friendly", 9.0),
+    ("Anime HorizontalSlit Angry", 42.0),
+    ("Anime HorizontalSlit Angry", 45.0),
+    ("Anime HorizontalSlit Angry", 48.0),
+    ("Anime HorizontalSlit Angry", 51.0),
+    ("Anime HorizontalSlit Angry", 54.0),
+    ("Anime HorizontalSlit Surprised", 48.0),
+    ("Anime HorizontalSlit Surprised", 51.0),
+    ("Realistic RoundedRectangle Happy", 15.0),
+    ("Realistic RoundedRectangle Angry", 9.0),
+    ("Realistic RoundedRectangle Surprised", 9.0),
+];
+
+/// (A bar made larger by an expression in a shaded iris was too dense
+/// where its inmost band, a satin round it, gathered its stitches under
+/// the bar's straight edges: an anime eye's from 20 to 24 mm, Curious, 23.1
+/// thread per mm² at 20.)
+#[test]
+fn every_level_slit_and_bar_with_an_expression_sizing_its_pupil_tells_of_nothing_but_the_fourteen_known() {
+    let found = swept(&expressed_pupils(), &sizes(3.0));
+    let known = |found: &String| {
+        (TOLD_WITH_A_PUPIL_EXPRESSED.iter()).any(|(name, across)| found.starts_with(&format!("{name} at {across}: ")))
+    };
+    let new: Vec<_> = found.iter().filter(|found| !known(found)).collect();
+    assert!(
+        new.is_empty(),
+        "{} told of besides:\n{}",
+        new.len(),
+        (new.iter().map(|each| each.as_str())).collect::<Vec<_>>().join("\n")
+    );
 }
 
 #[test]

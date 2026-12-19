@@ -132,12 +132,12 @@ fn eye_tools() -> Vec<Tool> {
         })
         .collect();
     let made = format!(
-        "Styles, each at the size it's made where none is said: {}. Presets, each a style at a size, set and colored as suits what it's an eye of: {}. How much of it is sewn goes by how large it is across the smaller way: under 4 mm its dark part alone; under 8, no white, one highlight at most, a solid iris; from 12, the line round the iris's rim; from 18, the iris's fibers.",
+        "Styles, each at the size it's made where none is said: {}. Presets, each a style at a size, set and colored as suits what it's an eye of: {}. How much of it is sewn goes by how large it is across the smaller way: under 4 mm its dark part alone; under 8, no white, one highlight at most, a solid iris; from 8, an expression, an eyebrow and the lid's shading; from 12, the line round the iris's rim and the inner ring; from 18, the iris's fibers and its pattern.",
         styles.join("; "),
         presets.join(", "),
     );
     let paired = "A pair (`pair`) is one smart object of two eyes, set by the same settings: its right eye's, both while they're `linked` (the left the right turned over where it's `mirror`ed, looking the same way on the cloth and lit from the same place where they're shared); `at` is its middle, half way between its eyes' inner corners, `flip` and `flop` turn it over whole, `turn` is how far each eye leans, `pair_turn` how far it's turned whole and `separation` the room between its eyes. unlink_eye_pair makes it two eyes.";
-    let answer = "Its answer: the eye's `group` (its id: for update_eye, unlink_eye_pair, convert_to_paths, and transform_objects to move, turn or resize it whole, which has it made again there at its new size), its `name`, `smart`: \"eye\", every setting it has as `eye` (in the names these tools take: what get_object says of it; with `pair` and, of a pair, the pair's settings), of a pair whose eyes aren't linked its left eye's as `left_eye`, the `preset` it's set as where it's one, `left_out` (what's asked for and isn't sewn at its size) and its parts, `objects`, each with its `part` (\"sclera\", \"iris\", a shaded iris's bands \"iris-2\" on, \"pupil\", \"highlight\", \"outline\", \"lashes\"…; of a pair, each eye's by its side, \"left/iris\", \"right/iris\") in the order they're sewn.";
+    let answer = "Its answer: the eye's `group` (its id: for update_eye, unlink_eye_pair, convert_to_paths, and transform_objects to move, turn or resize it whole, which has it made again there at its new size), its `name`, `smart`: \"eye\", every setting it has as `eye` (in the names these tools take: what get_object says of it; with `pair` and, of a pair, the pair's settings), of a pair whose eyes aren't linked its left eye's as `left_eye`, the `preset` it's set as where it's one, `left_out` (what's asked for and isn't sewn at its size) and its parts, `objects`, each with its `part` (\"sclera\", \"iris\", a shaded iris's bands \"iris-2\" on, \"pupil\", \"highlight\", \"outline\", \"lashes\", \"inner_ring\", \"eyebrow\", \"lid_shading\"…; of a pair, each eye's by its side, \"left/iris\", \"right/iris\") in the order they're sewn.";
     let both = |mut kept: Map<String, Value>| {
         kept.extend(settings(&smart::PAIR, smart::pair_keys(), "a pair"));
         kept
@@ -248,15 +248,26 @@ fn schema(setting: &Setting) -> Value {
             "maxItems": 2,
             "description": about,
         }),
-        Takes::Petals => {
-            let petal: Map<String, Value> = (smart::PETAL.iter())
-                .map(|setting| (setting.key.to_string(), schema(setting)))
-                .collect();
-            json!({
-                "type": "array",
-                "items": {"type": "object", "properties": petal, "required": ["petal"]},
-                "description": about,
-            })
-        }
+        // (A part's own settings, by their rows: petals set by themselves
+        // in a list, an eyebrow as an object, or true or false alone.)
+        Takes::Petals => json!({
+            "type": "array",
+            "items": {"type": "object", "properties": fields(&smart::PETAL), "required": ["petal"]},
+            "description": about,
+        }),
+        Takes::Fields(table) => json!({
+            "anyOf": [
+                {"type": "boolean"},
+                {"type": "object", "properties": fields(table), "additionalProperties": false},
+            ],
+            "description": about,
+        }),
     }
+}
+
+/// The schema of a part's own settings, each by its row in `table`.
+fn fields(table: &'static [Setting]) -> Map<String, Value> {
+    (table.iter())
+        .map(|setting| (setting.key.to_string(), schema(setting)))
+        .collect()
 }

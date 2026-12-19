@@ -4,7 +4,8 @@
 //! its main parts; 14, the iris's rim and a third band; 18, a fourth
 //! band, and fibers where it has them), each preset as it comes, an iris in each of its
 //! patterns with its inner ring and a pupil of each of the two shapes
-//! 0.3.17 brought, and each expression with an eyebrow (since 0.3.17).
+//! 0.3.17 brought, each expression with an eyebrow, and a pair of eyes
+//! with all of those (since 0.3.17).
 //! It's kept in `docs/samples/eye-sampler.svg` as the engine writes it,
 //! and this keeps the file in step with what the engine makes of it:
 //! read back, each is the eye it was, each part where the engine makes
@@ -24,7 +25,9 @@ use std::collections::BTreeMap;
 
 use broidy_engine::geom::{Rect, Transform, pt};
 use broidy_engine::model::smart::SmartKind;
-use broidy_engine::model::{Design, Expression, Eye, EyePart, EyePreset, EyeStyle, Hoop, IrisPattern, PupilShape};
+use broidy_engine::model::{
+    Design, Expression, Eye, EyePair, EyePart, EyePreset, EyeStyle, Hoop, IrisPattern, PupilShape,
+};
 use broidy_engine::{checks, io, plan};
 
 /// The sizes the styles are shown at, the smaller way across, mm: one at
@@ -46,11 +49,14 @@ fn sized(eye: &Eye, across: f64) -> Eye {
     on_grain(eye.transformed(Transform::scale(times, times).about(eye.at)))
 }
 
-/// An eye where it is and as large, to a 1024th of a millimetre: a
-/// number read back from the file is then the number written, to the
-/// last place.
+/// A number to a 1024th: read back from the file, it's the number
+/// written, to the last place.
+fn grain(v: f64) -> f64 {
+    (v * 1024.0).round() / 1024.0
+}
+
+/// An eye where it is and as large, to a 1024th of a millimetre.
 fn on_grain(mut eye: Eye) -> Eye {
-    let grain = |v: f64| (v * 1024.0).round() / 1024.0;
     (eye.at, eye.width, eye.height) = (
         pt(grain(eye.at.x), grain(eye.at.y)),
         grain(eye.width),
@@ -59,9 +65,38 @@ fn on_grain(mut eye: Eye) -> Eye {
     eye
 }
 
-/// What an eye takes up on the cloth, all its parts.
-fn bounds(eye: &Eye) -> Rect {
-    (eye.made().parts.iter()).fold(Rect::EMPTY, |all, (_, object)| all.union(object.bounds()))
+/// An eye or a pair where it is and as large, to a 1024th of a
+/// millimetre (a pair's eyes as large and as far apart).
+fn kind_on_grain(kind: SmartKind) -> SmartKind {
+    match kind {
+        SmartKind::Eye(eye) => SmartKind::Eye(on_grain(eye)),
+        SmartKind::EyePair(mut pair) => {
+            pair.at = pt(grain(pair.at.x), grain(pair.at.y));
+            pair.separation = grain(pair.separation);
+            pair.eye = on_grain(pair.eye);
+            SmartKind::EyePair(pair)
+        }
+        other => other,
+    }
+}
+
+/// What an eye or a pair takes up on the cloth, all its parts.
+fn bounds(kind: &SmartKind) -> Rect {
+    let made = match kind {
+        SmartKind::Eye(eye) => vec![eye.made()],
+        SmartKind::EyePair(pair) => pair.made().into(),
+        _ => Vec::new(),
+    };
+    (made.iter().flat_map(|made| &made.parts)).fold(Rect::EMPTY, |all, (_, object)| all.union(object.bounds()))
+}
+
+/// Its eye: an eye's own, a pair's right one; its style and size.
+fn eye_of(kind: &SmartKind) -> &Eye {
+    match kind {
+        SmartKind::Eye(eye) => eye,
+        SmartKind::EyePair(pair) => &pair.eye,
+        _ => panic!("an eye or a pair"),
+    }
 }
 
 /// What the panel calls a pattern and a pupil's shape.
@@ -86,8 +121,36 @@ fn shape_name(shape: PupilShape) -> &'static str {
     }
 }
 
-/// The sampler's rows, each its eyes by name, from the left.
-fn rows() -> Vec<Vec<(String, Eye)>> {
+/// The sampler's rows, each its eyes (and its pair) by name, from the
+/// left.
+fn rows() -> Vec<Vec<(String, SmartKind)>> {
+    let mut rows: Vec<Vec<(String, SmartKind)>> = (eye_rows().into_iter())
+        .map(|row| {
+            (row.into_iter())
+                .map(|(name, eye)| (name, SmartKind::Eye(eye)))
+                .collect()
+        })
+        .collect();
+    // A pair: a cartoon's eyes, happy, with eyebrows, natural fibres and an
+    // inner ring, each as the eye alone is in its row.
+    let mut eye = sized(
+        &Eye::of(EyeStyle::Cartoon).with_iris_pattern(IrisPattern::NaturalFibres),
+        PATTERNED,
+    );
+    eye.inner_ring = true;
+    (eye.expression, eye.expression_intensity) = (Some(Expression::Happy), Some(1.0));
+    let mut brow = eye.eyebrow_sewn();
+    brow.on = true;
+    eye.eyebrow = Some(brow);
+    rows.push(vec![(
+        "Cartoon pair, Happy, Natural Fibres".to_string(),
+        SmartKind::EyePair(EyePair::of(&eye)),
+    )]);
+    rows
+}
+
+/// The sampler's rows of eyes alone, each by name, from the left.
+fn eye_rows() -> Vec<Vec<(String, Eye)>> {
     let mut rows = Vec::new();
     // A row for each style, from the smallest to the largest.
     for style in EyeStyle::ALL {
@@ -151,7 +214,7 @@ fn sampler() -> Design {
         .collect();
     let rows = rows();
     let sizes: Vec<Vec<Rect>> = (rows.iter())
-        .map(|row| row.iter().map(|(_, eye)| bounds(eye)).collect())
+        .map(|row| row.iter().map(|(_, kind)| bounds(kind)).collect())
         .collect();
     let tall = |row: &[Rect]| row.iter().map(|each| each.height()).fold(0.0, f64::max);
     let wide = |row: &[Rect]| row.iter().map(|each| each.width()).sum::<f64>() + GAP * (row.len() - 1) as f64;
@@ -160,12 +223,10 @@ fn sampler() -> Design {
     for (row, sized) in rows.into_iter().zip(&sizes) {
         let middle = top + tall(sized) / 2.0;
         let mut left = -wide(sized) / 2.0;
-        for ((name, eye), taken) in row.into_iter().zip(sized) {
+        for ((name, kind), taken) in row.into_iter().zip(sized) {
             let to = pt(left + taken.width() / 2.0, middle);
-            let eye = on_grain(eye.transformed(Transform::translate(to - taken.center())));
-            design
-                .add_smart(SmartKind::Eye(eye), &name, names.clone())
-                .expect("an eye made");
+            let kind = kind_on_grain(kind.transformed(Transform::translate(to - taken.center())));
+            design.add_smart(kind, &name, names.clone()).expect("an eye made");
             left += taken.width() + GAP;
         }
         top += tall(sized) + ROW_GAP;
@@ -188,21 +249,20 @@ fn the_eye_sampler_is_kept_as_the_engine_makes_it_and_sews_as_it_did() {
         .expect("docs/samples/eye-sampler.svg")
         .replace("\r\n", "\n");
 
-    // Read back, it's the design it was: each eye an eye still, by its
-    // name, of its style and at its size.
+    // Read back, it's the design it was: each eye an eye still and the
+    // pair a pair, by its name, of its style and at its size.
     let (read, said) = io::design_from_svg(kept.as_bytes(), "", &Default::default()).expect("a design");
     assert!(said.is_empty(), "{said:?}");
-    let eyes: Vec<(String, Eye)> = (read.groups.iter())
-        .filter_map(|group| match &group.smart.as_ref()?.of {
-            SmartKind::Eye(eye) => Some((group.name.clone(), eye.clone())),
-            _ => None,
-        })
+    let eyes: Vec<(String, SmartKind)> = (read.groups.iter())
+        .filter_map(|group| Some((group.name.clone(), group.smart.as_ref()?.of.clone())))
         .collect();
-    let made: Vec<(String, Eye)> = rows().into_iter().flatten().collect();
+    let made: Vec<(String, SmartKind)> = rows().into_iter().flatten().collect();
     assert_eq!(eyes.len(), made.len());
     assert_eq!(eyes.len(), STITCHES.len());
-    for ((name, eye), (wanted, like)) in eyes.iter().zip(&made) {
+    for ((name, kind), (wanted, like)) in eyes.iter().zip(&made) {
         assert_eq!(name, wanted);
+        assert_eq!(std::mem::discriminant(kind), std::mem::discriminant(like), "{name}");
+        let (eye, like) = (eye_of(kind), eye_of(like));
         assert!(
             eye.style == like.style && (eye.width - like.width).abs() < 1e-9 && (eye.height - like.height).abs() < 1e-9,
             "{name}"
@@ -236,19 +296,18 @@ fn the_eye_sampler_is_kept_as_the_engine_makes_it_and_sews_as_it_did() {
         );
     }
     // What it shows: every level of detail, the lid's shading on the
-    // person's eyes, a pattern and an inner ring, the two new pupils, and
-    // eyebrows over the eyes with an expression.
-    let parts = |name: &str| -> Vec<EyePart> {
-        let (_, eye) = eyes.iter().find(|(each, _)| each == name).expect(name);
-        eye.made().parts.iter().map(|(part, _)| *part).collect()
+    // person's eyes, a pattern and an inner ring, the two new pupils,
+    // eyebrows over the eyes with an expression, and all of those on both
+    // eyes of the pair.
+    let eye = |name: &str| -> Eye {
+        let (_, kind) = eyes.iter().find(|(each, _)| each == name).expect(name);
+        eye_of(kind).clone()
     };
+    let parts = |name: &str| -> Vec<EyePart> { eye(name).made().parts.iter().map(|(part, _)| *part).collect() };
     assert!(!parts("Realistic 3.5 mm").contains(&EyePart::Sclera));
     assert!(parts("Realistic 10 mm").contains(&EyePart::LidShading));
     assert!(parts("Realistic 14 mm").contains(&EyePart::Limbus));
-    let keys = |name: &str| {
-        let (_, eye) = eyes.iter().find(|(each, _)| each == name).expect(name);
-        eye.made().keys()
-    };
+    let keys = |name: &str| eye(name).made().keys();
     assert!(keys("Realistic 14 mm").contains(&"iris-3") && !keys("Realistic 14 mm").contains(&"iris-4"));
     assert!(keys("Realistic 18 mm").contains(&"iris-4"));
     for pattern in ["Radial", "Natural Fibres", "Spiral", "Two-Tone", "Irregular Fibres"] {
@@ -263,6 +322,18 @@ fn the_eye_sampler_is_kept_as_the_engine_makes_it_and_sews_as_it_did() {
             parts(&format!("Cartoon, {expression}")).contains(&EyePart::Eyebrow),
             "{expression}"
         );
+    }
+    let pair = (eyes.iter())
+        .find_map(|(_, kind)| match kind {
+            SmartKind::EyePair(pair) => Some(pair.clone()),
+            _ => None,
+        })
+        .expect("a pair");
+    for made in pair.made() {
+        let parts: Vec<EyePart> = made.parts.iter().map(|(part, _)| *part).collect();
+        for part in [EyePart::Fibers, EyePart::InnerRing, EyePart::Eyebrow] {
+            assert!(parts.contains(&part), "{part:?}");
+        }
     }
 
     // Sewn: all of it in the hoop, nothing to tell of, and as many
@@ -295,7 +366,7 @@ fn the_eye_sampler_is_kept_as_the_engine_makes_it_and_sews_as_it_did() {
 }
 
 /// How many stitches each eye had, row by row.
-const STITCHES: [usize; 65] = [
+const STITCHES: [usize; 66] = [
     35, 127, 302, 543, 818, // Cute
     34, 233, 440, 650, 943, // Animal
     35, 244, 486, 698, 927, // Cartoon
@@ -305,7 +376,8 @@ const STITCHES: [usize; 65] = [
     83, 126, 194, 261, 331, // Sleeping
     70, 128, 101, 161, 397, 595, 765, 662, // Tiny Teddy Bear to Princess Eye
     1484, 2825, 1042, 859, 529, 466, 142, 75, // Realistic Brown to Sleeping Bunny
-    1261, 1237, 1235, 1165, 1216, 1055,
+    1257, 1237, 1235, 1165, 1216, 1055,
     1111, // Radial, Natural Fibres, Spiral, Two-Tone, Irregular Fibres; Horizontal Slit, Rounded Rectangle
-    743, 747, 666, 762, 673, 788, 743, // Happy, Sad, Angry, Surprised, Sleepy, Curious, Friendly
+    743, 747, 666, 762, 673, 788, 743,  // Happy, Sad, Angry, Surprised, Sleepy, Curious, Friendly
+    3212, // A cartoon pair, happy, with eyebrows and natural fibres
 ];

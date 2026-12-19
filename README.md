@@ -175,6 +175,15 @@ sews cleanly. You'll find them behind **Shapes** in the tools.
   sixteen presets, from a tiny teddy bear's eye to a snake's. Set its
   white, iris, pupil, highlights, outline and lashes in the Stitch panel.
   Drag the handle on its iris to make it look another way.
+- An open eye can wear an expression (Happy, Sad, Angry, Surprised,
+  Sleepy, Curious or Friendly), as strongly as you like. Add an eyebrow
+  that moves with it, and shading under a person's upper lid.
+- The iris can have a pattern (Radial, Natural Fibres, Spiral, Two-Tone
+  or Irregular Fibres), a ring round the pupil and a rim line of any
+  width. The pupil can also be a level slit or a rounded bar.
+- A [sampler to sew](docs/samples/eye-sampler.svg) shows every style at
+  each size, every preset, the patterns, pupils and expressions, and a
+  pair.
 - **Generate Pair** makes an eye a pair of eyes. The two are moved,
   turned, resized and set together, lit from the same side and looking
   the same way. Set how far apart they are, set each eye its own way, or

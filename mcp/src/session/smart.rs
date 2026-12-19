@@ -59,7 +59,7 @@ fn set_said(of: &SmartKind) -> Vec<(&'static str, Value)> {
     match of {
         SmartKind::Flower(flower) => vec![("flower", settings_said(serde_json::to_value(flower), &smart::FLOWER))],
         SmartKind::Eye(eye) => {
-            let mut said = settings_said(serde_json::to_value(eye), &smart::EYE);
+            let mut said = eye_said(eye);
             said["pair"] = json!(false);
             vec![("eye", said)]
         }
@@ -78,9 +78,28 @@ fn set_said(of: &SmartKind) -> Vec<(&'static str, Value)> {
 /// it's set by itself, but where it is and how it's turned over, which
 /// are the pair's.
 fn eye_in_pair_said(pair: &EyePair, side: EyeSide) -> Value {
-    let mut said = settings_said(serde_json::to_value(pair.settings(side)), &smart::EYE);
+    let mut said = eye_said(&pair.settings(side));
     said["at"] = json!([mm(pair.at.x), mm(pair.at.y)]);
     (said["flip"], said["flop"]) = (json!(pair.flip), json!(pair.flop));
+    said
+}
+
+/// An eye's settings, by the names they're asked for in: as it keeps
+/// them, and its pupil's shape and its iris's pattern as they're sewn
+/// (kept, where they're 0.3.16's, as `pupil_round`, `pupil_slit` and
+/// `fibers` say), so each is said by one name; a switch that's off, not
+/// kept where it's one since 0.3.17 (`inner_ring`, `lid_shading`), said
+/// as false, so what's said is every switch.
+fn eye_said(eye: &Eye) -> Value {
+    let mut said = settings_said(serde_json::to_value(eye), &smart::EYE);
+    let named = |kind: serde_json::Result<Value>| kind.unwrap_or_default();
+    said["pupil_shape"] = named(serde_json::to_value(eye.pupil_shape_sewn()));
+    said["iris_pattern"] = named(serde_json::to_value(eye.iris_pattern_sewn()));
+    for setting in &smart::EYE {
+        if let (Takes::Switch, None) = (setting.takes, said.get(setting.key)) {
+            said[setting.key] = json!(false);
+        }
+    }
     said
 }
 
@@ -203,36 +222,8 @@ fn settings_said(kept: serde_json::Result<Value>, table: &'static [Setting]) -> 
         return Value::Null;
     };
     for (key, value) in settings.iter_mut() {
-        let Some(setting) = smart::setting(table, key) else {
-            continue;
-        };
-        match setting.takes {
-            Takes::Length(..) | Takes::Degrees(..) => {
-                if let Some(number) = value.as_f64() {
-                    *value = mm(number);
-                }
-            }
-            Takes::Place => {
-                if let Ok(at) = args::point_of(value, key) {
-                    *value = json!([mm(at.x), mm(at.y)]);
-                }
-            }
-            Takes::Thread => {
-                if let Ok(strand) = serde_json::from_value::<Strand>(value.clone()) {
-                    *value = strand_said(&strand);
-                }
-            }
-            // (Each petal's thread as a thread is asked for.)
-            Takes::Petals => {
-                for petal in value.as_array_mut().into_iter().flatten() {
-                    if let Some(thread) = petal.get_mut("thread")
-                        && let Ok(strand) = serde_json::from_value::<Strand>(thread.clone())
-                    {
-                        *thread = strand_said(&strand);
-                    }
-                }
-            }
-            Takes::Share(..) | Takes::Whole(..) | Takes::Switch | Takes::Named(_) | Takes::Offset(..) => {}
+        if let Some(setting) = smart::setting(table, key) {
+            value_said(key, setting.takes, value);
         }
     }
     // (An offset of nothing isn't kept with the flower: it's said, as
@@ -243,6 +234,46 @@ fn settings_said(kept: serde_json::Result<Value>, table: &'static [Setting]) -> 
         }
     }
     said
+}
+
+/// A setting's value as it's kept, made what's said of it: lengths and
+/// degrees to the hundredth, threads as they're asked for, and a part's
+/// own settings each so.
+fn value_said(key: &str, takes: Takes, value: &mut Value) {
+    match takes {
+        Takes::Length(..) | Takes::Degrees(..) => {
+            if let Some(number) = value.as_f64() {
+                *value = mm(number);
+            }
+        }
+        Takes::Place => {
+            if let Ok(at) = args::point_of(value, key) {
+                *value = json!([mm(at.x), mm(at.y)]);
+            }
+        }
+        Takes::Thread => {
+            if let Ok(strand) = serde_json::from_value::<Strand>(value.clone()) {
+                *value = strand_said(&strand);
+            }
+        }
+        Takes::Fields(fields) => fields_said(fields, value),
+        Takes::Petals => {
+            for petal in value.as_array_mut().into_iter().flatten() {
+                fields_said(&smart::PETAL, petal);
+            }
+        }
+        Takes::Share(..) | Takes::Whole(..) | Takes::Switch | Takes::Named(_) | Takes::Offset(..) => {}
+    }
+}
+
+/// A part's own settings (an eyebrow's, a petal's set by itself), as
+/// they're kept, each by its row in `fields` made what's said of it.
+fn fields_said(fields: &'static [Setting], value: &mut Value) {
+    for (key, value) in value.as_object_mut().into_iter().flatten() {
+        if let Some(field) = smart::setting(fields, key) {
+            value_said(key, field.takes, value);
+        }
+    }
 }
 
 /// A thread, as it's asked for: its color; or, of a maker's spool, the
@@ -324,8 +355,9 @@ fn one_of(args: &Args, key: &str, names: fn() -> Vec<String>) -> Result<Option<u
 }
 
 /// What's asked for a setting, as the flower keeps it: refused, saying
-/// what it takes, where it's otherwise.
-fn setting_asked(key: &str, takes: Takes, asked: &Value) -> Result<Value, String> {
+/// what it takes, where it's otherwise. (A part's own settings, over
+/// what it `was`.)
+fn setting_asked(key: &str, takes: Takes, asked: &Value, was: Option<&Value>) -> Result<Value, String> {
     let wrong = || format!("{}.", takes.wanted(key));
     let within = |least: f64, most: f64| {
         (asked.as_f64())
@@ -365,6 +397,21 @@ fn setting_asked(key: &str, takes: Takes, asked: &Value) -> Result<Value, String
             }
             json!([at.x, at.y])
         }
+        Takes::Fields(fields) => {
+            let mut set = was.and_then(Value::as_object).cloned().unwrap_or_default();
+            if let Some(on) = asked.as_bool() {
+                set.insert("on".into(), json!(on));
+                return Ok(Value::Object(set));
+            }
+            let asked = asked.as_object().ok_or_else(wrong)?;
+            let named = |field: &str| format!("{key}.{field}");
+            Value::Object(
+                fields_asked(fields, asked, set, named).map_err(|refused| match refused {
+                    Refused::None(field) => format!("{} (`{key}.{field}` isn't one).", takes.wanted(key)),
+                    Refused::Given(why) => why,
+                })?,
+            )
+        }
         Takes::Petals => json!(petals_asked(key, asked)?),
     })
 }
@@ -387,20 +434,42 @@ fn petals_asked(key: &str, asked: &Value) -> Result<Vec<Value>, String> {
                         names.join(", ")
                     )
                 })?;
-            let mut kept = Map::new();
-            for (name, value) in given {
-                if value.is_null() {
-                    continue;
-                }
-                let setting = smart::setting(&smart::PETAL, name)
-                    .ok_or_else(|| format!("`{key}`: a petal has no `{name}`; it takes {}.", names.join(", ")))?;
-                let value = setting_asked(name, setting.takes, value)
-                    .map_err(|why| format!("`{key}`: a petal's {}", why.trim_start_matches(' ')))?;
-                kept.insert(name.clone(), value);
-            }
+            let kept =
+                fields_asked(&smart::PETAL, given, Map::new(), str::to_string).map_err(|refused| match refused {
+                    Refused::None(name) => format!("`{key}`: a petal has no `{name}`; it takes {}.", names.join(", ")),
+                    Refused::Given(why) => format!("`{key}`: a petal's {}", why.trim_start_matches(' ')),
+                })?;
             Ok(Value::Object(kept))
         })
         .collect()
+}
+
+/// Why a part's own setting is refused: it has none by that name, or
+/// it's given otherwise than its row takes (as [`setting_asked`] says).
+enum Refused {
+    None(String),
+    Given(String),
+}
+
+/// A part's own settings (an eyebrow's, a petal's set by itself) as
+/// they're `kept`, each of those `given` set as asked, by its row in
+/// `fields` and under the name `named` gives it; one given as null left
+/// as it is.
+fn fields_asked(
+    fields: &'static [Setting],
+    given: &Map<String, Value>,
+    mut kept: Map<String, Value>,
+    named: impl Fn(&str) -> String,
+) -> Result<Map<String, Value>, Refused> {
+    for (field, value) in given {
+        if value.is_null() {
+            continue;
+        }
+        let setting = smart::setting(fields, field).ok_or_else(|| Refused::None(field.clone()))?;
+        let value = setting_asked(&named(field), setting.takes, value, None).map_err(Refused::Given)?;
+        kept.insert(field.clone(), value);
+    }
+    Ok(kept)
 }
 
 /// A smart object's settings as they're `kept`, each of `keys` given
@@ -423,7 +492,7 @@ fn asked_over(
             continue;
         }
         let value = match smart::setting(table, &key) {
-            Some(setting) => setting_asked(&key, setting.takes, asked)?,
+            Some(setting) => setting_asked(&key, setting.takes, asked, settings.get(&key))?,
             // (One the table doesn't name yet: as it's kept.)
             None => asked.clone(),
         };
@@ -495,7 +564,7 @@ fn given(args: &Args, key: &str) -> bool {
 fn pair_asked(args: &Args, key: &str) -> Result<Option<Value>, String> {
     let setting = smart::setting(&smart::PAIR, key).or_else(|| smart::setting(&smart::EYE, key));
     match (setting, args.get(key).filter(|asked| !asked.is_null())) {
-        (Some(setting), Some(asked)) => setting_asked(key, setting.takes, asked).map(Some),
+        (Some(setting), Some(asked)) => setting_asked(key, setting.takes, asked, None).map(Some),
         _ => Ok(None),
     }
 }
@@ -592,14 +661,31 @@ fn eye_asked(was: Option<&SmartKind>, args: &Args) -> Result<SmartKind, String> 
 }
 
 /// An eye as `base` is, set as each setting given says (but those to
-/// `skip`): given alone, its width or its height keeps its proportions.
+/// `skip`): given alone, its width or its height keeps its proportions;
+/// its eyebrow's settings given, over its eyebrow as it is (in the line's
+/// thread where it has none set); a pupil's shape and an iris's pattern
+/// set as the panel sets them, and 0.3.16's switches for them given alone
+/// setting them as they say.
 fn eye_settings_asked(base: Eye, args: &Args, skip: &[&str]) -> Result<Eye, String> {
-    let kept = serde_json::to_value(&base).map_err(|e| e.to_string())?;
+    let mut kept = serde_json::to_value(&base).map_err(|e| e.to_string())?;
+    if given(args, "eyebrow") && kept.get("eyebrow").is_none() {
+        kept["eyebrow"] = serde_json::to_value(base.eyebrow_sewn()).map_err(|e| e.to_string())?;
+    }
     let kept = asked_over(kept, &smart::EYE, smart::eye_keys(), skip, args)?;
     let mut eye: Eye = serde_json::from_value(kept).map_err(|e| format!("The eye's settings: {e}"))?;
     match (given(args, "width"), given(args, "height")) {
         (true, false) if base.width > 0.0 => eye.height = base.height * eye.width / base.width,
         (false, true) if base.height > 0.0 => eye.width = base.width * eye.height / base.height,
+        _ => {}
+    }
+    match eye.pupil_shape {
+        Some(shape) if given(args, "pupil_shape") => eye = eye.with_pupil_shape(shape),
+        _ if given(args, "pupil_round") || given(args, "pupil_slit") => eye.pupil_shape = None,
+        _ => {}
+    }
+    match eye.iris_pattern {
+        Some(pattern) if given(args, "iris_pattern") => eye = eye.with_iris_pattern(pattern),
+        _ if given(args, "fibers") => eye.iris_pattern = None,
         _ => {}
     }
     Ok(eye.sound())

@@ -38354,6 +38354,92 @@ fn an_eye_made_a_pair_in_the_stitch_panel_is_set_as_one_and_unlinked_into_two() 
 }
 
 #[test]
+fn a_pair_set_in_the_stitch_panel_has_its_expression_eyebrow_and_pattern_on_both_eyes() {
+    use broidy_engine::model::{Expression, EyePart, EyeSide, IrisPattern};
+    let mut harness = at_work(Tool::Select);
+    let (group, _) = cartoon_pair(&mut harness);
+    harness.run_steps(2);
+    let names = |harness: &mut Harness<'_, App>| -> Vec<String> {
+        objects(harness).iter().map(|object| object.name.clone()).collect()
+    };
+    // Linked, what's set in the sections under the pair's own sets both
+    // eyes: a pattern with its inner ring, an expression, an eyebrow.
+    open_list(&mut harness, "Pattern: Solid");
+    press_lowest(&mut harness, "Natural Fibres");
+    tap(&mut harness, "Inner Ring");
+    open_list(&mut harness, "Expression: Neutral");
+    press_lowest(&mut harness, "Happy");
+    press_rightmost(&mut harness, "Eyebrow");
+    let pair = pair_set(&mut harness, group);
+    for side in EyeSide::BOTH {
+        let eye = pair.settings(side);
+        assert_eq!(eye.expression, Some(Expression::Happy), "{side:?}");
+        assert_eq!(eye.iris_pattern_sewn(), IrisPattern::NaturalFibres, "{side:?}");
+        assert!(eye.inner_ring && eye.eyebrow_sewn().on, "{side:?}");
+    }
+    let parts = names(&mut harness);
+    for part in ["Iris Fibers", "Inner Ring", "Eyebrow"] {
+        for side in ["Left", "Right"] {
+            let name = format!("{side} {part}");
+            assert!(parts.contains(&name), "{name}: {parts:?}");
+        }
+    }
+    // The left's the right's turned over: its eyebrow over it as the
+    // right's is, about the pair's middle, and smiling alike.
+    let [left, right] = pair.made();
+    let brow = |made: &broidy_engine::model::EyeMade| made.part(EyePart::Eyebrow).expect("an eyebrow").bounds();
+    let (one, other) = (brow(&left), brow(&right));
+    assert!(
+        ((one.min.x + other.max.x) / 2.0 - pair.at.x).abs() < 0.01 && (one.min.y - other.min.y).abs() < 0.01,
+        "{one:?} {other:?}"
+    );
+    keep(&mut harness, "eye-pair-happy-brows-fibres");
+
+    // Unlinked, the left one made sad by itself, the right happy still.
+    tap(&mut harness, "Linked Properties");
+    tap(&mut harness, "Left Eye");
+    open_list(&mut harness, "Expression: Happy");
+    press_lowest(&mut harness, "Sad");
+    let apart = pair_set(&mut harness, group);
+    assert_eq!(apart.settings(EyeSide::Left).expression, Some(Expression::Sad));
+    assert_eq!(apart.settings(EyeSide::Right).expression, Some(Expression::Happy));
+    keep(&mut harness, "eye-pair-one-sad");
+    // Unlinked into two eyes, each keeps what it had.
+    tap(&mut harness, "Unlink Pair");
+    let design = app(&mut harness).document().design.clone();
+    let eyes: Vec<_> = (design.groups.iter())
+        .filter_map(|info| info.smart.as_ref()?.of.eye().cloned())
+        .collect();
+    assert_eq!(eyes.len(), 2);
+    assert_eq!(
+        (eyes[0].expression, eyes[1].expression),
+        (Some(Expression::Sad), Some(Expression::Happy))
+    );
+    for eye in &eyes {
+        assert_eq!(eye.iris_pattern_sewn(), IrisPattern::NaturalFibres);
+        assert!(eye.inner_ring && eye.eyebrow_sewn().on);
+        assert!(eye.made().part(EyePart::Eyebrow).is_some());
+    }
+
+    // In the dark look: an angry pair with eyebrows and a spiral.
+    drop(harness);
+    let mut dark = harness_stepping(egui::Theme::Dark, MenuBar::Systems, 0.25);
+    dark.run_steps(3);
+    let (group, _) = cartoon_pair(&mut dark);
+    dark.run_steps(2);
+    open_list(&mut dark, "Pattern: Solid");
+    press_lowest(&mut dark, "Spiral");
+    open_list(&mut dark, "Expression: Neutral");
+    press_lowest(&mut dark, "Angry");
+    press_rightmost(&mut dark, "Eyebrow");
+    let angry = pair_set(&mut dark, group);
+    for side in EyeSide::BOTH {
+        assert_eq!(angry.settings(side).expression, Some(Expression::Angry), "{side:?}");
+    }
+    keep(&mut dark, "eye-pair-angry-brows-spiral-dark");
+}
+
+#[test]
 fn a_pairs_eyes_look_together_where_either_ones_handle_is_dragged() {
     use broidy_engine::model::{Eye, EyePair};
     let mut harness = at_work(Tool::Select);
@@ -38453,7 +38539,7 @@ fn a_pairs_eyes_look_together_where_either_ones_handle_is_dragged() {
 
 #[test]
 fn an_eye_as_its_set_is_kept_as_a_preset_of_ones_own_renamed_and_deleted() {
-    use broidy_engine::model::{EyeSide, IrisShading};
+    use broidy_engine::model::{Expression, EyeSide, IrisPattern, IrisShading};
     let mut harness = at_work(Tool::Select);
     let (group, eye) = cartoon_eye(&mut harness);
     let own = |harness: &mut Harness<'_, App>| -> Vec<String> {
@@ -38466,8 +38552,20 @@ fn an_eye_as_its_set_is_kept_as_a_preset_of_ones_own_renamed_and_deleted() {
     // Set otherwise than it came.
     tap(&mut harness, "Outward");
     tap(&mut harness, "Iris Rim");
+    // And with what 0.3.17 brought besides: a pattern, an expression and
+    // an eyebrow.
+    open_list(&mut harness, "Pattern: Solid");
+    press_lowest(&mut harness, "Two-Tone");
+    open_list(&mut harness, "Expression: Neutral");
+    press_lowest(&mut harness, "Curious");
+    press_rightmost(&mut harness, "Eyebrow");
     let set = eye_set(&mut harness, group);
     assert!(set.limbus && set.iris_shading == IrisShading::Outward);
+    assert_eq!(
+        (set.iris_pattern_sewn(), set.expression),
+        (IrisPattern::TwoTone, Some(Expression::Curious))
+    );
+    assert!(set.eyebrow_sewn().on);
 
     // The presets: the app's, and under them Save as Preset, which keeps
     // the eye as it's set under a name, its own heading over it, the
@@ -38513,6 +38611,10 @@ fn an_eye_as_its_set_is_kept_as_a_preset_of_ones_own_renamed_and_deleted() {
         (there.at, there.width, there.height)
     );
     assert!(taken.limbus && taken.iris_shading == IrisShading::Outward);
+    assert_eq!(
+        (taken.iris_pattern_sewn(), taken.expression, taken.eyebrow.clone()),
+        (IrisPattern::TwoTone, Some(Expression::Curious), set.eyebrow.clone())
+    );
     assert!(taken.height > eye.height + 1.0);
 
     // Two kept: listed in the order they were, each by its name (a new
@@ -38554,7 +38656,9 @@ fn an_eye_as_its_set_is_kept_as_a_preset_of_ones_own_renamed_and_deleted() {
     choose(&mut harness, "Preset: Friendly Cartoon", "Tall Eyes");
     let kept = pair_set(&mut harness, group);
     for side in EyeSide::BOTH {
-        assert!(kept.settings(side).limbus, "{side:?}");
+        let eye = kept.settings(side);
+        assert!(eye.limbus && eye.eyebrow_sewn().on, "{side:?}");
+        assert_eq!(eye.expression, Some(Expression::Curious), "{side:?}");
     }
     assert_eq!(
         (kept.separation, kept.linked, kept.at),

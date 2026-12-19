@@ -247,9 +247,11 @@ const FLOW_NECK: f64 = 0.4;
 /// mm: no farther than one is sewn across to the next, so none is left a
 /// run too short by itself.
 const FLOW_SPARSE: f64 = 2.0;
-/// What fibres can be set to: how much of them there is, how far apart,
-/// mm, and how long, as the least share of the ring (since 0.3.17).
+/// What fibres can be set to: how much of them there is, how unlike
+/// they are, how far apart, mm, and how long, as a share of the ring
+/// (since 0.3.17).
 pub const TEXTURE_AMOUNT: (f64, f64) = (0.1, 1.0);
+pub const TEXTURE_VARIATION: (f64, f64) = (0.0, 1.0);
 pub const FIBRE_SPACING: (f64, f64) = (0.4, 4.0);
 pub const FIBRE_LENGTH: (f64, f64) = (0.1, 1.0);
 /// The line round the rim: how wide it can be set, mm (since 0.3.17).
@@ -285,8 +287,10 @@ const LID_PUPIL_STEPS: usize = 16;
 const WHITE_LEAST: f64 = 0.05;
 /// The least an expression makes a pupil across, mm (since 0.3.17).
 const PUPIL_LEAST: f64 = 2.6;
-/// An expression's intensity where none is set (since 0.3.17).
+/// An expression's intensity where none is set, and what it can be set
+/// to (since 0.3.17).
 pub const EXPRESSION_USUAL: f64 = 0.5;
+pub const EXPRESSION_INTENSITY: (f64, f64) = (0.0, 1.0);
 /// An eyebrow: how thick it can be, mm, and as it comes; how high over
 /// the eye, as a share of its height, and as it comes; how far along the
 /// eye it goes, as shares of half its width either side of its middle;
@@ -1312,12 +1316,13 @@ impl Eye {
                 .map(|value| value.clamp(least, most))
         };
         eye.texture_amount = set(eye.texture_amount, TEXTURE_AMOUNT.0, TEXTURE_AMOUNT.1);
-        eye.texture_variation = set(eye.texture_variation, 0.0, 1.0);
+        eye.texture_variation = set(eye.texture_variation, TEXTURE_VARIATION.0, TEXTURE_VARIATION.1);
         eye.fibre_spacing = set(eye.fibre_spacing, FIBRE_SPACING.0, FIBRE_SPACING.1);
-        eye.fibre_length = set(eye.fibre_length, FIBRE_LENGTH.0, 1.0);
+        eye.fibre_length = set(eye.fibre_length, FIBRE_LENGTH.0, FIBRE_LENGTH.1);
         eye.spiral_turn = set(eye.spiral_turn, -SPIRAL_MOST, SPIRAL_MOST);
         eye.limbus_width = set(eye.limbus_width, LIMBUS_WIDTH.0, LIMBUS_WIDTH.1);
-        eye.expression_intensity = set(eye.expression_intensity, 0.0, 1.0);
+        let intensities = EXPRESSION_INTENSITY;
+        eye.expression_intensity = set(eye.expression_intensity, intensities.0, intensities.1);
         if let Some(brow) = &mut eye.eyebrow {
             brow.thickness = within(brow.thickness, BROW_THICK.0, BROW_THICK.1, BROW_THICK.2);
             brow.rise = within(brow.rise, BROW_RISE.0, BROW_RISE.1, BROW_RISE.2);
@@ -2128,6 +2133,7 @@ impl Eye {
         // which would leave two half moons with points.)
         // (Nor for a pupil sewn as a line, which wouldn't cover the hole.)
         let cut_for_pupil = pupil.as_ref().filter(|_| !shaped.slit() && slit_line.is_none());
+        let bar_cut = cut_for_pupil.is_some() && shaped == PupilShape::RoundedRectangle;
         if let Some(ring) = &iris {
             // (As many as fit, and fewer where one of them would be a fill
             // too narrow to sew cleanly: where the lids cut a band to a
@@ -2176,7 +2182,21 @@ impl Eye {
                         let toothed = teeth.get(nth + 1).is_some_and(|toothed| *toothed);
                         let next = bands.get(nth + 1).map(|(next, _)| next);
                         let left = under(band, &[next, cut_for_pupil]);
-                        let mut object = cover(&left, thread, 45.0).filter(|object| !narrow_fill(object))?;
+                        // (The inmost band round a bar a fill wherever one
+                        // isn't too narrow, as an iris in one thread round
+                        // it is, since 0.3.17: a satin round the bar's
+                        // straight edges gathers its stitches into a knot
+                        // under them. Not where it comes near the lids,
+                        // the white's fill reaching under the band outside
+                        // it there: two fills with a satin's width of cloth
+                        // between them, which the checks take for a gap.)
+                        let clear_of_lids = || left.difference(&opening.offset(-crate::checks::GAP)).is_empty();
+                        let round_bar = next.is_none() && bar_cut && !left.is_empty() && clear_of_lids();
+                        let first = (round_bar.then(|| fill_of(&left, thread, 45.0))).filter(|fill| !narrow_fill(fill));
+                        let mut object = match first {
+                            Some(fill) => fill,
+                            None => cover(&left, thread, 45.0).filter(|object| !narrow_fill(object))?,
+                        };
                         // (A fill, not a satin, since 0.3.17: a satin's
                         // stitches would twist round the step where it
                         // stops, and the light over it holds it as it is.

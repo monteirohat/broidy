@@ -1148,19 +1148,32 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   narrows, a hair over the density, two lights a little under 1 mm
   apart).
 - **The eye sampler** (since 0.3.17, item 51): `engine/tests/eye_sampler.rs`
-  keeps `docs/samples/eye-sampler.svg`, 65 eyes in a hoop of 200 by
-  300 mm (160 by 260 doesn't hold them): every style at 3.5, 6, 10, 14
-  and 18 mm the smaller way, one at each `EyeDetail`; every preset as
-  it comes; a cartoon's iris in each pattern but Solid with its inner
-  ring at 20 mm and its two new pupils at 18; and each expression but
-  Neutral at full intensity with an eyebrow at 12 mm; each where it is
+  keeps `docs/samples/eye-sampler.svg`, 65 eyes and a pair in a hoop of
+  200 by 300 mm (160 by 260 doesn't hold them): every style at 3.5, 6,
+  10, 14 and 18 mm the smaller way, one at each `EyeDetail`; every
+  preset as it comes; a cartoon's iris in each pattern but Solid with
+  its inner ring at 20 mm and its two new pupils at 18; each expression
+  but Neutral at full intensity with an eyebrow at 12 mm; and a cartoon
+  pair (`EyePair::of`) at 20 mm, happy, with eyebrows, natural fibres
+  and an inner ring, both eyes having each; each where it is
   and as large on a 1024th of a millimetre (the file's numbers are then
   read back to the last place), its threads grouped
   (`Settings::group_threads`: eye after eye it would change thread 259
   times, more than `MOST_THREADS`). Read back, each eye is the one
   written, each part within 0.02 mm of where it's made now and each
-  eye's stitches within 3% of `STITCHES`, sewing with nothing to tell
-  of; `BROIDY_SAMPLES=write` writes it anew.
+  eye's stitches within 3% of `STITCHES` (the pair's, both eyes'),
+  sewing with nothing to tell of; `BROIDY_SAMPLES=write` writes it anew.
+- **A bar's inmost band** (since 0.3.17): a shaded iris's band round a
+  rounded rectangle, cut for it, is a fill (`fill_of`) wherever one
+  isn't too narrow and it keeps `checks::GAP` clear of the opening's
+  edge, as an iris in one thread round a bar is: a satin round it
+  gathers its stitches under the bar's straight edges (an anime eye's
+  bar made larger by Curious, 23.1 thread per mm² at 20 mm). Near the
+  lids it's a satin still: there the white's fill reaches under the band
+  outside it, and two fills with a satin's width of cloth between them
+  are what the checks take for a gap. `eye_sweep.rs` sweeps each open
+  style with a level slit and a bar at each expression that makes the
+  pupil larger or smaller, every 3 mm, wanting nothing told.
 - **The lashes under it** (`lower_lashes`, of Cartoon, Realistic and
   Anime: `EyeStyle::lower_lashes`) grow from the lower lid toward the
   outer corner, before the lower lid's line, in the line's thread, a
@@ -1231,6 +1244,18 @@ kept as the right would be before it's turned over.
   group of its own, set as it was in the pair and where it was, its parts
   the same members keyed within their eye: the left in the pair's group,
   the right in a new one beside it.
+- **What else 0.3.17 brought to an eye** is on both of a pair's, through
+  the one eye it keeps: its pupil's shape, its iris's pattern and inner
+  ring, its expression, its eyebrow and the shading under its lid.
+  Mirrored, the left's are turned over with it, so an expression, which
+  moves each lid by how far along it is from its own inner corner, and
+  an eyebrow, which runs from over that corner, read the same on both,
+  neither crossed. The highlights are where the light puts them on both;
+  a light an expression's lid would come near is kept inside the
+  opening (`clear_of_edge`), and since that lid's outer corner is on the
+  light's side of one eye and not the other, the two can be a hair apart
+  (a sad cartoon pair's 0.003 mm). Unlinked, and unlinked into two, each
+  keeps its own; `Eye::set_as`, a preset of one's own, keeps all of it.
 - In a file it's the group's smart object as an eye's is, `eye_pair`
   with its settings; what isn't there is as it comes, and an eye of
   0.3.16 or before opens as it was.

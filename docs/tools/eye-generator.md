@@ -233,6 +233,16 @@ where the pair's middle was.
   moved by itself, as they were and where they were; the left keeps the
   pair's name, the right is named as a new eye is.
 
+All an eye is set to is on both eyes of a pair: its pupil's shape, its
+iris's pattern and inner ring, its expression, its eyebrow and the
+shading under its lid. Mirrored, the left's are the right's turned over,
+so an expression reads the same on both, each toward its own inner and
+outer corner: a happy pair smiles on both sides, and an angry pair's
+eyebrows come down toward the middle. With Shared Light Direction on,
+the highlights stay on the same side of both eyes. With Mirror Geometry
+off, the left is the right as it is, its expression the same way round.
+Unlinked, each eye has its own, and Unlink Pair keeps all of it on both.
+
 With Select in hand, a pair picked whole has a sight on each eye.
 Dragging either has it look where it's dragged and the other with it:
 the same way where the gaze is shared, the mirror way where it isn't.
@@ -270,8 +280,11 @@ Down say where it looks.
   nothing the checks warn of at any size from 3 to 60 mm: a highlight
   is sewn over a satin instead of cutting a notch in it, a highlight's
   satin has no underlay, nor a highlight's fill where nothing was cut
-  under it, a ring's satin is spaced along its middle, and a band sewn
-  as a fill isn't cut into rows too short to sew.
+  under it, a ring's satin is spaced along its middle, a band sewn
+  as a fill isn't cut into rows too short to sew, and a shaded iris's
+  inmost band round a rounded rectangle is a fill where it's clear of
+  the lids (a satin's stitches would gather under the bar's straight
+  edges).
 - **One of its parts changed by itself** (a node moved, another thread
   or stitch, one part moved alone) makes it an ordinary group of its
   parts as they are.
@@ -287,5 +300,6 @@ Down say where it looks.
   style at 3.5, 6, 10, 14 and 18 mm the smaller way (one at each level
   of detail), every preset as it comes, a cartoon's iris in each
   pattern with its inner ring at 20 mm, the two new pupils at 18 mm,
-  and each expression at full intensity with an eyebrow at 12 mm, its
-  threads grouped.
+  each expression at full intensity with an eyebrow at 12 mm, and a
+  cartoon pair at 20 mm, happy, with eyebrows, natural fibres and an
+  inner ring, its threads grouped.

@@ -9,12 +9,14 @@
 //! what it can be ([`Flower::sound`], [`Eye::sound`]).
 
 use broidy_engine::model::{
-    CENTER_AWAY, CENTER_COUNTS, CenterStyle, EYE_LEAST, EYE_MOST, EYE_TURNS, Eye, EyePreset, EyeSide, EyeStyle,
-    FIBRE_LENGTHS, FLOWER_LEAST, FLOWER_MOST, Flower, FlowerArrangement, FlowerDetail, FlowerMode, FlowerPalette,
-    FlowerPreset, FlowerStyle, HIGHLIGHT_2_SIZES, HIGHLIGHT_SIZES, IRIS_SIZES, IrisShading, LASH_LENGTHS, LEAF_ANGLES,
-    LEAF_FROM, LEAF_SPREAD, LEAVES_MOST, LIGHTS, LeafArrangement, LeafProfile, OUTLINE_WIDTHS, OWN_LENGTHS, OWN_TURNS,
-    OWN_WIDTHS, PAIR_TURNS, PETALS, PUPIL_SIZES, PetalDirection, PetalProfile, RING_REACHES, RINGS, SEPARATION,
-    SPIRAL_TURNS, STEM_ANGLES, VEINS_MOST,
+    BROW_RISE, BROW_THICK, BrowShape, BrowStitch, CENTER_AWAY, CENTER_COUNTS, CenterStyle, EXPRESSION_INTENSITY,
+    EYE_LEAST, EYE_MOST, EYE_TURNS, Expression, Eye, EyePreset, EyeSide, EyeStyle, FIBRE_LENGTH, FIBRE_LENGTHS,
+    FIBRE_SPACING, FLOWER_LEAST, FLOWER_MOST, Flower, FlowerArrangement, FlowerDetail, FlowerMode, FlowerPalette,
+    FlowerPreset, FlowerStyle, HIGHLIGHT_2_SIZES, HIGHLIGHT_SIZES, IRIS_SIZES, IrisPattern, IrisShading, LASH_LENGTHS,
+    LEAF_ANGLES, LEAF_FROM, LEAF_SPREAD, LEAVES_MOST, LIGHTS, LIMBUS_WIDTH, LeafArrangement, LeafProfile,
+    OUTLINE_WIDTHS, OWN_LENGTHS, OWN_TURNS, OWN_WIDTHS, PAIR_TURNS, PETALS, PUPIL_SIZES, PetalDirection, PetalProfile,
+    PupilShape, RING_REACHES, RINGS, SEPARATION, SPIRAL_MOST, SPIRAL_TURNS, STEM_ANGLES, TEXTURE_AMOUNT,
+    TEXTURE_VARIATION, VEINS_MOST,
 };
 use serde_json::Value;
 
@@ -40,9 +42,14 @@ pub enum Takes {
     /// A pair of shares, across and down, each from the least to the
     /// most: `[0, 0]` where it's nothing.
     Offset(f64, f64),
-    /// A list of petals each set by itself (since 0.3.17): `petal`, its
-    /// number, and `ring`, `length`, `width`, `turn`, `profile` and
-    /// `thread` as [`PETAL`] says.
+    /// A part with settings of its own (these), given together as an
+    /// object of any of them, the rest kept as they are; or true or false
+    /// alone, for whether it's sewn (its `on`).
+    Fields(&'static [Setting]),
+    /// A list of petals each set by itself (since 0.3.17), each an object
+    /// of its own settings as [`Takes::Fields`] is: `petal`, its number,
+    /// and `ring`, `length`, `width`, `turn`, `profile` and `thread` as
+    /// [`PETAL`] says.
     Petals,
 }
 
@@ -67,6 +74,10 @@ impl Takes {
             Takes::Place => format!("`{key}` is a pair of numbers: [x, y]"),
             Takes::Offset(least, most) => {
                 format!("`{key}` is a pair of shares from {least} to {most}: [across, down]")
+            }
+            Takes::Fields(fields) => {
+                let keys: Vec<String> = fields.iter().map(|field| format!("`{}`", field.key)).collect();
+                format!("`{key}` is true or false, or an object of any of {}", keys.join(", "))
             }
             Takes::Petals => format!("`{key}` is a list of petals, each `{{\"petal\": 3, …}}`"),
         }
@@ -563,6 +574,26 @@ pub fn eye_presets() -> Vec<String> {
     EyePreset::ALL.into_iter().map(eye_preset_key).collect()
 }
 
+fn pupil_shapes() -> Vec<String> {
+    kept_names(PupilShape::ALL.iter().map(serde_json::to_value))
+}
+
+fn iris_patterns() -> Vec<String> {
+    kept_names(IrisPattern::ALL.iter().map(serde_json::to_value))
+}
+
+fn expressions() -> Vec<String> {
+    kept_names(Expression::ALL.iter().map(serde_json::to_value))
+}
+
+fn brow_shapes() -> Vec<String> {
+    kept_names(BrowShape::ALL.iter().map(serde_json::to_value))
+}
+
+fn brow_stitches() -> Vec<String> {
+    kept_names(BrowStitch::ALL.iter().map(serde_json::to_value))
+}
+
 /// A pair's eyes, by what they go by.
 pub fn sides() -> Vec<String> {
     EyeSide::BOTH.iter().map(|side| side.key().to_string()).collect()
@@ -588,7 +619,7 @@ pub fn eye_style_about(style: EyeStyle) -> &'static str {
 /// An eye's settings, in the order the eye keeps them. Of a pair, they
 /// are of its eyes, each in the pair's own frame (see `pair`): but
 /// `at`, `flip` and `flop`, which are the pair's.
-pub const EYE: [Setting; 38] = [
+pub const EYE: [Setting; 52] = [
     Setting {
         key: "style",
         takes: Takes::Named(eye_styles),
@@ -677,7 +708,7 @@ pub const EYE: [Setting; 38] = [
     Setting {
         key: "fibers",
         takes: Takes::Switch,
-        about: "The iris's fibers, from the pupil out (from 18 mm across the smaller way).",
+        about: "The iris's fibers, from the pupil out (from 18 mm across the smaller way): `iris_pattern` radial. (`iris_pattern` says the same, with the patterns since 0.3.17.)",
     },
     Setting {
         key: "look",
@@ -702,12 +733,12 @@ pub const EYE: [Setting; 38] = [
     Setting {
         key: "pupil_round",
         takes: Takes::Switch,
-        about: "The pupil round; else an oval, as the iris is.",
+        about: "The pupil round; else an oval, as the iris is. (`pupil_shape` says the same, with the shapes since 0.3.17.)",
     },
     Setting {
         key: "pupil_slit",
         takes: Takes::Switch,
-        about: "The pupil an upright slit, a cat's or a snake's (one too narrow for a satin is sewn as a line).",
+        about: "The pupil an upright slit, a cat's or a snake's (one too narrow for a satin is sewn as a line). (`pupil_shape` says the same, with the shapes since 0.3.17.)",
     },
     Setting {
         key: "highlights",
@@ -778,6 +809,110 @@ pub const EYE: [Setting; 38] = [
         key: "crease",
         takes: Takes::Switch,
         about: "The crease over its upper lid, of a person's eye (realistic), in the line's thread where the line is sewn (from 8 mm across the smaller way).",
+    },
+    Setting {
+        key: "pupil_shape",
+        takes: Takes::Named(pupil_shapes),
+        about: "The pupil's shape: round, oval (as the iris is), slit (upright, a cat's), horizontal_slit (level, a goat's) or rounded_rectangle (a bar wider than tall with its corners rounded). Round, oval and slit are kept as `pupil_round` and `pupil_slit` say, and either of those given without this sets the shape as it says.",
+    },
+    Setting {
+        key: "iris_pattern",
+        takes: Takes::Named(iris_patterns),
+        about: "The iris's pattern, in its second thread (`iris_thread_2`) but radial: solid (none), radial (fibers out from under the pupil, in a shade of the iris's thread: `fibers`), natural_fibres (long fibres all over the ring), spiral (natural fibres turned about the pupil), two_tone (a collar of short fibres round the pupil) or irregular_fibres (short fibres of unlike lengths and ways). Natural, spiral and irregular fibres are a Flow Run kept clear of the pupil. From 18 mm across the smaller way where the ring round the pupil is 2.8 mm or more; left out and said otherwise. `fibers` given without this sets it as it says.",
+    },
+    Setting {
+        key: "texture_amount",
+        takes: Takes::Share(TEXTURE_AMOUNT.0, TEXTURE_AMOUNT.1),
+        about: "How much of the pattern there is: of radial fibers and a collar, the share of them sewn; of a Flow Run, how close its strokes are, all of them at 1. As the pattern has it where it isn't set.",
+    },
+    Setting {
+        key: "texture_variation",
+        takes: Takes::Share(TEXTURE_VARIATION.0, TEXTURE_VARIATION.1),
+        about: "How unlike the pattern's fibres are in length and way. As the pattern has it where it isn't set.",
+    },
+    Setting {
+        key: "fibre_spacing",
+        takes: Takes::Length(FIBRE_SPACING.0, FIBRE_SPACING.1),
+        about: "How far apart the pattern's fibres are, mm (a Flow Run's no farther than 2). As the pattern has it where it isn't set.",
+    },
+    Setting {
+        key: "fibre_length",
+        takes: Takes::Share(FIBRE_LENGTH.0, FIBRE_LENGTH.1),
+        about: "How long the pattern's fibres are, as a share of the ring from the pupil out. As the pattern has it where it isn't set.",
+    },
+    Setting {
+        key: "spiral_turn",
+        takes: Takes::Degrees(-SPIRAL_MOST, SPIRAL_MOST),
+        about: "How far a spiral's fibres are turned from straight out, degrees, either way (35 where it isn't set).",
+    },
+    Setting {
+        key: "inner_ring",
+        takes: Takes::Switch,
+        about: "A line round the pupil a little way out of it, in the iris's second thread three times over, broken where a light is (from 12 mm across the smaller way where the ring round the pupil is 2 mm or more; left out and said otherwise).",
+    },
+    Setting {
+        key: "limbus_width",
+        takes: Takes::Length(LIMBUS_WIDTH.0, LIMBUS_WIDTH.1),
+        about: "How wide the line round the iris's rim (`limbus`) is, mm. By the eye's size where it isn't set.",
+    },
+    Setting {
+        key: "expression",
+        takes: Takes::Named(expressions),
+        about: "What its face says: neutral (as it is), happy (its lower lid pushed up into a smile), sad (its upper lid drooping toward its outer corner), angry (its upper lid low at its inner corner, its lower raised), surprised (opened wide, its pupil small), sleepy (its upper lid low all along), curious (opened a little more above and less below, its pupil larger) or friendly (its lower lid pushed up a little). Its pupil, lights, lashes and eyebrow go with it; a lid is kept clear of a round, oval or bar pupil. Of an open eye from 8 mm across the smaller way. Of a pair, each eye's alike, toward its own inner and outer corners.",
+    },
+    Setting {
+        key: "expression_intensity",
+        takes: Takes::Share(EXPRESSION_INTENSITY.0, EXPRESSION_INTENSITY.1),
+        about: "How strongly its expression shows: 0 not at all, 1 as strongly as it goes (0.5 where it isn't set).",
+    },
+    Setting {
+        key: "eyebrow",
+        takes: Takes::Fields(&BROW),
+        about: "Its eyebrow, over it from over its inner corner to a little past its outer, as its expression moves it, sewn after the line round it (from 8 mm across the smaller way; left out and said under that): an object of any of its settings, the rest as they are, or true or false alone for whether it's sewn. None, where it isn't set.",
+    },
+    Setting {
+        key: "lid_shading",
+        takes: Takes::Switch,
+        about: "Short strokes down from its upper lid into its opening, long and short by turns, sewn before the line round it, which covers the thread from one to the next: of an eye with its line, from 8 mm across the smaller way and where there's room for six strokes (left out and said otherwise). A realistic eye comes with it.",
+    },
+    Setting {
+        key: "lid_shade_thread",
+        takes: Takes::Thread,
+        about: "The lid's shading's thread: the line's where it isn't set.",
+    },
+];
+
+/// An eyebrow's settings, given together as an eye's `eyebrow`.
+pub const BROW: [Setting; 6] = [
+    Setting {
+        key: "on",
+        takes: Takes::Switch,
+        about: "Whether it's sewn.",
+    },
+    Setting {
+        key: "shape",
+        takes: Takes::Named(brow_shapes),
+        about: "arched (highest past its middle), soft (a gentle curve), straight, or angled (rising straight to a corner past its middle and down from it).",
+    },
+    Setting {
+        key: "thickness",
+        takes: Takes::Length(BROW_THICK.0, BROW_THICK.1),
+        about: "How thick at its thickest, mm (1.6 as it comes).",
+    },
+    Setting {
+        key: "rise",
+        takes: Takes::Share(BROW_RISE.0, BROW_RISE.1),
+        about: "How high over the eye, as a share of the eye's height (0.3 as it comes).",
+    },
+    Setting {
+        key: "stitch",
+        takes: Takes::Named(brow_stitches),
+        about: "satin (thickest a third of the way along, thinner toward its outer end) or run (a line sewn three times, as a satin under 1 mm thick is).",
+    },
+    Setting {
+        key: "thread",
+        takes: Takes::Thread,
+        about: "Its thread: the line's as it comes.",
     },
 ];
 

@@ -453,6 +453,7 @@ mod tests {
     use super::*;
     use crate::geom::{Rect, Transform, pt};
     use crate::model::{Design, EyePart, EyePreset, EyeStyle, Object, SmartKind};
+    use crate::model::{Expression, IrisPattern, PupilShape, Strand};
     use crate::{checks, plan};
 
     fn cartoon() -> Eye {
@@ -1001,5 +1002,291 @@ mod tests {
                 ..Eye::default()
             }
         );
+    }
+
+    // What 0.3.17 brought to an eye, on a pair: the new pupils, the
+    // iris's patterns and inner ring, expressions, an eyebrow and the
+    // lid's shading (items 80 to 85 with item 9).
+
+    /// An eye of `style` `across` the smaller way with all 0.3.17
+    /// brought to one set: its pupil, its iris's pattern and inner ring,
+    /// an expression as strongly as it goes, an eyebrow and the lid's
+    /// shading.
+    fn dressed(style: EyeStyle, across: f64, pupil: PupilShape, pattern: IrisPattern, expression: Expression) -> Eye {
+        let eye = Eye::of(style);
+        let times = across / eye.width.min(eye.height);
+        let mut eye = (eye.transformed(Transform::scale(times, times)))
+            .with_pupil_shape(pupil)
+            .with_iris_pattern(pattern);
+        eye.inner_ring = true;
+        (eye.expression, eye.expression_intensity) = (Some(expression), Some(1.0));
+        let mut brow = eye.eyebrow_sewn();
+        brow.on = true;
+        eye.eyebrow = Some(brow);
+        eye.lid_shading = true;
+        eye
+    }
+
+    fn all_dressed() -> Vec<(String, Eye)> {
+        [
+            (
+                EyeStyle::Realistic,
+                PupilShape::Round,
+                IrisPattern::NaturalFibres,
+                Expression::Angry,
+            ),
+            (
+                EyeStyle::Cartoon,
+                PupilShape::HorizontalSlit,
+                IrisPattern::Spiral,
+                Expression::Sad,
+            ),
+            (
+                EyeStyle::Anime,
+                PupilShape::RoundedRectangle,
+                IrisPattern::TwoTone,
+                Expression::Curious,
+            ),
+            (
+                EyeStyle::Cartoon,
+                PupilShape::Round,
+                IrisPattern::Radial,
+                Expression::Happy,
+            ),
+        ]
+        .into_iter()
+        .map(|(style, pupil, pattern, expression)| {
+            let said = format!("{style:?} {pupil:?} {pattern:?} {expression:?}");
+            (said, dressed(style, 20.0, pupil, pattern, expression))
+        })
+        .collect()
+    }
+
+    /// A part's bounds turned over about a pair's middle, left to right.
+    fn over(rect: Rect, middle: f64) -> Rect {
+        Rect::new(
+            pt(2.0 * middle - rect.max.x, rect.min.y),
+            pt(2.0 * middle - rect.min.x, rect.max.y),
+        )
+    }
+
+    #[test]
+    fn a_mirrored_pair_has_all_0_3_17_brought_on_both_eyes_the_left_turned_over_and_lit_alike() {
+        for (said, eye) in all_dressed() {
+            let pair = EyePair::of(&eye);
+            let [left, right] = pair.placed();
+            let [made_left, made_right] = pair.made();
+            assert_eq!(made_left.keys(), made_right.keys(), "{said}");
+            // Each has what it was set to have.
+            for part in [
+                EyePart::Pupil,
+                EyePart::Fibers,
+                EyePart::InnerRing,
+                EyePart::Eyebrow,
+                EyePart::LidShading,
+            ] {
+                assert!(
+                    made_right.part(part).is_some(),
+                    "{said}: {part:?} {:?}",
+                    made_right.left_out
+                );
+            }
+            for (side, eye) in [("left", &left), ("right", &right)] {
+                let expressed = (eye.expression, eye.expression_intensity, eye.eyebrow.clone());
+                assert_eq!(
+                    expressed,
+                    (right.expression, Some(1.0), right.eyebrow.clone()),
+                    "{said} {side}"
+                );
+                assert_eq!(
+                    (
+                        eye.pupil_shape_sewn(),
+                        eye.iris_pattern_sewn(),
+                        eye.inner_ring,
+                        eye.lid_shading
+                    ),
+                    (right.pupil_shape_sewn(), right.iris_pattern_sewn(), true, true),
+                    "{said} {side}"
+                );
+            }
+            // Turned over where it's the eye's own: its white, its lines,
+            // its eyebrow and the shading under its lid, each the other's
+            // mirror image about the pair's middle; a slit or a bar too,
+            // which no light cuts.
+            let mut mirrored = vec![
+                EyePart::Sclera,
+                EyePart::Outline,
+                EyePart::Eyebrow,
+                EyePart::LidShading,
+                EyePart::Lashes,
+                EyePart::LowerLashes,
+                EyePart::LowerLid,
+                EyePart::Crease,
+            ];
+            if right.pupil_shape_sewn() != PupilShape::Round {
+                mirrored.push(EyePart::Pupil);
+            }
+            for part in mirrored {
+                let (Some(one), Some(other)) = (made_left.part(part), made_right.part(part)) else {
+                    continue;
+                };
+                let (one, other) = (bounds(one), over(bounds(other), pair.at.x));
+                assert!(
+                    near(one.min, other.min) && near(one.max, other.max),
+                    "{said}: {part:?} {one:?} {other:?}"
+                );
+            }
+            // The light the page's: each eye's highlights on the same side
+            // of it, where they are on the other to a hair. (Where an
+            // expression moves one lid more at its outer corner than its
+            // inner, a light near it is kept inside the opening, and that
+            // corner is on the light's side of one eye and not the other:
+            // a sad cartoon's light comes 0.003 mm otherwise.)
+            for part in [EyePart::Highlight, EyePart::Highlight2] {
+                if made_right.part(part).is_none() {
+                    continue;
+                }
+                let (one, other) = (off(&left, &made_left, part), off(&right, &made_right, part));
+                let alike = one.x.signum() == other.x.signum() && one.y.signum() == other.y.signum();
+                assert!(
+                    alike && one.distance(other) < 0.05,
+                    "{said}: {part:?} {one:?} {other:?}"
+                );
+                if right.expression == Some(Expression::Happy) {
+                    assert!(near(one, other), "{said}: {part:?} {one:?} {other:?}");
+                }
+            }
+            // Sewn, nothing to tell of, in as many threads as one eye.
+            let threads = sews_cleanly(&pair, &said);
+            let mut one = Design::new("one");
+            (one.hoop.width, one.hoop.height) = (400.0, 400.0);
+            one.add_smart(SmartKind::Eye(eye.clone()), "Eye", Default::default());
+            assert_eq!(threads, plan::plan(&one).blocks.len(), "{said}");
+        }
+    }
+
+    /// The heights of an eye's eyebrow at its end nearer a place across
+    /// and at its end farther from it (down, larger).
+    fn brow_ends(made: &crate::model::EyeMade, toward: f64) -> (f64, f64) {
+        let brow = made.part(EyePart::Eyebrow).expect("an eyebrow");
+        let points: Vec<Point> = (brow.path.subpaths.iter()).flat_map(|sub| sub.flatten(0.01)).collect();
+        let by = |p: &&Point| (p.x - toward).abs();
+        let near = points.iter().min_by(|a, b| by(a).total_cmp(&by(b))).unwrap();
+        let far = points.iter().max_by(|a, b| by(a).total_cmp(&by(b))).unwrap();
+        (near.y, far.y)
+    }
+
+    #[test]
+    fn an_expression_reads_the_same_on_both_eyes_of_a_pair_never_crossed() {
+        // Angry: on both eyes the brow comes down toward the pair's
+        // middle, between the eyes; sad, it goes up toward it.
+        for (expression, down_inside) in [(Expression::Angry, true), (Expression::Sad, false)] {
+            let eye = dressed(
+                EyeStyle::Cartoon,
+                20.0,
+                PupilShape::Round,
+                IrisPattern::Solid,
+                expression,
+            );
+            let pair = EyePair::of(&eye);
+            let made = pair.made();
+            for (side, made) in EyeSide::BOTH.iter().zip(&made) {
+                let (inner, outer) = brow_ends(made, pair.at.x);
+                assert_eq!(inner > outer, down_inside, "{expression:?} {side:?}: {inner} {outer}");
+            }
+        }
+        // Happy: both lower lids pushed up, alike.
+        let of = |expression: Expression| {
+            let eye = dressed(
+                EyeStyle::Cartoon,
+                20.0,
+                PupilShape::Round,
+                IrisPattern::Solid,
+                expression,
+            );
+            EyePair::of(&eye).placed()
+        };
+        let lowest = |eye: &Eye| eye.opening().tight_bounds().max.y;
+        let (was, now) = (of(Expression::Neutral), of(Expression::Happy));
+        let raised = [lowest(&was[0]) - lowest(&now[0]), lowest(&was[1]) - lowest(&now[1])];
+        assert!(raised[0] > 0.5 && (raised[0] - raised[1]).abs() < 1e-6, "{raised:?}");
+    }
+
+    #[test]
+    fn a_pair_unlinked_keeps_all_0_3_17_brought_on_both_eyes() {
+        for (said, eye) in all_dressed() {
+            let mut d = Design::new("eyes");
+            (d.hoop.width, d.hoop.height) = (400.0, 400.0);
+            let pair = EyePair::of(&eye);
+            let group = (d.add_smart(SmartKind::EyePair(pair.clone()), "Eyes", Default::default())).unwrap();
+            let right = d.unlink_pair(group, ["Eye 2", "Eye 3"]).expect("unlinked");
+            let [left_eye, right_eye] = pair.placed();
+            for (group, was) in [(group, &left_eye), (right, &right_eye)] {
+                let now = (d.smart(group).and_then(|smart| smart.of.eye()))
+                    .expect("an eye")
+                    .clone();
+                assert_eq!(now, *was, "{said}");
+                assert_eq!(
+                    (now.expression, now.eyebrow.clone(), now.lid_shading, now.inner_ring),
+                    (eye.expression, eye.eyebrow.clone(), true, true),
+                    "{said}"
+                );
+                assert_eq!(
+                    (now.pupil_shape_sewn(), now.iris_pattern_sewn()),
+                    (eye.pupil_shape_sewn(), eye.iris_pattern_sewn()),
+                    "{said}"
+                );
+                for part in [
+                    EyePart::Eyebrow,
+                    EyePart::LidShading,
+                    EyePart::InnerRing,
+                    EyePart::Fibers,
+                ] {
+                    assert!(now.made().part(part).is_some(), "{said}: {part:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_eye_set_as_one_kept_with_all_0_3_17_brought_has_it_all() {
+        // A preset of one's own is an eye as it was set: put on another
+        // eye, all of it comes with it.
+        for (said, kept) in all_dressed() {
+            let kept = Eye {
+                texture_amount: Some(0.6),
+                fibre_spacing: Some(1.5),
+                spiral_turn: Some(-20.0),
+                limbus_width: Some(0.8),
+                lid_shade_thread: Some(Strand::of(crate::model::Color::rgb(0x40, 0x20, 0x10))),
+                ..kept
+            };
+            let there = Eye::in_box(EyeStyle::Cute, pt(-30.0, 12.0), 9.0, 7.0);
+            let set = there.set_as(&kept);
+            assert_eq!(
+                Eye {
+                    at: kept.at,
+                    width: kept.width,
+                    height: kept.height,
+                    ..set.clone()
+                },
+                kept.sound(),
+                "{said}"
+            );
+            // In a pair, both eyes have it.
+            let pair = EyePair::of(&there).with_settings(EyeSide::Right, &set);
+            for eye in pair.placed() {
+                assert_eq!(
+                    (eye.expression, eye.eyebrow, eye.lid_shade_thread, eye.limbus_width),
+                    (
+                        kept.expression,
+                        kept.eyebrow.clone(),
+                        kept.lid_shade_thread.clone(),
+                        Some(0.8)
+                    ),
+                    "{said}"
+                );
+            }
+        }
     }
 }
