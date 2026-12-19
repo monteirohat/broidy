@@ -121,6 +121,7 @@ impl eframe::App for Window {
                 self.app.settings.gantt,
             );
             menu.prints(self.app.can_print_template());
+            menu.imports(self.app.can_import(ui.ctx()));
             menu.asks(self.app.can_ask_agent(ui.ctx()));
             menu.offers(
                 self.app.can_copy(ui.ctx()),

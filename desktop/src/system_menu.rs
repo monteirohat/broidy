@@ -3,7 +3,7 @@
 use crate::app::Command;
 use crate::panels::Panel;
 use crate::settings::Look;
-use crate::words::words;
+use crate::words::{Words, words};
 use eframe::egui;
 use muda::accelerator::{Accelerator, CMD_OR_CTRL, Code, Modifiers};
 use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
@@ -21,6 +21,9 @@ pub struct SystemMenu {
     /// chosen while there's a design showing with something sewn.
     print_worksheet: MenuItem,
     print_template: MenuItem,
+    /// The File menu's Import…, to be chosen while there's a design
+    /// showing to add a file to, as Paste is.
+    import: MenuItem,
     /// Cut, Copy and Paste in the Edit menu, each to be chosen while
     /// its key is the design's: a field that's being typed in has the
     /// key otherwise.
@@ -114,28 +117,20 @@ impl SystemMenu {
         );
         let print_template = item("print-template", &format!("{}…", said.template.template_item), None);
         let print = Submenu::with_items(said.template.print_it, true, &[&print_worksheet, &print_template]).ok()?;
-        let file = Submenu::with_items(
-            said.file,
-            true,
-            &[
-                &item("new", said.new, key(CMD_OR_CTRL, Code::KeyN)),
-                &item("open", &format!("{}…", said.open), key(CMD_OR_CTRL, Code::KeyO)),
-                &recent,
-                &item("gallery", said.gallery, None),
-                &line(),
-                &item("save", said.save, key(CMD_OR_CTRL, Code::KeyS)),
-                &item(
-                    "save-as",
-                    &format!("{}…", said.save_as),
-                    key(CMD_OR_CTRL | Modifiers::SHIFT, Code::KeyS),
-                ),
-                &line(),
-                &item("export", &format!("{}…", said.export), key(CMD_OR_CTRL, Code::KeyE)),
-                &item("send", &format!("{}…", said.send.title), None),
-                &print,
-            ],
-        )
-        .ok()?;
+        // (Import…, kept to be offered while there's a design to add to.)
+        let mut import = None;
+        let file = Submenu::new(said.file, true);
+        for (id, name, keys) in file_menu(said) {
+            match id {
+                "open-recent" => file.append(&recent),
+                "print" => file.append(&print),
+                "" => file.append(&line()),
+                "import" => file.append(import.insert(item(id, &name, keys))),
+                id => file.append(&item(id, &name, keys)),
+            }
+            .ok()?;
+        }
+        let import = import?;
         // A drawing copied in another program pasted into the design;
         // and, under a line, what's done to what's picked: made one
         // group, or let out of its groups.
@@ -263,6 +258,7 @@ impl SystemMenu {
             listed: Vec::new(),
             print_worksheet,
             print_template,
+            import,
             cut,
             copy,
             paste,
@@ -363,58 +359,19 @@ impl SystemMenu {
     pub fn commands(&mut self, recent: &[PathBuf]) -> Vec<Command> {
         let mut commands = Vec::new();
         while let Ok(id) = self.chosen.try_recv() {
-            commands.extend(match id.as_str() {
-                "new" => Some(Command::New),
-                "open" => Some(Command::Open),
-                "gallery" => Some(Command::Gallery),
-                "save" => Some(Command::Save),
-                "save-as" => Some(Command::SaveAs),
-                "export" => Some(Command::Export),
-                "send" => Some(Command::Send),
-                "print-worksheet" => Some(Command::PrintWorksheet),
-                "print-template" => Some(Command::PrintTemplate),
-                "cut" => Some(Command::Cut),
-                "copy" => Some(Command::Copy),
-                "paste" => Some(Command::Paste),
-                "group" => Some(Command::Group),
-                "ungroup" => Some(Command::Ungroup),
-                "create-outlines" => Some(Command::CreateOutlines),
-                "restore-lettering" => Some(Command::RestoreLettering),
-                "zoom-in" => Some(Command::ZoomIn),
-                "zoom-out" => Some(Command::ZoomOut),
-                "zoom-to-fit" => Some(Command::ZoomToFit),
-                "actual-size" => Some(Command::ActualSize),
-                "grid" => Some(Command::Grid),
-                "rulers" => Some(Command::Rulers),
-                "clear-guides" => Some(Command::ClearGuides),
-                "needle-points" => Some(Command::NeedlePoints),
-                "jump-stitches" => Some(Command::JumpStitches),
-                "realistic-thread" => Some(Command::RealisticThread),
-                "sewing-order" => Some(Command::SewingOrder),
-                "sewing-area" => Some(Command::SewingArea),
-                "density-heatmap" => Some(Command::DensityHeatmap),
-                "gantt" => Some(Command::Gantt),
-                "ask-agent" => Some(Command::AskAgent),
-                "about" | "about-in-help" => Some(Command::About),
-                "settings" => Some(Command::Settings),
-                "check-for-updates" => Some(Command::CheckForUpdates),
-                "whats-new" => Some(Command::WhatsNew),
-                "contact-support" => Some(Command::ContactSupport),
-                "quit" => Some(Command::Quit),
-                "extensions-folder" => Some(Command::ExtensionsFolder),
-                "extensions-get" => Some(Command::GetExtensions),
-                "extensions-add" => Some(Command::AddExtension),
-                "extensions-manage" => Some(Command::ManageExtensions),
-                extension if extension.starts_with("extension-") => (extension.strip_prefix("extension-"))
-                    .and_then(|i| self.extended.get(i.parse::<usize>().ok()?))
-                    .map(|(id, _, _)| Command::Extension(id.clone())),
-                panel if panel.starts_with("panel-") => (self.panels.iter())
-                    .find(|(_, shown)| shown.id().0 == panel)
-                    .map(|(panel, _)| Command::Panel(*panel)),
-                other => (other.strip_prefix("recent-"))
-                    .and_then(|i| self.listed.get(i.parse::<usize>().ok()?))
-                    .map(|file| Command::OpenFile(file.clone())),
-            });
+            commands.extend(chosen(&id).or_else(|| {
+                match id.as_str() {
+                    extension if extension.starts_with("extension-") => (extension.strip_prefix("extension-"))
+                        .and_then(|i| self.extended.get(i.parse::<usize>().ok()?))
+                        .map(|(id, _, _)| Command::Extension(id.clone())),
+                    panel if panel.starts_with("panel-") => (self.panels.iter())
+                        .find(|(_, shown)| shown.id().0 == panel)
+                        .map(|(panel, _)| Command::Panel(*panel)),
+                    other => (other.strip_prefix("recent-"))
+                        .and_then(|i| self.listed.get(i.parse::<usize>().ok()?))
+                        .map(|file| Command::OpenFile(file.clone())),
+                }
+            }));
         }
         if self.listed != recent {
             self.list(recent);
@@ -431,6 +388,14 @@ impl SystemMenu {
             if item.is_enabled() != can {
                 item.set_enabled(can);
             }
+        }
+    }
+
+    /// Has the File menu's Import… offer itself while there's a design
+    /// showing to add a file to (its key does nothing while it waits).
+    pub fn imports(&self, can: bool) {
+        if self.import.is_enabled() != can {
+            self.import.set_enabled(can);
         }
     }
 
@@ -497,5 +462,133 @@ impl SystemMenu {
         if self.ask_agent.is_enabled() != can {
             self.ask_agent.set_enabled(can);
         }
+    }
+}
+
+/// What's in the File menu, in its order: each item by what it goes by,
+/// its name and its keys; Open Recent and Print, which open as menus of
+/// their own, by theirs ("open-recent", "print"); and a line as "".
+fn file_menu(said: &Words) -> Vec<(&'static str, String, Option<Accelerator>)> {
+    let key = |with: Modifiers, code: Code| Some(Accelerator::new(with, code));
+    let named = |name: &str| name.to_string();
+    let asks = |name: &str| format!("{name}…");
+    vec![
+        ("new", named(said.new), key(CMD_OR_CTRL, Code::KeyN)),
+        ("open", asks(said.open), key(CMD_OR_CTRL, Code::KeyO)),
+        ("open-recent", named(said.open_recent), None),
+        (
+            "import",
+            asks(said.import),
+            key(CMD_OR_CTRL | Modifiers::SHIFT, Code::KeyI),
+        ),
+        ("gallery", named(said.gallery), None),
+        ("", String::new(), None),
+        ("save", named(said.save), key(CMD_OR_CTRL, Code::KeyS)),
+        (
+            "save-as",
+            asks(said.save_as),
+            key(CMD_OR_CTRL | Modifiers::SHIFT, Code::KeyS),
+        ),
+        ("", String::new(), None),
+        ("export", asks(said.export), key(CMD_OR_CTRL, Code::KeyE)),
+        ("send", asks(said.send.title), None),
+        ("print", named(said.template.print_it), None),
+    ]
+}
+
+/// What's asked for by an item that's always in the menu bar, by what
+/// it goes by. None, of one that isn't such an item: a file Open Recent
+/// lists, an extension or a panel, which are the menu's own to tell.
+fn chosen(id: &str) -> Option<Command> {
+    Some(match id {
+        "new" => Command::New,
+        "open" => Command::Open,
+        "import" => Command::Import,
+        "gallery" => Command::Gallery,
+        "save" => Command::Save,
+        "save-as" => Command::SaveAs,
+        "export" => Command::Export,
+        "send" => Command::Send,
+        "print-worksheet" => Command::PrintWorksheet,
+        "print-template" => Command::PrintTemplate,
+        "cut" => Command::Cut,
+        "copy" => Command::Copy,
+        "paste" => Command::Paste,
+        "group" => Command::Group,
+        "ungroup" => Command::Ungroup,
+        "create-outlines" => Command::CreateOutlines,
+        "restore-lettering" => Command::RestoreLettering,
+        "zoom-in" => Command::ZoomIn,
+        "zoom-out" => Command::ZoomOut,
+        "zoom-to-fit" => Command::ZoomToFit,
+        "actual-size" => Command::ActualSize,
+        "grid" => Command::Grid,
+        "rulers" => Command::Rulers,
+        "clear-guides" => Command::ClearGuides,
+        "needle-points" => Command::NeedlePoints,
+        "jump-stitches" => Command::JumpStitches,
+        "realistic-thread" => Command::RealisticThread,
+        "sewing-order" => Command::SewingOrder,
+        "sewing-area" => Command::SewingArea,
+        "density-heatmap" => Command::DensityHeatmap,
+        "gantt" => Command::Gantt,
+        "ask-agent" => Command::AskAgent,
+        "about" | "about-in-help" => Command::About,
+        "settings" => Command::Settings,
+        "check-for-updates" => Command::CheckForUpdates,
+        "whats-new" => Command::WhatsNew,
+        "contact-support" => Command::ContactSupport,
+        "quit" => Command::Quit,
+        "extensions-folder" => Command::ExtensionsFolder,
+        "extensions-get" => Command::GetExtensions,
+        "extensions-add" => Command::AddExtension,
+        "extensions-manage" => Command::ManageExtensions,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_file_menu_has_import_under_open_recent_with_its_keys() {
+        let menu = file_menu(words());
+        let ids: Vec<&str> = menu.iter().map(|(id, _, _)| *id).collect();
+        assert_eq!(
+            ids,
+            [
+                "new",
+                "open",
+                "open-recent",
+                "import",
+                "gallery",
+                "",
+                "save",
+                "save-as",
+                "",
+                "export",
+                "send",
+                "print"
+            ]
+        );
+        let (_, name, keys) = &menu[3];
+        assert_eq!(name, "Import…");
+        assert_eq!(
+            keys,
+            &Some(Accelerator::new(CMD_OR_CTRL | Modifiers::SHIFT, Code::KeyI))
+        );
+        // Keys no other item has, here or in the Edit menu (Create
+        // Outlines' are ⇧⌘O).
+        assert_eq!(menu.iter().filter(|(_, _, other)| other == keys).count(), 1);
+        // The others named and keyed as they were.
+        let (_, name, keys) = &menu[1];
+        assert_eq!(
+            (name.as_str(), keys),
+            ("Open…", &Some(Accelerator::new(CMD_OR_CTRL, Code::KeyO)))
+        );
+        assert_eq!(chosen("import"), Some(Command::Import));
+        assert_eq!(chosen("open"), Some(Command::Open));
+        assert_eq!(chosen("recent-0"), None);
     }
 }

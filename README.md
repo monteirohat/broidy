@@ -286,6 +286,8 @@ embroidery machines read.
 - Cut, Copy and Paste work within a design and between designs. Paste
   also takes a drawing copied in another program. Words in it set in a
   single-line font are sewn along their strokes.
+- **File › Import…** adds a drawing or a machine file to the design
+  that's open, as a group of its own, in the file's threads.
 
 The detail is in [Files](docs/ui-direction.md#files), in the UI
 direction.

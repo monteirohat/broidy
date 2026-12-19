@@ -2686,6 +2686,66 @@ impl Document {
         Ok(notes)
     }
 
+    /// Adds a file of which this was read (see [`read_for`]) to the
+    /// design, as File › Import does. It's read as it's opened: a
+    /// machine file in its threads, each the spool the file names it as
+    /// (an EXP's from the list beside it), a drawing sewn as its shapes
+    /// or Ink/Stitch's settings say. Its objects are added as what's
+    /// pasted is ([`Design::paste`]): sewn last in the file's order,
+    /// where the file has them in the hoop (a machine file's stitches
+    /// and a drawing with their middle at the hoop's middle, a design
+    /// where it lay in its own), beside anything they'd lie exactly
+    /// over, each called what the file calls it or as a new object of
+    /// its stitch is. More than one are a group by the file's name, the
+    /// outermost: but for a file of several designs (a VP3), each of
+    /// which is a group of its own, as it opens; and for those all in
+    /// one group already, which they stay. One alone the file gives no
+    /// name is called by the file's. All of it picked; one change, and
+    /// the design's sizes and settings as they were. Gives what was left
+    /// out of it, as opening it does, and the fonts its lettering is set
+    /// in that the computer hasn't; or, with nothing changed, why it
+    /// couldn't be added.
+    pub fn import(
+        &mut self,
+        file: &Path,
+        bytes: std::io::Result<Vec<u8>>,
+    ) -> Result<(Vec<String>, Vec<String>), Refusal> {
+        let (imported, kind, notes) = read_for(file, bytes, &[])?;
+        let fonts = broidy_engine::text::missing(&imported, fonts());
+        let name = stem(file);
+        // (A machine file has groups only where it holds several designs.)
+        let designs = kind == Kind::MachineFile && !imported.groups.is_empty();
+        // (What comes is in the file's threads, not in the spool in hand.)
+        let in_hand = self.in_hand.take();
+        let added = self.change(|design| {
+            let ids = design.paste(&imported);
+            for &id in &ids {
+                let unnamed = design.object(id).filter(|object| object.name.is_empty());
+                let Some(stitch) = unnamed.map(|object| object.stitch.clone()) else {
+                    continue;
+                };
+                let called = match ids.len() {
+                    1 => name.clone(),
+                    _ => name_among(design, &stitch, Some(id)),
+                };
+                if let Some(object) = design.object_mut(id) {
+                    object.name = called;
+                }
+            }
+            let outermost: Vec<Option<GroupId>> = ids.iter().map(|id| design.outermost_group(*id)).collect();
+            let one_already = outermost.first().is_some_and(|first| first.is_some())
+                && outermost.windows(2).all(|two| two[0] == two[1]);
+            if ids.len() > 1 && !designs && !one_already {
+                design.group(&ids, name.clone());
+            }
+            (!ids.is_empty()).then_some(ids)
+        });
+        self.in_hand = in_hand;
+        let ids = added.ok_or_else(|| io::SvgError::Empty.to_string())?;
+        self.select(&ids);
+        Ok((notes, fonts))
+    }
+
     /// What a new object sewn with `stitch` is called: numbered among
     /// its own kind, past any number still in use.
     pub fn name_for(&self, stitch: &Stitch) -> String {

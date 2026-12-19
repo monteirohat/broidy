@@ -418,6 +418,9 @@ pub struct Words {
     pub new: &'static str,
     pub open: &'static str,
     pub open_recent: &'static str,
+    /// File › Import…: a drawing or a machine file added to the design
+    /// that's showing.
+    pub import: &'static str,
     pub gallery: &'static str,
     pub save: &'static str,
     pub save_as: &'static str,
@@ -433,6 +436,9 @@ pub struct Words {
     pub machine_files: &'static str,
     pub embroidery_files: &'static str,
     pub drawings: &'static str,
+    /// The kinds of file Import's dialog offers first, all it adds:
+    /// designs, drawings and machine files (no pictures).
+    pub import_files: &'static str,
 
     pub zoom_in: &'static str,
     pub zoom_out: &'static str,
@@ -1140,6 +1146,10 @@ pub struct Words {
     pub slow_to_come: &'static str,
     pub couldnt_save: &'static str,
     pub opened_with_notes: &'static str,
+    /// A file File › Import couldn't add (before its name, as
+    /// `couldnt_open` is); and one it added with something left out.
+    pub couldnt_import: &'static str,
+    pub imported_with_notes: &'static str,
     /// A machine file opened that ends before it should: a line of
     /// the notice, and what Send to Machine says of it in its list.
     pub file_ends_early: &'static str,
@@ -1560,6 +1570,7 @@ const ENGLISH: Words = Words {
     new: "New",
     open: "Open",
     open_recent: "Open Recent",
+    import: "Import",
     gallery: "Gallery",
     save: "Save",
     save_as: "Save as",
@@ -1575,6 +1586,7 @@ const ENGLISH: Words = Words {
     machine_files: "Machine files",
     embroidery_files: "Embroidery files and pictures",
     drawings: "Drawings",
+    import_files: "Embroidery files",
 
     zoom_in: "Zoom in",
     zoom_out: "Zoom out",
@@ -2287,6 +2299,8 @@ const ENGLISH: Words = Words {
     slow_to_come: "The file is slow to come: it may be kept somewhere else, and on its way to this computer.",
     couldnt_save: "Couldn't save",
     opened_with_notes: "Opened, with something left out",
+    couldnt_import: "Couldn't import",
+    imported_with_notes: "Imported, with something left out",
     file_ends_early: "The file ends early: stitches may be missing.",
     font_missing: "A font is missing",
     font_missing_line: "“{font}” isn't on this computer. The lettering set in it sews as it was saved; to change it, choose another font for it first.",
@@ -2654,6 +2668,7 @@ const PORTUGUESE: Words = Words {
     new: "Novo",
     open: "Abrir",
     open_recent: "Abrir recente",
+    import: "Importar",
     gallery: "Galeria",
     save: "Salvar",
     save_as: "Salvar como",
@@ -2669,6 +2684,7 @@ const PORTUGUESE: Words = Words {
     machine_files: "Arquivos de máquina",
     embroidery_files: "Arquivos de bordado e imagens",
     drawings: "Desenhos",
+    import_files: "Arquivos de bordado",
 
     zoom_in: "Aumentar",
     zoom_out: "Diminuir",
@@ -3399,6 +3415,8 @@ const PORTUGUESE: Words = Words {
     slow_to_come: "O arquivo está demorando a chegar: pode estar guardado em outro lugar e a caminho deste computador.",
     couldnt_save: "Não foi possível salvar",
     opened_with_notes: "Aberto, com algo deixado de fora",
+    couldnt_import: "Não foi possível importar",
+    imported_with_notes: "Importado, com algo deixado de fora",
     file_ends_early: "O arquivo termina antes do fim: podem faltar pontos.",
     font_missing: "Falta uma fonte",
     font_missing_line: "“{font}” não está neste computador. O texto feito com ela é bordado como foi salvo; para alterá-lo, escolha antes outra fonte para ele.",

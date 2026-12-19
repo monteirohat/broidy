@@ -2996,6 +2996,539 @@ fn an_exp_an_agent_opens_is_in_the_threads_of_the_list_beside_it() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+thread_local! {
+    /// The file File › Import's dialog is answered with in the tests of
+    /// it (none: it was given up), and how many times it's been asked.
+    static TO_IMPORT: std::cell::RefCell<(Option<PathBuf>, usize)> = const { std::cell::RefCell::new((None, 0)) };
+}
+
+/// What File › Import asks for its file with, in the tests: never the
+/// system's dialog, but the file `importing` said.
+fn import_asked(_: Option<&Path>) -> Option<PathBuf> {
+    TO_IMPORT.with(|asked| {
+        let mut asked = asked.borrow_mut();
+        asked.1 += 1;
+        asked.0.clone()
+    })
+}
+
+/// Has File › Import's dialog answer with this file from now on, counted
+/// again from none.
+fn importing(harness: &mut Harness<'_, App>, file: &Path) {
+    TO_IMPORT.with(|asked| *asked.borrow_mut() = (Some(file.to_path_buf()), 0));
+    app(harness).import_file = import_asked;
+}
+
+/// How many times File › Import has asked for its file since `importing`.
+fn import_asks() -> usize {
+    TO_IMPORT.with(|asked| asked.borrow().1)
+}
+
+/// File › Import, as its item or its keys ask, answered with this file.
+fn import_now(harness: &mut Harness<'_, App>, file: &Path) {
+    importing(harness, file);
+    let ctx = harness.ctx.clone();
+    app(harness).run(Command::Import, &ctx);
+    harness.run_steps(2);
+}
+
+/// The objects of the design that's showing from the `from`th on.
+fn objects_from(harness: &mut Harness<'_, App>, from: usize) -> Vec<Object> {
+    objects(harness).split_off(from)
+}
+
+/// The threads these objects are sewn in, each with its spool, once each
+/// in the order they're sewn.
+fn threads_of(objects: &[Object]) -> Vec<(Color, Option<broidy_engine::model::Spool>)> {
+    let mut threads: Vec<(Color, Option<broidy_engine::model::Spool>)> = Vec::new();
+    for object in objects {
+        let thread = (object.thread, object.spool.clone());
+        if threads.last() != Some(&thread) {
+            threads.push(thread);
+        }
+    }
+    threads
+}
+
+/// The box round what these objects sew.
+fn bounds_of(objects: &[Object]) -> Rect {
+    (objects.iter().map(|object| object.path.tight_bounds()))
+        .reduce(Rect::union)
+        .expect("objects")
+}
+
+/// A drawing made elsewhere: a blue square, and a red circle beside it,
+/// 50 × 30 mm all told.
+const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40"><rect x="5" y="5" width="30" height="30" fill="#336699"/><circle cx="45" cy="20" r="10" fill="#c8102e"/></svg>"##;
+
+#[test]
+fn file_import_adds_a_drawing_to_the_design_showing_as_a_group_of_its_name_all_picked_in_one_change() {
+    let folder = folder("import");
+    let logo = folder.join("logo.svg");
+    std::fs::write(&logo, LOGO).unwrap();
+    for (theme, name) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        let mut harness = harness(theme, MenuBar::InWindow);
+        harness.run_steps(2);
+        open_now(&mut harness, &folder.join("Bluebell.svg"));
+        app(&mut harness).tools.take(Tool::Pen);
+        harness.run_steps(1);
+        let before = app(&mut harness).document().design.clone();
+        assert_eq!(before.objects.len(), 8);
+
+        // Chosen in the File menu: the drawing is asked for, and added
+        // to the design that's showing, in no tab of its own; nothing's
+        // said, nothing being left out.
+        importing(&mut harness, &logo);
+        harness.get_by_label("File").click();
+        harness.run_steps(3);
+        harness.get_by_label_contains("Import…").click();
+        harness.run_steps(3);
+        assert_eq!(import_asks(), 1);
+        assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Bluebell"]);
+        assert_eq!(app(&mut harness).document().title(), "Bluebell");
+        assert_eq!(app(&mut harness).notice(), None);
+        let design = app(&mut harness).document().design.clone();
+        // What was there stays as it was; the drawing's two shapes are
+        // sewn last, in its order and its threads, a group by its
+        // file's name, outermost.
+        assert_eq!(design.objects[..8], before.objects[..]);
+        assert_eq!(design.groups[..before.groups.len()], before.groups[..]);
+        let added = &design.objects[8..];
+        assert_eq!(
+            added.iter().map(|object| object.thread).collect::<Vec<_>>(),
+            [Color::rgb(0x33, 0x66, 0x99), Color::rgb(0xC8, 0x10, 0x2E)]
+        );
+        let group = added[0].group.expect("in a group");
+        assert!(added.iter().all(|object| object.group == Some(group)));
+        let info = design.group_info(group).expect("the group");
+        assert_eq!((info.name.as_str(), info.parent), ("logo", None));
+        // Its middle at the hoop's, at the size it was drawn, as a
+        // drawing's pasted.
+        let bounds = bounds_of(added);
+        assert!(bounds.center().distance(Point::ZERO) < 0.05, "{bounds:?}");
+        assert!(
+            (bounds.width() - 50.0).abs() < 0.05 && (bounds.height() - 30.0).abs() < 0.05,
+            "{bounds:?}"
+        );
+        // All of it picked, with the arrow in hand; a change to save.
+        let ids: Vec<ObjectId> = added.iter().map(|object| object.id).collect();
+        assert_eq!(picked(&mut harness), ids);
+        assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+        assert!(app(&mut harness).document().unsaved());
+        harness.get_by_label("logo");
+        keep(&mut harness, &format!("import-drawing{name}"));
+
+        // One change: gone back over at once, and made again.
+        undo(&mut harness);
+        assert_eq!(objects(&mut harness), before.objects);
+        assert_eq!(app(&mut harness).document().design.groups, before.groups);
+        harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+        harness.run_steps(3);
+        assert_eq!(objects(&mut harness), design.objects);
+        assert_eq!(app(&mut harness).document().design.groups, design.groups);
+        // (The drawing's file is left as it is.)
+        assert_eq!(std::fs::read_to_string(&logo).unwrap(), LOGO);
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn file_import_brings_a_machine_files_threads_with_the_spools_it_names() {
+    use broidy_engine::model::Spool;
+    let folder = folder("import-spools");
+    // A VP3 Export wrote of a flower in spools, and a PES of version 6 of
+    // it whose list names its threads otherwise.
+    let design = flower_in_spools();
+    let sewn = plan::plan(&design);
+    let in_vp3: Vec<(Color, Option<Spool>)> = (sewn.blocks.iter())
+        .map(|block| (block.color, block.spool.clone()))
+        .collect();
+    assert!(in_vp3[0].1.is_some() && in_vp3[1].1.is_some() && in_vp3[2].1.is_none());
+    let lock = design.settings.lock;
+    std::fs::write(
+        folder.join("Spools.vp3"),
+        formats::write(&sewn, Format::Vp3, lock).unwrap(),
+    )
+    .unwrap();
+    let pes = formats::write(&sewn, Format::Pes, lock).unwrap();
+    let colors: Vec<Color> = in_vp3.iter().map(|(color, _)| *color).collect();
+    let listed = [
+        (colors[0], ["1147", "Red", "Madeira", "Polyneon"]),
+        (colors[1], ["", "", "", ""]),
+        (colors[2], ["5510", "Emerald", "Isacord", "Polyester"]),
+    ];
+    std::fs::write(folder.join("Listed.pes"), pes_of_version_6(&pes, &listed)).unwrap();
+    let spool = |chart: &str, number: &str, name: &str| {
+        Some(Spool {
+            chart: chart.into(),
+            number: number.into(),
+            name: name.into(),
+        })
+    };
+    let in_pes = vec![
+        (colors[0], spool("Madeira Polyneon", "1147", "Red")),
+        (colors[1], None),
+        (colors[2], spool("Isacord Polyester", "5510", "Emerald")),
+    ];
+
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(2);
+    open_now(&mut harness, &folder.join("Bluebell.svg"));
+    // Each added to the flower that's showing, in its threads, each the
+    // spool its file names, a group by the file's name; the flower's own
+    // as they were; nothing's said.
+    let theirs = threads_of(&objects(&mut harness));
+    for (file, spools) in [("Spools.vp3", &in_vp3), ("Listed.pes", &in_pes)] {
+        let from = objects(&mut harness).len();
+        import_now(&mut harness, &folder.join(file));
+        assert_eq!(app(&mut harness).notice(), None, "{file}");
+        let added = objects_from(&mut harness, from);
+        assert_eq!(&threads_of(&added), spools, "{file}");
+        let group = app(&mut harness)
+            .document()
+            .design
+            .group_info(added[0].group.expect("a group"))
+            .cloned();
+        assert_eq!(
+            group.map(|group| group.name),
+            file.split('.').next().map(str::to_string)
+        );
+        assert_eq!(threads_of(&objects(&mut harness)[..8]), theirs, "{file}");
+    }
+    // The sequence says the spools as any chosen here are said.
+    for (_, spool) in in_pes.iter().chain(&in_vp3) {
+        if let Some(spool) = spool {
+            assert!(
+                harness.query_all_by_label_contains(&spool.label()).count() >= 1,
+                "{spool:?}"
+            );
+        }
+    }
+    keep(&mut harness, "import-spools");
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Bluebell"]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn file_import_of_an_exp_is_in_the_threads_of_the_list_beside_it() {
+    use broidy_engine::model::{Lock, Spool};
+    // An EXP, which names no threads, and the .inf of its name that
+    // Export writes beside it: the petals a chart's spool, the rest
+    // plain colors.
+    let folder = std::env::temp_dir().join(format!("broidy-screens-import-exp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut sewn = plan::plan(&flower("Leaf", Color::rgb(0xC8, 0x10, 0x2E)));
+    let rose = Spool {
+        chart: "Madeira Polyneon".into(),
+        number: "1990".into(),
+        name: "Pink Rose".into(),
+    };
+    sewn.blocks[0].spool = Some(rose.clone());
+    let exp = formats::write(&sewn, Format::Exp, Lock::NONE).unwrap();
+    let list = formats::inf::write(&formats::inf::threads(&sewn, None));
+    for (name, ending) in [("Leaf.exp", "inf"), ("STICK.EXP", "INF")] {
+        let file = folder.join(name);
+        std::fs::write(&file, &exp).unwrap();
+        std::fs::write(file.with_extension(ending), &list).unwrap();
+    }
+    std::fs::write(folder.join("Alone.exp"), &exp).unwrap();
+    let own = vec![
+        (Color::rgb(0xC8, 0x10, 0x2E), Some(rose)),
+        (Color::rgb(0xF6, 0xC3, 0x24), None),
+        (Color::rgb(0x2E, 0x8B, 0x57), None),
+    ];
+
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(2);
+    // Added to the new design that's showing, one after another: in the
+    // threads the list beside it has, each the spool it says, whether
+    // the list is as Export writes it or in a machine's capitals. The
+    // first with its middle at the hoop's; the second, the same
+    // stitches, beside it, as a copy pasted over what it's a copy of
+    // is: 5 mm right and down.
+    let mut corners = Vec::new();
+    for (file, group) in [("Leaf.exp", "Leaf"), ("STICK.EXP", "STICK")] {
+        let from = objects(&mut harness).len();
+        import_now(&mut harness, &folder.join(file));
+        assert_eq!(app(&mut harness).notice(), None, "{file}");
+        let added = objects_from(&mut harness, from);
+        assert_eq!(threads_of(&added), own, "{file}");
+        let design = &app(&mut harness).document().design;
+        let info = design.group_info(added[0].group.expect("a group")).expect("the group");
+        assert_eq!(info.name, group);
+        corners.push(bounds_of(&added));
+    }
+    assert!(corners[0].center().distance(Point::ZERO) < 0.05, "{corners:?}");
+    assert!(
+        (corners[1].min - corners[0].min).distance(pt(5.0, 5.0)) < 0.01,
+        "{corners:?}"
+    );
+    keep(&mut harness, "import-exp");
+    // With no list, in stand-ins, and no spools, as it opens; past both.
+    let from = objects(&mut harness).len();
+    import_now(&mut harness, &folder.join("Alone.exp"));
+    let added = objects_from(&mut harness, from);
+    assert!((bounds_of(&added).min - corners[0].min).distance(pt(10.0, 10.0)) < 0.01);
+    let alone = threads_of(&added);
+    assert_eq!(alone.len(), 3);
+    assert!(alone.iter().all(|(_, spool)| spool.is_none()), "{alone:?}");
+    assert_ne!(alone[0].0, own[0].0);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn file_import_of_a_vp3_of_two_designs_adds_each_a_group_of_its_own() {
+    let folder = folder("import-vp3-designs");
+    let (red, purple) = (Color::rgb(0xC8, 0x10, 0x2E), Color::rgb(0x7A, 0x3E, 0x9D));
+    let file = folder.join("Pair.vp3");
+    std::fs::write(&file, two_designs(&flower("Rose", red), &flower("Violet", purple))).unwrap();
+    for (theme, name) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        let mut harness = harness(theme, MenuBar::InWindow);
+        harness.run_steps(2);
+        open_now(&mut harness, &folder.join("Bluebell.svg"));
+        let before = app(&mut harness).document().design.clone();
+        import_now(&mut harness, &file);
+        assert_eq!(app(&mut harness).notice(), None);
+        let design = app(&mut harness).document().design.clone();
+        // Both designs, each a group of its own by its number in the
+        // file as Open has them, in no group of the file's: a click
+        // picks one whole, to move apart from the other.
+        let made: Vec<(String, Option<_>)> = (design.groups[before.groups.len()..].iter())
+            .map(|group| (group.name.clone(), group.parent))
+            .collect();
+        assert_eq!(made, [("Design 1".to_string(), None), ("Design 2".to_string(), None)]);
+        let added = &design.objects[before.objects.len()..];
+        let ids: Vec<ObjectId> = added.iter().map(|object| object.id).collect();
+        let (first, second) = (
+            design.groups[before.groups.len()].id,
+            design.groups[before.groups.len() + 1].id,
+        );
+        assert!(
+            added
+                .iter()
+                .all(|object| [Some(first), Some(second)].contains(&object.group))
+        );
+        let middle = |group| {
+            bounds_of(
+                &(added.iter())
+                    .filter(|object| object.group == Some(group))
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            )
+            .center()
+        };
+        assert!((middle(second) - middle(first)).distance(pt(70.0, 0.0)) < 0.2);
+        // All of it picked, as what's pasted is; one change.
+        assert_eq!(picked(&mut harness), ids);
+        harness.get_by_label("Design 1");
+        harness.get_by_label("Design 2");
+        keep(&mut harness, &format!("import-vp3-two-designs{name}"));
+        undo(&mut harness);
+        assert_eq!(objects(&mut harness), before.objects);
+        assert_eq!(app(&mut harness).document().design.groups, before.groups);
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn file_import_of_a_file_cut_short_adds_what_it_has_and_says_so_and_one_unreadable_is_refused() {
+    let (folder, cut) = cut_short_dst("import-cut-short");
+    let whole = std::fs::read(folder.join("Marigold.dst")).unwrap();
+    let all = plan::plan(&io::open_machine_file(&whole, "dst").unwrap().design).stitch_count();
+    std::fs::write(folder.join("notes.svg"), "not a drawing").unwrap();
+    for (theme, name) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        let mut harness = harness(theme, MenuBar::InWindow);
+        harness.run_steps(2);
+        open_now(&mut harness, &folder.join("Bluebell.svg"));
+        let had = app(&mut harness).document().stats.stitches;
+        // Added with the stitches it has, and the notice says it ends
+        // early, as Open's does.
+        import_now(&mut harness, &cut);
+        let (title, lines) = app(&mut harness).notice().expect("it's said");
+        assert_eq!(title, "Imported, with something left out");
+        assert_eq!(lines, ["The file ends early: stitches may be missing."]);
+        let has = app(&mut harness).document().stats.stitches - had;
+        assert!(has > all / 3 && has < all, "{has} of {all}");
+        assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Bluebell"]);
+        keep(&mut harness, &format!("import-cut-short{name}"));
+        harness.get_by_label("OK").click();
+        harness.run_steps(3);
+        assert_eq!(app(&mut harness).notice(), None);
+        assert_eq!(app(&mut harness).document().stats.stitches, had + has);
+
+        // One that can't be read, or isn't embroidery at all, is said
+        // not to be imported, and the design is as it was.
+        let before = objects(&mut harness);
+        for file in ["Torn.pes", "notes.txt", "notes.svg"] {
+            import_now(&mut harness, &folder.join(file));
+            let (title, lines) = app(&mut harness).notice().expect("it's said");
+            assert_eq!(title, format!("Couldn't import “{file}”"));
+            assert_eq!(lines.len(), 1, "{file}: {lines:?}");
+            assert_eq!(objects(&mut harness), before, "{file}");
+            if file == "Torn.pes" {
+                keep(&mut harness, &format!("import-refused{name}"));
+            }
+            harness.get_by_label("OK").click();
+            harness.run_steps(3);
+        }
+        assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Bluebell"]);
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn file_import_of_a_design_with_lettering_in_a_font_the_computer_hasnt_says_so_as_open_does() {
+    // A design of one object, words set where there was a font this
+    // computer hasn't: it keeps their outline, and the font's name.
+    let folder = folder("import-font-missing");
+    let fonts = broidy_desktop::document::fonts();
+    let mut words = broidy_engine::text::object(Lettering::new("CAMP", "Graduate", 12.0), fonts, Color::rgb(0, 0, 120))
+        .expect("words set");
+    words.lettering.as_mut().unwrap().font = "Nowhere Sans".into();
+    let mut design = Design::new("Badge");
+    design.add(words);
+    let file = folder.join("Badge.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(2);
+    open_now(&mut harness, &folder.join("Bluebell.svg"));
+    import_now(&mut harness, &file);
+    // Added as it was kept, and what's missing said as opening it says
+    // it; the one object alone called as the design that was saved is,
+    // by the file's name, where it had none.
+    let line = "“Nowhere Sans” isn't on this computer. The lettering set in it sews as it was saved; \
+                to change it, choose another font for it first.";
+    assert_eq!(
+        app(&mut harness).notice(),
+        Some(("A font is missing", [line.to_string()].as_slice()))
+    );
+    let added = objects_from(&mut harness, 8);
+    assert_eq!(added.len(), 1);
+    assert!(added[0].lettering.is_some() && added[0].group.is_none());
+    assert_eq!(picked(&mut harness), [added[0].id]);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled", "Bluebell"]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn file_import_is_under_open_recent_with_its_keys_and_waits_where_paste_does() {
+    let folder = folder("import-menu");
+    let logo = folder.join("logo.svg");
+    std::fs::write(&logo, LOGO).unwrap();
+    let keys = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::I);
+    for (theme, name) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        let mut harness = harness(theme, MenuBar::InWindow);
+        harness.run_steps(2);
+        importing(&mut harness, &logo);
+        // In the File menu, the item right under Open Recent, its keys
+        // beside it, to be chosen in the work area.
+        harness.get_by_label("File").click();
+        harness.run_steps(3);
+        assert_eq!(harness.query_all_by_label_contains("Import…").count(), 1);
+        let item = harness.get_by_label_contains("Import…");
+        let said = harness.ctx.format_shortcut(&keys);
+        assert!(
+            item.accesskit_node().label().is_some_and(|label| label.contains(&said)),
+            "{said}"
+        );
+        assert!(!item.accesskit_node().is_disabled());
+        let (open, recent, import, save_as) = (
+            harness.get_by_label_contains("Open…").rect(),
+            harness.get_by_label("Open Recent").rect(),
+            item.rect(),
+            harness.get_by_label_contains("Save as…").rect(),
+        );
+        // (As far under it as it's under Open….)
+        let apart = recent.top() - open.bottom();
+        assert!(
+            (import.top() - recent.bottom() - apart).abs() < 0.5,
+            "{recent:?} {import:?}"
+        );
+        assert!((import.left() - recent.left()).abs() < 0.5 && import.bottom() < save_as.top());
+        keep(&mut harness, &format!("file-menu-import{name}"));
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(2);
+        assert_eq!(import_asks(), 0);
+
+        // Its keys ask for the file and add it, the Eyedropper not
+        // taken for the I in them.
+        app(&mut harness).tools.take(Tool::Pen);
+        harness.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::I);
+        harness.run_steps(3);
+        assert_eq!(import_asks(), 1);
+        assert_eq!(objects(&mut harness).len(), 2);
+        assert_eq!(app(&mut harness).tools.in_hand(), Tool::Select);
+
+        // Given up in the dialog, nothing's added, and nothing's said.
+        TO_IMPORT.with(|asked| asked.borrow_mut().0 = None);
+        let ctx = harness.ctx.clone();
+        app(&mut harness).run(Command::Import, &ctx);
+        harness.run_steps(2);
+        assert_eq!(import_asks(), 2);
+        assert_eq!(objects(&mut harness).len(), 2);
+        assert_eq!(app(&mut harness).notice(), None);
+
+        // While a window is up over the work area (a notice), it isn't
+        // asked for: as Paste, it waits.
+        import_now(&mut harness, &folder.join("Torn.pes"));
+        assert!(app(&mut harness).notice().is_some());
+        importing(&mut harness, &logo);
+        app(&mut harness).run(Command::Import, &ctx);
+        harness.run_steps(2);
+        assert_eq!(import_asks(), 0);
+        assert_eq!(objects(&mut harness).len(), 2);
+        harness.get_by_label("OK").click();
+        harness.run_steps(3);
+
+        // In the gallery there's no design showing to add to: the item
+        // waits, and its keys, as the command, ask for nothing.
+        app(&mut harness).settings.gallery_folder = Some(folder.clone());
+        app(&mut harness).run(Command::Gallery, &ctx);
+        settle(&mut harness);
+        harness.get_by_label("File").click();
+        harness.run_steps(3);
+        assert!(harness.get_by_label_contains("Import…").accesskit_node().is_disabled());
+        // (Shut by its name again: Escape would leave the gallery too.)
+        harness.get_by_label("File").click();
+        harness.run_steps(2);
+        assert!(app(&mut harness).in_gallery());
+        app(&mut harness).run(Command::Import, &ctx);
+        harness.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::I);
+        harness.run_steps(3);
+        assert_eq!(import_asks(), 0);
+        assert!(app(&mut harness).in_gallery());
+    }
+
+    // Nor on the start screen: the item waits there too.
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::InWindow, Settings::default());
+    settle(&mut harness);
+    importing(&mut harness, &logo);
+    harness.get_by_label("File").click();
+    harness.run_steps(3);
+    assert!(harness.get_by_label_contains("Import…").accesskit_node().is_disabled());
+    keep(&mut harness, "file-menu-import-home");
+    harness.get_by_label("File").click();
+    harness.run_steps(2);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::Import, &ctx);
+    harness.run_steps(2);
+    assert_eq!(import_asks(), 0);
+    assert!(app(&mut harness).at_home());
+
+    // Where the menu is the Mac's own, the keys are its: the window
+    // doesn't take them as well.
+    let mut harness = at_work(Tool::Select);
+    importing(&mut harness, &logo);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::I);
+    harness.run_steps(3);
+    assert_eq!(import_asks(), 0);
+    assert!(objects(&mut harness).is_empty());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn a_machine_file_cut_short_added_to_send_to_machine_says_it_ends_early() {
     let (folder, _) = cut_short_dst("send-cut-short");

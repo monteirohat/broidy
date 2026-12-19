@@ -60,6 +60,9 @@ pub enum Command {
     Open,
     /// Opens this file.
     OpenFile(PathBuf),
+    /// Asks for a drawing or a machine file, and adds it to the design
+    /// that's showing: File › Import….
+    Import,
     /// Shows the gallery, or leaves it.
     Gallery,
     /// Goes back to the start screen: the designs there are.
@@ -183,6 +186,8 @@ const FULL_SCREEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 /// Create Outlines, as drawing programs have it.
 const CREATE_OUTLINES: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::O);
+/// File › Import…: no other command's (I alone is the Eyedropper's).
+const IMPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::I);
 const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 const SAVE_AS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
 const EXPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
@@ -584,6 +589,9 @@ pub struct App {
     /// the folder given and offering the name given: the system's own
     /// dialog.
     pub export_archive: fn(Option<&Path>, &str) -> Option<PathBuf>,
+    /// What asks for the file File › Import adds to the design that's
+    /// showing, starting in the folder given: the system's own dialog.
+    pub import_file: fn(Option<&Path>) -> Option<PathBuf>,
     /// The Send to Machine window, while it's open; and what designs
     /// are sent with: the computer's network and drives.
     send: Option<send::Window>,
@@ -746,6 +754,7 @@ impl App {
             export: None,
             export_folder: folder_asked,
             export_archive: archive_asked,
+            import_file: import_asked,
             send: None,
             send_means: send::Means::default(),
             template: None,
@@ -2218,6 +2227,16 @@ impl App {
                 }
             }
             Command::OpenFile(file) => self.open(&file),
+            // (Into the design in the work area, as Paste: there's none
+            // to add to on the start screen or in the gallery, nor while
+            // a window is up over the work area.)
+            Command::Import if self.can_import(ctx) => {
+                let folder = self.document().folder.clone();
+                if let Some(file) = (self.import_file)(folder.as_deref()) {
+                    self.import(&file);
+                }
+            }
+            Command::Import => {}
             Command::Gallery => match self.gallery {
                 Some(_) => self.gallery = None,
                 None => {
@@ -2751,6 +2770,50 @@ impl App {
         }
     }
 
+    /// Whether File › Import has a design to add to: the one showing in
+    /// the work area, with nothing waiting for an answer over it, as
+    /// the Edit menu's Paste has.
+    pub fn can_import(&self, ctx: &egui::Context) -> bool {
+        self.edits(ctx)
+    }
+
+    /// Adds a file (a drawing, a design, a machine file) to the design
+    /// that's showing, as File › Import does (see [`Document::import`]),
+    /// with the arrow in hand for what came, all of it picked. What was
+    /// left out of it is said as opening it says it, and lettering in a
+    /// font the computer hasn't; and why it couldn't be, where it
+    /// couldn't, the design as it was.
+    pub fn import(&mut self, file: &Path) {
+        let said = words();
+        match self.tabs[self.current].document.import(file, std::fs::read(file)) {
+            Ok((notes, fonts)) => {
+                self.tools.take(Tool::Select);
+                // (It's a design someone's working on now.)
+                self.spare = false;
+                let fonts: Vec<String> = (fonts.iter())
+                    .map(|font| said.font_missing_line.replace("{font}", font))
+                    .collect();
+                if !notes.is_empty() {
+                    self.notice = Some(Notice {
+                        title: said.imported_with_notes.to_string(),
+                        lines: notes.into_iter().chain(fonts).collect(),
+                    });
+                } else if !fonts.is_empty() {
+                    self.notice = Some(Notice {
+                        title: said.font_missing.to_string(),
+                        lines: fonts,
+                    });
+                }
+            }
+            Err(why) => {
+                self.notice = Some(Notice {
+                    title: format!("{} “{}”", said.couldnt_import, name_of(file)),
+                    lines: vec![why],
+                });
+            }
+        }
+    }
+
     /// Asks for a picture's file, and lays it on the cloth of the
     /// design that's showing, to draw over.
     fn ask_for_reference_image(&mut self) {
@@ -2865,6 +2928,7 @@ impl App {
                 // (The one with Shift first: without it, it's Open's too.)
                 (&CREATE_OUTLINES, Command::CreateOutlines),
                 (&OPEN, Command::Open),
+                (&IMPORT, Command::Import),
                 (&EXPORT, Command::Export),
                 (&PRINT, Command::PrintWorksheet),
                 (&FULL_SCREEN, Command::FullScreen),
@@ -3680,6 +3744,13 @@ impl App {
                                 }
                             }
                         });
+                        // A file added to the design that's showing,
+                        // waiting where there's none to add to.
+                        let import = egui::Button::new(format!("{}…", words().import))
+                            .shortcut_text(ui.ctx().format_shortcut(&IMPORT));
+                        if ui.add_enabled(self.can_import(ui.ctx()), import).clicked() {
+                            commands.push(Command::Import);
+                        }
                         if item(ui, words().gallery, None) {
                             commands.push(Command::Gallery);
                         }
@@ -4945,6 +5016,30 @@ pub fn open_filters() -> [(&'static str, Vec<&'static str>); 4] {
     ]
 }
 
+/// The kinds of file Import's dialog offers, each a filter by its name:
+/// what Open's offers but pictures (a picture is made a design of its
+/// own, in the Picture window, and laid under one as a reference). All
+/// it adds first, then designs and machines' files.
+pub fn import_filters() -> [(&'static str, Vec<&'static str>); 3] {
+    let [(_, every), designs, machines, (_, pictures)] = open_filters();
+    let every = (every.into_iter()).filter(|kind| !pictures.contains(kind)).collect();
+    [(words().import_files, every), designs, machines]
+}
+
+/// Asks for the file File › Import adds to the design that's showing,
+/// with the system's own dialog, which starts in `at`. None: none was
+/// chosen.
+fn import_asked(at: Option<&Path>) -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new();
+    for (name, kinds) in import_filters() {
+        dialog = dialog.add_filter(name, &kinds);
+    }
+    if let Some(at) = at {
+        dialog = dialog.set_directory(at);
+    }
+    dialog.pick_file()
+}
+
 /// Asks for a folder with the system's own dialog, which starts in
 /// `at`. None: none was chosen.
 fn folder_asked(at: Option<&Path>) -> Option<PathBuf> {
@@ -5335,5 +5430,24 @@ mod tests {
         assert_eq!(filters[2].1.last(), Some(&"zhs"));
         assert_eq!(filters[1].1, ["svg"]);
         assert!(!filters[3].1.contains(&"zhs"));
+    }
+
+    #[test]
+    fn import_offers_what_open_does_but_pictures() {
+        let (open, import) = (open_filters(), import_filters());
+        let names: Vec<&str> = import.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, ["Embroidery files", "Broidy designs", "Machine files"]);
+        // All it adds first: every machine's file and a drawing, as Open
+        // offers them, and no picture.
+        let pictures = &open[3].1;
+        let every: Vec<&str> = (open[0].1.iter().copied())
+            .filter(|kind| !pictures.contains(kind))
+            .collect();
+        assert_eq!(import[0].1, every);
+        assert!(import[0].1.contains(&"svg") && import[0].1.contains(&"zhs") && import[0].1.contains(&"cse"));
+        assert_eq!((&import[1].1, &import[2].1), (&open[1].1, &open[2].1));
+        for (name, kinds) in &import {
+            assert!(!kinds.iter().any(|kind| pictures.contains(kind)), "{name}: {kinds:?}");
+        }
     }
 }
