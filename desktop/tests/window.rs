@@ -355,3 +355,172 @@ fn a_picture_lesson_finds_its_controls_and_draws_each_part_in_its_thread() {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// A ball's radius, mm, and how far its inner lines bulge from its
+/// middle: it's cut in three segments by two lines from pole to pole.
+const BALL: f64 = 20.0;
+const INNER: f64 = BALL / 3.0;
+
+/// A place on a line from the ball's top pole to its bottom one that
+/// bulges `bulge` mm sideways: so many degrees round from the top.
+fn on_ball(bulge: f64, degrees: f64) -> [f64; 2] {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let hundredth = |mm: f64| (mm * 100.0).round() / 100.0;
+    [hundredth(bulge * sin), hundredth(-BALL * cos)]
+}
+
+/// A segment of the ball as a teacher would write it by hand: its
+/// thread, the Curvature tool, a click on the top pole and a second to
+/// make it a corner, a point every 30° down one side, the bottom pole
+/// and its corner, a point every 30° up the other side, and a click on
+/// the first point to close it.
+fn segment(say: &str, thread: &str, down: f64, up: f64) -> Value {
+    let click = |at: [f64; 2]| json!({"click": {"mm": at}});
+    let mut actions = vec![
+        json!({"key": "Escape"}),
+        json!({"thread": thread}),
+        json!({"tool": "Curvature"}),
+    ];
+    actions.extend([click(on_ball(0.0, 0.0)), click(on_ball(0.0, 0.0))]);
+    actions.extend((1..=5).map(|k| click(on_ball(down, 30.0 * f64::from(k)))));
+    actions.extend([click(on_ball(0.0, 180.0)), click(on_ball(0.0, 180.0))]);
+    actions.extend((1..=5).rev().map(|k| click(on_ball(up, 30.0 * f64::from(k)))));
+    actions.push(click(on_ball(0.0, 0.0)));
+    json!({"say": say, "do": actions})
+}
+
+/// The ball's lesson: three segments side by side, each closed on its
+/// first point with a corner at each pole, neighbours sharing the points
+/// of the line between them; then a border round each, made from the
+/// segment itself by the Border tool.
+fn ball() -> Value {
+    json!({"title": "A beach ball", "steps": [
+        segment("The left segment: a point every 30° round it, a corner at each pole.", "#c8102e", -BALL, -INNER),
+        segment("The middle one shares the left one's inner points.", "#f6c324", -INNER, INNER),
+        segment("And the right segment closes the ball.", "#1d2f5f", INNER, BALL),
+        {"say": "A border round each segment, made from the segment itself.", "do": [
+            {"tool": "Border"},
+            {"click": {"object": "Fill 1"}},
+            {"click": {"object": "Fill 2"}},
+            {"click": {"object": "Fill 3"}},
+        ]},
+    ]})
+}
+
+/// How far a place is from a line of the ball that bulges `bulge` mm.
+fn off_the_ball(at: broidy_engine::geom::Point, bulge: f64) -> f64 {
+    (0..=3600)
+        .map(|k| {
+            let (sin, cos) = (f64::from(k) * 0.05).to_radians().sin_cos();
+            (at.x - bulge * sin).hypot(at.y + BALL * cos)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// A lesson written by hand that draws well, in a window as a real one
+/// is: a ball of three segments, each an outline placed point by point
+/// with Curvature. Each comes out one closed object with its corners at
+/// the poles and nowhere else, within 0.4 mm of the curves meant (a
+/// ball 40 mm across, a point every 30°); neighbours meet along the
+/// line they share, with no gap and nothing laid over anything; and
+/// the Border tool sews a border round each from the segment itself.
+#[test]
+fn a_ball_drawn_point_by_point_keeps_to_its_curves_and_its_segments_meet() {
+    let mut window = Window::new(MenuBar::Systems);
+    let told = window.taught(ball()).unwrap_or_else(|why| panic!("{why}"));
+    assert!(told.starts_with("The lesson was shown: 4 steps"), "{told}");
+    let design = window.app.persons_design().clone();
+    let kinds: Vec<&str> = design.objects.iter().map(|object| object.stitch.kind()).collect();
+    assert_eq!(kinds, ["fill", "fill", "fill", "border", "border", "border"]);
+    let sides = [(-BALL, -INNER), (-INNER, INNER), (INNER, BALL)];
+    let mut worst: f64 = 0.0;
+    for (object, (down, up)) in design.objects.iter().zip(sides) {
+        let [outline] = &object.path.subpaths[..] else {
+            panic!("{}: not one outline", object.name)
+        };
+        assert!(outline.closed, "{} isn't closed", object.name);
+        let anchors = outline.anchors();
+        assert_eq!(anchors.len(), 12, "{}", object.name);
+        let corners: Vec<[f64; 2]> = (anchors.iter().filter(|anchor| anchor.corner))
+            .map(|anchor| [anchor.at.x.round(), anchor.at.y.round()])
+            .collect();
+        assert_eq!(corners, [[0.0, -BALL], [0.0, BALL]], "{}", object.name);
+        for at in outline.flatten(0.01) {
+            let off = off_the_ball(at, down).min(off_the_ball(at, up));
+            worst = worst.max(off);
+            assert!(off < 0.4, "{} is {off:.2} mm off its curve at {at:?}", object.name);
+        }
+    }
+    // (How near, for whoever reads the test's output.)
+    println!("the ball's outlines keep within {worst:.3} mm of the curves meant");
+    // Neighbours share a line: every place along the middle segment's
+    // outline is on the left one's or the right one's.
+    let outline = |k: usize| design.objects[k].path.subpaths[0].clone();
+    for at in outline(1).flatten(0.01) {
+        let near = [0, 2].map(|k| outline(k).nearest(at).map_or(f64::INFINITY, |(_, _, far)| far));
+        assert!(
+            near[0].min(near[1]) < 0.02,
+            "a gap or an overlap of {near:?} mm at {at:?}"
+        );
+    }
+    // The borders are the segments' own outlines, not drawn by hand.
+    for k in 0..3 {
+        let border = &design.objects[3 + k];
+        for flat in border.path.flatten(0.05) {
+            for at in flat.points.iter().step_by(4) {
+                let far = outline(k).nearest(*at).map_or(f64::INFINITY, |(_, _, far)| far);
+                assert!(
+                    far < 1.0,
+                    "{} is {far:.2} mm from {}",
+                    border.name,
+                    design.objects[k].name
+                );
+            }
+        }
+    }
+}
+
+/// The Pen, in a lesson written by hand: a click for each corner and a
+/// click on the first point to close makes one closed shape with
+/// straight sides through exactly those places; and a drag in place of
+/// a click bends the line there.
+#[test]
+fn the_pen_draws_straight_sides_and_closes_on_its_first_point() {
+    let mut window = Window::new(MenuBar::InWindow);
+    let told = window.taught(json!({"title": "A sail", "steps": [
+        {"say": "Three corners, and back to the first.", "do": [
+            {"key": "Escape"},
+            {"tool": "Pen"},
+            {"click": {"mm": [-10, 15]}},
+            {"click": {"mm": [10, 15]}},
+            {"click": {"mm": [-10, -20]}},
+            {"click": {"mm": [-10, 15]}},
+        ]},
+        {"say": "A line that bends where the Pen is dragged.", "do": [
+            {"tool": "Pen"},
+            {"click": {"mm": [15, 15]}},
+            {"drag": {"from": {"mm": [25, 0]}, "to": {"mm": [25, -8]}}},
+            {"click": {"mm": [15, -15]}},
+            {"key": "Enter"},
+        ]},
+    ]}));
+    let told = told.unwrap_or_else(|why| panic!("{why}"));
+    assert!(told.starts_with("The lesson was shown: 2 steps"), "{told}");
+    let design = window.app.persons_design().clone();
+    assert_eq!(design.objects.len(), 2, "{told}");
+    let sail = &design.objects[0].path.subpaths[0];
+    assert!(sail.closed);
+    let corners: Vec<[f64; 2]> = (sail.flatten(0.01).iter())
+        .map(|at| [(at.x * 10.0).round() / 10.0, (at.y * 10.0).round() / 10.0])
+        .collect();
+    assert_eq!(
+        corners[..3],
+        [[-10.0, 15.0], [10.0, 15.0], [-10.0, -20.0]],
+        "{corners:?}"
+    );
+    assert!(corners.len() <= 4, "straight sides: {corners:?}");
+    // The dragged point bends the line: it's no longer three places.
+    let line = &design.objects[1].path.subpaths[0];
+    assert!(!line.closed);
+    assert!(line.flatten(0.01).len() > 6, "{:?}", line.flatten(0.01));
+}

@@ -27,8 +27,9 @@
 //!
 //! - `{"screen": true}`: what `gui_guide`'s `screen` answers;
 //! - `{"teach": {...}}`: a lesson as `teach` takes it, waited for until
-//!   it's answered, with each step's outcome and how long it took to
-//!   open;
+//!   it's answered, with each step's outcome, how long it took to open
+//!   and what the design has after it (each object's name, stitch,
+//!   thread, box and outline);
 //! - `{"reference_shapes": {...}}`: a picture read as `reference_shapes`
 //!   reads one for an agent from outside (`path`, a picture's file where
 //!   one may be read, or `reference`), with how long the reading held
@@ -178,14 +179,18 @@ impl Window {
                         let objects: Vec<String> = (design.objects.iter())
                             .map(|object| {
                                 let b = object.path.tight_bounds();
+                                // (Its outline too, as SVG path data in mm:
+                                // how well it was drawn is measured from it.)
                                 format!(
-                                    "{} {} [{:.1}, {:.1}, {:.1}, {:.1}]",
+                                    "{} {} {} [{:.1}, {:.1}, {:.1}, {:.1}] d=\"{}\"",
                                     object.name,
+                                    object.stitch.kind(),
                                     object.thread.to_hex(),
                                     b.min.x,
                                     b.min.y,
                                     b.max.x,
-                                    b.max.y
+                                    b.max.y,
+                                    object.path.to_svg(2)
                                 )
                             })
                             .collect();

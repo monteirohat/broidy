@@ -44,7 +44,9 @@ fn what_for(tool: Tool) -> &'static str {
         Tool::Ellipse => "an ellipse, filled: a drag from corner to corner of its box",
         Tool::Polygon => "a polygon, filled: a drag from its middle to a corner",
         Tool::Star => "a star, filled: a drag from its middle to a point",
-        Tool::Border => "draws an outline by hand, gone over through the same holes: one drag",
+        Tool::Border => {
+            "sews a border round the object it's clicked on, along that object's own edge: a click on the object"
+        }
         Tool::Satin => "draws a line by hand, sewn as a satin column along it: one drag",
         Tool::SatinColumn => "a satin column between two sides: clicks place the points of one side, then the other",
         Tool::Fill => "draws a closed shape by hand, sewn as a fill: one drag round it",
@@ -223,16 +225,25 @@ fn by_hand() -> String {
     let said = words();
     format!(
         "How the usual things are done by hand, as a lesson's steps:\n\
-         - Draw a shape: {{\"tool\": \"{rectangle}\"}}, then {{\"drag\": {{\"from\": {{\"mm\": [-20, -15]}}, \"to\": {{\"mm\": [20, 15]}}}}}}: \
-         {rectangle} and {ellipse} from corner to corner, {polygon} and {star} from their middle. A closed shape begins \
-         as a fill, a line as a running stitch, and is named after its stitch, numbered on (\"Fill 2\"). What's just been \
-         drawn isn't picked.\n\
-         - Draw a line by hand ({run}, {satin}, {fill}, {brush}): one drag with the places it goes through in `via`.\n\
-         - Draw a path point by point ({pen}): a click for each corner, {{\"key\": \"Enter\"}} to end it, a click on the \
-         first point to close it.\n\
-         - Draw a curved outline point by point ({curvature}): a click for each point round it, in order; a second \
-         click on a point just placed makes it a corner; a click on the first point closes it, {{\"key\": \"Enter\"}} \
-         leaves it open. Draw in close first (`zoom`), so that the points lie apart.\n\
+         - Draw an exact shape with its own tool: {{\"tool\": \"{rectangle}\"}}, then \
+         {{\"drag\": {{\"from\": {{\"mm\": [-20, -15]}}, \"to\": {{\"mm\": [20, 15]}}}}}}: {rectangle} and {ellipse} from corner \
+         to corner, {polygon} and {star} from their middle. A closed shape begins as a fill, a line as a running stitch, \
+         and is named after its stitch, numbered on (\"Fill 2\"). What's just been drawn isn't picked.\n\
+         - Any other outline is drawn point by point. Where it curves, {curvature}: a click for each point round it, in \
+         order; a second click on a point just placed makes it a corner; a click on the first point closes it, \
+         {{\"key\": \"Enter\"}} leaves it open. Few points, evenly placed: one about every 30° to 45° the line turns \
+         (two or three between the ends of a quarter circle, five for a half circle), and never one alone between two \
+         corners, which draws it flat. {pen} where its sides are straight: a click for each corner, a click on the \
+         first point to close it, {{\"key\": \"Enter\"}} to end it open. Draw in close first (`zoom`) where points \
+         lie a few mm apart.\n\
+         - Parts lie side by side, the edge two of them share given the same points in both: not a fill \
+         laid over a fill, which sews twice as dense there, unless the lesson is about layering.\n\
+         - An outline round a shape is made from the shape: {{\"tool\": \"{border}\"}}, then \
+         {{\"click\": {{\"object\": name}}}} sews a border along that object's own edge, a new object in a darker tone \
+         of its thread, left picked ({{\"thread\": …}} after it gives it another). Never trace a shape's edge by hand.\n\
+         - The tools that draw by one drag of the hand ({run}, {satin}, {fill}, {brush}, {blob}: the places it goes \
+         through in `via`) are only for a lesson about drawing freehand, or where the person asks for that tool: \
+         never for a shape that has an exact outline.\n\
          - Draw over a picture: reference_shapes reads it and plans every click, and teach shows the plan \
          (`reference_drawing`). In steps of your own, a picture it has read is laid with \
          {{\"click\": {{\"label\": \"{add}\", \"panel\": \"{layers}\"}}}}, then {{\"click\": \"{reference}\", \"file\": its whole path}}.\n\
@@ -262,6 +273,8 @@ fn by_hand() -> String {
         satin = Tool::Satin.name(),
         fill = Tool::Fill.name(),
         brush = Tool::Brush.name(),
+        blob = Tool::BlobBrush.name(),
+        border = Tool::Border.name(),
         pen = Tool::Pen.name(),
         curvature = Tool::Curvature.name(),
         add = said.add,

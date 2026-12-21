@@ -375,6 +375,43 @@ fn the_guide_is_one_answer() {
     }
 }
 
+/// The guide says how to draw well, shortly: an exact shape with its
+/// own tool, any other outline point by point (Curvature where it
+/// curves, with how many points a curve needs; the Pen where its sides
+/// are straight), parts side by side, an outline made from the shape
+/// with the Border tool. The tools that draw by one drag of the hand
+/// are for a lesson about drawing freehand: the guide no longer offers
+/// them as a usual way to draw a line. (The user's trial of 2026-12-21:
+/// a beach ball traced with Fill stitch and Running stitch through
+/// some twenty places each, over a white fill.)
+#[test]
+fn the_guide_says_how_to_draw_well() {
+    let mut harness = harness();
+    let whole = guided(&mut harness, None);
+    for has in [
+        "an exact shape with its own tool",
+        "Any other outline is drawn point by point",
+        "Curvature",
+        "a second click on a point just placed",
+        "a click on the first point closes it",
+        "every 30° to 45°",
+        "five for a half circle",
+        "Pen where its sides are straight",
+        "side by side",
+        "twice as dense",
+        "{\"tool\": \"Border\"}",
+        "Never trace a shape's edge by hand",
+        "Blob Brush",
+        "only for a lesson about drawing freehand",
+    ] {
+        assert!(whole.contains(has), "the guide doesn't say: {has}\n{whole}");
+    }
+    for had in ["Draw a line by hand (", "draws an outline by hand"] {
+        assert!(!whole.contains(had), "the guide still says: {had}");
+    }
+    assert!(whole.chars().count() < 12_000, "{} letters", whole.chars().count());
+}
+
 /// The steps that are given with more to come are answered at once,
 /// and in words that don't send an agent to watch them play.
 #[test]

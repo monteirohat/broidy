@@ -6957,6 +6957,9 @@ fn a_lesson_is_taught_where_theres_a_window() {
         "`from_part`",
         "Reference Image…",
         "Two calls to its first step: reference_shapes reads the picture, once",
+        "Draw well: an exact shape with its own tool",
+        "only for a lesson about drawing freehand",
+        "the Border tool",
         "so it isn't drafted or read a second time first",
     ] {
         assert!(told.contains(word), "the description doesn't say {word}");

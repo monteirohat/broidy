@@ -124,6 +124,16 @@ pointer opens the threads, finds the thread and clicks it: nothing else is neede
 chart nor a click on the thread's button. It's the thread of what's drawn next, so it comes before the \
 shape's tool and drag, in the same step. Whatever is picked then is sewn in it too: that's how an object's \
 thread is changed, and why a step that draws begins with {\"key\": \"Escape\"} where something may be picked.
+- Draw well: an exact shape with its own tool (Ellipse, Rectangle, Polygon, Star), in one drag. Any other \
+outline point by point: Curvature where it curves (a click at each point round it, a second click where it has \
+a corner, a click on the first point to close), the Pen where its sides are straight. A curve takes a point about \
+every 30° to 45° it turns, evenly placed: five for a half circle, never one alone between two corners.
+- Running stitch, Satin stitch, Fill stitch, Brush and Blob Brush draw by one drag of the hand, which wobbles: \
+only for a lesson about drawing freehand, or when the person asks for that tool. Never to trace a shape that has \
+an exact outline.
+- Parts go side by side, an edge two of them share given the same points in both: not a fill laid over a fill, \
+which sews twice as dense, unless the lesson is about layering. An outline round a shape is made from the shape, \
+with the Border tool and a click on it: never traced by hand.
 - Prefer the tool or the control in sight to a menu, and a menu to a key. Say what the next control changes.
 - The parts that follow a call given with `more` are sent as soon as they're written, the next three to six \
 steps each time, with `more` again while there's more to come and without it on the last call: they join \
@@ -1184,6 +1194,40 @@ mod tests {
         ] {
             assert!(!TEACHER.contains(sent), "the teacher's brief still says: {sent}");
         }
+    }
+
+    /// The brief says how to draw well, in a few lines of how a lesson
+    /// is written: exact shapes with their tools, other outlines point
+    /// by point with how many points a curve needs, the freehand tools
+    /// kept for lessons about freehand, parts side by side, an outline
+    /// made from its shape. And nothing of it costs a call.
+    #[test]
+    fn the_teachers_brief_says_how_to_draw_well() {
+        let (_, writing) = TEACHER.split_once("\nWriting the lesson\n").expect("that part");
+        let (writing, _) = writing.split_once("\n\n").expect("ended by the next part");
+        for said in [
+            "Draw well",
+            "an exact shape with its own tool (Ellipse, Rectangle, Polygon, Star)",
+            "Curvature where it curves",
+            "a second click where it has a corner",
+            "a click on the first point to close",
+            "the Pen where its sides are straight",
+            "every 30° to 45°",
+            "five for a half circle",
+            "Running stitch, Satin stitch, Fill stitch, Brush and Blob Brush",
+            "only for a lesson about drawing freehand",
+            "Never to trace a shape that has an exact outline",
+            "side by side",
+            "twice as dense",
+            "the Border tool and a click on it",
+            "never traced by hand",
+        ] {
+            assert!(writing.contains(said), "the brief doesn't say: {said}");
+        }
+        assert!(
+            !TEACHER.contains("A line by hand ("),
+            "the brief offers freehand as a usual way"
+        );
     }
 
     /// A lesson that draws a picture is as quick to its first step:

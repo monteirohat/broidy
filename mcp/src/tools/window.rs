@@ -15,7 +15,7 @@ The person waits until the first step is on the screen, so get there in few call
 - {\"menu\": \"View › Zoom to Fit\"}: chooses a command from the menus, by its path.
 - {\"panel\": \"Stitch\"}: brings a panel into view and points at it.
 - {\"click\": place}, with \"double\": true or \"right\": true where it's one of those.
-- {\"drag\": {\"from\": place, \"to\": place, \"via\": [places]}}: pressed at one place, taken through the others, let go at the last. A shape is drawn out with one; a line drawn by hand goes through its `via`.
+- {\"drag\": {\"from\": place, \"to\": place, \"via\": [places]}}: pressed at one place, taken through the others, let go at the last. A shape is drawn out with one; a line drawn freehand goes through its `via`.
 - {\"type\": \"12\"}: typed into the field just clicked, in place of what it held, and entered (\"enter\": false leaves it unentered).
 - {\"key\": \"Escape\"}: a key, or a command's keys (\"Cmd+Z\"; Cmd is Ctrl on Windows and Linux).
 - {\"point\": place}: the pointer rests there and nothing is pressed: to explain something without changing it.
@@ -33,6 +33,7 @@ How things are done:
 - A shape's thread is chosen before it's drawn: {\"thread\": its color}, the tool, the drag. What's just been drawn isn't picked; with something picked, press Escape before choosing the thread of the next shape, or what's picked takes that thread too.
 - An object under others is clicked by its row in the Layers panel ({\"layer\": name}). A click on an object in a group takes the group.
 - New objects are named as get_design names them (\"Fill 2\"), numbered on.
+- Draw well: an exact shape with its own tool (Ellipse, Rectangle, Polygon, Star), one drag; any other outline point by point, with Curvature where it curves (a click at each point, a second click on it for a corner, a click on the first point to close; a point about every 30° to 45° the line turns, five for a half circle) and the Pen where its sides are straight. The tools that draw by one drag of the hand (Running stitch, Satin stitch, Fill stitch, Brush, Blob Brush) are only for a lesson about drawing freehand, or where the person asks for one: never to trace a shape that has an exact outline. Parts go side by side, sharing the points of the edge between them, not a fill over a fill (it sews twice as dense); and an outline round a shape is made from the shape with the Border tool, a click on the object.
 - Draw in close on small work (`zoom`) and choose View › Zoom to Fit after.
 - What's under an open window or list can't be pressed: close it in a step first (its own button, or Escape).
 - Keep to what was asked, in few steps and short sentences: one lesson where it can be one, and a first lesson short (a simple drawing is five or six steps).

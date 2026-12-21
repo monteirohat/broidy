@@ -8293,6 +8293,28 @@ Not there yet, and set out part by part after this:
   - Seen in the screens pictures, light and dark: the teacher's pointer
     on a thread of the app's own colors with its note, and on a thread
     of a maker's chart found by its number typed in the search field.
+- **Drawing well** (since 0.3.17). A lesson the teacher writes itself
+  draws as someone who digitizes would, and the guide (`gui_guide`, and
+  the window's part of the teacher's brief), the brief and `teach`'s
+  description say how, in a few lines that cost no call:
+  - an exact shape with its own tool (Ellipse, Rectangle, Polygon,
+    Star), in one drag;
+  - any other outline point by point: Curvature where it curves (a
+    click at each point round it, a second click on a point just placed
+    for a corner, a click on the first point to close), the Pen where
+    its sides are straight. A curve takes a point about every 30° to
+    45° it turns, evenly placed: five for a half circle, which keeps a
+    ball 40 mm across within 0.3 mm of its curves, and never one alone
+    between two corners, which draws it flat;
+  - parts side by side, the edge two of them share given the same
+    points in both, not a fill laid over a fill (it sews twice as
+    dense), unless the lesson is about layering;
+  - an outline round a shape made from the shape: the Border tool and a
+    click on the object sews a border along its own edge, a new object
+    in a darker tone of its thread, left picked. Never traced by hand;
+  - the tools that draw by one drag of the hand (Running stitch, Satin
+    stitch, Fill stitch, Brush, Blob Brush) only for a lesson about
+    drawing freehand, or where the person asks for that tool.
 - **A lesson that draws a picture** (since 0.3.17, Teaching Mode's
   fourth part, its first half) is drawn over the picture, part by part,
   as someone who digitizes would: the picture laid on the cloth, then
