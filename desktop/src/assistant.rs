@@ -1133,6 +1133,12 @@ impl AssistantPanel {
         self.teaching
     }
 
+    /// Turns teaching mode on or off, as a press on the cap beside Send
+    /// does. (For a trial of the teacher, in a window nobody presses.)
+    pub fn teaches(&mut self, on: bool) {
+        self.teaching = on;
+    }
+
     /// How many messages the person has sent.
     pub fn asks(&self) -> u64 {
         self.asks

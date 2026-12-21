@@ -751,6 +751,23 @@ struct Shared {
     lesson: Arc<Mutex<Glance>>,
     /// Whether teaching mode is on, as the app last said.
     teaching: Arc<AtomicBool>,
+    /// Who's told of every message and its answer, where anyone is
+    /// ([`Agents::overhear`]): nobody, in the app as it's shipped.
+    heard: Mutex<Option<Sender<Heard>>>,
+}
+
+/// A message an agent sent and what it was answered, as whoever
+/// [overhears](Agents::overhear) is told: when it came and when it was
+/// answered, the end of the address it came to (which of the Agent
+/// panel's two agents it says it is), and both as they went over the
+/// wire.
+#[derive(Clone, Debug)]
+pub struct Heard {
+    pub came: Instant,
+    pub answered: Instant,
+    pub query: String,
+    pub message: String,
+    pub answer: Option<String>,
 }
 
 /// Whether a message is one call of a tool that's about the window:
@@ -857,6 +874,7 @@ impl Shared {
             return answer(405, &[("Allow", "POST")], b"", closing);
         }
         let message = String::from_utf8_lossy(&request.body);
+        let came = Instant::now();
         // Which of the Agent panel's two agents is calling, where the
         // address says it's one of them: its tools are that one's.
         let role = Role::asked(&request.query);
@@ -889,6 +907,15 @@ impl Shared {
                 (body, said, calls, None)
             }
         };
+        if let Some(heard) = held(&self.heard).as_ref() {
+            let _ = heard.send(Heard {
+                came,
+                answered: Instant::now(),
+                query: request.query.clone(),
+                message: message.to_string(),
+                answer: body.clone(),
+            });
+        }
         {
             // Who it is: an extension by its name; an agent as it said
             // when it began, or as its requests say.
@@ -1127,6 +1154,7 @@ impl Agents {
             ctx: ctx.clone(),
             lesson: Arc::default(),
             teaching: Arc::default(),
+            heard: Mutex::default(),
         });
         let mut agents = Agents {
             shared,
@@ -1148,6 +1176,16 @@ impl Agents {
     /// Listens somewhere else from now on: wherever there's room, at 0.
     pub fn listen_at(&mut self, port: u16) {
         self.port = port;
+    }
+
+    /// Every message that comes from now on, and what it's answered,
+    /// told to whoever asks here as well: for a trial of an agent, which
+    /// writes down what it called and what it was told. (The app itself
+    /// never asks.)
+    pub fn overhear(&self) -> Receiver<Heard> {
+        let (heard, hears) = channel();
+        *held(&self.shared.heard) = Some(heard);
+        hears
     }
 
     pub fn state(&self) -> State {
