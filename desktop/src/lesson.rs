@@ -38,10 +38,8 @@ const ZOOM_ACROSS: f64 = 10.0;
 const VERBS: [&str; 9] = ["tool", "menu", "panel", "click", "drag", "type", "key", "point", "zoom"];
 
 /// What's for the versions to come, and what each will be.
-const LATER: [(&str, &str); 5] = [
+const LATER: [(&str, &str); 3] = [
     ("practice", "a lesson shown on a copy beside the design"),
-    ("draft", "a lesson tried out of sight first"),
-    ("show_draft", "a lesson tried out of sight first"),
     ("reference_drawing", "a lesson that draws over a picture"),
     ("video_title", "a video of a lesson"),
 ];
@@ -61,6 +59,8 @@ pub enum Call {
     Stop,
     /// Steps: a lesson, or more of one.
     Steps(Given),
+    /// The lesson drafted last, shown as it was drafted.
+    ShowDraft,
 }
 
 /// The steps a call gives.
@@ -73,6 +73,9 @@ pub struct Given {
     /// The steps take the place of the open lesson's from this one on
     /// (counted from 1). (What's no whole number is 0: no step.)
     pub from: Option<usize>,
+    /// The lesson is tried out of sight, and nothing of it is shown
+    /// until it's asked for.
+    pub draft: bool,
 }
 
 /// One sentence, and what's done while it's read.
@@ -936,6 +939,20 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
         }
         return Ok(Call::Stop);
     }
+    let flag = |name: &str| match lesson.get(name) {
+        None | Some(Value::Null) => Ok(false),
+        Some(flag) => flag.as_bool().ok_or(format!("`{name}` is true or false.")),
+    };
+    if flag("show_draft")? {
+        if lesson.keys().any(|key| key != "show_draft" && !lesson[key].is_null()) {
+            return Err(
+                "`show_draft` shows the lesson drafted last, as it was drafted, and is given by itself: nothing else \
+                 with it. To change the lesson, draft it again."
+                    .into(),
+            );
+        }
+        return Ok(Call::ShowDraft);
+    }
     let steps = match lesson.get("steps") {
         None | Some(Value::Null) => {
             return Err(
@@ -1034,14 +1051,26 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
         }
     }
     let title = lesson.get("title").and_then(Value::as_str).map(str::trim);
+    let (more, draft) = (flag("more")?, flag("draft")?);
+    if draft && more {
+        return Err(
+            "A draft is the whole lesson, every step of it in the one call: leave `more` out. (A lesson too long \
+             for one call is given without `draft`, in parts.)"
+                .into(),
+        );
+    }
+    if draft && from.is_some() {
+        return Err(
+            "`draft` tries a lesson of its own out of sight: `from`, which changes the open lesson, is given without it."
+                .into(),
+        );
+    }
     Ok(Call::Steps(Given {
         title: title.filter(|title| !title.is_empty()).map(str::to_string),
         steps: read,
-        more: match lesson.get("more") {
-            None | Some(Value::Null) => false,
-            Some(more) => more.as_bool().ok_or("`more` is true or false.")?,
-        },
+        more,
         from,
+        draft,
     }))
 }
 

@@ -106,12 +106,24 @@ would stop and look.
 at once, while they're shown: write the next ones meanwhile and send only those, with `more` again while \
 there's more to come and without it on the last call. Count on what the steps before leave picked. A new \
 object's name (\"Fill 2\") is certain only once get_design gives it.
+- Broidy tries each lesson out of sight, on a copy of the design, before the person sees any of it: you do \
+nothing for that. So a step that can't be carried out is usually found before it's shown, and teach says \
+which step and why.
 - When teach says a step couldn't be shown, do as it says. If nothing was shown, put the lesson right and \
-give it again. If some steps were shown, give that step and those after it only: what's done isn't done \
-again. Read `screen` for what's really there, or go another way by hand. Never drop what was asked because a \
+give it again. If some steps were shown, or are being shown, give that step and those after it only: what's \
+done isn't done again. Read `screen` for what's really there, or go another way by hand. Never drop what was asked because a \
 step failed, and never say a lesson was shown that stopped. If a thing can't be done by hand in Broidy, say so.
 - If teach says the person ended the lesson, or is taking it a step at a time, it's theirs: don't call again \
 unless they ask.
+- Where what gets drawn matters (a shape that has to land in the right place, a result you can't be sure of \
+from the steps), try the lesson first with `draft`: true. Nothing is shown; the answer says whether every \
+step can be carried out and comes with a picture of what the lesson would leave, its objects by name and \
+place. If it's right, call teach with {\"show_draft\": true} and nothing else, and it's shown as drafted. If \
+it isn't, put it right and draft again. A draft is the whole lesson in one call, without `more`, and is lost \
+to any other call. Don't draft a lesson that only points or sets a control.
+- An answer of teach's may come with a picture of the design and its objects by name, stitch, thread and \
+place: that's what the steps leave. Look at it; if a step drew something other than you meant, put the \
+lesson right with `from`.
 - After the lesson, look at what matters with check_design, preview, get_object or measure: a click that went \
 through says nothing of where a shape landed, its thread, how densely it sews or when it's sewn. Then finish \
 with one or two sentences on what was shown and anything you couldn't confirm. Don't say the steps over.
@@ -1082,12 +1094,16 @@ mod tests {
             "Stitch",
             "Escape",
             "Teaching Mode",
+            "out of sight",
+            "`draft`",
+            "show_draft",
+            "picture",
         ] {
             assert!(TEACHER.contains(word), "the teacher's brief doesn't say {word}");
         }
         assert!(BRIEF.contains("ask_teach_or_do") && BRIEF.contains("no lessons"));
         // (Nothing of what a later version has.)
-        for later in ["practice", "draft", "video", "reference_", "Split"] {
+        for later in ["practice", "video", "reference_", "Split"] {
             assert!(!TEACHER.contains(later), "the teacher's brief says {later}");
         }
     }

@@ -67,6 +67,10 @@ impl Default for Means {
 
 /// Asks for designs and machines' files, as many as are picked.
 fn choose_files(folder: Option<&Path>) -> Vec<PathBuf> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("a dialog") {
+        return Vec::new();
+    }
     let said = words();
     let machine = io::machine_file_extensions();
     let every: Vec<&str> = machine.iter().copied().chain([DESIGN_EXTENSION]).collect();
@@ -378,6 +382,10 @@ impl Window {
     /// Something done off to the side, which tells what came of it
     /// through `tell` and has the window drawn again.
     fn aside(&self, work: impl FnOnce(&Means, &dyn Fn(News), &AtomicBool) + Send + 'static) {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::bars("a machine") {
+            return;
+        }
         let (means, tell, ctx, stop) = (
             self.means.clone(),
             self.tell.clone(),

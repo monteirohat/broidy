@@ -201,6 +201,10 @@ pub fn folder(settings: &Settings) -> Option<PathBuf> {
 /// Shows a folder in the system's own file manager, made first where
 /// it isn't there; or says why it couldn't.
 pub fn reveal(folder: &Path) -> Result<(), String> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("the file manager") {
+        return Err("A lesson being rehearsed opens no folder.".into());
+    }
     std::fs::create_dir_all(folder).map_err(|why| why.to_string())?;
     let program = if cfg!(target_os = "macos") {
         "open"
@@ -464,6 +468,10 @@ pub fn add_files(
 /// `extension.json` in its folder, or the zip archive it came as.
 /// None: none was chosen.
 pub fn asked_for() -> Option<PathBuf> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("a dialog") {
+        return None;
+    }
     rfd::FileDialog::new()
         .add_filter(words().extensions.add_kinds, &["zip", "json"])
         .pick_file()
@@ -1570,6 +1578,10 @@ impl Extensions {
     /// Starts an extension's program, in its own folder, told where the
     /// server is and what it was asked; or says why it couldn't be.
     pub fn start(&mut self, start: &Start, with: With, ctx: &egui::Context) -> Result<(), String> {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::bars("an extension's program") {
+            return Err("A lesson being rehearsed runs no extension.".into());
+        }
         let (manifest, folder) = (&start.manifest, &start.extension.folder);
         let named = &manifest.run[0];
         let own = folder.join(named);

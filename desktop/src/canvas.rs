@@ -448,6 +448,16 @@ impl Canvas {
         (self.zoom, self.middle)
     }
 
+    /// The same, with whether the hoop is still to be fitted to the
+    /// view: for a rehearsing copy to look at its cloth the same way.
+    pub(crate) fn looked(&self) -> (f32, Vec2, bool) {
+        (self.zoom, self.middle, self.fit)
+    }
+
+    pub(crate) fn look_as(&mut self, (zoom, middle, fit): (f32, Vec2, bool)) {
+        (self.zoom, self.middle, self.fit) = (zoom, middle, fit);
+    }
+
     /// Has the view be as it was.
     pub(crate) fn look_at(&mut self, zoom: f32, middle: Vec2) {
         (self.zoom, self.middle, self.fit) = (zoom, middle, false);

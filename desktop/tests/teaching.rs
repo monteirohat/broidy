@@ -39,6 +39,10 @@ fn harness_with<'a>(theme: egui::Theme, menu_bar: MenuBar, settings: Settings) -
             // a dialog of the system's: a file asked for is none.)
             app.clipboard = Clipboard::Handed(None);
             app.import_file = |_| None;
+            // (These are the tests of a lesson played in the window:
+            // none is rehearsed out of sight first. The rehearsal has
+            // its own, in rehearsal.rs.)
+            app.rehearsal.on = false;
             app.run(Command::New, &created.egui_ctx);
             app
         });

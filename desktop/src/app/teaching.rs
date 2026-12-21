@@ -16,10 +16,11 @@
 use super::{App, Command, MenuBar, MenuRow, menus_in};
 use crate::lesson::{self, Action, Call, Does, Given, Held, Kind, Place, Which, ZoomTo};
 use crate::panels::Panel;
+use crate::rehearsal::{Rehearsed, Staged};
 use crate::smart_picker::GENERATORS;
 use crate::teacher::{
-    self, Aim, Answer, AskBar, Asked, Asking, Bar, Before, Check, Glide, Kept, Lesson, Missing, Node, Note, Op, Region,
-    Sought, Standing, State, Then,
+    self, Aim, Answer, AskBar, Asked, Asking, Bar, Before, Caller, Check, Glide, Kept, Lesson, Missing, Node, Note, Op,
+    Pictured, Purpose, Region, Sought, Standing, State, Then,
 };
 use crate::tools::{PLACES, Tool};
 use crate::words::words;
@@ -27,6 +28,7 @@ use broidy_engine::geom::pt;
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
 use serde_json::Value;
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 /// How a lesson is closed.
@@ -42,6 +44,21 @@ enum Closed {
     Gone,
     /// Another lesson takes its place.
     Replaced,
+}
+
+/// What a picture of steps tried out of sight is said to show.
+const LEFT_BY_THESE: &str = "Once these are shown the design has";
+
+/// Whether two calls give the same lesson: the same steps, under the
+/// same title.
+fn same_steps(one: &Value, other: &Value) -> bool {
+    let of = |lesson: &Value| {
+        (
+            lesson.get("steps").cloned(),
+            lesson.get("title").cloned().filter(|title| !title.is_null()),
+        )
+    };
+    of(one) == of(other)
 }
 
 fn outside(what: &str) -> String {
@@ -67,19 +84,25 @@ impl App {
     // --- what an agent's calls come through -----------------------------------------
 
     /// Hands the app a lesson, as the `teach` tool was called: answered
-    /// at once where the call is refused or more steps follow, and
-    /// otherwise once the lesson is over or the person has taken it
-    /// over.
+    /// at once where the call is refused, once it has been rehearsed
+    /// where more steps follow or it can't be shown, and otherwise once
+    /// the lesson is over or the person has taken it over.
     pub fn teach(&mut self, lesson: Value) -> Receiver<Answer> {
-        let (answer, answered) = channel();
-        self.taught(lesson, false, answer);
-        answered
+        self.teach_pictured(lesson).0
+    }
+
+    /// The same, with where the picture that goes with the answer is
+    /// put, where one does.
+    pub fn teach_pictured(&mut self, lesson: Value) -> (Receiver<Answer>, Pictured) {
+        let (caller, answered, picture) = Caller::new();
+        self.taught(lesson, false, caller);
+        (answered, picture)
     }
 
     /// The same, as the Agent panel's own teacher hands one over.
     pub fn teach_from_the_panel(&mut self, lesson: Value) -> Receiver<Answer> {
-        let (answer, answered) = channel();
-        self.taught(lesson, true, answer);
+        let (caller, answered, _) = Caller::new();
+        self.taught(lesson, true, caller);
         answered
     }
 
@@ -143,8 +166,8 @@ impl App {
         self.teacher.last
     }
 
-    pub(crate) fn taught(&mut self, given: Value, panels: bool, answer: Sender<Answer>) {
-        let said = |answer: Sender<Answer>, what: Answer| {
+    pub(crate) fn taught(&mut self, raw: Value, panels: bool, answer: Caller) {
+        let said = |answer: Caller, what: Answer| {
             let _ = answer.send(what);
         };
         if !self.at_work() {
@@ -157,6 +180,16 @@ impl App {
                 ),
             );
         }
+        // A lesson still being rehearsed gives way to what's asked now;
+        // and a draft is for the call right after it.
+        if let Some(waiting) = self.teacher.rehearsing.take() {
+            let _ = waiting.caller.send(Err(
+                "teach was asked again before that lesson was shown: it was let go, with nothing of it shown. \
+                 The call made after it is the one that counts."
+                    .into(),
+            ));
+        }
+        let draft = self.teacher.draft.take();
         let here = self.tabs[self.current].id;
         let open = (self.teacher.lesson.as_ref()).filter(|lesson| lesson.tab == here);
         // (The person has written to the Agent panel's teacher since it
@@ -171,7 +204,7 @@ impl App {
             design: &self.tabs[self.current].document.design,
             joining: joining || going_on,
         };
-        let given = match lesson::read(&given, &window) {
+        let given = match lesson::read(&raw, &window) {
             Ok(Call::Stop) => {
                 let what = match self.teacher.lesson.take() {
                     Some(lesson) => {
@@ -183,27 +216,45 @@ impl App {
                 };
                 return said(answer, Ok(what));
             }
+            Ok(Call::ShowDraft) => return self.show_draft(draft, answer),
             Ok(Call::Steps(given)) => given,
             Err(why) => return said(answer, Err(why)),
         };
         // A step that failed once its call was answered is told now.
-        if let Some(why) = self.teacher.untold.take() {
-            let from = self.teacher.lesson.as_ref().map_or(1, |lesson| lesson.shown + 1);
-            return said(
-                answer,
-                Err(format!(
-                    "{why} That was after the last call was answered: the steps just given weren't taken. \
-                     Call teach again with the steps from step {from} on."
-                )),
-            );
+        if let Some(why) = self.untold() {
+            return said(answer, Err(why));
         }
         if let Some(from) = given.from {
             return self.changed_from(given, from, answer);
         }
-        let now = self.now();
-        let more = given.more.then_some(now);
+        let under_way = joining || going_on || self.teacher.lesson.as_ref().is_some_and(Lesson::acting);
+        if given.draft {
+            // Tried out of sight, with nothing shown: where there's a
+            // lesson to go on with, or nothing is rehearsed, there's no
+            // drafting.
+            if under_way || !self.rehearsal.on {
+                let why = match under_way {
+                    true => {
+                        "A lesson is under way on this design, and a draft is a lesson of its own: nothing was tried."
+                    }
+                    false => "Lessons aren't tried out of sight here, so there's no drafting one.",
+                };
+                return said(
+                    answer,
+                    Err(format!(
+                        "{why} Give the steps without `draft`: they're shown as they're given."
+                    )),
+                );
+            }
+            return self.rehearse(Purpose::Draft, given, raw, panels.then_some(asked), answer, None);
+        }
+        // The steps drafted, given again as they were without `draft`:
+        // the draft is shown.
+        if !under_way && draft.as_ref().is_some_and(|draft| same_steps(&draft.raw, &raw)) {
+            return self.show_draft(draft, answer);
+        }
         if joining || going_on {
-            let Some(mut lesson) = self.teacher.lesson.take() else {
+            let Some(lesson) = self.teacher.lesson.as_mut() else {
                 return;
             };
             let kept = if going_on { lesson.shown } else { lesson.steps.len() };
@@ -223,53 +274,119 @@ impl App {
                         given.steps.len()
                     )
                 };
-                self.teacher.lesson = Some(lesson);
                 return said(answer, Err(why));
             }
-            lesson.steps.truncate(kept);
-            lesson.steps.extend(given.steps);
-            lesson.title = lesson.title.or(given.title);
-            lesson.menus |= self.menu_bar == MenuBar::Systems && menus_wanted(&lesson.steps);
-            lesson.more = more;
-            lesson.failed = None;
-            // (Whoever waited for the part before is told it goes on.)
-            lesson.answer(Ok("The lesson goes on with more steps, given in another call.".into()));
-            if matches!(lesson.state, State::Stopped | State::Done) {
-                lesson.playing = true;
-                lesson.done_at = None;
-                self.begin_step(&mut lesson);
-            }
-            let (from, to) = (kept + 1, lesson.steps.len());
-            self.keep_lesson(&mut lesson);
-            self.hold_or_answer(&mut lesson, answer, from, to);
-            self.teacher.lesson = Some(lesson);
-            return;
+            // Steps that join a lesson that's being shown are rehearsed
+            // behind it, from its beginning. (Not those that go on from
+            // a step the window couldn't show: they go on from the
+            // window as it is, with whatever is open left open.)
+            let staged = lesson.staged.clone().filter(|_| joining && self.rehearsal.on);
+            return match staged {
+                Some(staged) => self.rehearse(Purpose::Join(kept), given, raw, None, answer, Some(staged)),
+                None => self.join(given, going_on, Some(answer), None),
+            };
         }
         // A lesson of its own.
-        if let Some(open) = self.teacher.lesson.take() {
-            if open.acting() {
-                let why = match open.state {
-                    State::Paused => format!(
-                        "The open lesson is paused in the middle of {}: this one wasn't taken. Change the open one \
-                         with `from`, answer in words, or ask the person to press End first.",
-                        open.place()
-                    ),
-                    _ => format!(
-                        "A lesson is being shown ({}): this one wasn't taken. Call again once it's over, \
-                         or close it first with {{\"stop\": true}}.",
-                        open.place()
-                    ),
-                };
-                self.teacher.lesson = Some(open);
-                return said(answer, Err(why));
+        if let Some(why) = self.cant_begin() {
+            return said(answer, Err(why));
+        }
+        if self.rehearsal.on {
+            return self.rehearse(Purpose::Fresh, given, raw, panels.then_some(asked), answer, None);
+        }
+        self.begin(given, panels.then_some(asked), Some(answer), None, None);
+    }
+
+    /// A step that failed once its call was answered, as the next call
+    /// is told of it, the once.
+    pub(super) fn untold(&mut self) -> Option<String> {
+        let why = self.teacher.untold.take()?;
+        let from = self.teacher.lesson.as_ref().map_or(1, |lesson| lesson.shown + 1);
+        Some(format!(
+            "{why} That was after the last call was answered: the steps just given weren't taken. \
+             Call teach again with the steps from step {from} on."
+        ))
+    }
+
+    /// Why a lesson of its own can't begin now, where it can't: the
+    /// open one has the window.
+    fn cant_begin(&self) -> Option<String> {
+        let open = self.teacher.lesson.as_ref().filter(|open| open.acting())?;
+        Some(match open.state {
+            State::Paused => format!(
+                "The open lesson is paused in the middle of {}: this one wasn't taken. Change the open one \
+                 with `from`, answer in words, or ask the person to press End first.",
+                open.place()
+            ),
+            _ => format!(
+                "A lesson is being shown ({}): this one wasn't taken. Call again once it's over, \
+                 or close it first with {{\"stop\": true}}.",
+                open.place()
+            ),
+        })
+    }
+
+    /// More steps join the open lesson, where its own end (or, where a
+    /// step couldn't be shown, from that step on), and are shown from
+    /// there. `answer`: who's told, where they haven't been already.
+    /// `seen`: what the steps were seen to leave, out of sight.
+    pub(super) fn join(&mut self, given: Given, going_on: bool, answer: Option<Caller>, seen: Option<&Rehearsed>) {
+        let Some(mut lesson) = self.teacher.lesson.take() else {
+            return;
+        };
+        let now = self.now();
+        let kept = if going_on { lesson.shown } else { lesson.steps.len() };
+        lesson.steps.truncate(kept);
+        lesson.steps.extend(given.steps);
+        lesson.title = lesson.title.or(given.title);
+        lesson.menus |= self.menu_bar == MenuBar::Systems && menus_wanted(&lesson.steps);
+        lesson.more = given.more.then_some(now);
+        lesson.failed = None;
+        // (Whoever waited for the part before is told it goes on.)
+        lesson.answer(Ok("The lesson goes on with more steps, given in another call.".into()));
+        if matches!(lesson.state, State::Stopped | State::Done) {
+            lesson.playing = true;
+            lesson.done_at = None;
+            self.begin_step(&mut lesson);
+        }
+        let (from, to) = (kept + 1, lesson.steps.len());
+        self.keep_lesson(&mut lesson);
+        if let Some(answer) = answer {
+            self.hold_or_answer(&mut lesson, answer, from, to, seen);
+        }
+        self.teacher.lesson = Some(lesson);
+    }
+
+    /// A lesson of its own begins in the window. `panels`: it's the
+    /// Agent panel's own teacher's, and how many messages the person
+    /// had sent when it was given. `answer`: who's told how it went,
+    /// where they haven't been already. `staged`: the window as it was
+    /// rehearsed from, where it was.
+    pub(super) fn begin(
+        &mut self,
+        given: Given,
+        panels: Option<u64>,
+        answer: Option<Caller>,
+        staged: Option<Arc<Staged>>,
+        seen: Option<&Rehearsed>,
+    ) {
+        if let Some(why) = self.cant_begin() {
+            if let Some(answer) = answer {
+                let _ = answer.send(Err(why));
             }
+            return;
+        }
+        if let Some(open) = self.teacher.lesson.take() {
             self.close(open, Closed::Replaced);
         }
+        let here = self.tabs[self.current].id;
+        let now = self.now();
+        let more = given.more.then_some(now);
         // (As the design is before its first step, for one that's kept.)
         let began = self.began();
         let mut lesson = self.open_lesson(given, here);
         lesson.more = more;
-        if panels {
+        lesson.staged = staged;
+        if let Some(asked) = panels {
             // The Agent panel's own teacher's: it has a card in the
             // chat, and is kept from here on.
             let id = (self.panels.assistant).lesson_began(lesson.title.as_deref(), &self.settings);
@@ -280,13 +397,23 @@ impl App {
         }
         self.begin_step(&mut lesson);
         let to = lesson.steps.len();
-        self.hold_or_answer(&mut lesson, answer, 1, to);
+        if let Some(answer) = answer {
+            self.hold_or_answer(&mut lesson, answer, 1, to, seen);
+        }
         self.teacher.lesson = Some(lesson);
     }
 
-    /// With more steps to come the call is answered at once; else it
-    /// waits for the lesson.
-    fn hold_or_answer(&mut self, lesson: &mut Lesson, answer: Sender<Answer>, from: usize, to: usize) {
+    /// With more steps to come the call is answered at once (with what
+    /// the steps were seen to leave, where they were rehearsed); else
+    /// it waits for the lesson.
+    fn hold_or_answer(
+        &mut self,
+        lesson: &mut Lesson,
+        answer: Caller,
+        from: usize,
+        to: usize,
+        seen: Option<&Rehearsed>,
+    ) {
         if lesson.more.is_none() {
             lesson.call = Some(answer);
             return;
@@ -296,10 +423,14 @@ impl App {
         } else {
             format!("steps {from} to {to}")
         };
+        let left = match seen {
+            Some(seen) => self.whats_new(lesson.tab, seen, &answer, LEFT_BY_THESE),
+            None => String::new(),
+        };
         let _ = answer.send(Ok(format!(
             "Taken: {steps}, shown from now (the lesson is at {}). Don't wait for them: write the steps that follow and \
              send only those, with `more` again while there are more still to come; they join where these end. \
-             If one of these can't be shown, the next call is told.",
+             If one of these can't be shown, the next call is told.{left}",
             lesson.place()
         )));
     }
@@ -364,6 +495,7 @@ impl App {
             panels: None,
             keeping: None,
             look: None,
+            staged: None,
         }
     }
 
@@ -423,8 +555,8 @@ impl App {
     /// are these. Later than the step being shown, only what's still
     /// to come changes; at it or before it, the design is put back as
     /// it was before that step, and the lesson plays from there.
-    fn changed_from(&mut self, given: Given, from: usize, answer: Sender<Answer>) {
-        let said = |answer: Sender<Answer>, why: String| {
+    fn changed_from(&mut self, given: Given, from: usize, answer: Caller) {
+        let said = |answer: Caller, why: String| {
             let _ = answer.send(Err(why));
         };
         let here = self.tabs[self.current].id;
@@ -441,7 +573,7 @@ impl App {
             return;
         };
         let steps = lesson.steps.len();
-        let refuse = |this: &mut App, lesson: Lesson, answer: Sender<Answer>, why: String| {
+        let refuse = |this: &mut App, lesson: Lesson, answer: Caller, why: String| {
             this.teacher.lesson = Some(lesson);
             said(answer, why);
         };
@@ -508,7 +640,7 @@ impl App {
         }
         self.keep_lesson(&mut lesson);
         let to = lesson.steps.len();
-        self.hold_or_answer(&mut lesson, answer, from, to);
+        self.hold_or_answer(&mut lesson, answer, from, to, None);
         self.teacher.lesson = Some(lesson);
     }
 
@@ -681,10 +813,8 @@ impl App {
         let passed = ((now - self.teacher.last) as f32).clamp(0.0, 0.5);
         self.teacher.last = now;
         self.read_screens(ctx);
-        // (The server's told how it stands, for calls that wait and for
-        // an agent's other tools.)
-        let open = self.teacher.lesson.as_ref().map(Lesson::place);
-        self.agents.glance(self.lesson_playing(), open);
+        self.tend_rehearsal(ctx);
+        self.glance(true);
         self.break_in(ctx);
         let Some(mut lesson) = self.teacher.lesson.take() else {
             self.hand_back(ctx);
@@ -771,6 +901,15 @@ impl App {
         teacher::set_acting(lesson.acting());
         self.teacher.lesson = Some(lesson);
         ctx.request_repaint();
+    }
+
+    /// Tells the server how the lesson stands, for the calls that wait
+    /// and for an agent's other tools: as the window is drawn, and
+    /// (`drawn` false) while it isn't.
+    pub(crate) fn glance(&self, drawn: bool) {
+        let open = self.teacher.lesson.as_ref().map(Lesson::place);
+        let preparing = self.teacher.rehearsing.is_some();
+        self.agents.glance(self.lesson_playing(), open, preparing, drawn);
     }
 
     /// A command of the person's own, on their files or designs, chosen
@@ -961,10 +1100,13 @@ impl App {
         } else {
             format!("{count} steps")
         };
-        lesson.answer(Ok(format!(
-            "The lesson was shown: {steps}, carried out in Broidy's window as the person watched. The design is as the \
-             lesson left it. Say in a line what they saw: don't go through the steps again."
-        )));
+        if let Some(call) = lesson.call.take() {
+            let left = self.whats_there(lesson.tab, &call);
+            let _ = call.send(Ok(format!(
+                "The lesson was shown: {steps}, carried out in Broidy's window as the person watched. The design is as the \
+                 lesson left it. Say in a line what they saw: don't go through the steps again.{left}"
+            )));
+        }
     }
 
     fn advance(&mut self, ctx: &egui::Context, lesson: &mut Lesson, mut passed: f32) {
@@ -2257,6 +2399,7 @@ impl App {
         self.teacher.left_at = Some(lesson.pointer);
         self.teacher.untold = None;
         self.teacher.refused = None;
+        self.joins_no_more(lesson.tab);
         // Kept as it was given, with how it left the design; what was
         // asked of the teacher from its bar goes with it; and the cloth
         // is looked at as the person had it, but for what's changed since.
@@ -2325,11 +2468,23 @@ impl App {
     /// The lesson's bar over the cloth, and the teacher's pointer over
     /// the window.
     pub(crate) fn teach_over(&mut self, ctx: &egui::Context) {
+        // A lesson being tried out of sight is said to be on its way,
+        // where its bar will be.
+        let preparing = self.preparing() && self.at_work();
+        let over_cloth = |app: &App| app.tabs[app.current].canvas.view;
         let Some(mut lesson) = self.teacher.lesson.take() else {
+            if preparing {
+                let view = over_cloth(self);
+                teacher::preparing(ctx, view, view.top() + 10.0);
+            }
             return;
         };
         if lesson.away || !self.at_work() {
             self.teacher.lesson = Some(lesson);
+            if preparing {
+                let view = over_cloth(self);
+                teacher::preparing(ctx, view, view.top() + 10.0);
+            }
             return;
         }
         let said = words();
@@ -2398,6 +2553,11 @@ impl App {
         {
             let mut wire = self.teacher.wire();
             (wire.bar, wire.typing) = (Some(drawn), self.teacher.asking.typing);
+        }
+        // (Under the bar of the lesson still open, which it takes the
+        // place of.)
+        if preparing {
+            teacher::preparing(ctx, view, drawn.bottom() + 6.0);
         }
 
         // Over the window: what the teacher is at, and its pointer.

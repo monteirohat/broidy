@@ -361,6 +361,8 @@ Codex, Claude Code or Antigravity, which draws in Broidy while you watch.
   in your own design. It never changes the design any other way.
 - Asked how something is done, the assistant may offer a card: Teach
   me, or Do it.
+- A lesson is tried out of sight first, on a copy of your design.
+  A step that can't be done is put right before you see it.
 - Each lesson leaves a card in the chat. Open plays it again later.
 - Ask the Teacher, on the lesson's bar, stops the lesson for a
   question. The answer shows on the bar, or the lesson is put right.

@@ -372,6 +372,11 @@ impl ShapeGallery {
 
     /// Asks for the catalog, from where it's kept.
     fn load(&mut self, source: &Source, ctx: &egui::Context) {
+        // (A rehearsing copy of the app reaches nothing on the network:
+        // quietly, what would come from there isn't there.)
+        if crate::rehearsal::on() && !matches!(source, Source::Handed(_)) {
+            return;
+        }
         if let Source::Handed(_) = source {
             // (Nothing to wait for.)
             self.catalog = Some(Self::read_as(source.load().ok()));
@@ -531,7 +536,7 @@ impl ShapeGallery {
             self.search.clear();
             self.load(source, ui.ctx());
         }
-        if add {
+        if add && !crate::rehearsal::bars("a dialog") {
             let files = rfd::FileDialog::new()
                 .add_filter(said.shape_files, &["svg", "png", "jpg", "jpeg"])
                 .pick_files();

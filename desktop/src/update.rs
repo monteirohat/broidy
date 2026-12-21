@@ -188,6 +188,10 @@ pub fn read_notes(markdown: &str) -> Vec<Noted> {
 /// Shows a page in the browser the system opens pages with. (Asked of
 /// the system itself: the app has nothing of its own to open one.)
 pub fn show_page(page: &str) {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("the browser") {
+        return;
+    }
     let mut asked = if cfg!(target_os = "macos") {
         std::process::Command::new("open")
     } else if cfg!(target_os = "windows") {
@@ -434,6 +438,11 @@ impl Updates {
 
     /// Looks for a version newer than `version`.
     pub fn look_past(&mut self, ctx: &egui::Context, source: Source, version: &'static str) {
+        // (A rehearsing copy of the app reaches nothing on the network:
+        // quietly, what would come from there isn't there.)
+        if crate::rehearsal::on() {
+            return;
+        }
         let (find, looking) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -549,6 +558,11 @@ impl Updates {
     /// given up once Settings says not to. A version that was put in
     /// place before and didn't start isn't downloaded by itself.
     pub fn tend(&mut self, ctx: &egui::Context) {
+        // (A rehearsing copy of the app reaches nothing on the network:
+        // quietly, what would come from there isn't there.)
+        if crate::rehearsal::on() {
+            return;
+        }
         self.take_in();
         if let Some(Background::Coming { version, coming, .. }) = &self.background {
             let came = match coming.try_recv() {
@@ -643,6 +657,10 @@ impl Updates {
     /// be put over, or a release without the file for it, the release's
     /// page, to get it from by hand.
     pub fn install(&mut self, ctx: &egui::Context, unsaved: &[String]) {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::bars("an update") {
+            return;
+        }
         let Some(release) = self.found.clone() else {
             return;
         };

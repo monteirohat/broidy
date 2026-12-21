@@ -16,7 +16,7 @@ mod args;
 mod art;
 pub mod ask;
 pub mod connect;
-mod picture;
+pub mod picture;
 pub mod protocol;
 mod role;
 mod session;

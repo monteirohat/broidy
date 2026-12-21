@@ -739,10 +739,39 @@ impl Default for Tools {
     }
 }
 
+/// The tools as they stand, for a rehearsing copy of the app to have
+/// them so (see [`crate::rehearsal`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Staged {
+    pub(crate) in_hand: Tool,
+    shown: [Tool; PLACES.len()],
+    in_two: bool,
+    thread: Thread,
+    set: ToolSettings,
+}
+
 impl Tools {
     /// The tool in hand.
     pub fn in_hand(&self) -> Tool {
         self.in_hand
+    }
+
+    /// As they stand, for a copy.
+    pub(crate) fn staged(&self) -> Staged {
+        Staged {
+            in_hand: self.in_hand,
+            shown: self.shown,
+            in_two: self.in_two,
+            thread: self.thread.clone(),
+            set: self.set,
+        }
+    }
+
+    /// Has them stand as another app's did.
+    pub(crate) fn stage(&mut self, staged: &Staged) {
+        (self.shown, self.in_two, self.set) = (staged.shown, staged.in_two, staged.set);
+        self.thread = staged.thread.clone();
+        self.take(staged.in_hand);
     }
 
     /// The thread a new stroke is sewn in.

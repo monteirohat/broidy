@@ -70,6 +70,9 @@ pub struct TeachWords {
     /// Said in the chat of a step that couldn't be shown: the `{}` are
     /// the step and why.
     pub couldnt_step: &'static str,
+    /// Said over the cloth while a lesson is tried out of sight, before
+    /// any of it is shown.
+    pub preparing: &'static str,
 }
 
 pub const ENGLISH: TeachWords = TeachWords {
@@ -123,6 +126,7 @@ pub const ENGLISH: TeachWords = TeachWords {
     stopped_to_ask: "The agent was stopped to send your question.",
     send_to_teacher: "Send to the Teacher",
     couldnt_step: "Step {} couldn't be shown. {}",
+    preparing: "Preparing the lesson…",
 };
 
 pub const PORTUGUESE: TeachWords = TeachWords {
@@ -176,6 +180,7 @@ pub const PORTUGUESE: TeachWords = TeachWords {
     stopped_to_ask: "O agente foi interrompido para enviar sua pergunta.",
     send_to_teacher: "Enviar ao professor",
     couldnt_step: "O passo {} não pôde ser mostrado. {}",
+    preparing: "Preparando a aula…",
 };
 
 pub const GERMAN: TeachWords = TeachWords {
@@ -229,6 +234,7 @@ pub const GERMAN: TeachWords = TeachWords {
     stopped_to_ask: "Der Agent wurde angehalten, um deine Frage zu senden.",
     send_to_teacher: "An den Lehrer senden",
     couldnt_step: "Schritt {} konnte nicht gezeigt werden. {}",
+    preparing: "Die Lektion wird vorbereitet…",
 };
 
 pub const SPANISH: TeachWords = TeachWords {
@@ -282,6 +288,7 @@ pub const SPANISH: TeachWords = TeachWords {
     stopped_to_ask: "Se detuvo al agente para enviar tu pregunta.",
     send_to_teacher: "Enviar al profesor",
     couldnt_step: "El paso {} no se pudo mostrar. {}",
+    preparing: "Preparando la lección…",
 };
 
 pub const FRENCH: TeachWords = TeachWords {
@@ -335,6 +342,7 @@ pub const FRENCH: TeachWords = TeachWords {
     stopped_to_ask: "L'agent a été arrêté pour envoyer votre question.",
     send_to_teacher: "Envoyer au professeur",
     couldnt_step: "L'étape {} n'a pas pu être montrée. {}",
+    preparing: "Préparation de la leçon…",
 };
 
 pub const ITALIAN: TeachWords = TeachWords {
@@ -388,6 +396,7 @@ pub const ITALIAN: TeachWords = TeachWords {
     stopped_to_ask: "L'agente è stato fermato per inviare la tua domanda.",
     send_to_teacher: "Invia all'insegnante",
     couldnt_step: "Il passo {} non è stato mostrato. {}",
+    preparing: "Preparazione della lezione…",
 };
 
 pub const DUTCH: TeachWords = TeachWords {
@@ -441,6 +450,7 @@ pub const DUTCH: TeachWords = TeachWords {
     stopped_to_ask: "De agent is gestopt om je vraag te versturen.",
     send_to_teacher: "Naar de leraar sturen",
     couldnt_step: "Stap {} kon niet worden getoond. {}",
+    preparing: "De les wordt voorbereid…",
 };
 
 pub const POLISH: TeachWords = TeachWords {
@@ -494,6 +504,7 @@ pub const POLISH: TeachWords = TeachWords {
     stopped_to_ask: "Agent został zatrzymany, aby wysłać Twoje pytanie.",
     send_to_teacher: "Wyślij do nauczyciela",
     couldnt_step: "Kroku {} nie udało się pokazać. {}",
+    preparing: "Przygotowywanie lekcji…",
 };
 
 pub const TURKISH: TeachWords = TeachWords {
@@ -547,4 +558,5 @@ pub const TURKISH: TeachWords = TeachWords {
     stopped_to_ask: "Sorunuzu göndermek için ajan durduruldu.",
     send_to_teacher: "Öğretmene gönder",
     couldnt_step: "{}. adım gösterilemedi. {}",
+    preparing: "Ders hazırlanıyor…",
 };

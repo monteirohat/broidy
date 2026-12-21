@@ -159,6 +159,11 @@ impl Available {
     /// Asks `source` for something, off to one side where it takes a
     /// while, and has what comes of it arrive here.
     fn fetch(&self, source: &Source, ctx: &egui::Context, what: impl FnOnce(&Source) -> Arrived + Send + 'static) {
+        // (A rehearsing copy of the app reaches nothing on the network:
+        // quietly, what would come from there isn't there.)
+        if crate::rehearsal::on() {
+            return;
+        }
         let (give, round) = (self.give.clone(), self.round);
         if source.waits() {
             let (source, ctx) = (source.clone(), ctx.clone());

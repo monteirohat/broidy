@@ -13,6 +13,10 @@ use std::path::{Path, PathBuf};
 /// Where nothing can be written beside it (a folder that only lets the
 /// file itself be changed), it's written straight onto it, as before.
 pub fn write_whole(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("a file") {
+        return Err(std::io::Error::other("a lesson being rehearsed writes no file"));
+    }
     let mut beside = file.as_os_str().to_owned();
     beside.push(format!(".{}.part", std::process::id()));
     let beside = PathBuf::from(beside);

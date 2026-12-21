@@ -25,6 +25,10 @@ pub const ASKS: bool = cfg!(target_os = "macos");
 /// worksheet's (on a Mac, PDFKit's printing: [`print_pdf`]'s prints a
 /// page alone). Whether it was printed, or why it couldn't be.
 pub fn print_template(sheet: &[u8], name: &str) -> Result<bool, String> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("a printer") {
+        return Err("A lesson being rehearsed prints nothing.".into());
+    }
     if crate::worksheet::pages(sheet) > 1 {
         print_pages(sheet, name)
     } else {
@@ -38,6 +42,10 @@ pub fn print_template(sheet: &[u8], name: &str) -> Result<bool, String> {
 /// where it was given up in the print panel), or why it couldn't be.
 #[cfg(target_os = "macos")]
 pub fn print_pages(pages: &[u8], name: &str) -> Result<bool, String> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("a printer") {
+        return Err("A lesson being rehearsed prints nothing.".into());
+    }
     use objc2::MainThreadMarker;
     use objc2_foundation::NSString;
 
@@ -112,6 +120,10 @@ pub fn pages_to_print(
 /// [`print_pdf`] prints a template's one page.
 #[cfg(not(target_os = "macos"))]
 pub fn print_pages(pages: &[u8], name: &str) -> Result<bool, String> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("a printer") {
+        return Err("A lesson being rehearsed prints nothing.".into());
+    }
     print_pdf(pages, name)
 }
 

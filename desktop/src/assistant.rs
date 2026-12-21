@@ -311,6 +311,10 @@ impl Turn {
         agent: Agent,
         ctx: &egui::Context,
     ) -> std::io::Result<Turn> {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::bars("an agent's program") {
+            return Err(std::io::Error::other("a lesson being rehearsed starts no agent"));
+        }
         std::fs::create_dir_all(folder)?;
         for (file, text) in &run.files {
             let file = folder.join(file);
@@ -693,6 +697,11 @@ impl AssistantPanel {
     /// programs are looked for the first time it's asked, away from
     /// the window: none, until they're found.)
     pub fn ready(&mut self, ctx: &egui::Context, settings: &Settings) -> Option<Agent> {
+        // (A rehearsing copy of the app has no agent: none is looked
+        // for, and none is found.)
+        if crate::rehearsal::on() {
+            return None;
+        }
         if self.found.is_none() && self.finding.is_none() {
             self.find(ctx);
         }
@@ -705,6 +714,10 @@ impl AssistantPanel {
     /// person's, and `asked` of the agent. False, with nothing asked,
     /// while the agent is at work.
     pub fn ask(&mut self, shown: String, asked: String, ctx: &egui::Context, settings: &mut Settings) -> bool {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::bars("an agent's program") {
+            return false;
+        }
         if self.turn.is_some() || self.waiting.is_some() {
             return false;
         }
@@ -784,6 +797,9 @@ impl AssistantPanel {
 
     /// Looks for the agents' programs, away from the window.
     fn find(&mut self, ctx: &egui::Context) {
+        if crate::rehearsal::on() {
+            return;
+        }
         let (to, finding) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -795,6 +811,9 @@ impl AssistantPanel {
 
     /// Asks an agent's program whether it's signed in, away from the window.
     fn check(&mut self, agent: Agent, ctx: &egui::Context) {
+        if crate::rehearsal::on() {
+            return;
+        }
         let Some(program) = self.program(agent).cloned() else {
             return;
         };
@@ -824,6 +843,11 @@ impl AssistantPanel {
     /// what the programs at work have printed, and starts what waits.
     /// Called at each drawing, whether or not the panel is in sight.
     pub fn tend(&mut self, ctx: &egui::Context, settings: &mut Settings) {
+        // (Nothing of an agent's is at work in a rehearsing copy of
+        // the app, and nothing's to be seen to.)
+        if crate::rehearsal::on() {
+            return;
+        }
         self.in_sight = std::mem::take(&mut self.seen);
         // (The chat out of sight, Annotate is off: the panel closed,
         // folded or put away, on Setup, the clean view.)
@@ -1175,6 +1199,10 @@ impl AssistantPanel {
     /// for it, and the chat says so; what's being written in the
     /// panel's own field stays there.
     pub fn ask_teacher(&mut self, question: &str, ctx: &egui::Context, settings: &mut Settings) {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::bars("an agent's program") {
+            return;
+        }
         let question = question.trim().to_string();
         if question.is_empty() {
             return;
@@ -1608,6 +1636,10 @@ impl AssistantPanel {
 
     /// Starts an agent's maker's installer, away from the window.
     fn install(&mut self, agent: Agent, ctx: &egui::Context, settings: &mut Settings) {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::bars("an agent's program") {
+            return;
+        }
         let said = &words().assistant;
         settings.assists_with(agent.key());
         self.install_said = None;
@@ -2410,7 +2442,8 @@ impl AssistantPanel {
         if add.on_hover_text(said.attach_tip).clicked() {
             let pictures = broidy_engine::raster::FILE_EXTENSIONS;
             let asked = rfd::FileDialog::new().add_filter(words().pictures, &pictures);
-            for file in asked.pick_files().unwrap_or_default() {
+            let barred = crate::rehearsal::bars("a dialog");
+            for file in (!barred).then(|| asked.pick_files()).flatten().unwrap_or_default() {
                 self.attach(file);
             }
             self.focus = true;

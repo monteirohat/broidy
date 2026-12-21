@@ -728,6 +728,10 @@ impl Sizes {
     /// Has the sizes chosen worked out, one at a time: again from the
     /// first, where the design has changed since.
     fn work(&mut self, ctx: &egui::Context, document: &Document, hoops: &[Hoop]) {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::bars("a design's file") {
+            return;
+        }
         if self.planned != document.planned() {
             *self = Sizes {
                 planned: document.planned(),

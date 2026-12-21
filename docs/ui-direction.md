@@ -8081,10 +8081,57 @@ Not there yet, and set out part by part after this:
   teacher left to say its line. A teacher that stops with more steps
   promised leaves the lesson as what was given. A lesson asked for in a
   new message, with one open, is a lesson of its own.
+- **A lesson is rehearsed out of sight** before any of it is shown
+  (since 0.3.17, Teaching Mode's third part). A copy of the app with no
+  window plays it through on a copy of the design: a second app in the
+  same program, on a thread and a clock of its own, given the window as
+  it is (the design with what isn't saved of it, what's picked, the
+  tools, the panels, how the cloth is looked at, the window's size) and
+  the settings with where they're kept taken out. A step that can't be
+  carried out is told to the agent, which step and why as the window
+  would say it, with nothing of it shown: where it's the first, none of
+  the lesson is shown and the design is as it was; where steps before
+  it could be, those are shown as a lesson with more to come, and the
+  agent gives only the rest. Steps that join a lesson being shown are
+  rehearsed behind it, from its beginning, with nothing said. That's
+  all a rehearsal can do. One that doesn't finish in its time (twenty
+  seconds; given up after twenty-six), that can't be made, or whose copy
+  reached for something a copy never does, is no rehearsal: the lesson
+  is shown, and the window judges. So is a lesson refused twice running
+  for the very same reason.
+- **A rehearsing copy never** writes or reads the person's settings,
+  chats or kept lessons (its settings are kept nowhere), opens the
+  agent server or any port, looks for an update or reaches the network,
+  sends to a machine, writes a design's file, shows a dialog, prints,
+  touches the Trash or the clipboard, or starts an agent's program or
+  an extension's. It's made with nothing to do those with, each of them
+  refuses on a copy's thread, and no command a lesson couldn't choose
+  is run there. It's ended when the rehearsal is over, the lesson given
+  up, the teacher's turn stopped, or the app closed.
+- **Meanwhile**, where the lesson's bar will be, a capsule in the bar's
+  own look says "Preparing the lesson…" beside a small spinner; under
+  the bar of a lesson still open. Nothing for steps that join a lesson
+  being shown. The window is the person's: a lesson prepared for a
+  window that has changed since (the design, what's picked, the tool in
+  hand, how the cloth is looked at) isn't shown, and its agent is told.
+  A lesson asked for while another is being prepared takes its place.
+  With the teacher's turn stopped, nothing of its lesson is shown.
+- **A draft** (`draft`) is a lesson tried out of sight and not shown:
+  the agent is answered with whether every step can be carried out and
+  a picture of what the lesson would leave, its objects by name,
+  stitch, thread and place. `show_draft`, by itself, shows it as it was
+  drafted, with no second rehearsal; so do the same steps given again
+  without `draft`. A draft is let go by any other call, and once the
+  design, what's picked, the tool or the look has changed.
+- **The picture with an answer.** A lesson's answer comes with a
+  picture of the design, its whole hoop, where the lesson drew, moved,
+  resized, renamed or took something away since the agent was last
+  told what's there; with up to fourteen objects by name. None where
+  only how something is sewn changed, and none with a step that
+  couldn't be shown.
 - Not yet, and not shown: the lesson beside the person's own design
-  (Split) and practice, lessons that draw a picture, a lesson rehearsed
-  out of sight before it's shown, a lesson's video, and the picture on a
-  lesson's card. Their arguments (`practice`, `draft`, `show_draft`,
+  (Split) and practice, lessons that draw a picture, a lesson's video,
+  and the picture on a lesson's card. Their arguments (`practice`,
   `reference_drawing`, `video_title`, a step's `fixes`) are refused as
   not there yet.
   Seen in the screens pictures, light and dark: the bar playing, paused,
@@ -8093,7 +8140,7 @@ Not there yet, and set out part by part after this:
   the cloth; the cap off and on, the Teach me / Do it card open,
   answered and passed over, a lesson's card showing, kept and no longer
   kept, a kept lesson open again at its end, and the bar's field, its
-  answer and Go on. Not yet: the real window, a lesson given by a real
+  answer and Go on; "Preparing the lesson…" over the cloth. Not yet: the real window, a lesson given by a real
   agent (none of the three programs was run), Windows and Linux.
 
 ## 13. Open decisions

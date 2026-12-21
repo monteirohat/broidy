@@ -510,12 +510,46 @@ fn a_lesson_never_reaches_outside_the_design() {
     assert!(named.contains("outside the design"), "{named}");
 }
 
+/// A draft is a whole lesson of its own, tried out of sight; and the
+/// one drafted last is shown with `show_draft`, given by itself.
+#[test]
+fn a_draft_is_a_whole_lesson_and_show_draft_is_given_by_itself() {
+    let steps = json!([{"say": "One."}]);
+    match given(json!({"steps": steps, "draft": true})) {
+        Ok(Call::Steps(given)) => assert!(given.draft && !given.more),
+        other => panic!("{other:?}"),
+    }
+    match given(json!({"steps": steps})) {
+        Ok(Call::Steps(given)) => assert!(!given.draft),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(given(json!({"show_draft": true})), Ok(Call::ShowDraft));
+    // (Said no to, it's as if it weren't there.)
+    assert!(matches!(
+        given(json!({"steps": steps, "show_draft": false, "draft": false})),
+        Ok(Call::Steps(_))
+    ));
+    let with_steps = refused(json!({"show_draft": true, "steps": steps}));
+    assert!(with_steps.contains("by itself"), "{with_steps}");
+    let in_parts = refused(json!({"draft": true, "more": true, "steps": steps}));
+    assert!(
+        in_parts.contains("every step") && in_parts.contains("`more`"),
+        "{in_parts}"
+    );
+    let changing = refused(json!({"draft": true, "from": 1, "steps": steps}));
+    assert!(changing.contains("`from`"), "{changing}");
+    for flag in ["draft", "show_draft"] {
+        let mut lesson = json!({"steps": steps});
+        lesson[flag] = json!("yes");
+        let why = refused(lesson);
+        assert!(why.contains(flag) && why.contains("true or false"), "{why}");
+    }
+}
+
 #[test]
 fn whats_for_a_later_version_is_said_not_to_be_there_yet() {
     for (argument, value) in [
         ("practice", json!(true)),
-        ("draft", json!(true)),
-        ("show_draft", json!(true)),
         ("reference_drawing", json!({"id": "a", "captions": ["One."]})),
         ("video_title", json!("Rows")),
     ] {

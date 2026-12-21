@@ -6904,7 +6904,7 @@ fn a_lesson_is_taught_where_theres_a_window() {
         .keys())
     .map(String::as_str)
     .collect();
-    assert_eq!(has, ["from", "more", "steps", "stop", "title"]);
+    assert_eq!(has, ["draft", "from", "more", "show_draft", "steps", "stop", "title"]);
     assert_eq!(teach["annotations"]["readOnlyHint"], false);
     let told = teach["description"].as_str().expect("told");
     for word in [
@@ -6915,6 +6915,10 @@ fn a_lesson_is_taught_where_theres_a_window() {
         "`from`",
         "outside the design",
         "Layers",
+        "out of sight",
+        "`draft`",
+        "show_draft",
+        "picture",
     ] {
         assert!(told.contains(word), "the description doesn't say {word}");
     }

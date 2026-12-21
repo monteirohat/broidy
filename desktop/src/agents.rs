@@ -279,7 +279,7 @@ pub enum What {
     /// once it's over or the person has taken it over (or at once,
     /// where it's refused or more steps follow).
     /// With it: whether it's the Agent panel's own teacher that calls.
-    Teach(Value, bool, Sender<Result<String, String>>),
+    Teach(Value, bool, crate::teacher::Caller),
     /// The choice put to the person in the Agent panel's chat, as the
     /// panel's agent called `ask_teach_or_do`: to be shown how this is
     /// done, or to have it done. Answered with what the agent is told.
@@ -297,6 +297,9 @@ pub struct Glance {
     pub playing: Option<String>,
     /// A lesson is open: where it is ("step 2 of 5").
     pub open: Option<String>,
+    /// A lesson is being rehearsed out of sight: its call is waited
+    /// for, though none is open yet.
+    pub preparing: bool,
     /// When the window was last drawn.
     pub drawn: Option<Instant>,
 }
@@ -444,7 +447,7 @@ impl Host for Shelf {
     /// out of sight.
     fn teach(&self, lesson: &serde_json::Map<String, Value>) -> Result<Vec<Value>, String> {
         let busy = || "Broidy didn't answer: it's busy just now. Try again in a moment.".to_string();
-        let (answer, answered) = channel();
+        let (answer, answered, picture) = crate::teacher::Caller::new();
         let ask = Ask {
             at: Instant::now(),
             what: What::Teach(Value::Object(lesson.clone()), self.role == Some(Role::Teacher), answer),
@@ -455,12 +458,23 @@ impl Host for Shelf {
         let since = Instant::now();
         loop {
             match answered.recv_timeout(Duration::from_millis(200)) {
-                Ok(said) => return said.map(|said| vec![json!({"type": "text", "text": said})]),
+                Ok(said) => {
+                    // What's said, and with it a picture of the design
+                    // where the lesson made something new to see.
+                    let mut answer = vec![json!({"type": "text", "text": said?})];
+                    if let Some(png) = held(&picture).take() {
+                        let data = broidy_mcp::picture::base64(&png);
+                        answer.push(json!({"type": "image", "data": data, "mimeType": "image/png"}));
+                    }
+                    return Ok(answer);
+                }
                 Err(RecvTimeoutError::Disconnected) => return Err(busy()),
                 Err(RecvTimeoutError::Timeout) => {}
             }
             let glance = held(&self.lesson).clone();
-            if glance.open.is_none() && since.elapsed() >= PATIENCE {
+            // (A lesson being rehearsed out of sight is waited for: it
+            // has its own time, and is given up by the app.)
+            if glance.open.is_none() && !glance.preparing && since.elapsed() >= PATIENCE {
                 return Err(busy());
             }
             if let Some(said) = released(&glance, since.elapsed(), Instant::now()) {
@@ -1178,7 +1192,8 @@ impl Agents {
     }
 
     fn start(&mut self, settings: &mut Settings) {
-        if self.listening.is_some() {
+        // (A rehearsing copy of the app opens no server, and no port.)
+        if self.listening.is_some() || crate::rehearsal::bars("the agent server") {
             return;
         }
         // (Its address ends in a code from the first time it runs.)
@@ -1228,12 +1243,16 @@ impl Agents {
     }
 
     /// Says how the open lesson stands, for the server to tell agents
-    /// by: each frame.
-    pub fn glance(&self, playing: Option<String>, open: Option<String>) {
-        *held(&self.shared.lesson) = Glance {
+    /// by: each frame, and (`drawn` false) while the window isn't drawn,
+    /// when it was last drawn staying what it was.
+    pub fn glance(&self, playing: Option<String>, open: Option<String>, preparing: bool, drawn: bool) {
+        let mut glance = held(&self.shared.lesson);
+        let last = glance.drawn;
+        *glance = Glance {
             playing,
             open,
-            drawn: Some(Instant::now()),
+            preparing,
+            drawn: if drawn { Some(Instant::now()) } else { last },
         };
     }
 
@@ -1652,6 +1671,7 @@ mod tests {
         let seen = |ago: u64| Glance {
             playing: Some("A lesson is playing in Broidy's window (step 2 of 5).".into()),
             open: Some("step 2 of 5".into()),
+            preparing: false,
             drawn: now.checked_sub(Duration::from_secs(ago)),
         };
         // While it plays and its caller still waits, nothing is said.

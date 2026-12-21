@@ -115,6 +115,7 @@ mod pictures;
 pub mod player;
 pub mod printing;
 mod references;
+pub mod rehearsal;
 pub mod relaunch;
 mod rows;
 mod ruled;

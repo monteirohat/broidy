@@ -128,6 +128,11 @@ impl Help {
     /// Shows what's new in the version `version`, reading its notes
     /// from `source` off to the side.
     pub fn whats_new(&mut self, ctx: &egui::Context, source: Source, version: &'static str) {
+        // (A rehearsing copy of the app reaches nothing on the network:
+        // quietly, what would come from there isn't there.)
+        if crate::rehearsal::on() {
+            return;
+        }
         let (found, reading) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {

@@ -593,6 +593,8 @@ pub struct App {
     /// The lessons that are kept, to open again from their cards in the
     /// chat: in the app's own folder, beside the settings.
     pub(crate) lessons: crate::lessons::Lessons,
+    /// How a lesson is rehearsed out of sight before it's shown.
+    pub rehearsal: crate::rehearsal::Means,
     pub settings: Settings,
     /// What takes a design's file away when it's deleted from the
     /// start screen: into the system's Trash.
@@ -771,6 +773,7 @@ impl App {
             agents,
             teacher: crate::teacher::Teacher::new(ctx),
             lessons: crate::lessons::Lessons::kept_in(lessons_folder),
+            rehearsal: crate::rehearsal::Means::default(),
             settings,
             discards: to_trash,
             export: None,
@@ -2267,6 +2270,14 @@ impl App {
 
     /// Does what a command asks.
     pub fn run(&mut self, command: Command, ctx: &egui::Context) {
+        // (A rehearsing copy of the app has no person: there, only what
+        // a lesson may choose is run, and what its teacher chooses in
+        // its window is taken as the window takes it.)
+        let teachers = self.teacher.showing && crate::teacher::acting();
+        if crate::rehearsal::on() && !teachers && !command.in_a_lesson() {
+            crate::rehearsal::bars("a command that leaves the design");
+            return;
+        }
         // (While the window is a lesson's teacher's, a lesson's own
         // commands alone: see the app's teaching.)
         if self.lesson_takes(&command) {
@@ -2631,6 +2642,10 @@ impl App {
     /// from here until it ends, what's changed of the design is one
     /// change. Where it couldn't be started, that's said.
     fn start_extension(&mut self, start: &extensions::Start, ctx: &egui::Context) {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::bars("an extension's program") {
+            return;
+        }
         let said = &words().extensions;
         let name = &start.manifest.name;
         let tab = &self.tabs[self.current];
@@ -2742,8 +2757,9 @@ impl App {
     /// Asks for a file, and saves the design that's showing to it. False
     /// if none was given, or it wasn't saved.
     fn save_as(&mut self) -> bool {
-        // (Never a dialog of the system's by a lesson's hand.)
-        if crate::teacher::acting() {
+        // (Never a dialog of the system's by a lesson's hand; nor by a
+        // rehearsing copy of the app.)
+        if crate::teacher::acting() || crate::rehearsal::bars("a dialog") {
             return false;
         }
         let mut dialog = rfd::FileDialog::new()
@@ -2768,6 +2784,10 @@ impl App {
     /// is no design yet: it's set first, in a window of its own, to be
     /// sewn as a photo or made shapes (see [`photo::Converter`]).
     pub fn open(&mut self, file: &Path) {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::bars("another design's file") {
+            return;
+        }
         if photo::is_picture(file) {
             self.photo = Some(photo::Converter::of(file, self.subjects.clone()));
             return;
@@ -2904,7 +2924,7 @@ impl App {
     /// Asks for a picture's file, and lays it on the cloth of the
     /// design that's showing, to draw over.
     fn ask_for_reference_image(&mut self) {
-        if crate::teacher::acting() {
+        if crate::teacher::acting() || crate::rehearsal::bars("a dialog") {
             return;
         }
         let mut dialog = rfd::FileDialog::new().add_filter(words().pictures, &REFERENCE_EXTENSIONS);
@@ -3000,6 +3020,10 @@ impl App {
     /// couldn't. False if it wasn't saved. What's being placed or typed
     /// in it is ended first, and saved with it.
     pub fn save(&mut self, file: &Path) -> bool {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::bars("a design's file") {
+            return false;
+        }
         self.finish_work(self.current);
         match self.tabs[self.current].document.save(file) {
             Ok(()) => {
@@ -3239,9 +3263,14 @@ impl App {
                 // handed to the window, which says so if there's
                 // nothing in it to begin from.
                 pattern_editor::Asked::Svg => {
-                    let asked = rfd::FileDialog::new()
-                        .add_filter(words().drawings, &["svg"])
-                        .pick_file();
+                    let barred = crate::rehearsal::bars("a dialog");
+                    let asked = (!barred)
+                        .then(|| {
+                            rfd::FileDialog::new()
+                                .add_filter(words().drawings, &["svg"])
+                                .pick_file()
+                        })
+                        .flatten();
                     if let Some(file) = asked {
                         let data = std::fs::read(&file).unwrap_or_default();
                         self.panels.stitch.bring_svg(&data);
@@ -3790,9 +3819,14 @@ impl App {
             // charts of threads.
             Asked::ColorTable => {
                 let said = words();
-                let asked = rfd::FileDialog::new()
-                    .add_filter(said.color_tables, &[threads::TABLE_EXTENSION])
-                    .pick_file();
+                let barred = crate::rehearsal::bars("a dialog");
+                let asked = (!barred)
+                    .then(|| {
+                        rfd::FileDialog::new()
+                            .add_filter(said.color_tables, &[threads::TABLE_EXTENSION])
+                            .pick_file()
+                    })
+                    .flatten();
                 if let Some(file) = asked {
                     self.add_color_table(&file);
                 }
@@ -5271,6 +5305,10 @@ pub fn import_filters() -> [(&'static str, Vec<&'static str>); 3] {
 /// with the system's own dialog, which starts in `at`. None: none was
 /// chosen.
 fn import_asked(at: Option<&Path>) -> Option<PathBuf> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("a dialog") {
+        return None;
+    }
     let mut dialog = rfd::FileDialog::new();
     for (name, kinds) in import_filters() {
         dialog = dialog.add_filter(name, &kinds);
@@ -5284,6 +5322,10 @@ fn import_asked(at: Option<&Path>) -> Option<PathBuf> {
 /// Asks for a folder with the system's own dialog, which starts in
 /// `at`. None: none was chosen.
 fn folder_asked(at: Option<&Path>) -> Option<PathBuf> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("a dialog") {
+        return None;
+    }
     let mut dialog = rfd::FileDialog::new();
     if let Some(at) = at {
         dialog = dialog.set_directory(at);
@@ -5442,6 +5484,10 @@ impl App {
 /// Asks where to save a template's sheet with the system's own dialog,
 /// which starts in `at` and offers `name`. None: nowhere was chosen.
 fn template_asked(at: Option<&Path>, name: &str) -> Option<PathBuf> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("a dialog") {
+        return None;
+    }
     let mut dialog = rfd::FileDialog::new()
         .add_filter(words().pdf_document, &["pdf"])
         .set_file_name(name);
@@ -5454,6 +5500,10 @@ fn template_asked(at: Option<&Path>, name: &str) -> Option<PathBuf> {
 /// Asks where to keep a zip archive with the system's own dialog,
 /// which starts in `at` and offers `name`. None: nowhere was chosen.
 fn archive_asked(at: Option<&Path>, name: &str) -> Option<PathBuf> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("a dialog") {
+        return None;
+    }
     let mut dialog = rfd::FileDialog::new()
         .add_filter(words().zip_archives, &["zip"])
         .set_file_name(name);
@@ -5466,6 +5516,10 @@ fn archive_asked(at: Option<&Path>, name: &str) -> Option<PathBuf> {
 /// Moves a file to the system's Trash (the Recycle Bin, on Windows),
 /// or says why it couldn't.
 fn to_trash(file: &Path) -> Result<(), String> {
+    // (Never by a rehearsing copy of the app: see the rehearsal.)
+    if crate::rehearsal::bars("the Trash") {
+        return Err("A lesson being rehearsed takes no file away.".into());
+    }
     #[allow(unused_mut)]
     let mut trash = trash::TrashContext::new();
     // (On a Mac, by the system's own call: asking the Finder would have
@@ -5734,6 +5788,7 @@ impl Command {
     }
 }
 
+mod rehearsing;
 mod teaching;
 
 /// A file's name, without the folders it's in.
@@ -5770,6 +5825,12 @@ impl eframe::App for App {
     /// the window asked to close is heeded.)
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.answer_agents();
+        // (A lesson that was being rehearsed as the window went out of
+        // sight is seen to, and whoever waits for it told.)
+        if self.teacher.rehearsing.is_some() {
+            self.tend_rehearsal(ctx);
+            self.glance(false);
+        }
         self.tend_extensions(ctx, false);
         self.heed_close(ctx);
     }

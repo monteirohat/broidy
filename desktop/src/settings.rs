@@ -744,6 +744,30 @@ impl Settings {
         Some(self.kept_in.as_ref()?.parent()?.to_path_buf())
     }
 
+    /// These settings as a rehearsing copy of the app is given them
+    /// (see [`crate::rehearsal`]): kept nowhere, so nothing set there
+    /// is written anywhere and nothing is kept beside them; with no
+    /// agent server, no file opened lately, no update looked for, and
+    /// lessons at the pace a copy plays them. (Whether everything for
+    /// agents is put away is as the person has it, for the copy's
+    /// window to have the controls theirs has: a copy starts no agent
+    /// either way, see [`crate::assistant`].)
+    pub fn apart(&self) -> Settings {
+        Settings {
+            kept_in: None,
+            unkept: false,
+            mcp_server: false,
+            mcp_code: None,
+            recent: Vec::new(),
+            gallery_folder: None,
+            updates_unasked: true,
+            updates_undownloaded: true,
+            sent_to: None,
+            lesson_speed: crate::rehearsal::PACE,
+            ..self.clone()
+        }
+    }
+
     /// The MCP server's address ends in this from now on.
     pub fn mcp_coded(&mut self, code: &str) {
         if self.mcp_code.as_deref() != Some(code) {

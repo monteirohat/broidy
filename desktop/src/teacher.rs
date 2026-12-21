@@ -26,7 +26,7 @@ use eframe::egui::{
 };
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
 /// The teacher's blue: its pointer, its rings and what it outlines.
@@ -99,6 +99,41 @@ pub fn along(from: Pos2, to: Pos2, share: f32, straight: bool) -> Pos2 {
 /// How long a note is left up to be read, seconds.
 pub fn reading(note: &str, titled: bool) -> f32 {
     (1.2 + 0.045 * note.chars().count() as f32).min(9.0) + if titled { 0.8 } else { 0.0 }
+}
+
+/// Whoever waits to be told how a lesson went: where what's said goes,
+/// and where a picture of the design goes with it.
+#[derive(Clone)]
+pub struct Caller {
+    answer: Sender<Answer>,
+    picture: Pictured,
+}
+
+/// The picture that goes with an answer, where there's one: a PNG.
+pub type Pictured = Arc<Mutex<Option<Vec<u8>>>>;
+
+impl Caller {
+    /// A caller, with where its answer and its picture are read.
+    pub fn new() -> (Caller, Receiver<Answer>, Pictured) {
+        let (answer, answered) = channel();
+        let picture = Pictured::default();
+        let caller = Caller {
+            answer,
+            picture: picture.clone(),
+        };
+        (caller, answered, picture)
+    }
+
+    /// Answers. (Whether anyone still waits is all that can go wrong,
+    /// and nothing's to be done about it.)
+    pub fn send(&self, answer: Answer) -> Result<(), std::sync::mpsc::SendError<Answer>> {
+        self.answer.send(answer)
+    }
+
+    /// Puts a picture with the answer to come.
+    pub fn picture(&self, png: Vec<u8>) {
+        *held(&self.picture) = Some(png);
+    }
 }
 
 thread_local! {
@@ -804,7 +839,7 @@ pub(crate) struct Lesson {
     /// As things were before each step shown, and the one showing.
     pub befores: Vec<Before>,
     /// The call that waits to be told how it went.
-    pub call: Option<Sender<Answer>>,
+    pub call: Option<Caller>,
     /// Why the step couldn't be shown: as the agent is told, and as
     /// the bar says it.
     pub failed: Option<(String, String)>,
@@ -853,6 +888,47 @@ pub(crate) struct Lesson {
     /// How the cloth is looked at for it, where it was opened again,
     /// and how the person had it: given back at the end.
     pub look: Option<(crate::settings::Look, crate::settings::Look)>,
+    /// The window as it was when the lesson began, for the steps that
+    /// join it later to be rehearsed from its beginning. (None: they
+    /// aren't rehearsed.)
+    pub staged: Option<Arc<crate::rehearsal::Staged>>,
+}
+
+/// What a rehearsal is for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Purpose {
+    /// A lesson of its own, shown once it's through.
+    Fresh,
+    /// A draft: tried, and nothing shown.
+    Draft,
+    /// Steps that join the open lesson, which has so many already.
+    Join(usize),
+}
+
+/// A lesson being rehearsed out of sight, and who waits for it.
+pub(crate) struct Rehearsing {
+    pub running: crate::rehearsal::Running,
+    pub purpose: Purpose,
+    /// The steps the call gave (for a lesson that's joined: those that
+    /// join it), and as they were given.
+    pub given: crate::lesson::Given,
+    pub raw: serde_json::Value,
+    /// The Agent panel's own teacher's, and how many messages the
+    /// person had sent by then.
+    pub panels: Option<u64>,
+    pub caller: Caller,
+    /// The design it's for, by its tab; and the window as it was.
+    pub tab: u64,
+    pub staged: Arc<crate::rehearsal::Staged>,
+}
+
+/// A lesson drafted: tried out of sight, and shown when asked.
+pub(crate) struct Draft {
+    pub given: crate::lesson::Given,
+    pub raw: serde_json::Value,
+    pub panels: Option<u64>,
+    pub tab: u64,
+    pub staged: Arc<crate::rehearsal::Staged>,
 }
 
 /// Asking the teacher from the lesson's bar: for as long as a lesson
@@ -920,6 +996,8 @@ impl Lesson {
 
 /// What the app has of the teacher.
 pub struct Teacher {
+    /// What the window is drawn in.
+    pub(crate) ctx: egui::Context,
     pub(crate) wire: Arc<Mutex<Wire>>,
     pub(crate) lesson: Option<Lesson>,
     /// The bar is folded into the corner: for as long as the app runs.
@@ -962,6 +1040,18 @@ pub struct Teacher {
     pub(crate) kept: Option<Kept>,
     /// Asking the teacher from the bar.
     pub(crate) asking: Asking,
+    /// The lesson being rehearsed out of sight, while one is.
+    pub(crate) rehearsing: Option<Rehearsing>,
+    /// How many rehearsals have been begun. (For a test.)
+    pub(crate) rehearsals: usize,
+    /// The lesson drafted last, until it's shown or another call comes.
+    pub(crate) draft: Option<Draft>,
+    /// Why the last rehearsal refused a lesson: refused for the very
+    /// same reason twice running, the lesson is shown, and the window
+    /// judges.
+    pub(crate) refused_last: Option<String>,
+    /// What the agent was last told a design has, and which design.
+    pub(crate) told: Option<(u64, Vec<crate::rehearsal::Seen>)>,
 }
 
 /// As the person had things before a lesson.
@@ -977,6 +1067,7 @@ impl Teacher {
         let wire = Arc::new(Mutex::new(Wire::default()));
         ctx.add_plugin(Hooks(wire.clone()));
         Teacher {
+            ctx: ctx.clone(),
             wire,
             lesson: None,
             collapsed: false,
@@ -995,6 +1086,11 @@ impl Teacher {
             theirs: None,
             kept: None,
             asking: Asking::default(),
+            rehearsing: None,
+            rehearsals: 0,
+            draft: None,
+            refused_last: None,
+            told: None,
         }
     }
 
@@ -1296,6 +1392,36 @@ fn end(ui: &mut egui::Ui, bar: &Bar) -> bool {
     }
     let hint = if bar.whole { said.end_done_hint } else { said.end_hint };
     ui.add(button).on_hover_text(hint).clicked()
+}
+
+/// Said over the cloth while a lesson is tried out of sight, where its
+/// bar will be (`top`: how far down the window): nothing to press.
+pub(crate) fn preparing(ctx: &egui::Context, view: Rect, top: f32) {
+    let colors = theme::palette(ctx);
+    let said = words().teach.preparing;
+    egui::Area::new(egui::Id::unique("a lesson being prepared"))
+        .order(egui::Order::Middle)
+        .constrain_to(view)
+        .pivot(Align2::CENTER_TOP)
+        .fixed_pos(pos2(view.center().x, top))
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(colors.bar)
+                .stroke(Stroke::new(1.0, colors.divider))
+                .corner_radius(CornerRadius::same(7))
+                .inner_margin(egui::Margin::symmetric(10, 7))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.add(egui::Spinner::new().size(13.0).color(colors.text_secondary));
+                        let words = egui::RichText::new(said)
+                            .font(theme::font(13.0, MEDIUM))
+                            .color(colors.text);
+                        ui.add(egui::Label::new(words).selectable(false));
+                    });
+                });
+        });
 }
 
 /// The lesson's bar, over the cloth: at the middle of its top edge,
