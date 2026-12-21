@@ -24,6 +24,7 @@ fn lesson(n: usize) -> Kept {
         look: Look::default(),
         end: None,
         changed: 0,
+        practice: false,
     }
 }
 

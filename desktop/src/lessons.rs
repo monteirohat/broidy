@@ -50,6 +50,10 @@ pub struct Kept {
     /// When it last changed: larger, later.
     #[serde(default)]
     pub changed: u64,
+    /// It was given to be shown in Split, on a copy beside the design:
+    /// opened again on the design it began on, it's shown so again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub practice: bool,
 }
 
 /// A design as it's told from another: what it holds, as Save would

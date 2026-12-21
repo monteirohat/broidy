@@ -363,6 +363,10 @@ Codex, Claude Code or Antigravity, which draws in Broidy while you watch.
   me, or Do it.
 - A lesson is tried out of sight first, on a copy of your design.
   A step that can't be done is put right before you see it.
+- Split, on the lesson's bar, shows the lesson on a copy beside your
+  own design. Yours stays as it is, to try each step on.
+- Update makes your design the teacher's. Undo takes it back.
+- Ask to practise, and the lesson opens in Split by itself.
 - Each lesson leaves a card in the chat. Open plays it again later.
 - Ask the Teacher, on the lesson's bar, stops the lesson for a
   question. The answer shows on the bar, or the lesson is put right.

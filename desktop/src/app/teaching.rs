@@ -46,8 +46,13 @@ enum Closed {
     Replaced,
 }
 
-/// What a picture of steps tried out of sight is said to show.
+/// What a picture of steps tried out of sight is said to show; and
+/// where they're shown on a copy, in Split.
 const LEFT_BY_THESE: &str = "Once these are shown the design has";
+const LEFT_ON_THE_COPY: &str = "Once these are shown the copy has";
+
+/// What an agent is told of a lesson shown in Split.
+const ON_A_COPY: &str = "carried out on a copy beside the person's own design, which is unchanged by it";
 
 /// Whether two calls give the same lesson: the same steps, under the
 /// same title.
@@ -200,8 +205,10 @@ impl App {
         // the steps from one that couldn't be shown, given again.
         let joining = !anew && open.is_some_and(|lesson| lesson.more.is_some() && lesson.state != State::Stopped);
         let going_on = !anew && open.is_some_and(|lesson| lesson.state == State::Stopped);
+        // (In Split the open lesson's steps are carried out on its copy.)
+        let in_split = self.split_here().is_some();
         let window = lesson::Window {
-            design: &self.tabs[self.current].document.design,
+            design: self.lessons_design(),
             joining: joining || going_on,
         };
         let given = match lesson::read(&raw, &window) {
@@ -209,8 +216,12 @@ impl App {
                 let what = match self.teacher.lesson.take() {
                     Some(lesson) => {
                         let at = lesson.place();
+                        let left = match self.teacher.split.is_some() {
+                            true => "It was shown on a copy beside the person's design, which is unchanged by it.",
+                            false => "The design is as it left it.",
+                        };
                         self.close(lesson, Closed::Stopped);
-                        format!("The lesson was closed at {at}. The design is as it left it.")
+                        format!("The lesson was closed at {at}. {left}")
                     }
                     None => "There's no lesson open: nothing to close.".to_string(),
                 };
@@ -223,6 +234,17 @@ impl App {
         // A step that failed once its call was answered is told now.
         if let Some(why) = self.untold() {
             return said(answer, Err(why));
+        }
+        // `practice` is a lesson's own, from its first step: steps that
+        // go on with a lesson shown on the design itself can't have it.
+        if given.practice && (joining || going_on) && !in_split {
+            return said(
+                answer,
+                Err(
+                    "`practice` opens a lesson on a copy beside the design from its first step, so it goes with the first                      call of a lesson (or its draft), and these steps go on with the lesson that's open, which is shown on                      the design itself. None was taken. Give them again without `practice`; or close that lesson first                      with {\"stop\": true} and give a lesson of its own with `practice`."
+                        .into(),
+                ),
+            );
         }
         if let Some(from) = given.from {
             return self.changed_from(given, from, answer);
@@ -279,8 +301,11 @@ impl App {
             // Steps that join a lesson that's being shown are rehearsed
             // behind it, from its beginning. (Not those that go on from
             // a step the window couldn't show: they go on from the
-            // window as it is, with whatever is open left open.)
-            let staged = lesson.staged.clone().filter(|_| joining && self.rehearsal.on);
+            // window as it is, with whatever is open left open. Nor
+            // those of a lesson in Split, whose copy is no longer the
+            // design the lesson began on once the person has made it
+            // theirs or theirs it.)
+            let staged = (lesson.staged.clone()).filter(|_| joining && self.rehearsal.on && !in_split);
             return match staged {
                 Some(staged) => self.rehearse(Purpose::Join(kept), given, raw, None, answer, Some(staged)),
                 None => self.join(given, going_on, Some(answer), None),
@@ -381,19 +406,25 @@ impl App {
         let here = self.tabs[self.current].id;
         let now = self.now();
         let more = given.more.then_some(now);
+        let practice = given.practice;
         // (As the design is before its first step, for one that's kept.)
         let began = self.began();
         let mut lesson = self.open_lesson(given, here);
         lesson.more = more;
         lesson.staged = staged;
+        lesson.practice = practice;
         if let Some(asked) = panels {
             // The Agent panel's own teacher's: it has a card in the
             // chat, and is kept from here on.
             let id = (self.panels.assistant).lesson_began(lesson.title.as_deref(), &self.settings);
             lesson.id = Some(id.clone());
             lesson.panels = Some(asked);
-            lesson.keeping = Some(crate::lessons::Kept { id, ..began });
+            lesson.keeping = Some(crate::lessons::Kept { id, practice, ..began });
             self.keep_lesson(&mut lesson);
+        }
+        // For practice: beside the design, from its first step.
+        if practice {
+            self.split_on(&mut lesson);
         }
         self.begin_step(&mut lesson);
         let to = lesson.steps.len();
@@ -423,13 +454,19 @@ impl App {
         } else {
             format!("steps {from} to {to}")
         };
+        let split = self.teacher.split.is_some();
         let left = match seen {
+            Some(seen) if split => self.whats_new(lesson.tab, seen, &answer, LEFT_ON_THE_COPY),
             Some(seen) => self.whats_new(lesson.tab, seen, &answer, LEFT_BY_THESE),
             None => String::new(),
         };
+        let beside = match split {
+            true => " They're shown in Split: on a copy beside the person's own design, which they leave as it is.",
+            false => "",
+        };
         let _ = answer.send(Ok(format!(
-            "Taken: {steps}, shown from now (the lesson is at {}). Don't wait for them: write the steps that follow and \
-             send only those, with `more` again while there are more still to come; they join where these end. \
+            "Taken: {steps}, shown from now (the lesson is at {}).{beside} Don't wait for them: write the steps that \
+             follow and send only those, with `more` again while there are more still to come; they join where these end. \
              If one of these can't be shown, the next call is told.{left}",
             lesson.place()
         )));
@@ -471,6 +508,8 @@ impl App {
             glide: None,
             waited: 0.0,
             befores: Vec::new(),
+            floor: 0,
+            practice: false,
             call: None,
             failed: None,
             pointer,
@@ -520,6 +559,7 @@ impl App {
             look: self.settings.look,
             end: None,
             changed: 0,
+            practice: false,
         }
     }
 
@@ -535,12 +575,15 @@ impl App {
 
     /// The same, with the design as the lesson has left it, to know it
     /// again by.
+    /// (A lesson in Split leaves the design as it was: it has no such
+    /// mark, and is known again by the design it began on.)
     fn keep_lesson_left(&mut self, lesson: &mut Lesson) {
         let left = (self.tabs.iter())
             .find(|tab| tab.id == lesson.tab)
             .map(|tab| crate::lessons::fingerprint(&crate::lessons::drawn(&tab.document.design)));
+        let split = (self.teacher.split.as_ref()).is_some_and(|split| split.tab == lesson.tab);
         if let (Some(kept), Some(left)) = (&mut lesson.keeping, left) {
-            kept.end = Some(left);
+            kept.end = (!split).then_some(left);
         }
         self.keep_lesson(lesson);
     }
@@ -605,7 +648,7 @@ impl App {
         }
         // How many of its steps have begun: shown, or under way.
         let begun = lesson.shown + usize::from(lesson.under_way());
-        if from <= begun && lesson.befores.len() < from {
+        if from <= begun && (lesson.befores.len() < from || from <= lesson.floor) {
             let why = format!(
                 "The design as it was before step {from} isn't kept any more, so the lesson can't go back there. \
                  Give the changed steps from step {} on.",
@@ -650,8 +693,11 @@ impl App {
     /// step; on anything else, in a tab of its own, named after it, on
     /// the design it began from. Nothing, while it's the one open or
     /// another waits behind a tab; one that can't be read any more is
-    /// let go of, and its card says so.
-    pub(crate) fn reopen_lesson(&mut self, id: &str) {
+    /// let go of, and its card says so. One that was given for
+    /// practice is shown beside the design again where that's the
+    /// design it began on; in a tab of its own it's shown on the design
+    /// there, which is the lesson's own to change.
+    pub fn reopen_lesson(&mut self, id: &str) {
         if !self.at_work() {
             return;
         }
@@ -729,6 +775,10 @@ impl App {
         } else {
             self.tabs[self.current].document.select(&picked);
             self.tools.take(tool);
+            lesson.practice = kept.practice;
+            if kept.practice && as_before {
+                self.split_on(&mut lesson);
+            }
             self.begin_step(&mut lesson);
         }
         self.teacher.lesson = Some(lesson);
@@ -782,11 +832,15 @@ impl App {
         }
     }
 
-    /// Begins the step after the ones shown.
+    /// Begins the step after the ones shown: in Split, on the teacher's
+    /// copy, which is in front from here on.
     fn begin_step(&mut self, lesson: &mut Lesson) {
         let Some(step) = lesson.steps.get(lesson.shown) else {
             return;
         };
+        if !lesson.away {
+            self.front(true);
+        }
         lesson.befores.truncate(lesson.shown);
         lesson.befores.push(self.before());
         let letters = step.say.chars().count() as f32;
@@ -848,6 +902,8 @@ impl App {
             }
         }
         if away {
+            // (In Split, its design has the person's own in front.)
+            self.turn(&lesson);
             self.teacher.lesson = Some(lesson);
             self.hand_back(ctx);
             return;
@@ -891,14 +947,18 @@ impl App {
             self.advance(ctx, &mut lesson, passed * speed);
         }
         lesson.rings.retain(|(_, since)| now - since < 0.5);
+        // In Split: the teacher's copy in front while the window is the
+        // teacher's, the person's own design the rest of the time. (The
+        // window is the teacher's for as long as its copy is in front.)
+        let taken = self.turn(&lesson) || lesson.acting();
         {
             let mut wire = self.teacher.wire();
-            wire.taken = lesson.acting();
+            wire.taken = taken;
             wire.at = lesson.pointer;
             wire.down = lesson.down.is_some();
             wire.held = lesson.held.modifiers();
         }
-        teacher::set_acting(lesson.acting());
+        teacher::set_acting(taken);
         self.teacher.lesson = Some(lesson);
         ctx.request_repaint();
     }
@@ -936,6 +996,9 @@ impl App {
             self.teacher.theirs = Some((command, true));
             return;
         }
+        // (In Split their own design is in front first: nothing on
+        // their files or designs is ever done to the teacher's copy.)
+        self.theirs_in_front();
         teacher::set_acting(false);
         self.teacher.wire().taken = false;
         self.teacher.showing = false;
@@ -1009,7 +1072,7 @@ impl App {
     }
 
     /// Lets go of whatever the teacher holds.
-    fn let_go(&mut self, lesson: &mut Lesson) {
+    pub(super) fn let_go(&mut self, lesson: &mut Lesson) {
         if let Some(button) = lesson.down {
             self.button(lesson, button, false);
         }
@@ -1042,6 +1105,11 @@ impl App {
     /// Has things be as they were before the step under way (or, with
     /// none, the last one shown), once what's half done is let go.
     fn back_to_before(&mut self, lesson: &mut Lesson, then: Then) {
+        // (In Split it's the teacher's copy that's taken back: in front
+        // from here on.)
+        if !lesson.away {
+            self.front(true);
+        }
         self.let_go(lesson);
         lesson.ops.clear();
         // (Escape puts away a menu or a list that's open and gives up
@@ -1054,7 +1122,7 @@ impl App {
         lesson.state = State::Showing;
     }
 
-    fn restore(&mut self, before: &Before) {
+    pub(super) fn restore(&mut self, before: &Before) {
         let tab = &mut self.tabs[self.current];
         if tab.document.design != before.design {
             let was = before.design.clone();
@@ -1101,6 +1169,14 @@ impl App {
             format!("{count} steps")
         };
         if let Some(call) = lesson.call.take() {
+            if self.teacher.split.is_some() {
+                // (Their design hasn't changed: there's no picture of it.)
+                let _ = call.send(Ok(format!(
+                    "The lesson was shown in Split: {steps}, {ON_A_COPY}. It's theirs to try each step on. Say in a \
+                     line what they saw: don't go through the steps again."
+                )));
+                return;
+            }
             let left = self.whats_there(lesson.tab, &call);
             let _ = call.send(Ok(format!(
                 "The lesson was shown: {steps}, carried out in Broidy's window as the person watched. The design is as the \
@@ -1114,6 +1190,12 @@ impl App {
         // window's to answer in this one: nothing more until it has.
         // (The time isn't lost: it counts toward what's waited for next.)
         if self.teacher.sent != 0 && self.teacher.frame <= self.teacher.sent + 1 {
+            self.teacher.owed += passed;
+            return;
+        }
+        // (So with the sides of a lesson in Split just changed: the
+        // window is drawn with the teacher's copy in front first.)
+        if self.just_turned() {
             self.teacher.owed += passed;
             return;
         }
@@ -1309,6 +1391,17 @@ impl App {
                 match then {
                     Then::Wait => lesson.state = State::Waiting,
                     Then::Begin | Then::At(_) => self.begin_step(lesson),
+                    // Split, pressed in the middle of the step: put on,
+                    // or off, now that what the step had done is taken
+                    // back; and the step shown again on the side the
+                    // lesson is on.
+                    Then::Split => {
+                        match self.teacher.split.is_some() {
+                            true => self.split_off(lesson),
+                            false => self.split_on(lesson),
+                        }
+                        self.begin_step(lesson);
+                    }
                     Then::Stop => {
                         lesson.state = State::Stopped;
                         if let Some((told, _)) = lesson.failed.clone() {
@@ -2389,11 +2482,15 @@ impl App {
         if let Some(button) = lesson.down {
             self.button(&mut lesson, button, false);
         }
-        if lesson.acting() && lesson.state != State::Done {
+        // (In Split the key would be the person's own cloth's, which
+        // is in front from here on: what they were in the middle of
+        // there is theirs to finish.)
+        let in_split = self.teacher.split.is_some();
+        if lesson.acting() && lesson.state != State::Done && !in_split {
             self.tap(Key::Escape, Modifiers::NONE);
         }
         let here = self.tabs.iter().any(|tab| tab.id == lesson.tab) && !lesson.away;
-        if here && let Some((zoom, middle)) = lesson.view_was.take().filter(|_| !lesson.view_set) {
+        if here && let Some((zoom, middle)) = lesson.view_was.take().filter(|_| !lesson.view_set && !in_split) {
             self.tabs[self.current].canvas.look_at(zoom, middle);
         }
         self.teacher.left_at = Some(lesson.pointer);
@@ -2404,6 +2501,9 @@ impl App {
         // asked of the teacher from its bar goes with it; and the cloth
         // is looked at as the person had it, but for what's changed since.
         self.keep_lesson_left(&mut lesson);
+        // In Split the copy goes, and the person's own design is in
+        // front as they left it, with the tool they have there.
+        let was_split = self.split_over();
         self.teacher.asking = Asking::default();
         self.teacher.wire().typing = false;
         if let Some((persons, lessons)) = lesson.look.take() {
@@ -2430,9 +2530,12 @@ impl App {
         };
         if let Some(kept) = kept {
             if how == Closed::Ended {
-                // The window as the person had it: their tool, and
+                // The window as the person had it: their tool (in Split
+                // the one they have in hand on their own side), and
                 // their panels where they were, as they were.
-                self.tools.take(kept.tool);
+                if !was_split {
+                    self.tools.take(kept.tool);
+                }
                 for panel in Panel::ALL {
                     let name = panel.name();
                     self.settings.closes_panel(name, kept.settings.is_closed(name));
@@ -2447,15 +2550,21 @@ impl App {
                 self.settings.closes_panel(Panel::Assistant.name(), false);
             }
         }
+        let left = match was_split {
+            true => "their design is unchanged by the lesson, which was shown on a copy beside it",
+            false => "the design is as the lesson left it",
+        };
         let told = match how {
             Closed::Ended => format!(
                 "The person ended the lesson at {at}. The window is theirs again, with their tool and their panels; \
-                 the design is as the lesson left it. Don't call again or go on with it unless they ask."
+                 {left}. Don't call again or go on with it unless they ask."
             ),
-            Closed::Escaped => format!(
-                "The person closed the lesson at {at}, with Escape. The design is as the lesson left it. \
-                 Don't call again unless they ask."
-            ),
+            Closed::Escaped => {
+                format!("The person closed the lesson at {at}, with Escape: {left}. Don't call again unless they ask.")
+            }
+            Closed::Stopped if was_split => {
+                format!("The lesson was closed at {at} by its agent: the copy it was shown on is gone, and {left}.")
+            }
             Closed::Stopped => format!("The lesson was closed at {at} by its agent."),
             Closed::Gone => format!("The lesson is over: its design was closed at {at}."),
             Closed::Replaced => format!("Another lesson was given in this one's place, at {at}."),
@@ -2471,7 +2580,9 @@ impl App {
         // A lesson being tried out of sight is said to be on its way,
         // where its bar will be.
         let preparing = self.preparing() && self.at_work();
-        let over_cloth = |app: &App| app.tabs[app.current].canvas.view;
+        let over_cloth = |app: &App| app.lessons_room();
+        // (An Update asked for at the foot of the person's own half.)
+        self.updated();
         let Some(mut lesson) = self.teacher.lesson.take() else {
             if preparing {
                 let view = over_cloth(self);
@@ -2488,10 +2599,15 @@ impl App {
             return;
         }
         let said = words();
-        let view = self.tabs[self.current].canvas.view;
+        // (In Split the bar is over the middle of both halves.)
+        let view = self.lessons_room();
+        // The side that's the teacher's, in Split, and the tool in hand there.
+        let split = self.split_here().map(|split| (split.teachers, split.other.tool));
         let now = ctx.input(|input| input.time);
         let whole = lesson.state == State::Done && lesson.more.is_none();
         let step = lesson.on_bar();
+        // In Split, a step shown, it's the person's turn to try it.
+        let their_turn = split.is_some() && lesson.state == State::Waiting && lesson.shown > 0;
         let (says, under) = match (lesson.state, &lesson.failed) {
             (State::Stopped, Some(_)) if lesson.more.is_some() => (said.teach.another_way.to_string(), None),
             (State::Stopped, Some((_, line))) => (said.teach.couldnt.to_string(), Some(line.clone())),
@@ -2503,28 +2619,33 @@ impl App {
                     .get(step - 1)
                     .map(|step| step.say.clone())
                     .unwrap_or_default(),
-                None,
+                their_turn.then(|| said.teach.your_turn.to_string()),
             ),
+        };
+        let teachers_tool = match split {
+            Some((false, tool)) => tool,
+            _ => self.tools.in_hand(),
         };
         let mut bar = Bar {
             step,
             steps: lesson.steps.len(),
             more: lesson.more.is_some(),
-            tool: (lesson.state != State::Done).then(|| self.tools.in_hand()),
+            tool: (lesson.state != State::Done).then_some(teachers_tool),
             says,
             under,
             amber: lesson.state == State::Stopped,
             whole,
             playing: lesson.playing && lesson.state == State::Showing,
             finished: lesson.state == State::Done,
-            can_go_back: !lesson.befores.is_empty(),
-            can_step_back: !lesson.befores.is_empty() && lesson.befores.len() >= lesson.shown,
+            can_go_back: lesson.can_go_back(),
+            can_step_back: lesson.can_step_back(),
             speed: self.settings.lesson_speed(),
             collapsed: self.teacher.collapsed,
             ask: self.can_ask(ctx).then(|| AskBar {
                 thinking: self.teacher.asking.waiting.is_some(),
                 go_on: lesson.state != State::Done,
             }),
+            split: split.is_some(),
         };
         // What the teacher answered to a question from here.
         if self.teacher.asking.waiting.is_some() {
@@ -2563,7 +2684,9 @@ impl App {
         // Over the window: what the teacher is at, and its pointer.
         let acting = lesson.acting();
         if acting {
-            teacher::frame(ctx);
+            // (In Split, round the teacher's half.)
+            let half = split.map(|_| teacher::halves(self.teacher.room).0);
+            teacher::frame(ctx, half, drawn);
         }
         // (The outline goes with what it was round: a row of a list
         // that has closed has none where it was.)
@@ -2640,6 +2763,24 @@ impl App {
                 (asking.waiting, asking.showing, asking.focus) = (Some(question), None, true);
             }
             Some(Asked::Answer(at)) => self.teacher.asking.showing = Some(at),
+            // Split, put on or off. In the middle of a step, the step is
+            // taken back first, and shown again from its start on the
+            // side the lesson is on then, playing as it was.
+            Some(Asked::Split) => {
+                self.teacher.collapsed = false;
+                let on = self.teacher.split.is_none();
+                if lesson.acting() && lesson.under_way() {
+                    lesson.pausing = false;
+                    self.back_to_before(&mut lesson, Then::Split);
+                } else if on {
+                    self.split_on(&mut lesson);
+                    if lesson.acting() {
+                        self.front(true);
+                    }
+                } else {
+                    self.split_off(&mut lesson);
+                }
+            }
             Some(Asked::GoOn) => {
                 self.teacher.asking.showing = None;
                 (lesson.playing, lesson.pausing) = (true, false);
@@ -2715,16 +2856,27 @@ impl App {
                             lesson.failed = None;
                             lesson.state = State::Waiting;
                         }
-                        if !lesson.befores.is_empty() {
+                        let can = match by_hand {
+                            Asked::Replay => lesson.can_go_back(),
+                            _ => lesson.befores.len() > lesson.floor,
+                        };
+                        if can {
                             self.back_to_before(&mut lesson, then);
                         }
                     }
                     _ => {}
                 }
                 if matches!(by_hand, Asked::Next | Asked::Previous | Asked::Replay) {
+                    let left = match self.teacher.split.is_some() {
+                        true => {
+                            "It's in Split: each step is shown on a copy beside their own design, which is theirs to try \
+                             the step on and is unchanged by the lesson."
+                        }
+                        false => "The design is as the steps shown so far left it.",
+                    };
                     lesson.answer(Ok(format!(
                         "The person is taking the lesson a step at a time (it was at {at}) and will finish it themselves. \
-                         The design is as the steps shown so far left it. Don't call again unless they ask."
+                         {left} Don't call again unless they ask."
                     )));
                 }
             }
@@ -2787,6 +2939,19 @@ impl App {
             self.tools.in_hand().name(),
             tab.canvas.percent()
         );
+        // (In Split what's listed here is the side in front's.)
+        match self.split().map(|halves| halves.teachers) {
+            Some(true) => {
+                told += "In Split: the teacher's copy is in front, at the left, and what's listed here is the copy's. The \
+                         person's own design is beside it at the right, unchanged by the lesson.\n";
+            }
+            Some(false) => {
+                told += "In Split: the person's own design is in front, at the right, theirs to try the step on, and \
+                         what's listed here is theirs. The teacher's copy, which the next step is shown on, is at the \
+                         left and may hold other objects.\n";
+            }
+            None => {}
+        }
         let picked: Vec<&str> = (tab.document.selection().iter())
             .filter_map(|id| design.object(*id))
             .map(|object| object.name.as_str())

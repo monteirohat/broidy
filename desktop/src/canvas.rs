@@ -218,6 +218,9 @@ pub struct Canvas {
     /// Annotate: the comments put on the cloth for the agent, and the
     /// one being written.
     pub(crate) notes: crate::annotate::Noting,
+    /// Which of the shader's places its yarn is kept in: its own, where
+    /// two cloths are drawn in the one window (a lesson in Split).
+    yarns: u64,
 }
 
 impl Default for Canvas {
@@ -240,6 +243,7 @@ impl Default for Canvas {
             standing: None,
             heat: crate::heat::Heat::default(),
             notes: crate::annotate::Noting::default(),
+            yarns: 0,
         }
     }
 }
@@ -485,6 +489,112 @@ impl Canvas {
         self.view.center() + (at - self.middle) * self.scale()
     }
 
+    /// A cloth of its own beside another's in the one window: its yarn
+    /// is kept apart from the other's.
+    pub(crate) fn beside() -> Canvas {
+        Canvas {
+            yarns: 16,
+            ..Canvas::default()
+        }
+    }
+
+    /// Has the room it's drawn in be this, before it's next drawn
+    /// there: for what's worked out meanwhile from where the cloth is
+    /// on the screen.
+    pub(crate) fn put_in(&mut self, whole: Rect, rulers: bool) {
+        let ruler = if rulers { RULER } else { 0.0 };
+        self.view = Rect::from_min_max(whole.min + vec2(ruler, ruler), whole.max);
+    }
+
+    /// Whether the hoop is fitted to the view, or is still to be.
+    pub(crate) fn fitted(&self, document: &Document) -> bool {
+        if self.fit || !self.view.is_positive() {
+            return true;
+        }
+        let hoop = vec2(document.design.hoop.width as f32, document.design.hoop.height as f32);
+        let zoom = Self::fit_of(self.view, hoop);
+        self.middle.length() < 0.01 && (self.zoom / zoom - 1.0).abs() < 0.001
+    }
+
+    /// How far a hoop is zoomed to fill a view.
+    fn fit_of(view: Rect, hoop: Vec2) -> f32 {
+        let fitted = ((view.width() - 2.0 * ROOM) / hoop.x).min((view.height() - 2.0 * ROOM) / hoop.y);
+        (fitted / REAL_SIZE).clamp(STOPS[0], STOPS[STOPS.len() - 1])
+    }
+
+    /// Draws the cloth to be looked at and not worked on, in the room
+    /// there is: a design beside the one that's in front (a lesson in
+    /// Split). A scroll or a drag moves it, a pinch zooms it about the
+    /// pointer and a double click fits its hoop to its room again; no
+    /// tool does anything to it, and it's a little fainter than the one
+    /// that's worked on.
+    pub(crate) fn look_on(&mut self, ui: &mut Ui, document: &Document, unit: Unit, seen: Seen<'_>) {
+        let (shown, look) = (seen.view, seen.look);
+        let colors = theme::palette(ui.ctx());
+        let whole = ui.available_rect_before_wrap();
+        let response = ui.allocate_rect(whole, Sense::click_and_drag());
+        let ruler = if seen.rulers { RULER } else { 0.0 };
+        let view = Rect::from_min_max(whole.min + vec2(ruler, ruler), whole.max);
+        self.view = view;
+        let hoop = vec2(document.design.hoop.width as f32, document.design.hoop.height as f32);
+        if self.fit && view.is_positive() {
+            self.zoom = Self::fit_of(view, hoop);
+            self.middle = Vec2::ZERO;
+            self.fit = false;
+        }
+        if response.hovered() {
+            let (scroll, pinch, pointer) = ui.input(|input| {
+                (
+                    input.smooth_scroll_delta(),
+                    input.zoom_delta(),
+                    input.pointer.hover_pos(),
+                )
+            });
+            if pinch != 1.0 {
+                self.zoom_about(pointer.unwrap_or(view.center()), self.zoom * pinch);
+            } else if scroll != Vec2::ZERO {
+                self.middle -= scroll / self.scale();
+                self.fit = false;
+            }
+        }
+        if response.double_clicked() {
+            self.fit_hoop();
+            ui.ctx().request_repaint();
+        } else if response.dragged() {
+            self.middle -= response.drag_delta() / self.scale();
+            self.fit = false;
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        let reach = (hoop + view.size() / self.scale()) / 2.0 - Vec2::splat(24.0 / self.scale());
+        self.middle = self.middle.clamp(-reach.max(Vec2::ZERO), reach.max(Vec2::ZERO));
+
+        let painter = ui.painter_at(view);
+        painter.rect_filled(view, 0.0, colors.table);
+        self.hoop(&painter, document, hoop, seen.fabrics);
+        self.references(&painter, document, None);
+        if shown == ClothView::Shapes {
+            self.flat(&painter, document.flat(), None, None);
+        } else {
+            let yarn = shown == ClothView::Thread && look.realistic_thread;
+            let laid = Laid {
+                body: (!yarn).then_some(shown),
+                needles: shown == ClothView::Lines || look.needle_points,
+            };
+            if yarn {
+                self.spin(&painter, document, None, None, None);
+            }
+            self.lay(&painter, &document.threads, None, None, laid, None);
+        }
+        if look.jumps {
+            self.jumps(&painter, document);
+        }
+        // (As it was left: a little fainter than the one worked on.)
+        painter.rect_filled(view, 0.0, faded(colors.table, 0.28));
+        if seen.rulers {
+            self.rulers(&ui.painter_at(whole), whole, colors, unit);
+        }
+    }
+
     /// Draws the work area in the room there is, moves and zooms the
     /// cloth as the pointer and the keys ask, and has the tool in hand
     /// do its work on the design.
@@ -509,8 +619,7 @@ impl Canvas {
         self.view = view;
         let hoop = vec2(document.design.hoop.width as f32, document.design.hoop.height as f32);
         if self.fit && view.is_positive() {
-            let fitted = ((view.width() - 2.0 * ROOM) / hoop.x).min((view.height() - 2.0 * ROOM) / hoop.y);
-            self.zoom = (fitted / REAL_SIZE).clamp(STOPS[0], STOPS[STOPS.len() - 1]);
+            self.zoom = Self::fit_of(view, hoop);
             self.middle = Vec2::ZERO;
             self.fit = false;
         }
@@ -883,12 +992,12 @@ impl Canvas {
             size: self.view.size(),
         };
         if let Some(spun) = &self.spun {
-            painter.add(placed(0, spun.stitches.clone(), spun.version, only).shape(self.view));
+            painter.add(placed(self.yarns, spun.stitches.clone(), spun.version, only).shape(self.view));
         }
         let preview = self.work.preview();
         if !preview.is_empty() && sewn.is_none() {
             let stitches = std::sync::Arc::new(spun(preview, None, None));
-            painter.add(placed(1, stitches, yarn::version(), None).shape(self.view));
+            painter.add(placed(self.yarns + 1, stitches, yarn::version(), None).shape(self.view));
         }
     }
 
@@ -931,7 +1040,7 @@ impl Canvas {
         let yarn = shown == ClothView::Thread && yarn;
         if yarn {
             let drawn = yarn::Drawn {
-                of: 2,
+                of: self.yarns + 2,
                 stitches: standing.stitches.clone(),
                 version: standing.version,
                 only: None,

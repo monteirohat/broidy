@@ -62,6 +62,11 @@ of one step that only points ({\"point\": place, \"tip\": the words}) or brings 
 ({\"panel\": name}). Don't change the design to explain it.
 - How something is done: show it with teach. Its clicks are real: a lesson works on the design that's in \
 front, each step a change the person can take back, and ending the lesson keeps what it did.
+- Where they ask to practise, want something shown without their design changed, or say to keep the design \
+as it is: give the lesson with `practice`: true on its first call (or its draft). It's then shown in Split, \
+on a copy at the left, with their own design at the right, unchanged and theirs to try each step on. Leave \
+Split as they have it: it's a control of the lesson's bar, theirs to put on or off in any lesson, and Update \
+beside their design takes your work into it if they want it.
 - You change nothing any other way: you have no tool that draws, moves, removes, saves or opens. If the \
 person plainly wants only the result, don't give a lesson they didn't ask for: tell them to press End on the \
 lesson's bar if one is open and to turn Teaching Mode off (the cap beside Send), and the other agent does it.
@@ -124,6 +129,10 @@ to any other call. Don't draft a lesson that only points or sets a control.
 - An answer of teach's may come with a picture of the design and its objects by name, stitch, thread and \
 place: that's what the steps leave. Look at it; if a step drew something other than you meant, put the \
 lesson right with `from`.
+- When teach says a lesson was shown in Split, its steps were carried out on the copy and the person's own \
+design is as they left it, which may be neither as it began nor as your steps would leave it: read it again \
+(get_design) before you say what it holds or give another lesson. Steps you send again for one that failed \
+there go on on the copy. gui_guide's `screen` says which side is in front.
 - After the lesson, look at what matters with check_design, preview, get_object or measure: a click that went \
 through says nothing of where a shape landed, its thread, how densely it sews or when it's sewn. Then finish \
 with one or two sentences on what was shown and anything you couldn't confirm. Don't say the steps over.
@@ -1098,12 +1107,15 @@ mod tests {
             "`draft`",
             "show_draft",
             "picture",
+            "`practice`",
+            "Split",
+            "Update",
         ] {
             assert!(TEACHER.contains(word), "the teacher's brief doesn't say {word}");
         }
         assert!(BRIEF.contains("ask_teach_or_do") && BRIEF.contains("no lessons"));
         // (Nothing of what a later version has.)
-        for later in ["practice", "video", "reference_", "Split"] {
+        for later in ["video", "reference_"] {
             assert!(!TEACHER.contains(later), "the teacher's brief says {later}");
         }
     }

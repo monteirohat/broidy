@@ -6904,7 +6904,19 @@ fn a_lesson_is_taught_where_theres_a_window() {
         .keys())
     .map(String::as_str)
     .collect();
-    assert_eq!(has, ["draft", "from", "more", "show_draft", "steps", "stop", "title"]);
+    assert_eq!(
+        has,
+        [
+            "draft",
+            "from",
+            "more",
+            "practice",
+            "show_draft",
+            "steps",
+            "stop",
+            "title"
+        ]
+    );
     assert_eq!(teach["annotations"]["readOnlyHint"], false);
     let told = teach["description"].as_str().expect("told");
     for word in [
@@ -6919,6 +6931,8 @@ fn a_lesson_is_taught_where_theres_a_window() {
         "`draft`",
         "show_draft",
         "picture",
+        "`practice`",
+        "Split",
     ] {
         assert!(told.contains(word), "the description doesn't say {word}");
     }
@@ -6938,9 +6952,9 @@ fn a_lesson_is_taught_where_theres_a_window() {
     assert_eq!(said[0]["text"], "The guide's tools.");
     // (What's for a later version isn't an argument yet.)
     let why = agent
-        .call("teach", json!({"steps": [], "practice": true}))
+        .call("teach", json!({"steps": [], "video_title": "A fill"}))
         .expect_err("not yet");
-    assert!(why.contains("no argument `practice`"), "{why}");
+    assert!(why.contains("no argument `video_title`"), "{why}");
 
     // While a lesson has the window.
     agent.said("new_design", json!({"name": "Rose"}));

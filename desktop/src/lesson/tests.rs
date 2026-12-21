@@ -546,10 +546,32 @@ fn a_draft_is_a_whole_lesson_and_show_draft_is_given_by_itself() {
     }
 }
 
+/// `practice` is true or false, goes with a lesson of its own (in parts
+/// too, or drafted), and not with `from`, which changes the open one.
+#[test]
+fn practice_is_read_with_a_lesson_of_its_own() {
+    let read = |lesson: Value| match given(lesson) {
+        Ok(Call::Steps(given)) => Ok(given),
+        Ok(_) => Err("no steps".to_string()),
+        Err(why) => Err(why),
+    };
+    let step = json!({"say": "One."});
+    assert!(!read(json!({"steps": [step]})).unwrap().practice);
+    assert!(read(json!({"practice": true, "steps": [step]})).unwrap().practice);
+    assert!(!read(json!({"practice": false, "steps": [step]})).unwrap().practice);
+    let drafted = read(json!({"practice": true, "draft": true, "steps": [step]})).unwrap();
+    assert!(drafted.practice && drafted.draft);
+    let parts = read(json!({"practice": true, "more": true, "steps": [step]})).unwrap();
+    assert!(parts.practice && parts.more);
+    let why = read(json!({"practice": "yes", "steps": [step]})).unwrap_err();
+    assert!(why.contains("`practice` is true or false"), "{why}");
+    let why = read(json!({"practice": true, "from": 2, "steps": [step]})).unwrap_err();
+    assert!(why.contains("`practice`") && why.contains("`from`"), "{why}");
+}
+
 #[test]
 fn whats_for_a_later_version_is_said_not_to_be_there_yet() {
     for (argument, value) in [
-        ("practice", json!(true)),
         ("reference_drawing", json!({"id": "a", "captions": ["One."]})),
         ("video_title", json!("Rows")),
     ] {

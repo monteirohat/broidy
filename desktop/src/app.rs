@@ -1892,6 +1892,9 @@ impl App {
         if tab >= self.tabs.len() {
             return;
         }
+        // (It's the person's own design that's closed, and asked about:
+        // never the copy a lesson in Split is shown on.)
+        self.theirs_in_front();
         // (What's being placed or typed there is a change too: asked
         // about, not closed away.)
         self.finish_work(tab);
@@ -1920,6 +1923,9 @@ impl App {
             return;
         }
         let let_go = self.quitting.take().unwrap_or_default();
+        // (The designs asked about are the person's own: never the copy
+        // a lesson in Split is shown on.)
+        self.theirs_in_front();
         // (What's being placed or typed is a change too, as it is for a
         // tab closed.)
         for tab in 0..self.tabs.len() {
@@ -2282,6 +2288,12 @@ impl App {
         // commands alone: see the app's teaching.)
         if self.lesson_takes(&command) {
             return;
+        }
+        // (Nor is anything on the person's files or designs ever done to
+        // the copy a lesson in Split is shown on: their own design is
+        // in front first.)
+        if !command.in_a_lesson() {
+            self.theirs_in_front();
         }
         match command {
             // (The design that's only there for there to be one is the
@@ -2788,6 +2800,9 @@ impl App {
         if crate::rehearsal::bars("another design's file") {
             return;
         }
+        // (A file that's open already is found by the person's own
+        // designs: never by the copy a lesson in Split is shown on.)
+        self.theirs_in_front();
         if photo::is_picture(file) {
             self.photo = Some(photo::Converter::of(file, self.subjects.clone()));
             return;
@@ -3024,6 +3039,8 @@ impl App {
         if crate::rehearsal::bars("a design's file") {
             return false;
         }
+        // (Never the copy a lesson in Split is shown on.)
+        self.theirs_in_front();
         self.finish_work(self.current);
         match self.tabs[self.current].document.save(file) {
             Ok(()) => {
@@ -3431,9 +3448,65 @@ impl App {
             }
             tab.canvas.set_lettering(lettering.on_cloth());
             tab.canvas.set_petal(petal);
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new())
-                .show(ui, |ui| tab.canvas.show(ui, &mut tab.document, tools, unit, seen));
+            // A lesson in Split has the room in two: the teacher's copy
+            // at the left, the person's own design at the right, a line
+            // between them. The one in front is worked on, in its half;
+            // the other is looked at, in its own.
+            let split = (self.teacher.split.as_mut()).filter(|split| split.tab == tab.id);
+            let in_split = split.is_some();
+            let mut room = egui::Rect::NOTHING;
+            let mut update = None;
+            egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
+                room = ui.available_rect_before_wrap();
+                let Some(split) = split else {
+                    return tab.canvas.show(ui, &mut tab.document, tools, unit, seen);
+                };
+                let Seen {
+                    view,
+                    look,
+                    fabrics,
+                    rulers,
+                    guides,
+                    played,
+                    agent,
+                } = seen;
+                let (left, right) = crate::teacher::halves(room);
+                let (front, beside) = if split.teachers { (left, right) } else { (right, left) };
+                let mut half = ui.new_child(egui::UiBuilder::new().max_rect(front).id_salt("in front"));
+                let seen = Seen {
+                    view,
+                    look,
+                    fabrics: &mut *fabrics,
+                    rulers,
+                    guides,
+                    played,
+                    agent,
+                };
+                tab.canvas.show(&mut half, &mut tab.document, tools, unit, seen);
+                let mut half = ui.new_child(egui::UiBuilder::new().max_rect(beside).id_salt("beside it"));
+                let seen = Seen {
+                    view,
+                    look,
+                    fabrics,
+                    rulers,
+                    guides,
+                    played: None,
+                    agent: None,
+                };
+                (split.other.canvas).look_on(&mut half, &split.other.document, unit, seen);
+                let line = Stroke::new(1.0, theme::palette(ui.ctx()).divider);
+                ui.painter().vline(room.center().x.round(), room.y_range(), line);
+                // Whose each half is, at its foot; and Update.
+                let (teachers, yours) = match split.teachers {
+                    true => (tab.canvas.view, split.other.canvas.view),
+                    false => (split.other.canvas.view, tab.canvas.view),
+                };
+                let (asked, button) = crate::teacher::tags(ui, teachers, yours);
+                split.update |= asked.is_some();
+                update = button;
+            });
+            self.teacher.room = room;
+            self.teacher.wire().update = update;
             if tab.canvas.path_clicked() {
                 lettering.path_picked();
             }
@@ -3512,8 +3585,12 @@ impl App {
             // it's open, whatever the tool; or how the tool in hand is
             // set; or, with the arrow, what's done to what it has picked.
             // The clean view has the player's alone: the tool's bars
-            // are tools, and gone with the rest.
-            let view = tab.canvas.view;
+            // are tools, and gone with the rest. (In Split, over the
+            // tag at the foot of the half.)
+            let mut view = tab.canvas.view;
+            if in_split {
+                view.max.y -= crate::teacher::TAGS;
+            }
             if let Some(player) = &mut tab.player {
                 self.selection_bar.shut(&mut tab.document);
                 let shows = &mut self.player_shows;
@@ -3746,6 +3823,9 @@ impl App {
         let Some(marks) = self.updates.means.marks.clone() else {
             return Ok(());
         };
+        // (The designs kept are the person's own: never the copy a
+        // lesson in Split is shown on.)
+        self.theirs_in_front();
         for tab in 0..self.tabs.len() {
             self.finish_work(tab);
         }
@@ -4540,7 +4620,12 @@ impl App {
                                 let ink = if is_showing { colors.text } else { colors.text_secondary };
                                 let name = widgets::fitted(ui, &title, theme::font(12.0, weight), ink, 170.0);
                                 // Changes that aren't saved: a dot before its name.
-                                let dot = if tab.document.unsaved() { UNSAVED_DOT + 6.0 } else { 0.0 };
+                                // (The person's own, where a lesson in
+                                // Split has its copy in front.)
+                                let own = (self.teacher.split.as_ref())
+                                    .filter(|split| split.teachers && split.tab == tab.id)
+                                    .map_or(&tab.document, |split| &split.other.document);
+                                let dot = if own.unsaved() { UNSAVED_DOT + 6.0 } else { 0.0 };
                                 // Its name, with room either side and for the cross.
                                 let wide = (dot + name.size().x + 12.0 + 30.0).max(110.0);
                                 let (rect, response) =
@@ -5789,6 +5874,7 @@ impl Command {
 }
 
 mod rehearsing;
+mod splitting;
 mod teaching;
 
 /// A file's name, without the folders it's in.

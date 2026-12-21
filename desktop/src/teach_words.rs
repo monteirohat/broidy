@@ -73,6 +73,18 @@ pub struct TeachWords {
     /// Said over the cloth while a lesson is tried out of sight, before
     /// any of it is shown.
     pub preparing: &'static str,
+    /// Split, on the lesson's bar, and what it says when hovered.
+    pub split: &'static str,
+    pub split_hint: &'static str,
+    /// The tag at the foot of the person's own half (the teacher's has
+    /// the teacher's own), and the button beside it: what it shows, what
+    /// it goes by, and what it says when hovered.
+    pub your_design: &'static str,
+    pub update: &'static str,
+    pub update_name: &'static str,
+    pub update_hint: &'static str,
+    /// Under a step's sentence, in Split, once the step was shown.
+    pub your_turn: &'static str,
 }
 
 pub const ENGLISH: TeachWords = TeachWords {
@@ -127,6 +139,13 @@ pub const ENGLISH: TeachWords = TeachWords {
     send_to_teacher: "Send to the Teacher",
     couldnt_step: "Step {} couldn't be shown. {}",
     preparing: "Preparing the lesson…",
+    split: "Split",
+    split_hint: "The teacher shows each step on a copy beside your design. Yours stays yours to try it on.",
+    your_design: "Your design",
+    update: "Update",
+    update_name: "Update Your Design",
+    update_hint: "Makes your design the teacher's as it is now. Undo takes it back.",
+    your_turn: "Your turn: try it on your design, then go on with Next Step.",
 };
 
 pub const PORTUGUESE: TeachWords = TeachWords {
@@ -181,6 +200,13 @@ pub const PORTUGUESE: TeachWords = TeachWords {
     send_to_teacher: "Enviar ao professor",
     couldnt_step: "O passo {} não pôde ser mostrado. {}",
     preparing: "Preparando a aula…",
+    split: "Dividir",
+    split_hint: "O professor mostra cada passo numa cópia ao lado do seu desenho. O seu continua seu, para você tentar nele.",
+    your_design: "Seu desenho",
+    update: "Atualizar",
+    update_name: "Atualizar o seu desenho",
+    update_hint: "Deixa o seu desenho igual ao do professor como está agora. Desfazer traz o seu de volta.",
+    your_turn: "Sua vez: tente no seu desenho e depois siga com Próximo passo.",
 };
 
 pub const GERMAN: TeachWords = TeachWords {
@@ -235,6 +261,13 @@ pub const GERMAN: TeachWords = TeachWords {
     send_to_teacher: "An den Lehrer senden",
     couldnt_step: "Schritt {} konnte nicht gezeigt werden. {}",
     preparing: "Die Lektion wird vorbereitet…",
+    split: "Teilen",
+    split_hint: "Der Lehrer zeigt jeden Schritt an einer Kopie neben deinem Design. Deines bleibt deins, zum Ausprobieren.",
+    your_design: "Dein Design",
+    update: "Aktualisieren",
+    update_name: "Dein Design aktualisieren",
+    update_hint: "Macht dein Design zu dem des Lehrers, wie es jetzt ist. Rückgängig holt deines zurück.",
+    your_turn: "Du bist dran: Probier es an deinem Design aus und mach dann mit Nächster Schritt weiter.",
 };
 
 pub const SPANISH: TeachWords = TeachWords {
@@ -289,6 +322,13 @@ pub const SPANISH: TeachWords = TeachWords {
     send_to_teacher: "Enviar al profesor",
     couldnt_step: "El paso {} no se pudo mostrar. {}",
     preparing: "Preparando la lección…",
+    split: "Dividir",
+    split_hint: "El profesor muestra cada paso en una copia junto a tu diseño. El tuyo sigue siendo tuyo, para que lo pruebes en él.",
+    your_design: "Tu diseño",
+    update: "Actualizar",
+    update_name: "Actualizar tu diseño",
+    update_hint: "Deja tu diseño igual al del profesor tal como está ahora. Deshacer te devuelve el tuyo.",
+    your_turn: "Tu turno: pruébalo en tu diseño y luego sigue con Paso siguiente.",
 };
 
 pub const FRENCH: TeachWords = TeachWords {
@@ -343,6 +383,13 @@ pub const FRENCH: TeachWords = TeachWords {
     send_to_teacher: "Envoyer au professeur",
     couldnt_step: "L'étape {} n'a pas pu être montrée. {}",
     preparing: "Préparation de la leçon…",
+    split: "Scinder",
+    split_hint: "Le professeur montre chaque étape sur une copie à côté de votre motif. Le vôtre reste à vous, pour vous y essayer.",
+    your_design: "Votre motif",
+    update: "Mettre à jour",
+    update_name: "Mettre à jour votre motif",
+    update_hint: "Rend votre motif identique à celui du professeur tel qu'il est maintenant. Annuler vous rend le vôtre.",
+    your_turn: "À vous : essayez sur votre motif, puis continuez avec Étape suivante.",
 };
 
 pub const ITALIAN: TeachWords = TeachWords {
@@ -397,6 +444,13 @@ pub const ITALIAN: TeachWords = TeachWords {
     send_to_teacher: "Invia all'insegnante",
     couldnt_step: "Il passo {} non è stato mostrato. {}",
     preparing: "Preparazione della lezione…",
+    split: "Dividi",
+    split_hint: "L'insegnante mostra ogni passo su una copia accanto al tuo disegno. Il tuo resta tuo, per provarci.",
+    your_design: "Il tuo disegno",
+    update: "Aggiorna",
+    update_name: "Aggiorna il tuo disegno",
+    update_hint: "Rende il tuo disegno uguale a quello dell'insegnante com'è adesso. Annulla ti restituisce il tuo.",
+    your_turn: "Tocca a te: prova sul tuo disegno, poi continua con Passo successivo.",
 };
 
 pub const DUTCH: TeachWords = TeachWords {
@@ -451,6 +505,13 @@ pub const DUTCH: TeachWords = TeachWords {
     send_to_teacher: "Naar de leraar sturen",
     couldnt_step: "Stap {} kon niet worden getoond. {}",
     preparing: "De les wordt voorbereid…",
+    split: "Splitsen",
+    split_hint: "De leraar laat elke stap zien op een kopie naast je ontwerp. Dat van jou blijft van jou, om het op te proberen.",
+    your_design: "Jouw ontwerp",
+    update: "Bijwerken",
+    update_name: "Je ontwerp bijwerken",
+    update_hint: "Maakt je ontwerp gelijk aan dat van de leraar zoals het nu is. Ongedaan maken haalt het jouwe terug.",
+    your_turn: "Jouw beurt: probeer het op je ontwerp en ga dan verder met Volgende stap.",
 };
 
 pub const POLISH: TeachWords = TeachWords {
@@ -505,6 +566,13 @@ pub const POLISH: TeachWords = TeachWords {
     send_to_teacher: "Wyślij do nauczyciela",
     couldnt_step: "Kroku {} nie udało się pokazać. {}",
     preparing: "Przygotowywanie lekcji…",
+    split: "Podziel",
+    split_hint: "Nauczyciel pokazuje każdy krok na kopii obok Twojego projektu. Twój zostaje Twój, żeby na nim próbować.",
+    your_design: "Twój projekt",
+    update: "Aktualizuj",
+    update_name: "Aktualizuj swój projekt",
+    update_hint: "Sprawia, że Twój projekt jest taki jak projekt nauczyciela w tej chwili. Cofnij przywraca Twój.",
+    your_turn: "Twoja kolej: spróbuj na swoim projekcie, a potem przejdź dalej przyciskiem Następny krok.",
 };
 
 pub const TURKISH: TeachWords = TeachWords {
@@ -559,4 +627,11 @@ pub const TURKISH: TeachWords = TeachWords {
     send_to_teacher: "Öğretmene gönder",
     couldnt_step: "{}. adım gösterilemedi. {}",
     preparing: "Ders hazırlanıyor…",
+    split: "Böl",
+    split_hint: "Öğretmen her adımı tasarımınızın yanındaki bir kopyada gösterir. Sizinki, üzerinde denemeniz için sizin kalır.",
+    your_design: "Tasarımınız",
+    update: "Güncelle",
+    update_name: "Tasarımınızı Güncelleyin",
+    update_hint: "Tasarımınızı öğretmeninkinin şu anki haline getirir. Geri Al sizinkini geri getirir.",
+    your_turn: "Sıra sizde: tasarımınızda deneyin, sonra Sonraki Adım ile devam edin.",
 };

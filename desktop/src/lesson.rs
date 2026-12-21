@@ -38,8 +38,7 @@ const ZOOM_ACROSS: f64 = 10.0;
 const VERBS: [&str; 9] = ["tool", "menu", "panel", "click", "drag", "type", "key", "point", "zoom"];
 
 /// What's for the versions to come, and what each will be.
-const LATER: [(&str, &str); 3] = [
-    ("practice", "a lesson shown on a copy beside the design"),
+const LATER: [(&str, &str); 2] = [
     ("reference_drawing", "a lesson that draws over a picture"),
     ("video_title", "a video of a lesson"),
 ];
@@ -76,6 +75,9 @@ pub struct Given {
     /// The lesson is tried out of sight, and nothing of it is shown
     /// until it's asked for.
     pub draft: bool,
+    /// The lesson is shown in Split from its first step: on a copy of
+    /// the design beside the person's own, which it leaves as it is.
+    pub practice: bool,
 }
 
 /// One sentence, and what's done while it's read.
@@ -925,7 +927,7 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
         if lesson.get(argument).is_some_and(|value| !value.is_null()) {
             return Err(format!(
                 "`{argument}` ({what}) isn't available yet in this version of Broidy: leave it out. \
-                 A lesson is shown on the design itself, from `steps`."
+                 A lesson is shown from its `steps`."
             ));
         }
     }
@@ -1051,7 +1053,14 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
         }
     }
     let title = lesson.get("title").and_then(Value::as_str).map(str::trim);
-    let (more, draft) = (flag("more")?, flag("draft")?);
+    let (more, draft, practice) = (flag("more")?, flag("draft")?, flag("practice")?);
+    if practice && from.is_some() {
+        return Err(
+            "`practice` opens a lesson of its own on a copy beside the design, from its first step: `from`, which \
+             changes the open lesson, is given without it."
+                .into(),
+        );
+    }
     if draft && more {
         return Err(
             "A draft is the whole lesson, every step of it in the one call: leave `more` out. (A lesson too long \
@@ -1071,6 +1080,7 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
         more,
         from,
         draft,
+        practice,
     }))
 }
 

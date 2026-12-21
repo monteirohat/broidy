@@ -243,6 +243,9 @@ pub struct Wire {
     pub down: bool,
     /// The lesson's bar: a press of the person's there is theirs.
     pub bar: Option<Rect>,
+    /// Update, at the foot of the person's own half in Split: a press of
+    /// theirs on it is theirs too.
+    pub update: Option<u64>,
     /// The button of the bar a press of theirs went down on.
     theirs: Option<u64>,
     /// The window was the teacher's at the last frame.
@@ -310,7 +313,7 @@ impl egui::Plugin for Hooks {
         let button_at = |wire: &Wire, at: Pos2| {
             (wire.nodes.iter())
                 .filter(|node| node.kind == Some(Kind::Button) && !node.disabled && node.rect.contains(at))
-                .filter(|node| on_bar(wire, at) && node.within.contains(&bar))
+                .filter(|node| on_bar(wire, at) && node.within.contains(&bar) || wire.update == Some(node.id))
                 .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
                 .map(|node| node.id)
         };
@@ -359,7 +362,7 @@ impl egui::Plugin for Hooks {
                 Event::AccessKitActionRequest(request) => {
                     let target = request.target_node.0;
                     let there = wire.nodes.iter().find(|node| node.id == target);
-                    if there.is_some_and(|node| node.within.contains(&bar)) {
+                    if there.is_some_and(|node| node.within.contains(&bar)) || wire.update == Some(target) {
                         theirs.push(event);
                     }
                 }
@@ -755,6 +758,9 @@ pub(crate) enum Then {
     /// It plays from the step after so many: the lesson was changed
     /// from there on.
     At(usize),
+    /// Split is put on, or off, and the step is shown again from its
+    /// start on the side the lesson is on then.
+    Split,
 }
 
 #[derive(Clone, Debug)]
@@ -838,6 +844,12 @@ pub(crate) struct Lesson {
     pub waited: f32,
     /// As things were before each step shown, and the one showing.
     pub befores: Vec<Before>,
+    /// How many of its steps there's no going back before: those shown
+    /// on a copy that was let go of, as Split was put off, the person
+    /// having worked on their own side.
+    pub floor: usize,
+    /// It was given to be shown in Split from its first step.
+    pub practice: bool,
     /// The call that waits to be told how it went.
     pub call: Option<Caller>,
     /// Why the step couldn't be shown: as the agent is told, and as
@@ -931,6 +943,130 @@ pub(crate) struct Draft {
     pub staged: Arc<crate::rehearsal::Staged>,
 }
 
+/// One side of a lesson in Split, while it isn't the one in front:
+/// its design, with what's picked of it and its own changes to go back
+/// over; how its cloth is looked at, and what its tool is in the middle
+/// of; and the tool that's in hand there.
+pub(crate) struct Side {
+    pub document: crate::document::Document,
+    pub canvas: crate::canvas::Canvas,
+    pub tool: Tool,
+}
+
+/// A lesson in Split: shown on the teacher's copy of the design, at the
+/// left, beside the person's own, at the right. One of the two is in
+/// front, in the design's tab, as a design is; the other is here.
+pub(crate) struct Split {
+    /// The design it's on, by its tab.
+    pub tab: u64,
+    /// The side that isn't in front: the person's own while the teacher
+    /// works, the teacher's copy the rest of the time.
+    pub other: Side,
+    /// The teacher's copy is the one in front.
+    pub teachers: bool,
+    /// How many changes the person's design had seen when the copy was
+    /// made of it, or it was last made the copy's: as many still, they
+    /// haven't worked on their side.
+    pub untouched: u64,
+    /// Update was pressed while the copy was in front: it's done when
+    /// theirs next is.
+    pub update: bool,
+    /// The frame the sides last changed at: the window is laid out
+    /// again before the teacher goes on in it.
+    pub turned: u64,
+}
+
+/// A lesson in Split, as a test (or anything outside) may know it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Halves {
+    /// The teacher's copy is the one in front.
+    pub teachers: bool,
+    /// The room on the screen the teacher's cloth has, and the person's.
+    pub teacher: Rect,
+    pub yours: Rect,
+    /// How each cloth is looked at, the teacher's first: how far it's
+    /// zoomed, and the point of the cloth in the middle of its room.
+    pub looks: [(f32, Vec2); 2],
+}
+
+/// The two halves of the room the cloth has, the left and the right: a
+/// line 1 wide between them.
+pub(crate) fn halves(whole: Rect) -> (Rect, Rect) {
+    let middle = whole.center().x.round();
+    let left = Rect::from_min_max(whole.min, pos2(middle - 0.5, whole.max.y));
+    let right = Rect::from_min_max(pos2(middle + 0.5, whole.min.y), whole.max);
+    (left, right)
+}
+
+/// How tall the foot of a half is kept for its tag: the bars that sit
+/// at the cloth's foot sit over it.
+pub(crate) const TAGS: f32 = 30.0;
+
+/// What was asked for at the foot of a half.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Tagged {
+    Update,
+}
+
+/// The tag at the foot of a half, in its middle: the teacher's in its
+/// blue, the person's in grey with Update beside it. What was asked
+/// for there, and Update's own button, for a press of the person's to
+/// reach it while the window is the teacher's.
+pub(crate) fn tags(ui: &mut egui::Ui, teachers: Rect, yours: Rect) -> (Option<Tagged>, Option<u64>) {
+    let colors = theme::palette(ui.ctx());
+    let said = &words().teach;
+    let font = theme::font(11.0, MEDIUM);
+    let pill = |ui: &mut egui::Ui, said: &str, left: f32, middle: f32, ground: Color32| {
+        let words = ui
+            .painter()
+            .layout_no_wrap(said.to_string(), font.clone(), Color32::WHITE);
+        let size = words.size() + vec2(14.0, 6.0);
+        let rect = Rect::from_min_size(pos2(left, (middle - size.y / 2.0).round()), size);
+        let shown = ui.interact(rect, ui.scope_id().with(said), Sense::hover());
+        shown.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, said));
+        ui.painter().rect_filled(rect, CornerRadius::same(255), ground);
+        ui.painter().galley(rect.min + vec2(7.0, 3.0), words, Color32::WHITE);
+        rect
+    };
+    let wide = |ui: &egui::Ui, said: &str, font: egui::FontId| {
+        (ui.painter().layout_no_wrap(said.to_string(), font, Color32::WHITE))
+            .size()
+            .x
+    };
+    let middle = teachers.bottom() - TAGS / 2.0 - 2.0;
+    let tag = wide(ui, said.teacher, font.clone()) + 14.0;
+    pill(
+        ui,
+        said.teacher,
+        (teachers.center().x - tag / 2.0).round(),
+        middle,
+        BLUE,
+    );
+    // The person's own: its tag, and Update.
+    let button = (wide(ui, said.update, theme::font(12.0, MEDIUM)) + 22.0).ceil();
+    let tag = wide(ui, said.your_design, font.clone()) + 14.0;
+    let left = (yours.center().x - (tag + 6.0 + button) / 2.0).round();
+    let middle = yours.bottom() - TAGS / 2.0 - 2.0;
+    let tagged = pill(ui, said.your_design, left, middle, Color32::from_gray(110));
+    let rect = Rect::from_min_size(pos2(tagged.right() + 6.0, middle - 11.0), vec2(button, 22.0));
+    let words = egui::RichText::new(said.update)
+        .font(theme::font(12.0, MEDIUM))
+        .color(colors.text);
+    let update = egui::Button::new(words)
+        .wrap_mode(egui::TextWrapMode::Extend)
+        .fill(colors.bar)
+        .stroke(Stroke::new(1.0, colors.divider))
+        .corner_radius(CornerRadius::same(6));
+    let pressed = ui.put(rect, update);
+    pressed.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, said.update_name));
+    let id = pressed.id.value();
+    let asked = pressed
+        .on_hover_text(said.update_hint)
+        .clicked()
+        .then_some(Tagged::Update);
+    (asked, Some(id))
+}
+
 /// Asking the teacher from the lesson's bar: for as long as a lesson
 /// is open.
 #[derive(Default)]
@@ -984,6 +1120,15 @@ impl Lesson {
     /// Whether the window is the teacher's.
     pub fn acting(&self) -> bool {
         !self.away && matches!(self.state, State::Showing | State::Paused)
+    }
+
+    /// Whether there's a step to go back to, and the lesson's start.
+    pub fn can_step_back(&self) -> bool {
+        self.befores.len() > self.floor && self.befores.len() >= self.shown
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        self.floor == 0 && !self.befores.is_empty()
     }
 
     /// Answers the call that waits, if one does.
@@ -1052,6 +1197,12 @@ pub struct Teacher {
     pub(crate) refused_last: Option<String>,
     /// What the agent was last told a design has, and which design.
     pub(crate) told: Option<(u64, Vec<crate::rehearsal::Seen>)>,
+    /// The open lesson is in Split: the side that isn't in front, and
+    /// how the two stand.
+    pub(crate) split: Option<Split>,
+    /// The room the cloth has in the window, rulers and all, as it was
+    /// last drawn: what Split cuts in two.
+    pub(crate) room: Rect,
 }
 
 /// As the person had things before a lesson.
@@ -1091,6 +1242,8 @@ impl Teacher {
             draft: None,
             refused_last: None,
             told: None,
+            split: None,
+            room: Rect::NOTHING,
         }
     }
 
@@ -1236,11 +1389,37 @@ pub(crate) fn ring(ctx: &egui::Context, at: Pos2, age: f32, thin: bool) {
     over(ctx).circle_stroke(at, 5.0 + 20.0 * share, line);
 }
 
-/// The frame round the window while the teacher has it.
-pub(crate) fn frame(ctx: &egui::Context) {
+/// The frame round the window while the teacher has it; in Split,
+/// round the teacher's half (`half`) instead.
+pub(crate) fn frame(ctx: &egui::Context, half: Option<Rect>, bar: Rect) {
     let line = Stroke::new(2.0, BLUE.gamma_multiply(0.55));
-    let rect = ctx.content_rect().shrink(1.0);
-    over(ctx).rect_stroke(rect, CornerRadius::ZERO, line, egui::StrokeKind::Middle);
+    let Some(half) = half else {
+        let rect = ctx.content_rect().shrink(1.0);
+        over(ctx).rect_stroke(rect, CornerRadius::ZERO, line, egui::StrokeKind::Middle);
+        return;
+    };
+    // (Round a half the lesson's bar lies across its edge: the line
+    // stops at the bar and goes on past it.)
+    let rect = half.shrink(1.0);
+    let painter = over(ctx);
+    for x in [rect.left(), rect.right()] {
+        let crossed = bar.x_range().contains(x) && bar.top() < rect.bottom() && bar.bottom() > rect.top();
+        if crossed {
+            painter.vline(x, rect.top()..=bar.top().max(rect.top()), line);
+            painter.vline(x, bar.bottom().min(rect.bottom())..=rect.bottom(), line);
+        } else {
+            painter.vline(x, rect.y_range(), line);
+        }
+    }
+    for y in [rect.top(), rect.bottom()] {
+        let crossed = bar.y_range().contains(y) && bar.left() < rect.right() && bar.right() > rect.left();
+        if crossed {
+            painter.hline(rect.left()..=bar.left().max(rect.left()), y, line);
+            painter.hline(bar.right().min(rect.right())..=rect.right(), y, line);
+        } else {
+            painter.hline(rect.x_range(), y, line);
+        }
+    }
 }
 
 /// A note, beside what it's about: to its right, else its left, else
@@ -1327,6 +1506,8 @@ pub(crate) struct Bar {
     /// The teacher can be asked, from here: none where there's no agent
     /// to ask.
     pub ask: Option<AskBar>,
+    /// The lesson is in Split.
+    pub split: bool,
 }
 
 /// How asking the teacher stands, for the bar.
@@ -1358,6 +1539,8 @@ pub(crate) enum Asked {
     GoOn,
     /// Another of the answers shown.
     Answer(usize),
+    /// Split, put on or off.
+    Split,
 }
 
 fn badge(ui: &mut egui::Ui, bar: &Bar) {
@@ -1514,7 +1697,7 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar, asking: &mut Askin
                                     .color(colors.text_secondary);
                                 ui.add(egui::Label::new(words).wrap().selectable(false));
                             }
-                            if bar.whole {
+                            if bar.whole && bar.can_go_back {
                                 let again = egui::RichText::new(said.again)
                                     .font(theme::font(13.0, MEDIUM))
                                     .color(colors.accent);
@@ -1570,16 +1753,20 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar, asking: &mut Askin
                     if widgets::icon_button_when(ui, Icon::NextColor, said.next, 26.0, going).clicked() {
                         asked = Some(Asked::Next);
                     }
-                    // At the right, the teacher to ask.
-                    if bar.ask.is_some() {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    // At the right: Split, and the teacher to ask.
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if bar.ask.is_some() {
                             let button =
                                 widgets::icon_button_chosen(ui, Icon::AskTeacher, said.ask_teacher, 26.0, asking.open);
                             if button.on_hover_text(said.ask_hint).clicked() {
                                 asked = Some(Asked::Ask);
                             }
-                        });
-                    }
+                        }
+                        let button = widgets::icon_button_chosen(ui, Icon::SplitView, said.split, 26.0, bar.split);
+                        if button.on_hover_text(said.split_hint).clicked() {
+                            asked = Some(Asked::Split);
+                        }
+                    });
                 });
                 if let Some(ask) = &bar.ask
                     && let Some(wanted) = asks(ui, ask, asking)

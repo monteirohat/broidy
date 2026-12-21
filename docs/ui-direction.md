@@ -230,7 +230,7 @@ never used for the interface).
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
   | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Split into Columns: Broidy's own, a letter's three columns, apart · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them · Create Outlines: Broidy's own, a letter that's its outline · Restore Lettering: the Type tool's `type` |
-  | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · Annotate (since 0.3.16), Broidy's own `annotate`: a speech bubble with a pin in it · Teaching Mode (since 0.3.17), Broidy's own `cap`: a graduation cap, also on a lesson's card · Ask the Teacher (since 0.3.17, on a lesson's bar), Broidy's own `ask-teacher`: a speech bubble with a question mark · the model and effort's arrow `chevron-down` · the guide `book-open` |
+  | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · Annotate (since 0.3.16), Broidy's own `annotate`: a speech bubble with a pin in it · Teaching Mode (since 0.3.17), Broidy's own `cap`: a graduation cap, also on a lesson's card · Ask the Teacher (since 0.3.17, on a lesson's bar), Broidy's own `ask-teacher`: a speech bubble with a question mark · Split (since 0.3.17, on a lesson's bar), Broidy's own `split-view`: a rounded rectangle with an upright line through its middle · the model and effort's arrow `chevron-down` · the guide `book-open` |
   | Settings (the desktop's alone) | Settings, on the start screen: Lucide `settings` · in the window's list of parts: General `sliders-horizontal` · Appearance `palette` · Agent `sparkles` · Machines `spool` · on a machine's line: Duplicate `copy` · Delete `trash-2`, in the error color · on a hoop's line: Move Up `arrow-up` · Remove Hoop `x` |
   | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Fit the whole sewing `maximize-2` (in the Gantt chart's head while its time is zoomed, since 0.3.16) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: left to the plan `circle-dashed`, a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · in the Stitch panel's Start and End, the same, and a ring of 6.5 (in lines of 1.5) with a triangle in it, where sewing starts, or a square, where it ends · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
@@ -8129,10 +8129,97 @@ Not there yet, and set out part by part after this:
   told what's there; with up to fourteen objects by name. None where
   only how something is sewn changed, and none with a step that
   couldn't be shown.
-- Not yet, and not shown: the lesson beside the person's own design
-  (Split) and practice, lessons that draw a picture, a lesson's video,
-  and the picture on a lesson's card. Their arguments (`practice`,
-  `reference_drawing`, `video_title`, a step's `fixes`) are refused as
+- **Split** (since 0.3.17, Teaching Mode's third part) shows a lesson
+  beside the person's own design. Its control is on the lesson's bar,
+  at the right of the controls' row, left of Ask the Teacher: a toggle,
+  26 × 26, shown as chosen while it's on, never greyed. Every lesson
+  starts on the design itself; Split is its lesson's, and the next
+  starts without it.
+  - **On**, the cloth's room is cut in two at its middle by a line 1
+    wide. At the left the teacher's copy: the design as it is at that
+    moment, with what's picked of it and the tool in hand. At the right
+    the person's own design. Each half has its own rulers and its own
+    view; where the hoop was fitted to the room, each is fitted to its
+    half. The copy is a design of no file, tab or chat, held in memory
+    and let go of with the lesson.
+  - **Tags** at each half's foot, in its middle: "Teacher" in the
+    teacher's blue, "Your design" in grey with **Update** beside it (a
+    plain button, 22 tall). The bars under the cloth sit above them, 30
+    higher.
+  - **One of the two is in front**, as a tab is: where the tools, the
+    panels, the keys and the Layers find a design. The teacher's copy
+    while the teacher works, with the person's input set aside as in
+    any lesson; the person's own the rest of the time. The other half
+    is drawn as it was left, a little fainter (the table's color over
+    it at 28 %), with no outlines of what's picked.
+  - **Turns.** Taken a step at a time, each step is shown on the copy
+    and then it's the person's turn: their design is in front,
+    untouched by the step, and the bar says under the step's sentence
+    "Your turn: try it on your design, then go on with Next Step."
+    Played through, the lesson runs on the copy with no turns.
+  - **The frame** round the window while the teacher works is round the
+    teacher's half instead, and stops at the lesson's bar, which lies
+    across both halves.
+  - **Each side keeps what it has in hand**: its own tool, and what its
+    tool was in the middle of. The person's half-drawn line is still
+    there after the teacher's turn and after End.
+  - **The other half is looked at, not worked on.** A drag or a scroll
+    pans it, a pinch zooms it about the pointer, a double click fits its
+    hoop to its half. The side in front isn't moved by it.
+  - **Neither side reaches the other.** What the person does on theirs
+    is never on the copy, and the lesson's steps never on theirs.
+    Previous Step and Replay take steps back on the copy alone.
+  - **Update** makes the person's design the teacher's copy as it is
+    now: one change, theirs to undo. Pressed while the teacher works
+    (it's let through, as the bar's buttons are), it's done when theirs
+    is next in front.
+  - **Pressed in the middle of a step**, Split takes the step back to
+    its start and shows it again on the side the lesson is now on,
+    playing as it was.
+  - **Off**: where the person hasn't changed their side since Split
+    went on (Update aside), the teacher's work comes over into their
+    design as one change of theirs to undo, with what the teacher had
+    picked and the tool it held, and the lesson goes on there with its
+    steps still to go back to. Where they have, their work stays, the
+    copy is let go of, and there's no step to go back to: Previous Step
+    and Replay are greyed, "Play it again" isn't offered, and `from`
+    isn't taken for a step shown before.
+  - **End in Split**: the copy goes. The person's design is as they
+    left it, with their own changes to undo and no other, and their own
+    tool.
+  - **Files and designs.** Nothing on the person's files or designs is
+    ever done to the copy. A lesson's own step can't choose such a
+    command, in Split or not. One of the person's own, from the
+    system's menus while the teacher works, takes the step back, brings
+    their design to the front and is then theirs; the lesson waits,
+    still in Split. And whatever saves, opens, closes or keeps a design
+    brings the person's own to the front first (Save, Save As, Save to,
+    Export, Send, Print, New, Open, a tab closed, the window closed, the
+    designs kept for an update).
+  - **In another tab** the lesson waits out of sight, as any lesson
+    does: nothing is split there, and the person's own design is the one
+    its tab holds.
+  - **`practice`** on a lesson's first call (or its draft) opens it in
+    Split from its first step, so the design is left exactly as it was.
+    It's rehearsed as any lesson, then shown on the copy; the steps that
+    join it go on on the copy, and aren't rehearsed. Refused with
+    `from`, and on steps that join a lesson that isn't in Split. A kept
+    lesson remembers it (`practice` in its `lesson.json`): opened again
+    on the design as it began, it's in Split again; opened in a tab of
+    its own, it isn't.
+  - **What an agent is told**: that the lesson was shown in Split, on a
+    copy beside the person's design, which is unchanged by it, with no
+    picture of a design that hasn't changed; `gui_guide`'s `screen` says
+    which side is in front.
+  - Adapted to Broidy: stitches are planned as a design changes, so
+    there's no wait before the sides change but a frame for the window
+    to be laid out; Split pressed in the middle of a step takes the step
+    back first, so the copy begins with nothing half-drawn; the bars
+    under the cloth stay with the side in front; the wheel pans, as it
+    does on the cloth.
+- Not yet, and not shown: lessons that draw a picture, a lesson's
+  video, and the picture on a lesson's card. Their arguments
+  (`reference_drawing`, `video_title`, a step's `fixes`) are refused as
   not there yet.
   Seen in the screens pictures, light and dark: the bar playing, paused,
   folded and at its end, a step that couldn't be shown, the pointer on a
@@ -8140,7 +8227,9 @@ Not there yet, and set out part by part after this:
   the cloth; the cap off and on, the Teach me / Do it card open,
   answered and passed over, a lesson's card showing, kept and no longer
   kept, a kept lesson open again at its end, and the bar's field, its
-  answer and Go on; "Preparing the lesson…" over the cloth. Not yet: the real window, a lesson given by a real
+  answer and Go on; "Preparing the lesson…" over the cloth; a lesson
+  in Split at the teacher's turn and at the person's, the bar's Split
+  off and on, and after Update. Not yet: the real window, a lesson given by a real
   agent (none of the three programs was run), Windows and Linux.
 
 ## 13. Open decisions
