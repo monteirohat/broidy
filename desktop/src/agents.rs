@@ -349,10 +349,16 @@ pub fn released(glance: &Glance, waited: Duration, now: Instant) -> Option<Strin
             "The lesson is still playing, at {at}, and nothing has gone wrong: a call is only held so long, and the \
              lesson goes on by itself. Your turn ends here: say in one sentence what the lesson is showing, and call \
              nothing more, neither teach nor any tool to see how it goes. If a step can't be shown the person sees why \
-             on the lesson's bar, and can ask you to put it right."
+             on the lesson's bar."
         )
     })
 }
+
+/// What the Agent panel's teacher is told besides, let go of a lesson
+/// that's still playing: it sees how it came out afterwards.
+const LOOKED_AT: &str = " Once the lesson is over you're shown how it came out, in a turn of your own, with a picture \
+                         (unless the person has taken the lesson over by then): that's when to judge it and put it \
+                         right, not now.";
 
 /// What the app's designs hold, for the server to offer its tools by:
 /// the whole of a design, files of this computer, what's picked on the
@@ -399,6 +405,9 @@ struct Shelf {
     role: Option<Role>,
     /// The person has teaching mode on, as the app last said.
     teaching: Arc<AtomicBool>,
+    /// How long a call that waits for a lesson is held, in thousandths
+    /// of a second: [`HELD`], but for a test.
+    held: Arc<AtomicU64>,
 }
 
 impl Shelf {
@@ -467,6 +476,7 @@ impl Host for Shelf {
     fn teach(&self, lesson: &serde_json::Map<String, Value>) -> Result<Vec<Value>, String> {
         let busy = || "Broidy didn't answer: it's busy just now. Try again in a moment.".to_string();
         let (answer, answered, picture) = crate::teacher::Caller::new();
+        let waits = answer.waits();
         let ask = Ask {
             at: Instant::now(),
             what: What::Teach(Value::Object(lesson.clone()), self.role == Some(Role::Teacher), answer),
@@ -496,8 +506,21 @@ impl Host for Shelf {
             if glance.open.is_none() && !glance.preparing && since.elapsed() >= PATIENCE {
                 return Err(busy());
             }
-            if let Some(said) = released(&glance, since.elapsed(), Instant::now()) {
-                if since.elapsed() < HELD {
+            // (Held as long as the app says, where a test has it shorter.)
+            let held = Duration::from_millis(self.held.load(Ordering::Relaxed));
+            let waited = since.elapsed() + HELD.saturating_sub(held);
+            if let Some(mut said) = released(&glance, waited, Instant::now()) {
+                // (Answered this very moment: that answer is read at
+                // the next turn.)
+                if !waits.let_go() {
+                    continue;
+                }
+                // The panel's own teacher is shown how it came out once
+                // it's over, in a turn of its own.
+                if waited >= HELD && self.role == Some(Role::Teacher) {
+                    said.push_str(LOOKED_AT);
+                }
+                if waited < HELD {
                     // (Out of sight: the app's icon asks to be looked at.)
                     let ask = egui::UserAttentionType::Informational;
                     self.ctx
@@ -751,6 +774,8 @@ struct Shared {
     lesson: Arc<Mutex<Glance>>,
     /// Whether teaching mode is on, as the app last said.
     teaching: Arc<AtomicBool>,
+    /// How long a call that waits for a lesson is held (see [`Shelf`]).
+    held: Arc<AtomicU64>,
     /// Who's told of every message and its answer, where anyone is
     /// ([`Agents::overhear`]): nobody, in the app as it's shipped.
     heard: Mutex<Option<Sender<Heard>>>,
@@ -804,6 +829,7 @@ impl Shared {
             run,
             role,
             teaching: self.teaching.clone(),
+            held: self.held.clone(),
         }
     }
 
@@ -1154,6 +1180,7 @@ impl Agents {
             ctx: ctx.clone(),
             lesson: Arc::default(),
             teaching: Arc::default(),
+            held: Arc::new(AtomicU64::new(HELD.as_millis() as u64)),
             heard: Mutex::default(),
         });
         let mut agents = Agents {
@@ -1176,6 +1203,14 @@ impl Agents {
     /// Listens somewhere else from now on: wherever there's room, at 0.
     pub fn listen_at(&mut self, port: u16) {
         self.port = port;
+    }
+
+    /// A call that waits for a lesson is held this long from now on, in
+    /// place of [`HELD`]. (For a test, which can't wait three quarters
+    /// of a minute for a lesson to outlast its call, and for a trial of
+    /// the teacher; the app never asks.)
+    pub fn hold_for(&self, held: Duration) {
+        (self.shared.held).store(held.as_millis() as u64, Ordering::Relaxed);
     }
 
     /// Every message that comes from now on, and what it's answered,
@@ -1722,6 +1757,7 @@ mod tests {
             lesson: Arc::default(),
             role: None,
             teaching: Arc::default(),
+            held: Arc::default(),
         };
         let design = Design::new("Eyes");
         let eye = shelf.smart_names(&design, "eye");

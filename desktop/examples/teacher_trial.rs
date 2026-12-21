@@ -40,10 +40,19 @@
 //!   agent from outside makes them, to have something in the design:
 //!   `[{"tool": "add_shape", "arguments": {...}}]`, with `"$design"` for
 //!   the design in front.
+//! - `held`: how many seconds a call of `teach` is held before it's let
+//!   go with the lesson playing on (the app's own 45, where left out): a
+//!   shorter one has a short lesson outlast its call, to see the turn its
+//!   teacher is given after it without a long lesson.
 //! - `seconds`: the most the whole trial lasts (300); `dark`; `speed`,
 //!   the lesson's pace (1, the app's own); `agents`: the folder the
 //!   agent's program is in (the first on the PATH that has it); `focus`:
-//!   true has the window take the keys as any window does.
+//!   true has the window take the keys as any window does; `on_top`:
+//!   true keeps the window over the others, still without the keys (a
+//!   window opened without them opens behind what's in front, and one
+//!   that's covered whole isn't drawn, so its lesson doesn't play: a
+//!   trial of 2026-12-21 waited 167 s for its window to be uncovered,
+//!   its teacher told meanwhile that the window wasn't in sight).
 //!
 //! Started from inside an agent's own session, the shell hands down that
 //! session's variables (`CLAUDE…`, `ANTHROPIC…`, `MCP_…`): take them out
@@ -53,9 +62,12 @@
 //! happened, with when; `result.json`, the same sorted out (each call
 //! the teacher made, when, what it was given and answered; when the
 //! lesson opened and each step began; whether each step was shown; what
-//! was said in the chat; the design left; `check_design`'s answer);
-//! `design.png`, the app's own picture of the design (`preview`); and
-//! `teach-N.png`, each picture an answer of `teach`'s came with.
+//! was said in the chat; each turn the teacher was given to see how its
+//! lesson came out, with when it began and how long it took, and which
+//! calls were made in it; the design left; `check_design`'s answer);
+//! `design.png`, the app's own picture of the design (`preview`);
+//! `teach-N.png`, each picture an answer of `teach`'s came with; and
+//! `look-N.png`, the picture the teacher was shown in each such turn.
 
 use broidy_desktop::agents::Heard;
 use broidy_desktop::app::{App, Command, MenuBar};
@@ -99,6 +111,26 @@ fn post(address: &str, tool: &str, arguments: Value) -> Value {
     let answer = String::from_utf8_lossy(&answer);
     let body = answer.split_once("\r\n\r\n").map_or("", |(_, body)| body);
     serde_json::from_str(body).unwrap_or_else(|_| json!({"error": "not an answer"}))
+}
+
+/// Makes `calls` one after another through the app's server, `"$design"`
+/// standing for the design in front; what each answered.
+fn made(address: &str, calls: Vec<Value>) -> Vec<String> {
+    let listed = post(address, "list_designs", json!({}));
+    let (listed, _) = parts(&listed["result"]);
+    let listed: Value = serde_json::from_str(&listed).unwrap_or_default();
+    let design = listed["designs"][0]["design"].clone();
+    let mut said = Vec::new();
+    for call in calls {
+        let tool = call["tool"].as_str().unwrap_or_default().to_string();
+        let mut given = call["arguments"].clone();
+        if given["design"] == "$design" {
+            given["design"] = design.clone();
+        }
+        let (answer, _) = parts(&post(address, &tool, given)["result"]);
+        said.push(format!("BEFORE {tool}: {answer}"));
+    }
+    said
 }
 
 /// What a tool's answer says, in words; and its pictures, as PNG.
@@ -149,6 +181,11 @@ enum Doing {
     Scripted(Receiver<Result<String, String>>),
     /// The lesson playing on, the agent done: since when.
     Lesson(Instant),
+    /// The lesson over: whether its teacher is given a turn to see how
+    /// it came out is waited for, a moment.
+    Over(Instant),
+    /// The teacher looking at how its lesson came out: since when.
+    Look(Instant),
     /// The design looked at through the server, at the end.
     After(Receiver<(Value, Value)>),
 }
@@ -164,6 +201,10 @@ struct Trial {
     limit: f64,
     pace: f32,
     before: Vec<Value>,
+    /// How many turns the teacher was given to see how a lesson came
+    /// out, and whether it's in one.
+    looks: usize,
+    looking: bool,
     lessons: VecDeque<Value>,
     messages: VecDeque<String>,
     doing: Doing,
@@ -192,7 +233,8 @@ impl Trial {
 
     fn turn(&mut self) -> &mut Value {
         if self.turns.is_empty() {
-            self.turns.push(json!({"calls": [], "lesson": [], "chat": []}));
+            self.turns
+                .push(json!({"calls": [], "lesson": [], "chat": [], "looks": []}));
         }
         self.turns.last_mut().expect("a turn")
     }
@@ -252,6 +294,7 @@ impl Trial {
             let call = json!({
                 "tool": tool, "at": came, "took": took, "failed": failed,
                 "given": given, "answered": said, "pictures": kept,
+                "look": if self.looking { json!(self.looks) } else { Value::Null },
             });
             if let Some(calls) = self.turn()["calls"].as_array_mut() {
                 calls.push(call);
@@ -338,7 +381,7 @@ impl Trial {
         };
         self.asked = Some(Instant::now());
         self.turns
-            .push(json!({"message": message, "calls": [], "lesson": [], "chat": []}));
+            .push(json!({"message": message, "calls": [], "lesson": [], "chat": [], "looks": []}));
         self.tell(&format!("ASKED: {message}"));
         let asked = words().assistant.asked(&message);
         let settings = &mut self.app.settings;
@@ -439,21 +482,7 @@ impl Trial {
                     let calls = std::mem::take(&mut self.before);
                     let (answer, answered) = std::sync::mpsc::channel();
                     std::thread::spawn(move || {
-                        let listed = post(&address, "list_designs", json!({}));
-                        let (listed, _) = parts(&listed["result"]);
-                        let listed: Value = serde_json::from_str(&listed).unwrap_or_default();
-                        let design = listed["designs"][0]["design"].clone();
-                        let mut said = Vec::new();
-                        for call in calls {
-                            let tool = call["tool"].as_str().unwrap_or_default().to_string();
-                            let mut given = call["arguments"].clone();
-                            if given["design"] == "$design" {
-                                given["design"] = design.clone();
-                            }
-                            let (answer, _) = parts(&post(&address, &tool, given)["result"]);
-                            said.push(format!("BEFORE {tool}: {answer}"));
-                        }
-                        let _ = answer.send(said);
+                        let _ = answer.send(made(&address, calls));
                     });
                     self.doing = Doing::Before(answered);
                 } else if let Some(lesson) = self.lessons.pop_front() {
@@ -502,12 +531,65 @@ impl Trial {
                     self.doing = Doing::Lesson(since);
                     return;
                 }
+                self.app.settings.lesson_speed = self.pace;
+                self.doing = Doing::Over(Instant::now());
+            }
+            Doing::Over(since) => {
+                // (The teacher's turn to see how it came out begins a
+                // drawing or two after the lesson is over, if it's given
+                // one.)
+                if self.app.panels.assistant.looking() {
+                    self.looks += 1;
+                    self.looking = true;
+                    let (at, looks) = (self.at(), self.looks);
+                    self.tell(&format!(
+                        "THE TEACHER IS SHOWN HOW IT CAME OUT (the {looks}. time), {at:.2} s after the message"
+                    ));
+                    let document = self.app.document();
+                    let shown = match document.design.objects.is_empty() {
+                        true => None,
+                        false => broidy_desktop::rehearsal::picture(&document.design, &document.plan),
+                    };
+                    let mut pictured = Value::Null;
+                    if let Some(shown) = shown {
+                        let name = format!("look-{looks}.png");
+                        let _ = std::fs::write(self.folder.join(&name), shown);
+                        pictured = json!(name);
+                    }
+                    let design = self.design();
+                    if let Some(looks) = self.turn()["looks"].as_array_mut() {
+                        looks.push(json!({"began": at, "picture": pictured, "design": design}));
+                    }
+                    self.doing = Doing::Look(Instant::now());
+                    return;
+                }
+                if since.elapsed() < Duration::from_millis(1500) {
+                    self.doing = Doing::Over(since);
+                    return;
+                }
                 let design = self.design();
                 self.turn()["design_after"] = json!(design);
-                self.app.settings.lesson_speed = self.pace;
                 if !self.ask(ctx) {
                     self.after();
                 }
+            }
+            Doing::Look(since) => {
+                if self.app.panels.assistant.glance().0 {
+                    self.doing = Doing::Look(since);
+                    return;
+                }
+                let (at, took) = (self.at(), since.elapsed().as_secs_f64());
+                self.tell(&format!(
+                    "THE TEACHER HAS LOOKED, {took:.2} s after it was shown ({at:.2} s after the message)"
+                ));
+                self.looking = false;
+                if let Some(look) = self.turn()["looks"].as_array_mut().and_then(|looks| looks.last_mut()) {
+                    look["seconds"] = json!(took);
+                }
+                // (What it gave to put the lesson right, if anything,
+                // plays on as the lesson did.)
+                self.app.settings.lesson_speed = 8.0;
+                self.doing = Doing::Lesson(Instant::now());
             }
             Doing::After(answered) => match answered.try_recv() {
                 Ok((checked, pictured)) => self.finish(checked, pictured),
@@ -586,13 +668,19 @@ fn main() -> eframe::Result {
         .collect();
     messages.extend(trial["ask"].as_str().map(str::to_string));
     let before = trial["before"].as_array().cloned().unwrap_or_default();
+    let held = trial["held"].as_f64();
     let focus = trial["focus"] == true;
+    let level = match trial["on_top"] == true {
+        true => egui::WindowLevel::AlwaysOnTop,
+        false => egui::WindowLevel::Normal,
+    };
     let options = eframe::NativeOptions {
         // (Shown, and never given the keys: whoever is at work elsewhere
         // goes on typing there.)
         viewport: egui::ViewportBuilder::default()
             .with_title("Broidy (a teacher's trial)")
             .with_inner_size([1280.0, 820.0])
+            .with_window_level(level)
             .with_active(focus),
         #[cfg(target_os = "macos")]
         event_loop_builder: Some(Box::new(move |builder| {
@@ -624,6 +712,9 @@ fn main() -> eframe::Result {
             app.import_file = |_| None;
             app.clipboard = Clipboard::Handed(None);
             app.agents.listen_at(0);
+            if let Some(held) = held {
+                app.agents.hold_for(Duration::from_secs_f64(held.clamp(0.0, 45.0)));
+            }
             let heard = app.agents.overhear();
             app.agents.lend(&mut app.settings);
             app.run(Command::New, ctx);
@@ -642,6 +733,8 @@ fn main() -> eframe::Result {
                 limit,
                 pace,
                 before,
+                looks: 0,
+                looking: false,
                 lessons: scripted,
                 messages,
                 doing: Doing::Settling,

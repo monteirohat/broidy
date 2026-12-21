@@ -361,6 +361,165 @@ pub fn design_note(title: &str, goes_by: &str, design: &broidy_engine::model::De
     )
 }
 
+/// A lesson of the teacher's that's over with nobody told how it came
+/// out: what its teacher is shown of it ([`look_note`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Looked {
+    pub title: Option<String>,
+    /// What each of its steps says, in their order.
+    pub says: Vec<String>,
+    /// It stopped on a step: which, and what its agent would have been
+    /// told of it.
+    pub stopped: Option<(usize, String)>,
+}
+
+/// How the teacher's program is shown the picture of the design that
+/// goes with [`look_note`]: in the message itself, or by a call of its
+/// own where its program reads none there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Seen {
+    With,
+    ByPreview,
+}
+
+/// Where [`look_note`] leaves what's said of the picture, for
+/// [`pictured`] to say once the program that reads it is known.
+const PICTURE: &str = "\u{1}picture\u{1}";
+
+/// `note`, a [`look_note`], with what's said of its picture as the
+/// program is shown it. (A note of a design with nothing in it says
+/// there's none, and is left as it is.)
+pub fn pictured(note: &str, seen: Seen) -> String {
+    note.replace(
+        PICTURE,
+        match seen {
+            Seen::With => " The picture with this message is the design as it is now, as it will be sewn.",
+            Seen::ByPreview => {
+                " No picture comes with this message in your program: call preview once, with the design's id and \
+                 `pixels`: 512, for the design as it is now, as it will be sewn."
+            }
+        },
+    )
+}
+
+/// What the teacher is told in the turn it's given to see how a lesson
+/// of its own came out: Broidy's note, not a message of the person's.
+/// `asked`: what the person last wrote. `pictured`: the design has
+/// something in it, so there's a picture of it to go with the note
+/// (what's said of it is put in by [`pictured`]). `last`: it isn't
+/// shown this lesson again after this.
+pub fn look_note(looked: &Looked, asked: &str, pictured: bool, last: bool) -> String {
+    let count = looked.says.len();
+    let steps = if count == 1 {
+        "1 step".to_string()
+    } else {
+        format!("{count} steps")
+    };
+    let title = looked.title.as_deref().unwrap_or("A lesson");
+    let went = match &looked.stopped {
+        Some((step, _)) => format!("stopped at step {step} of {count}"),
+        None => format!("played to its end, {steps}"),
+    };
+    let mut note = format!(
+        "[From Broidy, not the person. Your lesson \"{title}\" has {went}, after the call that gave it was answered: \
+         this is how it came out, which you haven't seen."
+    );
+    note += match pictured {
+        true => PICTURE,
+        false => " The design has nothing in it now, so there's no picture of it.",
+    };
+    note += " The design's note, before this one, lists what it holds.";
+    note += &format!("\nThe person asked: \"{}\"", cut(asked.trim(), 300));
+    note += "\nWhat your steps said:";
+    for (place, says) in looked.says.iter().enumerate().take(50) {
+        note += &format!("\n{}. {}", place + 1, cut(says, SENTENCE));
+    }
+    match &looked.stopped {
+        Some((_, why)) => {
+            note += &format!(
+                "\nWhere it stopped: {}\n{} go on as that says, or tell the person in words. Say only what was shown.",
+                cut(why, 1200),
+                match pictured {
+                    true => "Look at the picture for what the steps before it left, and",
+                    false => "Then",
+                }
+            );
+        }
+        None => {
+            note += &match pictured {
+                true => format!(
+                    "\nLook at the picture and judge it as the person would: is it what they asked for, plain to see at \
+                     a glance, each part where it belongs and in proportion, none missing, none lying over another? If \
+                     it is, say so in one sentence, in their language, and call nothing. If it isn't, put it right once: \
+                     teach with `from`, the first step that came out wrong, and the steps from there on (what those drew \
+                     is taken back first), or `from`: {} to add what's missing; then say in a sentence what you changed. \
+                     Say only what the picture shows.",
+                    count + 1
+                ),
+                false => format!(
+                    "\nJudge by the design's note as the person would: is it what they asked for? If it is, say so in \
+                     one sentence, in their language, and call nothing. If it isn't, put it right once: teach with \
+                     `from` and the steps from the first that went wrong, or `from`: {} to add what's missing; then say \
+                     in a sentence what you changed. Say only what was shown.",
+                    count + 1
+                ),
+            };
+        }
+    }
+    if last {
+        note += " This is the last time you're shown this lesson: what you give now isn't looked at again.";
+    }
+    note + "]"
+}
+
+#[cfg(test)]
+mod looks {
+    use super::*;
+
+    fn looked(stopped: Option<(usize, String)>) -> Looked {
+        Looked {
+            title: Some("A ball".into()),
+            says: vec!["Draw a slice.".into(), "Draw another.".into()],
+            stopped,
+        }
+    }
+
+    /// What's said of the picture goes by how the teacher's program is
+    /// shown one: with the message, by a call of `preview` where it
+    /// reads none there, and not at all where the design has nothing.
+    #[test]
+    fn the_note_says_how_the_picture_is_seen() {
+        let note = look_note(&looked(None), "a ball", true, false);
+        let with = pictured(&note, Seen::With);
+        assert!(with.contains("The picture with this message"), "{with}");
+        assert!(with.contains("Look at the picture and judge it"), "{with}");
+        assert!(!with.contains("preview"), "{with}");
+        let by = pictured(&note, Seen::ByPreview);
+        assert!(by.contains("No picture comes with this message"), "{by}");
+        assert!(by.contains("call preview once"), "{by}");
+        assert!(by.contains("Look at the picture and judge it"), "{by}");
+        for said in [&with, &by] {
+            assert!(!said.contains('\u{1}'), "{said}");
+            assert!(said.contains("played to its end, 2 steps"), "{said}");
+            assert!(said.contains("`from`: 3"), "{said}");
+        }
+        // Nothing in the design: nothing to look at, whoever reads it.
+        let none = look_note(&looked(None), "a ball", false, false);
+        for seen in [Seen::With, Seen::ByPreview] {
+            let none = pictured(&none, seen);
+            assert!(none.contains("nothing in it"), "{none}");
+            assert!(
+                !none.contains("preview") && !none.contains("Look at the picture"),
+                "{none}"
+            );
+        }
+        let stopped = look_note(&looked(Some((2, "Step 2: no.".into()))), "a ball", false, true);
+        assert!(stopped.contains("stopped at step 2 of 2"), "{stopped}");
+        assert!(stopped.contains("the last time"), "{stopped}");
+        assert!(!stopped.contains("picture for"), "{stopped}");
+    }
+}
+
 /// What the teacher is told with a message sent while a lesson is
 /// open: the lesson, how it stands, its steps as they were given (those
 /// nearest the one it's at, where they don't all fit), and what to do.

@@ -361,6 +361,8 @@ impl App {
     /// is told of it, the once.
     pub(super) fn untold(&mut self) -> Option<String> {
         let why = self.teacher.untold.take()?;
+        // (Told here, its teacher isn't shown the same in a turn after.)
+        self.panels.assistant.look_dropped();
         let from = self.teacher.lesson.as_ref().map_or(1, |lesson| lesson.shown + 1);
         Some(format!(
             "{why} That was after the last call was answered: the steps just given weren't taken. \
@@ -402,6 +404,9 @@ impl App {
         lesson.menus |= self.menu_bar == MenuBar::Systems && menus_wanted(&lesson.steps);
         lesson.more = given.more.then_some(now);
         lesson.failed = None;
+        // (A look at how it came out that waited for its teacher's turn
+        // to be over is let go: the lesson goes on.)
+        self.panels.assistant.look_dropped();
         // (Whoever waited for the part before is told it goes on.)
         lesson.answer(Ok("The lesson goes on with more steps, given in another call.".into()));
         if matches!(lesson.state, State::Stopped | State::Done) {
@@ -566,6 +571,7 @@ impl App {
             hurry: false,
             one_more: false,
             by_hand: false,
+            theirs: false,
             clicking: false,
             pausing: false,
             hops: 0,
@@ -727,6 +733,7 @@ impl App {
         lesson.more = given.more.then_some(now);
         lesson.failed = None;
         self.teacher.untold = None;
+        self.panels.assistant.look_dropped();
         lesson.answer(Ok(format!(
             "The lesson was changed from step {from} on, in another call."
         )));
@@ -970,7 +977,7 @@ impl App {
                     lesson.ops.clear();
                     lesson.state = State::Waiting;
                 }
-                lesson.playing = false;
+                (lesson.playing, lesson.theirs) = (false, true);
                 let at = lesson.place();
                 lesson.answer(Ok(format!(
                     "The person went to another design at {at}. The lesson is kept on its own design, paused, \
@@ -1253,21 +1260,66 @@ impl App {
         } else {
             format!("{count} steps")
         };
-        if let Some(call) = lesson.call.take() {
-            if self.teacher.split.is_some() {
-                // (Their design hasn't changed: there's no picture of it.)
-                let _ = call.send(Ok(format!(
-                    "The lesson was shown in Split: {steps}, {ON_A_COPY}. It's theirs to try each step on. Say in a \
-                     line what they saw: don't go through the steps again."
-                )));
-                return;
+        let heard = match lesson.call.take() {
+            None => false,
+            // (Their design hasn't changed: there's no picture of it.)
+            Some(call) if self.teacher.split.is_some() => (call.send(Ok(format!(
+                "The lesson was shown in Split: {steps}, {ON_A_COPY}. It's theirs to try each step on. Say in a \
+                 line what they saw: don't go through the steps again."
+            ))))
+            .is_ok(),
+            Some(call) => {
+                let left = self.whats_there(lesson.tab, &call);
+                (call.send(Ok(format!(
+                    "The lesson was shown: {steps}, carried out in Broidy's window as the person watched. The design is as \
+                     the lesson left it. Say in a line what they saw: don't go through the steps again.{left}"
+                ))))
+                .is_ok()
             }
-            let left = self.whats_there(lesson.tab, &call);
-            let _ = call.send(Ok(format!(
-                "The lesson was shown: {steps}, carried out in Broidy's window as the person watched. The design is as the \
-                 lesson left it. Say in a line what they saw: don't go through the steps again.{left}"
-            )));
+        };
+        // Nobody heard that: the call that gave it was answered before
+        // (let go, the lesson outlasting what a call is held; or taken
+        // with more to come that never came). The panel's teacher is
+        // shown how it came out, in a turn of its own.
+        if !heard {
+            self.look_back(lesson, None);
         }
+    }
+
+    /// The lesson is over, or has stopped on a step, and its teacher
+    /// wasn't told: the Agent panel's own is given a turn to see how it
+    /// came out, with a picture of the design as it's sewn, and to put
+    /// it right. False, and nothing comes of it, where it isn't the
+    /// teacher's to take: the lesson is another agent's, the person has
+    /// written since it was given, has taken it a step at a time or
+    /// played it again, has left it and come back, has it in Split, or
+    /// is writing a question on its bar; and where the panel says no
+    /// ([`crate::assistant::AssistantPanel::look_back`]).
+    fn look_back(&mut self, lesson: &Lesson, stopped: Option<(usize, String)>) -> bool {
+        let asking = &self.teacher.asking;
+        let theirs = lesson.theirs
+            || lesson.by_hand
+            || lesson.away
+            || asking.typing
+            || asking.waiting.is_some()
+            || !asking.draft.trim().is_empty();
+        if lesson.panels != Some(self.panels.assistant.asks()) || theirs || self.teacher.split.is_some() {
+            return false;
+        }
+        let Some(tab) = self.tabs.iter().find(|tab| tab.id == lesson.tab) else {
+            return false;
+        };
+        let document = &tab.document;
+        let picture = match document.design.objects.is_empty() {
+            true => None,
+            false => crate::rehearsal::picture(&document.design, &document.plan),
+        };
+        let shown = crate::tutor::Looked {
+            title: lesson.title.clone(),
+            says: lesson.steps.iter().map(|step| step.say.clone()).collect(),
+            stopped,
+        };
+        self.panels.assistant.look_back(shown, picture)
     }
 
     fn advance(&mut self, ctx: &egui::Context, lesson: &mut Lesson, mut passed: f32) {
@@ -1521,11 +1573,15 @@ impl App {
                                  with whatever is open left open. Put the step right and call teach again with the steps \
                                  from step {step} on only (they go on from here, counted on), or tell the person in words."
                             );
-                            match lesson.call.take() {
-                                Some(call) => {
-                                    let _ = call.send(Err(told));
-                                }
-                                None => self.teacher.untold = Some(told),
+                            // (Whoever waits is told; where nobody does,
+                            // the panel's teacher is shown where it
+                            // stopped in a turn of its own, or else the
+                            // next call is told.)
+                            let call = lesson.call.take();
+                            let heard = call.is_some_and(|call| call.send(Err(told.clone())).is_ok());
+                            if !heard {
+                                self.look_back(lesson, Some((step, told.clone())));
+                                self.teacher.untold = Some(told);
                             }
                         }
                     }
@@ -3143,6 +3199,8 @@ impl App {
 
     fn close(&mut self, mut lesson: Lesson, how: Closed) {
         let at = lesson.place();
+        // (A look at how it came out that still waited is let go.)
+        self.panels.assistant.look_dropped();
         // (A picture shown early for it goes with it.)
         if self.teacher.early.as_ref().is_some_and(|early| early.tab == lesson.tab) {
             self.teacher.early = None;
@@ -3295,6 +3353,16 @@ impl App {
             Some((false, tool)) => tool,
             _ => self.tools.in_hand(),
         };
+        // The teacher has been given a turn to see how it came out: the
+        // bar says so as it does of a question sent from it, and shows
+        // what the teacher says of it.
+        if self.panels.assistant.look_began() {
+            let asking = &mut self.teacher.asking;
+            (asking.waiting, asking.showing) = (Some(said.teach.looking_back.to_string()), None);
+            // (It's told there where the lesson stopped, if it did: the
+            // call it makes next isn't told again.)
+            self.teacher.untold = None;
+        }
         let mut bar = Bar {
             step,
             steps: lesson.steps.len(),
@@ -3463,7 +3531,8 @@ impl App {
                 // (The teacher still giving it is stopped, and the chat
                 // says the lesson ended; one that's said all it had is
                 // left to say its last line.)
-                if lesson.panels.is_some() && !(lesson.state == State::Done && lesson.more.is_none()) {
+                let said_all = lesson.state == State::Done && lesson.more.is_none();
+                if lesson.panels.is_some() && (!said_all || self.panels.assistant.looking()) {
                     self.panels.assistant.lesson_ended(&self.settings);
                 }
                 self.close(lesson, Closed::Ended);
@@ -3536,6 +3605,9 @@ impl App {
                     _ => {}
                 }
                 if matches!(by_hand, Asked::Next | Asked::Previous | Asked::Replay) {
+                    // (The lesson is the person's from here on: nobody
+                    // looks at how it came out.)
+                    self.panels.assistant.look_dropped();
                     let left = match self.teacher.split.is_some() {
                         true => {
                             "It's in Split: each step is shown on a copy beside their own design, which is theirs to try \

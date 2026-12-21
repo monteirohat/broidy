@@ -8282,7 +8282,9 @@ Not there yet, and set out part by part after this:
     with what they leave in the design and to send the next ones, not
     to wait or look. A call that waits for a lesson is let go after 45
     seconds (105 before), told that the lesson is still playing, that
-    nothing is wrong and that its turn ends there: an agent's program
+    nothing is wrong and that its turn ends there (and, the panel's
+    teacher, that it's shown how it came out once it's over: see The
+    teacher sees how a long lesson came out): an agent's program
     gives a call about a minute, and one that gave up before Broidy
     answered saw only "The operation timed out." while the lesson
     played on. The brief has a lesson of more than four steps given in
@@ -8385,6 +8387,48 @@ Not there yet, and set out part by part after this:
     or Cmd, a double or a right click on an object, a drag with Select
     or Nodes, a menu's command, a slider, a checkbox, and any field
     whose Enter leaves it holding something new.
+- **The teacher sees how a long lesson came out** (since 0.3.17). A
+  lesson that's over while its call is held is answered in that call,
+  with the picture, as before. One that outlasts its call (45 seconds)
+  was never seen by its teacher: the call had been let go and the
+  teacher's turn was over. Now, once such a lesson of the Agent panel's
+  teacher has played to its end, or stopped on a step, the teacher is
+  given a short turn of its own.
+  - **What it's sent**: that the lesson has played to its end (or at
+    which step it stopped, and why), what the person asked, what each
+    step said (one line a step, not the steps as they were given), what
+    the design holds now (the note every message of the panel's comes
+    with), and a picture of the design as it's sewn, the one `teach`
+    answers with (a PNG, 512 pixels on its longer side). Claude Code is
+    given the picture in the message itself; a program that reads none
+    there is told to call `preview` once. And one question: is it what
+    was asked?
+  - **What the teacher does**: if it is, one sentence to the person. If
+    it isn't, `teach` with `from` and the steps from the first that
+    went wrong, or a few steps more, once; the brief says so in a
+    section of its own ("When you're shown how a lesson came out": look,
+    judge as the person would, put it right once, never say what the
+    picture doesn't show).
+  - **In the chat** it's a quiet line, "The teacher is looking at how
+    the lesson came out.", not a message of the person's; the lesson's
+    bar shows the wait as it does for a question asked from it, and
+    then what the teacher said. End on the lesson's bar, Escape, or
+    Stop in the panel stops it, as they stop any turn.
+  - **Never more than twice** for one message of the person's: what the
+    teacher gives to put a lesson right is answered in its own call
+    where it's over within the 45 seconds; where it outlasts that too,
+    the teacher is shown once more, told that it's the last time.
+  - **Not given** where the lesson isn't the teacher's to judge any
+    more: the person has written since (in the panel or from the
+    lesson's bar), is writing (a draft in either, or a picture
+    attached), ended the lesson, stopped the agent, took the lesson a
+    step at a time, played it again, opened it from its card, left it
+    for another design, or has it in Split; the teacher's turn ended in
+    an error; the lesson is another agent's (one from outside the panel
+    hears of it at its next call, as before).
+  - Not built: a call kept alive past the minute an agent's program
+    gives it (a note of progress sent while it's held), which the three
+    programs couldn't each be checked to take.
 - **A lesson that draws a picture** (since 0.3.17, Teaching Mode's
   fourth part, its first half) is drawn over the picture, part by part,
   as someone who digitizes would: the picture laid on the cloth, then

@@ -1100,13 +1100,14 @@ fn teaching_pictures() {
 const AGENT: &str = r##"#!/bin/sh
 if [ "$1" = "auth" ]; then echo '{"loggedIn": true}'; exit 0; fi
 dir=$(dirname "$0")
-url=""; again=""; model=""; effort=""; allowed=""; brief=""; whole=""
+url=""; again=""; model=""; effort=""; allowed=""; brief=""; whole=""; input=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --mcp-config) url=$(printf '%s' "$2" | sed 's/.*"url":"\([^"]*\)".*/\1/'); shift;;
     --resume) again="$2"; shift;;
     --model) model="$2"; shift;;
     --effort) effort="$2"; shift;;
+    --input-format) input="$2"; shift;;
     --allowedTools) allowed="$2"; shift;;
     --append-system-prompt) whole="$2"; brief=$(printf '%s' "$2" | head -c 40); shift;;
   esac
@@ -1118,8 +1119,9 @@ case "$url" in *role=teacher*) role=teacher;; *role=work*) role=work;; esac
 n=$(ls "$dir" | grep -c '^asked-')
 printf '%s' "$asked" > "$dir/asked-$n"
 printf '%s' "$whole" > "$dir/brief-$n"
-echo "role=$role resume=$again model=$model effort=$effort allowed=$allowed brief=$brief" >> "$dir/log"
+echo "role=$role resume=$again model=$model effort=$effort allowed=$allowed brief=$brief input=$input" >> "$dir/log"
 last=$(printf '%s' "$asked" | tail -n 1)
+case "$asked" in *"how it came out"*) last=$(printf '%s' "$asked" | tr '\n' ' ');; esac
 call() { curl -s -m 110 -X POST -H 'Content-Type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$url"; }
 say() { echo '{"type":"assistant","message":{"content":[{"type":"text","text":"'"$1"'"}]}}'; }
 step() { echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"'"$1"'","name":"mcp__broidy__'"$2"'","input":{}}]}}'; }
@@ -1146,6 +1148,33 @@ case "$role:$last" in
   work:*)
     step t1 add_shape; call add_shape '{"design":"Untitled","shape":{"kind":"circle","radius":12},"stitch":{"kind":"fill"},"thread":"#1d4ed8"}' > /dev/null; over t1
     say "A circle, as asked.";;
+  teacher:*"how it came out"*"dawdle"*)
+    sleep 30
+    say "Never said.";;
+  teacher:*"how it came out"*"mend it"*)
+    step t1 teach; call teach '{"from":2,"steps":[{"say":"Take the Ellipse tool.","do":[{"tool":"Ellipse"}]}]}' > "$dir/taught-$n"; over t1 "$dir/taught-$n"
+    say "Put right.";;
+  teacher:*"how it came out"*)
+    say "It came out as asked.";;
+  teacher:*"stumbles"*)
+    step t1 teach; call teach '{"title":"Stumbles","steps":['"$square"',{"say":"Take the Select tool.","do":[{"tool":"Select"}]},{"say":"Press it.","do":[{"click":{"label":"No Such Button"}}]}]}' > "$dir/taught-$n"; over t1 "$dir/taught-$n"
+    say "Three steps, shown.";;
+  teacher:*"two parts"*)
+    step t1 teach; call teach '{"title":"Two parts","more":true,"steps":['"$square"']}' > "$dir/taught-$n"; over t1
+    sleep 6
+    step t2 teach; call teach '{"steps":[{"say":"Take the Ellipse tool.","do":[{"tool":"Ellipse"}]}]}' > "$dir/taught-$n-b"; over t2 "$dir/taught-$n-b"
+    say "Two parts, shown.";;
+  teacher:*"trips"*)
+    step t1 teach; call teach '{"title":"Trips","more":true,"steps":[{"say":"Press it.","do":[{"click":{"label":"No Such Button"}}]}]}' > "$dir/taught-$n"; over t1
+    sleep 3
+    step t2 teach; call teach '{"steps":[{"say":"Take the Ellipse tool.","do":[{"tool":"Ellipse"}]}]}' > "$dir/taught-$n-b"; over t2 "$dir/taught-$n-b"
+    say "Told.";;
+  teacher:*"at once"*)
+    step t1 teach; call teach '{"title":"At once","steps":[{"say":"Press it.","do":[{"click":{"label":"No Such Button"}}]}]}' > "$dir/taught-$n"; over t1 "$dir/taught-$n"
+    say "One step, shown.";;
+  teacher:*"then leaves"*)
+    step t1 teach; call teach '{"title":"Left","more":true,"steps":['"$square"']}' > "$dir/taught-$n"; over t1
+    say "More another time.";;
   teacher:*"in parts"*)
     step t1 teach; call teach '{"title":"Two squares","more":true,"steps":['"$square"']}' > "$dir/taught-$n"; over t1
     sleep 30
@@ -1523,7 +1552,7 @@ fn a_message_is_answered_by_the_teacher_or_by_the_agent_that_works() {
         "{log:?}"
     );
     assert!(
-        log[1].ends_with("brief=You are the teacher inside Broidy, an em"),
+        log[1].ends_with("brief=You are the teacher inside Broidy, an em input="),
         "{log:?}"
     );
     let asked = asked_of(&programs, 1);
@@ -2487,5 +2516,397 @@ fn a_step_that_couldnt_be_shown_is_said_quietly_in_the_chat() {
     assert_eq!(failed.len(), 3, "{failed:?}");
     assert!(failed[2].is_some(), "{failed:?}");
     assert_eq!(cards(&mut harness).len(), 2);
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+// --- the teacher sees how its lesson came out ---------------------------------------------
+
+/// An agent in the panel, lessons at the pace of a person's reading, and
+/// a call that waits for a lesson let go after a twentieth of a second
+/// in place of the three quarters of a minute the app holds one: so a
+/// lesson of three steps outlasts its call, as a long one does a real
+/// teacher's.
+#[cfg(unix)]
+fn outlasted<'a>(name: &str) -> (Harness<'a, App>, std::path::PathBuf) {
+    let (mut harness, programs) = with_agent(name, egui::Theme::Light);
+    app(&mut harness).settings.shows_lessons_at(1.0);
+    (app(&mut harness).agents).hold_for(std::time::Duration::from_millis(50));
+    (harness, programs)
+}
+
+/// Draws frames until nothing more is to come by itself: no lesson
+/// playing and no agent at work, for a dozen drawings running.
+#[cfg(unix)]
+fn settled(harness: &mut Harness<'_, App>) {
+    let mut still = 0;
+    for _ in 0..30000 {
+        harness.run_steps(1);
+        let at_rest = app(harness)
+            .lesson()
+            .is_none_or(|lesson| matches!(lesson.state, State::Done | State::Stopped) && !lesson.more);
+        still = if at_rest && !app(harness).panels.assistant.glance().0 {
+            still + 1
+        } else {
+            0
+        };
+        if still >= 12 {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    let (standing, lines) = (app(harness).lesson(), app(harness).panels.assistant.lines().to_vec());
+    panic!("never settled: {standing:?} {lines:?}")
+}
+
+/// Which of the times the agent's program was started were to look at
+/// how a lesson came out.
+#[cfg(unix)]
+fn looks(programs: &Path) -> Vec<usize> {
+    (0..started(programs).len())
+        .filter(|nth| asked_of(programs, *nth).contains("how it came out"))
+        .collect()
+}
+
+#[cfg(unix)]
+fn infos(harness: &mut Harness<'_, App>, said: &str) -> usize {
+    use broidy_desktop::assistant::Line;
+    (app(harness).panels.assistant.lines().iter())
+        .filter(|line| **line == Line::Info(said.into()))
+        .count()
+}
+
+#[cfg(unix)]
+const LOOKING: &str = "The teacher is looking at how the lesson came out.";
+
+/// A lesson that outlasts the call that gave it was never seen by its
+/// teacher: the call was let go ("still playing"), the teacher's turn
+/// ended, and the lesson played on. (So in the real trials of
+/// 2026-12-21: a beach ball, a tree, a house and a cat's face all ran
+/// past their call, and none of their teachers saw what was drawn.) Once
+/// such a lesson is over its teacher is given a turn of its own, the
+/// once: what was shown, the design's note, and a picture of the design
+/// as it's sewn, with the question whether it's what was asked. It's a
+/// quiet line of the chat and no message of the person's; what the
+/// teacher says is on the lesson's bar. And a lesson played again from
+/// its bar is given none, nor is one opened again from its card.
+#[cfg(unix)]
+#[test]
+fn the_teacher_is_shown_how_a_lesson_that_outlasted_its_call_came_out() {
+    use broidy_desktop::assistant::Line;
+    let (mut harness, programs) = outlasted("look");
+    write(&mut harness, "Teach me slowly");
+    settled(&mut harness);
+    let taught = std::fs::read_to_string(programs.join("taught-0")).expect("its call");
+    assert!(taught.contains("still playing"), "{taught}");
+    assert!(taught.contains("shown how it came out"), "{taught}");
+    let log = started(&programs);
+    assert_eq!(log.len(), 2, "{log:?}");
+    assert!(log[1].starts_with("role=teacher resume=teacher-1 "), "{log:?}");
+    assert!(log[1].ends_with("input=stream-json"), "{log:?}");
+    assert_eq!(looks(&programs), [1]);
+    let asked = asked_of(&programs, 1);
+    for told in [
+        "how it came out",
+        "Three steps",
+        "played to its end",
+        "3 steps",
+        "Teach me slowly",
+        "1. Draw a square.",
+        "3. Take the Ellipse tool.",
+        "Fill 1",
+        "`from`",
+        "\"type\":\"image\"",
+        "\"media_type\":\"image/png\"",
+    ] {
+        assert!(asked.contains(told), "{told}: {}", &asked[..asked.len().min(3000)]);
+    }
+    // (One message, as the program reads them; and the steps aren't sent
+    // again as they were given: their teacher wrote them.)
+    let message: Value = serde_json::from_str(&asked).expect("a message as the program reads one");
+    assert_eq!(message["type"], "user");
+    assert!(!asked.contains("Rectangle"), "{}", &asked[..asked.len().min(3000)]);
+    let picture = (message["message"]["content"][1]["source"]["data"].as_str()).expect("a picture");
+    assert!(picture.len() > 400 && picture.len() < 400_000, "{}", picture.len());
+    // In the chat: a quiet line, what the teacher said, and no message
+    // of the person's but the one they wrote.
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert_eq!(infos(&mut harness, LOOKING), 1, "{lines:?}");
+    assert!(lines.contains(&Line::Said("It came out as asked.".into())), "{lines:?}");
+    let theirs = lines.iter().filter(|line| matches!(line, Line::You(_))).count();
+    assert_eq!((theirs, app(&mut harness).panels.assistant.asks()), (1, 1), "{lines:?}");
+    // On the lesson's bar: what the teacher said.
+    harness.get_by_label("It came out as asked.");
+    keep(&mut harness, "teaching-looked-back-light");
+    assert_eq!(cards(&mut harness).len(), 1);
+    // Played again from its bar, it's the person's: nobody looks again.
+    harness.get_by_label("Play it again").click();
+    harness.run_steps(3);
+    settled(&mut harness);
+    assert_eq!(started(&programs).len(), 2);
+    // Ended, opened again from its card and played: the same.
+    ended(&mut harness);
+    harness.get_by_label("Open").click();
+    harness.run_steps(3);
+    assert!(app(&mut harness).lesson().is_some());
+    harness.get_by_label("Play it again").click();
+    harness.run_steps(3);
+    settled(&mut harness);
+    assert_eq!(app(&mut harness).lesson().map(|lesson| lesson.state), Some(State::Done));
+    assert_eq!((looks(&programs), started(&programs).len()), (vec![1], 2));
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// A lesson that's over while its call is still held is answered in
+/// that call, with the picture, as it was: no turn more.
+#[cfg(unix)]
+#[test]
+fn a_lesson_answered_in_its_own_call_is_looked_at_there() {
+    let (mut harness, programs) = with_agent("unlooked", egui::Theme::Light);
+    sent(&mut harness, "Teach me slowly");
+    settled(&mut harness);
+    let taught = std::fs::read_to_string(programs.join("taught-0")).expect("its call");
+    assert!(taught.contains("The lesson was shown: 3 steps"), "{taught}");
+    assert_eq!(started(&programs).len(), 1);
+    assert_eq!(infos(&mut harness, LOOKING), 0);
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// What the teacher gives in that turn is played: steps with `from`
+/// take the place of the lesson's from there. And it's given such a
+/// turn twice at most for one message of the person's: a lesson put
+/// right that outlasts its call again is looked at once more, and after
+/// that no more.
+#[cfg(unix)]
+#[test]
+fn what_the_teacher_puts_right_is_played_and_its_looked_at_twice_at_most() {
+    let (mut harness, programs) = outlasted("mended");
+    write(&mut harness, "Teach me slowly, then mend it");
+    settled(&mut harness);
+    let taught = std::fs::read_to_string(programs.join("taught-1")).expect("its call");
+    assert!(taught.contains("\"isError\":false"), "{taught}");
+    let standing = app(&mut harness).lesson().expect("open");
+    assert_eq!((standing.steps, standing.state), (2, State::Done), "{standing:?}");
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Ellipse);
+    assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+    assert_eq!(looks(&programs), [1, 2]);
+    assert_eq!(started(&programs).len(), 3);
+    assert_eq!(infos(&mut harness, LOOKING), 2);
+    // (The second is told it's the last.)
+    let second = asked_of(&programs, 2);
+    assert!(
+        second.contains("the last time"),
+        "{}",
+        &second[..second.len().min(3000)]
+    );
+    assert_eq!(cards(&mut harness).len(), 1);
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// A lesson that stops on a step after its call was let go: its teacher
+/// is shown where and why, and the design as the steps before left it.
+#[cfg(unix)]
+#[test]
+fn the_teacher_is_shown_where_a_lesson_that_outlasted_its_call_stopped() {
+    let (mut harness, programs) = outlasted("stumbled");
+    write(&mut harness, "Teach me, though it stumbles");
+    settled(&mut harness);
+    assert_eq!(looks(&programs), [1]);
+    let asked = asked_of(&programs, 1);
+    for told in ["Stumbles", "stopped at step 3", "No Such Button", "from step 3 on"] {
+        assert!(asked.contains(told), "{told}: {}", &asked[..asked.len().min(3000)]);
+    }
+    let standing = app(&mut harness).lesson().expect("open, stopped");
+    assert_eq!(standing.state, State::Stopped);
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// A part of a lesson that's over while its teacher still writes the
+/// next isn't looked at by itself: what waits for the teacher's turn to
+/// be over is let go once more steps join, and the lesson is looked at
+/// whole, the once, when it's over.
+#[cfg(unix)]
+#[test]
+fn a_part_over_while_the_next_is_written_isnt_looked_at_by_itself() {
+    let (mut harness, programs) = outlasted("parts");
+    write(&mut harness, "Teach me in two parts");
+    settled(&mut harness);
+    let standing = app(&mut harness).lesson().expect("open");
+    assert_eq!((standing.steps, standing.state), (2, State::Done), "{standing:?}");
+    assert_eq!((looks(&programs), started(&programs).len()), (vec![1], 2));
+    let asked = asked_of(&programs, 1);
+    assert!(
+        asked.contains("played to its end, 2 steps"),
+        "{}",
+        &asked[..asked.len().min(1200)]
+    );
+    assert_eq!(infos(&mut harness, LOOKING), 1);
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// A part that stopped on a step after its call was answered, while its
+/// teacher is at work still: the teacher's next call is told, as it was
+/// before any look was given (the look waits for the turn to be over,
+/// and the call comes first); and having been told there, it isn't
+/// shown the same in a turn after.
+#[cfg(unix)]
+#[test]
+fn a_part_that_stopped_is_told_at_its_teachers_next_call_still() {
+    let (mut harness, programs) = outlasted("trips");
+    write(&mut harness, "Teach me, though it trips");
+    settled(&mut harness);
+    let told = std::fs::read_to_string(programs.join("taught-0-b")).expect("its second call");
+    assert!(told.contains("\"isError\":true"), "{told}");
+    assert!(told.contains("No Such Button"), "{told}");
+    assert!(told.contains("weren't taken"), "{told}");
+    assert_eq!((looks(&programs), started(&programs).len()), (Vec::new(), 1));
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// Where the design has nothing in it there's no picture, and the
+/// teacher is told so: not sent to make one.
+#[cfg(unix)]
+#[test]
+fn a_look_at_a_design_with_nothing_in_it_has_no_picture_and_asks_for_none() {
+    let (mut harness, programs) = outlasted("bare");
+    write(&mut harness, "Teach me, and fail at once");
+    settled(&mut harness);
+    assert_eq!((looks(&programs), started(&programs).len()), (vec![1], 2));
+    let asked = asked_of(&programs, 1);
+    let log = started(&programs);
+    assert!(log[1].ends_with("input="), "{log:?}");
+    for told in ["stopped at step 1 of 1", "nothing in it", "No Such Button"] {
+        assert!(asked.contains(told), "{told}: {}", &asked[..asked.len().min(3000)]);
+    }
+    for untold in ["preview", "Look at the picture", "\"type\":\"image\""] {
+        assert!(!asked.contains(untold), "{untold}: {}", &asked[..asked.len().min(3000)]);
+    }
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// A lesson given with more to come that never came, its teacher's turn
+/// over: it's what was given, and the teacher is shown how it came out.
+#[cfg(unix)]
+#[test]
+fn a_lesson_left_with_more_to_come_is_looked_at_as_it_was_given() {
+    let (mut harness, programs) = outlasted("left");
+    write(&mut harness, "Teach me a part, then leaves");
+    settled(&mut harness);
+    assert_eq!((looks(&programs), started(&programs).len()), (vec![1], 2));
+    let asked = asked_of(&programs, 1);
+    assert!(
+        asked.contains("played to its end, 1 step,"),
+        "{}",
+        &asked[..asked.len().min(1200)]
+    );
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// No such turn is given where it isn't the teacher's to take: the
+/// person has asked something since; they've something half written;
+/// they ended the lesson, or stopped the teacher; the lesson came from
+/// an agent outside the panel. And End stops one that's under way.
+#[cfg(unix)]
+#[test]
+fn nobody_looks_back_where_the_person_has_the_lesson_or_the_word() {
+    use broidy_desktop::assistant::Line;
+    let none: Vec<usize> = Vec::new();
+    // The person asked from the bar meanwhile: theirs was the last word.
+    let (mut harness, programs) = outlasted("unasked");
+    write(&mut harness, "Teach me slowly");
+    waited(&mut harness, "its second step", |harness| {
+        app(harness).lesson().is_some_and(|lesson| lesson.step >= 2) && !app(harness).panels.assistant.glance().0
+    });
+    harness.get_by_label("Ask the Teacher").click();
+    harness.run_steps(3);
+    asked_on_the_bar(&mut harness, "What does this do?");
+    rested(&mut harness);
+    harness.run_steps(3);
+    harness.get_by_label("Go on").click();
+    settled(&mut harness);
+    assert_eq!(app(&mut harness).lesson().map(|lesson| lesson.state), Some(State::Done));
+    assert_eq!((looks(&programs), started(&programs).len()), (none.clone(), 2));
+    ended(&mut harness);
+
+    // Something half written in the panel's field: not while they type.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(3);
+    harness.get_by_label("Prompt").click();
+    harness.run_steps(2);
+    harness.get_by_label("Prompt").type_text("half a thought");
+    harness.run_steps(2);
+    let ctx = harness.ctx.clone();
+    let state = app(&mut harness);
+    let slowly = "Teach me slowly".to_string();
+    assert!((state.panels.assistant).ask(slowly.clone(), slowly, &ctx, &mut state.settings));
+    settled(&mut harness);
+    assert_eq!(app(&mut harness).lesson().map(|lesson| lesson.state), Some(State::Done));
+    assert_eq!((looks(&programs), started(&programs).len()), (none.clone(), 3));
+    ended(&mut harness);
+    harness.get_by_label("Prompt").click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(1);
+    harness.key_press(egui::Key::Backspace);
+    harness.run_steps(2);
+
+    // Ended by the person before its end.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(3);
+    write(&mut harness, "Teach me slowly");
+    waited(&mut harness, "its second step", |harness| {
+        app(harness).lesson().is_some_and(|lesson| lesson.step >= 2) && !app(harness).panels.assistant.glance().0
+    });
+    ended(&mut harness);
+    settled(&mut harness);
+    assert_eq!((looks(&programs), started(&programs).len()), (none.clone(), 4));
+
+    // The teacher stopped by the person, its lesson left as what was given.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(3);
+    write(&mut harness, "Teach me in parts");
+    waited(&mut harness, "a part shown", |harness| {
+        app(harness)
+            .lesson()
+            .is_some_and(|lesson| lesson.state == State::Done && lesson.more)
+    });
+    app(&mut harness).panels.assistant.stop_all();
+    settled(&mut harness);
+    assert_eq!(app(&mut harness).lesson().map(|lesson| lesson.state), Some(State::Done));
+    assert_eq!((looks(&programs), started(&programs).len()), (none.clone(), 5));
+    ended(&mut harness);
+
+    // A lesson from an agent outside the panel is that agent's.
+    let lesson = json!({"title": "Three steps", "steps": [
+        square(),
+        {"say": "Take the Select tool.", "do": [{"tool": "Select"}]},
+        {"say": "Take the Ellipse tool.", "do": [{"tool": "Ellipse"}]},
+    ]});
+    let (failed, said) = called(&mut harness, "", "teach", lesson);
+    assert!(!failed && said.contains("still playing"), "{said}");
+    assert!(!said.contains("shown how it came out"), "{said}");
+    settled(&mut harness);
+    assert_eq!(app(&mut harness).lesson().map(|lesson| lesson.state), Some(State::Done));
+    assert_eq!((looks(&programs), started(&programs).len()), (none, 5));
+    harness.get_by_label("End").click();
+    harness.run_steps(4);
+    chat(&mut harness);
+
+    // End, while the teacher is looking: it's stopped, and the chat says
+    // the lesson ended.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(3);
+    write(&mut harness, "Teach me slowly, and dawdle");
+    waited(&mut harness, "the teacher looking", |harness| {
+        app(harness).lesson().is_some_and(|lesson| lesson.state == State::Done)
+            && app(harness).panels.assistant.looking()
+            && !looks(&programs).is_empty()
+    });
+    assert_eq!(looks(&programs), [6]);
+    harness.get_by_label("Thinking…");
+    ended(&mut harness);
+    assert!(!app(&mut harness).panels.assistant.glance().0);
+    assert_eq!(infos(&mut harness, "Lesson ended."), 1);
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert!(!lines.contains(&Line::Said("Never said.".into())), "{lines:?}");
     let _ = std::fs::remove_dir_all(programs.parent().unwrap());
 }

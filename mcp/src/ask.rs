@@ -151,18 +151,34 @@ picture of it. Look at the picture; if a step drew something other than you mean
 `from`. Then finish with one or two sentences on what was shown. Don't say the steps over, and don't check \
 the design again unless something looks wrong or they asked.
 - That the lesson is still playing: nothing is wrong, it's only longer than a call is held. Your turn ends \
-there: say in a sentence what it's showing, and call nothing more. If a step can't be shown the person sees \
-why on the lesson's bar, and can ask you to put it right.
+there: say in a sentence what it's showing, and call nothing more. Once it's over you're shown how it came out \
+(see below): that's when to judge it.
 - That a step couldn't be shown, with which and why: do as it says. If nothing was shown, put the lesson \
 right and give it again. If some steps were shown, or are being shown, give that step and those after it \
 only: what's done isn't done again. A control that isn't there is answered with the nearest names that are: \
-take one of those; read `screen` only if none fits. Never drop what was asked because a step failed, and \
-never say a lesson was shown that stopped. If a thing can't be done by hand in Broidy, say so.
+take one of those; read `screen` only if none fits. A step is stopped too where what it did didn't take \
+(what was typed isn't what the field holds, a drag drew nothing, a click picked another object, a stitch isn't \
+the object's): it says what it found instead. Never drop what was asked because a step failed, never say a \
+lesson was shown that stopped, and never claim a thing was done that the answer doesn't say. If a thing can't \
+be done by hand in Broidy, say so.
 - That the person ended the lesson, or is taking it a step at a time: it's theirs. Don't call again unless \
 they ask.
 - That it was shown in Split: its steps were carried out on the copy, and the person's own design is as they \
 left it. Read it again (get_design) before you say what it holds or give another lesson. Steps you send again \
 for one that failed there go on on the copy.
+
+When you're shown how a lesson came out
+A lesson longer than a call is held plays on after your turn. Once it's over, or has stopped on a step, Broidy \
+gives you a turn of your own. It begins with a note of Broidy's, not a message of the person's: what was shown, \
+the design as it is now, and a picture of it as it will be sewn.
+- Look at the picture and judge it as the person would: is it what they asked for, plain to see at a glance, \
+each part where it belongs and in proportion, none missing, none lying over another?
+- If it is, say so in one sentence and call nothing: no check, no preview, no lesson.
+- If it isn't, put it right once: teach with `from`, the number of the first step that came out wrong, and \
+the steps from there on (what those steps drew is taken back first); or `from` one past the last step, to add \
+what's missing. Leave what's right as it is. Then say in a sentence what you changed.
+- Say only what the picture shows. This turn comes once for a lesson, twice at most, and never when the person \
+has taken the lesson over or written since.
 
 A lesson that draws a picture
 Two calls to its first step, and nothing before them:
@@ -243,6 +259,18 @@ pub struct Ask<'a> {
     /// one's tools. The teacher is kept to its own (`tools`) by the
     /// program too, where the program can be.
     pub role: Option<Role>,
+    /// A picture that goes with what's asked, a PNG: in the message
+    /// itself, for the program that reads one so ([`pictured`]); the
+    /// others aren't sent it.
+    pub picture: Option<&'a [u8]>,
+}
+
+/// Whether an agent's program is handed a picture in the message it's
+/// asked: Claude Code's is, read a line at a time as it reads a message
+/// with one. (The other two take words alone on their command lines, as
+/// far as could be checked without running them.)
+pub fn pictured(agent: Agent) -> bool {
+    agent == Agent::ClaudeCode
 }
 
 /// How hard an agent can be asked to think, from the least: what each
@@ -340,9 +368,22 @@ pub fn run(ask: &Ask) -> Run {
             if let Some(effort) = ask.effort {
                 args.extend(["--effort".to_string(), effort.to_string()]);
             }
+            // A picture goes in the message itself, which is then read
+            // as this program reads them: one to a line, the words and
+            // the picture its two parts.
+            let input = match ask.picture {
+                Some(png) => {
+                    args.extend(texts(&["--input-format", "stream-json"]));
+                    let picture =
+                        json!({"type": "base64", "media_type": "image/png", "data": crate::picture::base64(png)});
+                    let content = json!([{"type": "text", "text": ask.prompt}, {"type": "image", "source": picture}]);
+                    json!({"type": "user", "message": {"role": "user", "content": content}}).to_string() + "\n"
+                }
+                None => ask.prompt.to_string(),
+            };
             Run {
                 args,
-                input: ask.prompt.to_string(),
+                input,
                 files: Vec::new(),
             }
         }
@@ -1006,6 +1047,7 @@ mod tests {
             model: None,
             effort: None,
             role: None,
+            picture: None,
         }
     }
 
@@ -1227,6 +1269,74 @@ mod tests {
     /// by point with how many points a curve needs, the freehand tools
     /// kept for lessons about freehand, parts side by side, an outline
     /// made from its shape. And nothing of it costs a call.
+    /// What a teacher does with the turn it's given once a lesson that
+    /// outlasted its call is over, and that a step is stopped where
+    /// what it did didn't take: in a few lines of its brief.
+    #[test]
+    fn the_teachers_brief_says_what_the_look_at_a_lesson_is_for() {
+        for said in [
+            "When you're shown how a lesson came out",
+            "judge it as the person would",
+            "put it right once",
+            "you're shown how it came out",
+            "A step is stopped too where what it did didn't take",
+            "never claim a thing was done that the answer doesn't say",
+        ] {
+            assert!(TEACHER.contains(said), "the teacher's brief doesn't say: {said}");
+        }
+        // (What it was told of a lesson let go, when nobody looked after.)
+        assert!(!TEACHER.contains("and can ask you to put it right"));
+    }
+
+    /// The picture that goes with what's asked is in the message itself
+    /// for the program that reads one so, with the message as that
+    /// program reads them a line at a time; the others are asked as
+    /// they were.
+    #[test]
+    fn a_picture_goes_in_the_message_where_the_program_reads_one() {
+        let png = [0x89u8, b'P', b'N', b'G', 1, 2, 3];
+        let ask = |agent, picture| Ask {
+            agent,
+            prompt: "Look at it.",
+            address: "http://127.0.0.1:1/mcp/x",
+            session: Some("s-1"),
+            brief: "brief",
+            tools: &["teach"],
+            home: None,
+            model: None,
+            effort: None,
+            role: Some(Role::Teacher),
+            picture,
+        };
+        let run = super::run(&ask(Agent::ClaudeCode, Some(&png[..])));
+        let at = run
+            .args
+            .iter()
+            .position(|arg| arg == "--input-format")
+            .expect("said how it's read");
+        assert_eq!(run.args[at + 1], "stream-json");
+        assert!(!run.input.trim_end().contains('\n'), "{}", run.input);
+        let message: Value = serde_json::from_str(&run.input).expect("one message");
+        assert_eq!(message["type"], "user");
+        assert_eq!(message["message"]["role"], "user");
+        let content = &message["message"]["content"];
+        assert_eq!(content[0], json!({"type": "text", "text": "Look at it."}));
+        assert_eq!(content[1]["type"], "image");
+        assert_eq!(content[1]["source"]["type"], "base64");
+        assert_eq!(content[1]["source"]["media_type"], "image/png");
+        assert_eq!(content[1]["source"]["data"], crate::picture::base64(&png));
+        assert!(pictured(Agent::ClaudeCode));
+        // With none, it's asked as it was; and so are the others, with one.
+        let plain = super::run(&ask(Agent::ClaudeCode, None));
+        assert!(!plain.args.contains(&"--input-format".to_string()));
+        assert_eq!(plain.input, "Look at it.");
+        for agent in [Agent::Codex, Agent::Antigravity] {
+            assert!(!pictured(agent));
+            let (with, without) = (super::run(&ask(agent, Some(&png[..]))), super::run(&ask(agent, None)));
+            assert_eq!((with.args, with.input), (without.args, without.input));
+        }
+    }
+
     #[test]
     fn the_teachers_brief_says_how_to_draw_well() {
         let (_, writing) = TEACHER.split_once("\nWriting the lesson\n").expect("that part");

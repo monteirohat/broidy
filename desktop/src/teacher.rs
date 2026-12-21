@@ -130,6 +130,32 @@ pub struct Caller {
     /// What's said after whatever it's told went well: what's left of
     /// a picture's plan, say.
     note: Option<Arc<str>>,
+    /// Whether it still waits: answered, or let go by whoever held it
+    /// for it, it's told nothing more.
+    waits: Waits,
+}
+
+/// How a caller stands, for the two that can end its wait to agree on
+/// which did: the app, which answers it, and the server, which lets it
+/// go when its lesson outlasts what a call is held ([`Caller::waits`]).
+#[derive(Clone, Default)]
+pub struct Waits(Arc<std::sync::atomic::AtomicU8>);
+
+impl Waits {
+    const WAITING: u8 = 0;
+    const ANSWERED: u8 = 1;
+    const LET_GO: u8 = 2;
+
+    fn ends(&self, how: u8) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        (self.0).compare_exchange(Waits::WAITING, how, SeqCst, SeqCst).is_ok()
+    }
+
+    /// Lets the caller go, told something else than how its lesson
+    /// went. False: it has been answered, and that answer is its.
+    pub fn let_go(&self) -> bool {
+        self.ends(Waits::LET_GO)
+    }
 }
 
 /// The picture that goes with an answer, where there's one: a PNG.
@@ -144,18 +170,27 @@ impl Caller {
             answer,
             picture: picture.clone(),
             note: None,
+            waits: Waits::default(),
         };
         (caller, answered, picture)
     }
 
-    /// Answers. (Whether anyone still waits is all that can go wrong,
-    /// and nothing's to be done about it.)
+    /// Answers. An error: nobody waits for it any more (it was answered
+    /// already, let go, or gone), so whoever it was hasn't heard this.
     pub fn send(&self, answer: Answer) -> Result<(), std::sync::mpsc::SendError<Answer>> {
         let answer = match (answer, &self.note) {
             (Ok(said), Some(note)) => Ok(format!("{said} {note}")),
             (answer, _) => answer,
         };
+        if !self.waits.ends(Waits::ANSWERED) {
+            return Err(std::sync::mpsc::SendError(answer));
+        }
         self.answer.send(answer)
+    }
+
+    /// How it stands, for whoever holds it to let it go.
+    pub fn waits(&self) -> Waits {
+        self.waits.clone()
     }
 
     /// The same caller, told this too after whatever went well.
@@ -1037,6 +1072,9 @@ pub(crate) struct Lesson {
     pub one_more: bool,
     /// It's been taken a step at a time: its last note stays up.
     pub by_hand: bool,
+    /// The person left it for another design and came back: it goes on
+    /// when they say, and is theirs from then on.
+    pub theirs: bool,
     /// A click is under way.
     pub clicking: bool,
     /// Where the teacher's button was last let go, and when by the

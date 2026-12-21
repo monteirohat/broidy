@@ -681,7 +681,35 @@ pub struct AssistantPanel {
     /// the lesson, or said nothing).
     from_bar: Option<usize>,
     bars_answer: Option<Option<String>>,
+    /// The teacher's lesson is over, with nobody told how it came out:
+    /// what the teacher is to be shown of it, in a turn of its own,
+    /// once nothing else is at work ([`AssistantPanel::look_back`]).
+    look: Option<Look>,
+    /// The turn at work, or about to be, is that one; and one has begun
+    /// that the app hasn't been told of yet.
+    looking: bool,
+    look_began: bool,
+    /// How many such turns there have been since the person's message
+    /// that was their so-manieth.
+    looked: (u64, u8),
+    /// The person stopped the agent since they last wrote.
+    stopped: bool,
+    /// The picture that goes with the message that waits.
+    pictured: Option<Vec<u8>>,
 }
+
+/// What a teacher is shown of a lesson of its own that was over after
+/// its call had been answered: Broidy's note of it, and a picture of
+/// the design as it's sewn.
+struct Look {
+    shown: tutor::Looked,
+    picture: Option<Vec<u8>>,
+}
+
+/// How many times a teacher is shown how its lessons came out, for one
+/// message of the person's: once, and once more where what it put right
+/// outlasted its call too.
+pub const LOOKS: u8 = 2;
 
 /// The most turns that are remembered, for one agent to be told of the
 /// other's.
@@ -787,6 +815,10 @@ impl AssistantPanel {
 
     /// Stops whatever's at work: an agent, an installer.
     pub fn stop_all(&mut self) {
+        // (Stopped by the person, as far as the panel knows: nobody
+        // looks back at a lesson after that, until they write again.)
+        self.stopped |= self.turn.is_some() || self.waiting.is_some();
+        (self.look, self.looking, self.pictured) = (None, false, None);
         self.stop_turn();
         self.from_bar = None;
         self.installing = None;
@@ -887,9 +919,96 @@ impl AssistantPanel {
         self.signed = signed;
         self.tend_installer(ctx);
         self.tend_turn(ctx, settings);
+        self.tend_look();
         if self.waiting.is_some() {
             self.begin(ctx, settings);
         }
+    }
+
+    /// The teacher's lesson is over, or has stopped on a step, and
+    /// nobody was told how it came out: the call that gave it had been
+    /// answered before (let go, the lesson outlasting what a call is
+    /// held; or its steps taken with more to come that never came). The
+    /// teacher is given a turn of its own to see it, with `note` and
+    /// `picture`, once nothing else is at work. False, with nothing to
+    /// come of it, where the turn isn't the teacher's to take: another
+    /// of the two had the last word, the person stopped the agent since
+    /// they wrote, the last turn came to nothing, they have something
+    /// half written, or it has looked [`LOOKS`] times since their
+    /// message already.
+    pub fn look_back(&mut self, shown: tutor::Looked, picture: Option<Vec<u8>>) -> bool {
+        // (Never by a rehearsing copy of the app: see the rehearsal.)
+        if crate::rehearsal::on() {
+            return false;
+        }
+        let failed = (self.chat.lines.iter().rev())
+            .take_while(|line| !matches!(line, Line::You(_)))
+            .any(|line| matches!(line, Line::Error(_)));
+        let looked = if self.looked.0 == self.asks { self.looked.1 } else { 0 };
+        if self.answers != Some(Whose::Teacher)
+            || self.stopped
+            || failed
+            || !self.draft.trim().is_empty()
+            || !self.attached.is_empty()
+            || looked >= LOOKS
+        {
+            return false;
+        }
+        self.look = Some(Look { shown, picture });
+        true
+    }
+
+    /// How many times the teacher has been shown how its lessons came
+    /// out since the person last wrote.
+    pub fn looked(&self) -> u8 {
+        if self.looked.0 == self.asks { self.looked.1 } else { 0 }
+    }
+
+    /// The lesson a look was to be taken at is closed, or is the
+    /// person's now: one that waits is let go.
+    pub fn look_dropped(&mut self) {
+        self.look = None;
+    }
+
+    /// Whether the teacher is looking at how its lesson came out, or
+    /// about to.
+    pub fn looking(&self) -> bool {
+        self.looking && self.teachers_turn()
+    }
+
+    /// Whether such a turn has begun since this was last asked: for the
+    /// lesson's bar to say so.
+    pub fn look_began(&mut self) -> bool {
+        std::mem::take(&mut self.look_began)
+    }
+
+    /// A look that waits begins once nothing else is at work: unless the
+    /// person has begun to write meanwhile, which lets it go.
+    fn tend_look(&mut self) {
+        if self.look.is_none() || self.turn.is_some() || self.waiting.is_some() {
+            return;
+        }
+        let Some(look) = self.look.take() else {
+            return;
+        };
+        if !self.draft.trim().is_empty() || !self.attached.is_empty() || self.stopped {
+            return;
+        }
+        self.looked = (self.asks, self.looked() + 1);
+        let asked = (self.chat.lines.iter().rev()).find_map(|line| match line {
+            Line::You(asked) => Some(asked.as_str()),
+            _ => None,
+        });
+        let last = self.looked.1 >= LOOKS;
+        let note = tutor::look_note(&look.shown, asked.unwrap_or_default(), look.picture.is_some(), last);
+        // No message of the person's: a quiet line, and what's said
+        // after it is the lesson's bar's to show, as an answer is.
+        self.chat.lines.push(Line::Info(words().teach.looking_back.to_string()));
+        (self.from_bar, self.bars_answer) = (Some(self.chat.lines.len()), None);
+        (self.looking, self.look_began, self.pictured) = (true, true, look.picture);
+        (self.waiting, self.asked_server, self.waits_for) = (Some(note), false, Some(Whose::Teacher));
+        self.to_lay.clear();
+        self.asked_to_lay = false;
     }
 
     fn tend_installer(&mut self, ctx: &egui::Context) {
@@ -1002,6 +1121,7 @@ impl AssistantPanel {
         let last_aside = turn.asides.back().cloned();
         let code = status.and_then(|status| status.code());
         self.turn = None;
+        self.looking = false;
         self.settle(worked);
         self.turned(role);
         self.answer_the_bar();
@@ -1422,7 +1542,10 @@ impl AssistantPanel {
             told += note;
             told += "\n\n";
         }
+        // (Shown how its lesson came out, it's told of the lesson by
+        // that note, in fewer words: its steps are its own.)
         if role == Whose::Teacher
+            && !self.looking
             && let Some(open) = &self.lesson
         {
             told += &tutor::lesson_note(open);
@@ -1482,6 +1605,9 @@ impl AssistantPanel {
         self.chat.lines.push(Line::You(shown));
         self.asks += 1;
         self.step_failed = false;
+        // (Theirs is the last word: nobody looks back at a lesson given
+        // before it, and what was stopped before it is no matter now.)
+        (self.look, self.looking, self.stopped, self.pictured) = (None, false, false, None);
         // Where it isn't the one that had the last that answers, it's
         // said who does from here: in a new chat, only of the teacher.
         let before = self.answers.replace(role);
@@ -1608,7 +1734,18 @@ impl AssistantPanel {
             Whose::Work => (ask::BRIEF, (model, effort)),
             Whose::Teacher => (teachers.as_str(), ask::teachers(agent, model, effort)),
         };
-        let prompt = self.told_first(role) + &text;
+        let mut prompt = self.told_first(role) + &text;
+        // (The picture goes in the message, for the program that reads
+        // one there; another is told how to see the same.)
+        let picture = self.pictured.take().filter(|_| role == Whose::Teacher);
+        let picture = picture.filter(|_| ask::pictured(agent));
+        if self.looking {
+            let seen = match picture {
+                Some(_) => tutor::Seen::With,
+                None => tutor::Seen::ByPreview,
+            };
+            prompt = tutor::pictured(&prompt, seen);
+        }
         let run = ask::run(&ask::Ask {
             agent,
             prompt: &prompt,
@@ -1620,6 +1757,7 @@ impl AssistantPanel {
             model,
             effort,
             role: Some(role),
+            picture: picture.as_deref(),
         });
         // (Each in a folder of its own: what one is told first is a
         // file there, where its program reads it from one.)
@@ -1656,6 +1794,7 @@ impl AssistantPanel {
     fn begin_anew(&mut self) {
         (self.teachers, self.waits_for, self.answers, self.chosen) = (None, None, None, None);
         (self.from_bar, self.bars_answer, self.step_failed) = (None, None, false);
+        (self.look, self.looking, self.look_began, self.stopped) = (None, false, false, false);
         self.pasts.clear();
     }
 
