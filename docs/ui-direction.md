@@ -8303,22 +8303,49 @@ Not there yet, and set out part by part after this:
   description say how, in a few lines that cost no call:
   - an exact shape with its own tool (Ellipse, Rectangle, Polygon,
     Star), in one drag;
-  - any other outline point by point: Curvature where it curves (a
-    click at each point round it, a second click on a point just placed
-    for a corner, a click on the first point to close), the Pen where
-    its sides are straight. A curve takes a point about every 30° to
-    45° it turns, evenly placed: five for a half circle, which keeps a
-    ball 40 mm across within 0.3 mm of its curves, and never one alone
-    between two corners, which draws it flat;
+  - any other outline point by point: Curvature where any of it curves
+    (a click at each point round it, a second click on a point just
+    placed for a corner, the first point too, clicked twice before the
+    next, since the click that closes doesn't make it one; a click on
+    the first point to close), the Pen only where every side is
+    straight, a round edge never made of its straight pieces. Two
+    corners with no point between them are joined by a straight side,
+    so a shape with straight sides and a round one (a slice of a
+    circle, a dome) is one outline. A curve takes a point about every
+    30° to 45° it turns, evenly placed: five for a half circle, which
+    keeps a ball 40 mm across within 0.3 mm of its curves, and never
+    one alone between two corners, which draws it flat;
   - parts side by side, the edge two of them share given the same
     points in both, not a fill laid over a fill (it sews twice as
-    dense), unless the lesson is about layering;
+    dense), unless the lesson is about layering: no shape is laid under
+    parts that cover it, what shows of it between them being parts of
+    its own, and only a small detail (an eye, a window) lies on a
+    larger part;
   - an outline round a shape made from the shape: the Border tool and a
     click on the object sews a border along its own edge, a new object
     in a darker tone of its thread, left picked. Never traced by hand;
   - the tools that draw by one drag of the hand (Running stitch, Satin
     stitch, Fill stitch, Brush, Blob Brush) only for a lesson about
     drawing freehand, or where the person asks for that tool.
+
+  And what a real teacher got wrong for want of a word (tried with
+  Claude Code, 2026-12-21), the guide now says: a generator (Eye, Flower)
+  is drawn out by a drag from corner to corner of its box, as an ellipse
+  is, a click making a small one, and a flower's threads are its own;
+  with Polygon or Star in hand the bar under the cloth has how the next
+  one is drawn, on sliders (Sides, 3 to 20, a polygon coming with 6;
+  Points, 3 to 30, a star coming with 5; Inner radius), there only
+  while that tool is in hand and left alone where the usual is wanted;
+  a click on a slider sets it to where it's clicked, so one is shown
+  with `point`; and words typed after a click with the Type tool are
+  centred on the click. Claude Code's teacher is told after its brief
+  that each tool's whole name there begins with `mcp__broidy__`.
+- **A slider is set to a number** (since 0.3.17) by how far along its
+  range the number is: a step's `at` across a slider is taken along its
+  rail, which its knob goes along (the slider less half the knob's
+  width at each end), so [(7 − 3) / 27, 0.5] on a star's Points, 3 to
+  30, makes them seven. (Taken across the whole slider, as it was, 0.1
+  made four points, 0.16 six and 0.13 five in a real teacher's lesson.)
 - **A lesson that draws a picture** (since 0.3.17, Teaching Mode's
   fourth part, its first half) is drawn over the picture, part by part,
   as someone who digitizes would: the picture laid on the cloth, then
@@ -8425,9 +8452,10 @@ Not there yet, and set out part by part after this:
     there being no key for it; a part that repeats is drawn again point
     for point, and one cut by another is drawn whole under it, there
     being no knife in a lesson's hand; the thread is chosen before the
-    part is drawn; a click on a point just placed waits 0.4 s after the
-    one before, so that the two aren't a double click, which would end
-    the line.
+    part is drawn; a click on a point just placed waits after the one
+    before as long as the window takes two clicks for a double click
+    (half a second) and a tenth more, so that the two aren't one, which
+    would end the line.
 - Not yet, and not shown: a lesson's video, and the picture on a
   lesson's card. Their arguments (`video_title`, a step's `fixes`) are
   refused as not there yet. No tool makes a picture.

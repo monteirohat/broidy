@@ -61,9 +61,15 @@ fn what_for(tool: Tool) -> &'static str {
         Tool::Eraser => "rubs out what it's dragged over",
         Tool::Scissors => "cuts an outline where it's clicked",
         Tool::Shapes => "adds a ready-made shape: its button opens the shapes to choose from",
-        Tool::Eye => "the Eye Generator: an eye drawn out by a drag, or made by a click",
-        Tool::Flower => "the Flower Generator: a flower drawn out by a drag, or made by a click",
-        Tool::Type => "sets words: a click on the cloth, then typing; the Lettering panel sets the font",
+        Tool::Eye => {
+            "the Eye Generator: an eye drawn out by a drag from corner to corner of its box; a click makes a small one"
+        }
+        Tool::Flower => {
+            "the Flower Generator: a flower drawn out by a drag from corner to corner of its box; a click makes a small one. Its threads are its own, not the one chosen"
+        }
+        Tool::Type => {
+            "sets words: a click on the cloth, then typing, the words centred on the click; the Lettering panel sets the font"
+        }
         Tool::TypeOnPath => "sets words along a line that's drawn: a click on the line",
         Tool::Measure => "says how far it is between two places: a drag; changes nothing",
         Tool::Eyedropper => "takes the thread of what's clicked",
@@ -157,15 +163,30 @@ fn tools() -> String {
             );
         }
     }
+    let comes = crate::tools::ToolSettings::default();
     told += &format!(
         "The generators ({}, {}) are behind {}, as {}: the teacher takes them as their keys do.\n\
          After the tools: the thread drawn with (\"{}\"), a button that opens the threads to choose from: \
-         {{\"thread\": a color}} chooses one there.",
+         {{\"thread\": a color}} chooses one there.\n\
+         With {} or {} in hand, the bar under the cloth has how the next one is drawn, on sliders: \"{}\" ({} to \
+         {}; a polygon comes with {}); \"{}\" ({} to {}; a star comes with {}) and \"{}\". They're there only \
+         while that tool is in hand, and change nothing that's drawn already. Leave them where the usual is wanted.",
         Tool::Eye.name(),
         Tool::Flower.name(),
         Tool::Shapes.name(),
         said.eye.smart_objects,
-        said.thread_color
+        said.thread_color,
+        Tool::Polygon.name(),
+        Tool::Star.name(),
+        said.sides,
+        crate::tools::POLYGON_SIDES.0,
+        crate::tools::POLYGON_SIDES.1,
+        comes.polygon_sides,
+        said.star_points,
+        crate::tools::STAR_POINTS.0,
+        crate::tools::STAR_POINTS.1,
+        comes.star_points,
+        said.star_inner
     );
     told
 }
@@ -208,8 +229,10 @@ fn places() -> String {
      - a number's box, by its row's name with kind \"field\": click it, then {\"type\": the number}.\n\
      - a slider, by its name with kind \"slider\": dragged from the slider to the same slider with \"at\": \
      [across, 0.5], how far along it from 0 to 1 (a control's `at` is over the control itself; its middle \
-     where it isn't said). The setting is the nearest the slider takes there: where a number matters, \
-     look at `screen` after, or type it where the row has a field.\n\
+     where it isn't said): `across` is the share of the slider's range, (the number − its least) / (its most − \
+     its least), and the setting the nearest the slider takes there; where the range isn't known, look at \
+     `screen` after, or type the number where the row has a field. A click on a slider sets it to where it's \
+     clicked: `point` at one to show it.\n\
      - an object on the cloth: {\"object\": its name as get_design gives it, or its place in the design from 0}; \
      with \"at\": [across, down], each 0 to 1 over its bounds, for a point of it. With no `at` the teacher finds a \
      spot where a click takes that object and no other, and goes to its row in the Layers panel where there's none.\n\
@@ -229,15 +252,20 @@ fn by_hand() -> String {
          {{\"drag\": {{\"from\": {{\"mm\": [-20, -15]}}, \"to\": {{\"mm\": [20, 15]}}}}}}: {rectangle} and {ellipse} from corner \
          to corner, {polygon} and {star} from their middle. A closed shape begins as a fill, a line as a running stitch, \
          and is named after its stitch, numbered on (\"Fill 2\"). What's just been drawn isn't picked.\n\
-         - Any other outline is drawn point by point. Where it curves, {curvature}: a click for each point round it, in \
-         order; a second click on a point just placed makes it a corner; a click on the first point closes it, \
-         {{\"key\": \"Enter\"}} leaves it open. Few points, evenly placed: one about every 30° to 45° the line turns \
-         (two or three between the ends of a quarter circle, five for a half circle), and never one alone between two \
-         corners, which draws it flat. {pen} where its sides are straight: a click for each corner, a click on the \
-         first point to close it, {{\"key\": \"Enter\"}} to end it open. Draw in close first (`zoom`) where points \
-         lie a few mm apart.\n\
+         - Any other outline is drawn point by point. Where any of it curves, {curvature}: a click for each point \
+         round it, in order; a second click on a point just placed makes it a corner (the first point too, clicked \
+         twice before the next: the click that closes the outline doesn't make it one); a click on the first point \
+         closes it, {{\"key\": \"Enter\"}} leaves it open. Few points, evenly placed: one about every 30° to 45° the \
+         line turns (two or three between the ends of a quarter circle, five for a half circle), and never one alone \
+         between two corners, which draws it flat; two corners with no point between them are joined by a straight \
+         side, so a slice of a circle or a dome is one outline, a corner at each end of its straight sides. {pen} \
+         only where every side is straight: \
+         a click for each corner, a click on the first point to close it, {{\"key\": \"Enter\"}} to end it open. A \
+         round edge is never made of the {pen}'s straight pieces. Draw in close first (`zoom`) where points lie a \
+         few mm apart.\n\
          - Parts lie side by side, the edge two of them share given the same points in both: not a fill \
-         laid over a fill, which sews twice as dense there, unless the lesson is about layering.\n\
+         laid over a fill, which sews twice as dense there, unless the lesson is about layering. No shape is laid \
+         under parts that cover it: what shows of it between them is drawn as parts of its own. Only a small detail (an eye, a window) lies on a larger part.\n\
          - An outline round a shape is made from the shape: {{\"tool\": \"{border}\"}}, then \
          {{\"click\": {{\"object\": name}}}} sews a border along that object's own edge, a new object in a darker tone \
          of its thread, left picked ({{\"thread\": …}} after it gives it another). Never trace a shape's edge by hand.\n\
@@ -260,7 +288,8 @@ fn by_hand() -> String {
          {height} field ({{\"label\": \"{width}\", \"panel\": \"{transform}\", \"kind\": \"field\"}}) and {{\"type\": \"40\"}}.\n\
          - Change how it's sewn: pick it, one object alone, then the {stitch} panel's controls. Its rows are those of \
          the object picked: read the `screen` topic once it's picked where a row's exact name is needed.\n\
-         - Lettering: the {type_tool} tool, a click on the cloth, then typing; the {lettering} panel sets it.\n\
+         - Lettering: the {type_tool} tool, a click on the cloth where the middle of the words is to be, then \
+         typing; the {lettering} panel sets it.\n\
          - Take a change back: {{\"key\": \"Cmd+Z\"}}.\n\
          - Look closer: {{\"zoom\": {{\"object\": name}}}}; and {{\"menu\": \"{view} › {fit}\"}} after.\n\
          - Explain without changing: {{\"point\": place, \"tip\": the words}}.\n\

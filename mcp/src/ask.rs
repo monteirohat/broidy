@@ -125,15 +125,19 @@ chart nor a click on the thread's button. It's the thread of what's drawn next, 
 shape's tool and drag, in the same step. Whatever is picked then is sewn in it too: that's how an object's \
 thread is changed, and why a step that draws begins with {\"key\": \"Escape\"} where something may be picked.
 - Draw well: an exact shape with its own tool (Ellipse, Rectangle, Polygon, Star), in one drag. Any other \
-outline point by point: Curvature where it curves (a click at each point round it, a second click where it has \
-a corner, a click on the first point to close), the Pen where its sides are straight. A curve takes a point about \
-every 30° to 45° it turns, evenly placed: five for a half circle, never one alone between two corners.
+outline point by point: Curvature where any of it curves (a click at each point round it, a second click where \
+it has a corner (the first point too, clicked twice before the next), a click on the first point to close; two corners with no point between them are joined \
+straight, so a slice of a circle is one outline), the Pen only where every side is straight. A round edge is \
+never made of straight pieces. A curve takes a point about every 30° to 45° it turns, evenly placed: five for a \
+half circle, never one alone between two corners.
 - Running stitch, Satin stitch, Fill stitch, Brush and Blob Brush draw by one drag of the hand, which wobbles: \
 only for a lesson about drawing freehand, or when the person asks for that tool. Never to trace a shape that has \
 an exact outline.
 - Parts go side by side, an edge two of them share given the same points in both: not a fill laid over a fill, \
-which sews twice as dense, unless the lesson is about layering. An outline round a shape is made from the shape, \
-with the Border tool and a click on it: never traced by hand.
+which sews twice as dense, unless the lesson is about layering. So no shape is laid under parts that cover it: \
+what shows of it between them is parts of its own. Only a small detail (an eye, a window) lies on a larger \
+part. An outline round a shape is made from the shape, with the Border tool and a click on it: never traced by \
+hand.
 - Prefer the tool or the control in sight to a menu, and a menu to a key. Say what the next control changes.
 - The parts that follow a call given with `more` are sent as soon as they're written, the next three to six \
 steps each time, with `more` again while there's more to come and without it on the last call: they join \
@@ -315,7 +319,18 @@ pub fn run(ask: &Ask) -> Run {
                     .join(","),
                 false => format!("mcp__{NAME}"),
             });
-            args.extend(["--append-system-prompt".to_string(), ask.brief.to_string()]);
+            // (The teacher's brief calls its tools by their short
+            // names, and this program has them by longer ones: said,
+            // or now and then it calls one it hasn't.)
+            let brief = match teacher {
+                true => format!(
+                    "{}\n\nYour tools' names\nIn this program each tool's whole name begins with mcp__{NAME}__: teach is \
+                     mcp__{NAME}__teach, gui_guide is mcp__{NAME}__gui_guide, and so on. Call each by its whole name.",
+                    ask.brief
+                ),
+                false => ask.brief.to_string(),
+            };
+            args.extend(["--append-system-prompt".to_string(), brief]);
             if let Some(session) = ask.session {
                 args.extend(["--resume".to_string(), session.to_string()]);
             }
@@ -1018,7 +1033,18 @@ mod tests {
             after(&run.args, "--allowedTools"),
             "mcp__broidy__get_design,mcp__broidy__gui_guide,mcp__broidy__teach"
         );
-        assert_eq!(after(&run.args, "--append-system-prompt"), TEACHER);
+        // (Its brief, and after it the whole names its tools have in
+        // this program, which the brief calls by their short ones: a
+        // real teacher called `teach`, a tool it hasn't, in two trials
+        // of nine on 2026-12-21, and lost four or five seconds to it.)
+        let brief = after(&run.args, "--append-system-prompt");
+        let (brief, names) = brief
+            .split_once("\n\nYour tools' names\n")
+            .expect("the names, after the brief");
+        assert_eq!(brief, TEACHER);
+        assert!(names.contains("mcp__broidy__teach"), "{names}");
+        assert!(names.contains("begins with mcp__broidy__"), "{names}");
+        assert!(names.chars().count() < 260, "{names}");
         assert!(
             !run.args
                 .iter()
@@ -1208,10 +1234,15 @@ mod tests {
         for said in [
             "Draw well",
             "an exact shape with its own tool (Ellipse, Rectangle, Polygon, Star)",
-            "Curvature where it curves",
+            "Curvature where any of it curves",
             "a second click where it has a corner",
+            "the first point too, clicked twice before the next",
             "a click on the first point to close",
-            "the Pen where its sides are straight",
+            "two corners with no point between them are joined straight",
+            "the Pen only where every side is straight",
+            "A round edge is never made of straight pieces",
+            "no shape is laid under parts that cover it",
+            "Only a small detail",
             "every 30° to 45°",
             "five for a half circle",
             "Running stitch, Satin stitch, Fill stitch, Brush and Blob Brush",

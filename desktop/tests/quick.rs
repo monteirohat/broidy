@@ -396,7 +396,7 @@ fn the_guide_says_how_to_draw_well() {
         "a click on the first point closes it",
         "every 30° to 45°",
         "five for a half circle",
-        "Pen where its sides are straight",
+        "Pen only where every side is straight",
         "side by side",
         "twice as dense",
         "{\"tool\": \"Border\"}",
@@ -409,6 +409,59 @@ fn the_guide_says_how_to_draw_well() {
     for had in ["Draw a line by hand (", "draws an outline by hand"] {
         assert!(!whole.contains(had), "the guide still says: {had}");
     }
+    assert!(whole.chars().count() < 12_000, "{} letters", whole.chars().count());
+}
+
+/// What a real teacher got wrong for want of a word in the guide (the
+/// trials of 2026-12-21, Claude Code as the Agent panel starts it):
+/// a beach ball's slices drawn with the Pen, their round edge three
+/// straight pieces, over a white circle laid under them all; a flower
+/// dragged from its middle to the right, which makes the generator's
+/// small one of a click, under "the size follows the drag"; a star's
+/// number of points said to be set in the bar under the cloth, with the
+/// Select tool in hand, where that bar has it only with the Star tool;
+/// and a name clicked "where it begins", 12 mm left of where it was
+/// wanted, the words being set about the click. The guide says each.
+#[test]
+fn the_guide_says_what_a_real_teacher_got_wrong_for_want_of_it() {
+    let mut harness = harness();
+    let whole = guided(&mut harness, None);
+    for has in [
+        // An outline with a curve and straight sides is Curvature's.
+        "Where any of it curves, Curvature",
+        "two corners with no point between them are joined by a straight side",
+        // (And the second round of the ball: slices side by side with
+        // Curvature, their tip clicked once and so left round, the
+        // straight sides bent into a pinwheel.)
+        "the first point too, clicked twice before the next",
+        "the click that closes the outline doesn't make it one",
+        "A round edge is never made of the Pen's straight pieces",
+        // No ground laid under parts that cover it.
+        "No shape is laid under parts that cover it",
+        "Only a small detail",
+        // A generator's drag.
+        "Flower Generator: a flower drawn out by a drag from corner to corner of its box",
+        "Eye Generator: an eye drawn out by a drag from corner to corner of its box",
+        "a click makes a small one",
+        // What a tool's bar sets, and when it's there.
+        // (Told only that the bar has a star's points, the teacher of
+        // the second round set them where they were five already: a
+        // click on the slider made them 16, and three lessons more went
+        // on getting back to five, a slider's place being a little off
+        // the number it was meant for.)
+        "\"Sides\" (3 to 20; a polygon comes with 6)",
+        "\"Points\" (3 to 30; a star comes with 5)",
+        "\"Inner radius\"",
+        "only while that tool is in hand",
+        "Leave them where the usual is wanted",
+        "the share of the slider's range",
+        "A click on a slider sets it to where it's clicked",
+        // Where words are set.
+        "centred on the click",
+    ] {
+        assert!(whole.contains(has), "the guide doesn't say: {has}\n{whole}");
+    }
+    assert!(!whole.contains("Pen where its sides are straight"), "{whole}");
     assert!(whole.chars().count() < 12_000, "{} letters", whole.chars().count());
 }
 
