@@ -212,10 +212,55 @@ pub struct Seen {
     pub thread: String,
     /// Left, top, right, bottom: whole mm.
     pub bounds: [i64; 4],
+    /// The object sewn before it that it's laid over, by name: where
+    /// the two cover much of the same cloth, and it's no small detail
+    /// on a larger part ([`laid_over`]).
+    pub over: Option<String>,
+}
+
+/// How much of the smaller of two objects must lie on the other for
+/// the later to be said to be laid over the earlier: a third of it.
+const LAID: f64 = 1.0 / 3.0;
+/// What's this small beside what it lies on is a detail on a larger
+/// part (an eye on a face, a window on a wall), and isn't said: under a
+/// fifth of its size.
+const DETAIL: f64 = 0.2;
+/// No more objects than this are looked at for what they're laid over
+/// (the first of the design): what's told is a list of the same few.
+const LOOKED: usize = 60;
+
+/// For each object, the one sewn before it that it's laid over, by
+/// name: the last of those it shares at least [`LAID`] of the smaller
+/// one's cloth with, unless the smaller is a [`DETAIL`] beside the
+/// larger. Only what covers cloth (a fill, a satin, letters) is laid
+/// over anything or has anything laid over it.
+pub fn laid_over(design: &Design) -> Vec<Option<String>> {
+    let covers: Vec<Option<(broidy_engine::geom::Area, f64)>> = (design.objects.iter())
+        .take(LOOKED)
+        .map(|object| {
+            let cover = object.covered()?;
+            let size = cover.area();
+            (size > 0.0).then_some((cover, size))
+        })
+        .collect();
+    (0..design.objects.len())
+        .map(|over| {
+            let (cover, size) = covers.get(over)?.as_ref()?;
+            (0..over).rev().find_map(|under| {
+                let (below, below_size) = covers[under].as_ref()?;
+                let (small, large) = (size.min(*below_size), size.max(*below_size));
+                if small < large * DETAIL || !cover.bounds().intersects(&below.bounds()) {
+                    return None;
+                }
+                (cover.intersection(below).area() >= small * LAID).then(|| design.objects[under].name.clone())
+            })
+        })
+        .collect()
 }
 
 /// What a design has, as an agent is told of it.
 pub fn seen(design: &Design) -> Vec<Seen> {
+    let mut laid = laid_over(design).into_iter();
     (design.objects.iter())
         .map(|object| {
             let bounds = object.bounds();
@@ -224,6 +269,7 @@ pub fn seen(design: &Design) -> Vec<Seen> {
                 stitch: object.stitch.kind(),
                 thread: object.thread.to_hex(),
                 bounds: [bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y].map(|side| side.round() as i64),
+                over: laid.next().flatten(),
             }
         })
         .collect()
@@ -249,8 +295,12 @@ pub fn listed(objects: &[Seen]) -> String {
             } else {
                 &object.name
             };
+            let over = (object.over.as_ref()).map_or(String::new(), |under| match under.is_empty() {
+                true => ", laid over another".to_string(),
+                false => format!(", laid over {under}"),
+            });
             format!(
-                "{name} ({}, {}, x {left} to {right}, y {top} to {bottom})",
+                "{name} ({}, {}, x {left} to {right}, y {top} to {bottom}{over})",
                 object.stitch, object.thread
             )
         })
@@ -465,6 +515,72 @@ mod tests {
         assert!(!on());
     }
 
+    /// A part laid over another is told so wherever a design's objects
+    /// are listed for an agent: a real teacher asked for a beach ball
+    /// (2026-12-21) drew a disc, a lens on it and a narrower lens on
+    /// that, which looks right in the picture, sews three deep, and was
+    /// judged as asked by the teacher that was shown it, since nothing
+    /// it's told says what lies on what. Not told: a small detail on a
+    /// larger part (an eye, a window), parts side by side or barely
+    /// overlapping, and what's sewn along a line.
+    #[test]
+    fn a_part_laid_over_another_is_told_so_and_a_small_detail_isnt() {
+        use broidy_engine::geom::{Path as Outline, Point, Rect, pt};
+        use broidy_engine::model::{Color, FillStitch, Object, RunStitch, Stitch};
+        let fill = |name: &str, outline: Outline| {
+            let mut object = Object::new(outline, Stitch::Fill(FillStitch::default()), Color::rgb(200, 16, 46));
+            object.name = name.to_string();
+            object
+        };
+        let mut design = Design::new("layers");
+        design.add(fill("Disc", Outline::circle(Point::ZERO, 20.0)));
+        design.add(fill("Lens", Outline::ellipse(Point::ZERO, 13.0, 20.0)));
+        design.add(fill("Narrow lens", Outline::ellipse(Point::ZERO, 6.0, 20.0)));
+        design.add(fill("Dot", Outline::circle(pt(-16.0, 0.0), 2.0)));
+        design.add(fill(
+            "Beside",
+            Outline::rect(Rect::new(pt(20.0, -10.0), pt(40.0, 10.0))),
+        ));
+        design.add(fill(
+            "Corner",
+            Outline::rect(Rect::new(pt(-30.0, -30.0), pt(-12.0, -12.0))),
+        ));
+        let mut line = Object::new(
+            Outline::line(pt(-20.0, 0.0), pt(20.0, 0.0)),
+            Stitch::Run(RunStitch::default()),
+            Color::rgb(0, 0, 0),
+        );
+        line.name = "Line".to_string();
+        design.add(line);
+        let seen = seen(&design);
+        let over: Vec<(&str, Option<&str>)> = (seen.iter())
+            .map(|object| (object.name.as_str(), object.over.as_deref()))
+            .collect();
+        assert_eq!(
+            over,
+            [
+                ("Disc", None),
+                ("Lens", Some("Disc")),
+                // (The one it lies on: the last sewn before it.)
+                ("Narrow lens", Some("Lens")),
+                ("Dot", None),
+                ("Beside", None),
+                ("Corner", None),
+                ("Line", None),
+            ]
+        );
+        let said = listed(&seen);
+        assert!(
+            said.contains("Lens (fill, #c8102e, x -13 to 13, y -20 to 20, laid over Disc)"),
+            "{said}"
+        );
+        assert!(said.contains("Dot (fill, #c8102e, x -18 to -14, y -2 to 2)"), "{said}");
+        // (Where it's laid changes nothing of what's new to see.)
+        let mut bare = seen.clone();
+        bare[1].over = None;
+        assert!(!differs(&seen, &bare));
+    }
+
     #[test]
     fn whats_there_is_told_object_by_object_up_to_fourteen() {
         let one = |n: usize| Seen {
@@ -472,6 +588,7 @@ mod tests {
             stitch: "fill",
             thread: "#102030".into(),
             bounds: [-10, -5, 10, 5],
+            over: None,
         };
         assert_eq!(listed(&[]), "no objects");
         assert_eq!(listed(&[one(1)]), "Fill 1 (fill, #102030, x -10 to 10, y -5 to 5)");

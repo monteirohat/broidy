@@ -824,6 +824,28 @@ fn a_part_that_joins_is_rehearsed_behind_what_is_shown() {
     assert_eq!(objects(&mut harness), 2);
 }
 
+/// A part drawn on another is told so in what teach answers, with what
+/// to do about it; parts side by side aren't.
+#[test]
+fn an_answer_says_which_part_is_laid_over_which() {
+    let on_it = json!({"say": "And one on it.", "do": [
+        {"key": "Escape"},
+        {"tool": "Rectangle"},
+        {"drag": {"from": {"mm": [-8, -8]}, "to": {"mm": [8, 8]}}},
+    ]});
+    let mut harness = harness();
+    let call = app(&mut harness).teach(json!({"title": "Layers", "steps": [square(), on_it]}));
+    let said = answered(&mut harness, &call).expect("shown");
+    assert!(said.contains("laid over Fill 1)"), "{said}");
+    assert!(said.contains("sews on top of it"), "{said}");
+    assert!(said.contains("`from`"), "{said}");
+    let mut harness = self::harness();
+    let call = app(&mut harness).teach(json!({"title": "Beside", "steps": [square(), another()]}));
+    let said = answered(&mut harness, &call).expect("shown");
+    assert!(said.contains("Fill 2 (fill"), "{said}");
+    assert!(!said.contains("laid over") && !said.contains("sews on top"), "{said}");
+}
+
 /// A part that can't be shown after the steps before it isn't taken:
 /// the agent is told it was found behind what's being shown, and gives
 /// those steps again; the lesson stays as it was, with more expected.

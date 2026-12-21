@@ -8342,6 +8342,40 @@ Not there yet, and set out part by part after this:
   with `point`; and words typed after a click with the Type tool are
   centred on the click. Claude Code's teacher is told after its brief
   that each tool's whole name there begins with `mcp__broidy__`.
+- **A thing is pictured before it's drawn, and seen cold after** (since
+  0.3.17). A real teacher asked for a beach ball went from the name to
+  a circle cut in six wedges: every part where its steps put it, sewn
+  clean, and a pie. Nothing had it picture the thing first, and shown
+  the result it compared it with its own steps and said it was as
+  asked. Three things are in its way now, none of them about any one
+  drawing:
+  - **Pictured first.** Before the first call of a lesson that draws a
+    thing, the brief has the teacher say in one sentence, in the
+    person's language, what the drawing will show, as to someone who
+    can't see it: its outline, the few parts it's made of, side by
+    side, and the marks that make it that thing and no other; then
+    draw that. A thing is drawn as it's seen, not as it's built or
+    counted out: what's round in space shows it by the lines over it,
+    which bow with its surface and meet off its middle. The sentence
+    is in the chat before the lesson opens.
+  - **Seen cold.** Shown how a lesson came out, the teacher looks at
+    the picture as someone who wasn't told what it's meant to be, and
+    begins its answer with what they'd say it is; clean and as the
+    steps meant isn't enough.
+  - **What's laid over what is told.** A picture shows only what's on
+    top, so a part drawn on another looks right and sews twice as
+    thick. Wherever a design's objects are listed for an agent (the
+    design's note with each message, what `teach` answers, the note of
+    a lesson's look) an object that covers at least a third of the
+    same cloth as one sewn before it says "laid over" and that one's
+    name, unless the smaller of the two is under a fifth of the
+    larger, which is a small detail on a larger part (an eye, a
+    window). Only what covers cloth is looked at (a fill, a satin,
+    letters), among the design's first sixty objects. An answer of
+    `teach`'s that lists one says it sews on top and is put right with
+    `from`, the parts side by side; the look's note lists them
+    ("Laid over one another now: …") and says the picture doesn't
+    show it.
 - **A slider is set to a number** (since 0.3.17) by how far along its
   range the number is: a step's `at` across a slider is taken along its
   rail, which its knob goes along (the slider less half the knob's

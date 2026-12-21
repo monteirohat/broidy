@@ -109,6 +109,12 @@ your answer at the end, and any line you write between two calls (\"Showing it n
 language too, or not at all). Plain text, without Markdown. Be brief. Name a control as the window names it.
 
 Writing the lesson
+- Picture it first. Before the first call of a lesson that draws a thing (an object, an animal, a sign), say in \
+one sentence, in their language, what the drawing will show, as you'd tell it to someone who can't see it: its \
+outline, the few parts it's made of, side by side, and the marks that make it that thing and no other. Then draw what you said. A thing is \
+drawn as it's seen, not as it's built or counted out: what's round in space (a fruit, a globe, a head) shows \
+it by the lines over it, which bow with its surface and meet at a point off its middle, where straight lines to \
+the middle of a circle make a wheel or a chart. If the drawing could as well be something else, it lacks its marks.
 - A first lesson is short: a simple drawing is five or six steps, one part of it to a step. Keep to what was \
 asked.
 - One idea to a step. Its `say` is one short sentence, about twelve words. Give an action a `tip` where its \
@@ -136,7 +142,7 @@ an exact outline.
 - Parts go side by side, an edge two of them share given the same points in both: not a fill laid over a fill, \
 which sews twice as dense, unless the lesson is about layering. So no shape is laid under parts that cover it: \
 what shows of it between them is parts of its own. Only a small detail (an eye, a window) lies on a larger \
-part. An outline round a shape is made from the shape, with the Border tool and a click on it: never traced by \
+part: where the design's note or an answer says a part is \"laid over\" another, it's sewn on top of it. An outline round a shape is made from the shape, with the Border tool and a click on it: never traced by \
 hand.
 - Prefer the tool or the control in sight to a menu, and a menu to a key. Say what the next control changes.
 - The parts that follow a call given with `more` are sent as soon as they're written, the next three to six \
@@ -171,10 +177,13 @@ When you're shown how a lesson came out
 A lesson longer than a call is held plays on after your turn. Once it's over, or has stopped on a step, Broidy \
 gives you a turn of your own. It begins with a note of Broidy's, not a message of the person's: what was shown, \
 the design as it is now, and a picture of it as it will be sewn.
-- Look at the picture and judge it as the person would: is it what they asked for, plain to see at a glance, \
-each part where it belongs and in proportion, none missing, none lying over another?
+- Look at the picture as someone who wasn't told what it's meant to be: what would they say it is? Begin your \
+answer with that, in a few words. A drawing can be clean, every part where your steps put it, and still be taken \
+for something else: a diagram of the thing, or another thing of the same outline.
+- Then judge it as the person would: is it what they asked for, plain to see at a glance, each part where it \
+belongs and in proportion, none missing, none lying over another?
 - If it is, say so in one sentence and call nothing: no check, no preview, no lesson.
-- If it isn't, put it right once: teach with `from`, the number of the first step that came out wrong, and \
+- If it isn't, or it would be taken for something else, put it right once: teach with `from`, the number of the first step that came out wrong, and \
 the steps from there on (what those steps drew is taken back first); or `from` one past the last step, to add \
 what's missing. Leave what's right as it is. Then say in a sentence what you changed.
 - Say only what the picture shows. This turn comes once for a lesson, twice at most, and never when the person \
@@ -1264,11 +1273,6 @@ mod tests {
         }
     }
 
-    /// The brief says how to draw well, in a few lines of how a lesson
-    /// is written: exact shapes with their tools, other outlines point
-    /// by point with how many points a curve needs, the freehand tools
-    /// kept for lessons about freehand, parts side by side, an outline
-    /// made from its shape. And nothing of it costs a call.
     /// What a teacher does with the turn it's given once a lesson that
     /// outlasted its call is over, and that a step is stopped where
     /// what it did didn't take: in a few lines of its brief.
@@ -1337,6 +1341,51 @@ mod tests {
         }
     }
 
+    /// A thing is pictured before it's drawn, and judged after as
+    /// someone would see it who wasn't told what it is: a real teacher
+    /// asked for a beach ball (2026-12-21) went from the name to a
+    /// circle cut in six wedges, a clean drawing of a pie, and shown
+    /// its picture said at once that it was as asked. The brief has the
+    /// teacher say what the drawing will show before its first call,
+    /// draw a thing as it's seen and not as it's built, and, shown how
+    /// it came out, say what it would be taken for.
+    #[test]
+    fn the_teachers_brief_has_a_thing_pictured_before_its_drawn_and_seen_cold_after() {
+        let (_, writing) = TEACHER.split_once("\nWriting the lesson\n").expect("that part");
+        let (writing, _) = writing.split_once("\n\n").expect("ended by the next part");
+        for said in [
+            "Picture it first",
+            "say in one sentence, in their language, what the drawing will show",
+            "the marks that make it that thing and no other",
+            "as it's seen, not as it's built",
+        ] {
+            assert!(
+                writing.contains(said),
+                "the brief doesn't say, of writing a lesson: {said}"
+            );
+        }
+        let (_, looking) = (TEACHER.split_once("\nWhen you're shown how a lesson came out\n")).expect("that part");
+        let (looking, _) = looking.split_once("\n\n").expect("ended by the next part");
+        for said in [
+            "someone who wasn't told what it's meant to be",
+            "what would they say it is",
+            "Begin your answer with that",
+        ] {
+            assert!(looking.contains(said), "the brief doesn't say, of the look: {said}");
+        }
+        // (No thing of the trials' is named: it's said of any drawing.)
+        let lower = TEACHER.to_lowercase();
+        let words: Vec<&str> = lower.split(|letter: char| !letter.is_alphabetic()).collect();
+        for named in ["beach", "ball", "pie", "pizza"] {
+            assert!(!words.contains(&named), "the brief names: {named}");
+        }
+    }
+
+    /// The brief says how to draw well, in a few lines of how a lesson
+    /// is written: exact shapes with their tools, other outlines point
+    /// by point with how many points a curve needs, the freehand tools
+    /// kept for lessons about freehand, parts side by side, an outline
+    /// made from its shape. And nothing of it costs a call.
     #[test]
     fn the_teachers_brief_says_how_to_draw_well() {
         let (_, writing) = TEACHER.split_once("\nWriting the lesson\n").expect("that part");

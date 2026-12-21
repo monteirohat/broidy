@@ -1314,7 +1314,12 @@ impl App {
             true => None,
             false => crate::rehearsal::picture(&document.design, &document.plan),
         };
+        let laid = (crate::rehearsal::laid_over(&document.design).into_iter())
+            .zip(&document.design.objects)
+            .filter_map(|(under, object)| Some((object.name.clone(), under?)))
+            .collect();
         let shown = crate::tutor::Looked {
+            laid,
             title: lesson.title.clone(),
             says: lesson.steps.iter().map(|step| step.say.clone()).collect(),
             stopped,

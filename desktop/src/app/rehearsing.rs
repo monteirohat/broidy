@@ -73,12 +73,20 @@ fn places(document: &Document) -> Vec<usize> {
 /// it's told by, where there's one, put with the answer.
 fn told(objects: &[Seen], picture: Option<Vec<u8>>, caller: &Caller, lead: &str) -> String {
     let listed = rehearsal::listed(objects);
+    // (What the picture can't show: it has only what's on top.)
+    let laid = match objects.iter().any(|object| object.over.is_some()) {
+        true => {
+            " A part said to be laid over another sews on top of it, twice as thick: unless it's a small detail or \
+             what the lesson is about, put that right with `from`, the parts drawn side by side."
+        }
+        false => "",
+    };
     match picture {
         Some(png) => {
             caller.picture(png);
-            format!(" {lead}, as the picture with this answer shows: {listed}.")
+            format!(" {lead}, as the picture with this answer shows: {listed}.{laid}")
         }
-        None => format!(" {lead}: {listed}."),
+        None => format!(" {lead}: {listed}.{laid}"),
     }
 }
 

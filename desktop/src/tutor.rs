@@ -365,6 +365,9 @@ pub fn design_note(title: &str, goes_by: &str, design: &broidy_engine::model::De
 /// out: what its teacher is shown of it ([`look_note`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Looked {
+    /// The parts laid over others now, each with the one it's on
+    /// ([`crate::rehearsal::laid_over`]).
+    pub laid: Vec<(String, String)>,
     pub title: Option<String>,
     /// What each of its steps says, in their order.
     pub says: Vec<String>,
@@ -434,6 +437,17 @@ pub fn look_note(looked: &Looked, asked: &str, pictured: bool, last: bool) -> St
     for (place, says) in looked.says.iter().enumerate().take(50) {
         note += &format!("\n{}. {}", place + 1, cut(says, SENTENCE));
     }
+    if !looked.laid.is_empty() {
+        let laid: Vec<String> = (looked.laid.iter().take(12))
+            .map(|(over, under)| format!("{over} over {under}"))
+            .collect();
+        note += &format!(
+            "\nLaid over one another now: {}. Each sews on top of the other, twice as thick, which the picture doesn't \
+             show: unless that's a small detail or what the lesson is about, it isn't right yet, and is put right with \
+             the parts drawn side by side, an edge two of them share given the same points in both.",
+            laid.join("; ")
+        );
+    }
     match &looked.stopped {
         Some((_, why)) => {
             note += &format!(
@@ -448,9 +462,12 @@ pub fn look_note(looked: &Looked, asked: &str, pictured: bool, last: bool) -> St
         None => {
             note += &match pictured {
                 true => format!(
-                    "\nLook at the picture and judge it as the person would: is it what they asked for, plain to see at \
-                     a glance, each part where it belongs and in proportion, none missing, none lying over another? If \
-                     it is, say so in one sentence, in their language, and call nothing. If it isn't, put it right once: \
+                    "\nLook at the picture as someone who wasn't told what it's meant to be: what would they say it is? \
+                     Begin your answer with that, in a few words, in the person's language. (Clean, and as your steps \
+                     meant, isn't enough: it may still be taken for something else.) Then judge it as the person would: \
+                     is it what they asked for, plain to see at a glance, each part where it belongs and in proportion, \
+                     none missing, none lying over another? If it is, say so in one sentence and call nothing. If it \
+                     isn't, or it would be taken for something else, put it right once: \
                      teach with `from`, the first step that came out wrong, and the steps from there on (what those drew \
                      is taken back first), or `from`: {} to add what's missing; then say in a sentence what you changed. \
                      Say only what the picture shows.",
@@ -481,6 +498,7 @@ mod looks {
             title: Some("A ball".into()),
             says: vec!["Draw a slice.".into(), "Draw another.".into()],
             stopped,
+            laid: Vec::new(),
         }
     }
 
@@ -492,12 +510,12 @@ mod looks {
         let note = look_note(&looked(None), "a ball", true, false);
         let with = pictured(&note, Seen::With);
         assert!(with.contains("The picture with this message"), "{with}");
-        assert!(with.contains("Look at the picture and judge it"), "{with}");
+        assert!(with.contains("Look at the picture as someone"), "{with}");
         assert!(!with.contains("preview"), "{with}");
         let by = pictured(&note, Seen::ByPreview);
         assert!(by.contains("No picture comes with this message"), "{by}");
         assert!(by.contains("call preview once"), "{by}");
-        assert!(by.contains("Look at the picture and judge it"), "{by}");
+        assert!(by.contains("Look at the picture as someone"), "{by}");
         for said in [&with, &by] {
             assert!(!said.contains('\u{1}'), "{said}");
             assert!(said.contains("played to its end, 2 steps"), "{said}");
@@ -512,6 +530,27 @@ mod looks {
                 !none.contains("preview") && !none.contains("Look at the picture"),
                 "{none}"
             );
+        }
+        // What's laid over what is said, since the picture shows only
+        // what's on top; and nothing of it where nothing is.
+        assert!(!note.contains("Laid over"), "{note}");
+        let mut layered = looked(None);
+        layered.laid = vec![("Lens".into(), "Disc".into()), ("Narrow lens".into(), "Lens".into())];
+        let layered = look_note(&layered, "a ball", true, false);
+        for said in [
+            "Laid over one another now: Lens over Disc; Narrow lens over Lens.",
+            "which the picture doesn't show",
+            "side by side",
+        ] {
+            assert!(layered.contains(said), "{said}: {layered}");
+        }
+        // It's looked at as by someone who wasn't told what it is.
+        for said in [
+            "someone who wasn't told what it's meant to be",
+            "what would they say it is",
+            "Begin your answer with that",
+        ] {
+            assert!(with.contains(said), "{said}: {with}");
         }
         let stopped = look_note(&looked(Some((2, "Step 2: no.".into()))), "a ball", false, true);
         assert!(stopped.contains("stopped at step 2 of 2"), "{stopped}");
