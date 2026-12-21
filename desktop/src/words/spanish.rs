@@ -654,7 +654,7 @@ pub(super) const WORDS: Words = Words {
     zig_zag: "Zigzag",
     satin_pattern: "Patrón",
     satin_corners: "Esquinas",
-    satin_corner_names: ["Redonda", "En punta", "Cuadrada", "Solapada"],
+    satin_corner_names: ["Redonda", "En punta", "Cuadrada", "Solapada", "Dividida"],
     no_pattern: "Ninguno",
     chevron: "Chevrón",
     hearts: "Corazones",

@@ -202,6 +202,7 @@ impl<'a> Cutting<'a> {
             b,
             closed,
             sync: Vec::new(),
+            straight: Vec::new(),
         }
         .with_rungs(&rungs);
         (rails.span() > SHORTEST).then_some(Cutting {

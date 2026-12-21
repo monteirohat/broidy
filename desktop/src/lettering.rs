@@ -33,7 +33,7 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{Path, Point, Transform};
 use broidy_engine::model::{
-    Align, Baseline, Color, FillStitch, Lettering, Object, ObjectId, RunStitch, SatinStitch, Stitch,
+    Align, Baseline, Color, FillStitch, Lettering, Object, ObjectId, RunStitch, SatinCorners, SatinStitch, Stitch,
 };
 use broidy_engine::text;
 use eframe::egui::{
@@ -330,7 +330,12 @@ fn sew_anew(object: &mut Object, kind: Kind) {
     let kind = if lines && kind == Kind::Fill { Kind::Run } else { kind };
     object.stitch = match (kind, lines) {
         (Kind::Satin, true) => Stitch::Satin(SatinStitch::of_width(LINE_SATIN)),
-        (Kind::Satin, false) => Stitch::Satin(SatinStitch::auto()),
+        // (Its strokes straight pieces that meet on straight cuts,
+        // none fanned round a corner.)
+        (Kind::Satin, false) => Stitch::Satin(SatinStitch {
+            corners: SatinCorners::Divided,
+            ..SatinStitch::auto()
+        }),
         (Kind::Fill, _) => Stitch::Fill(FillStitch::default()),
         (Kind::Run, joined) => Stitch::Run(RunStitch {
             joined,
@@ -2412,7 +2417,14 @@ mod tests {
             words.stitch
         );
         assert!(set_font_of(&mut words, "Graduate"));
-        assert_eq!(words.stitch, Stitch::Satin(SatinStitch::auto()));
+        // (Divided at its strokes' corners, as letters are.)
+        assert_eq!(
+            words.stitch,
+            Stitch::Satin(SatinStitch {
+                corners: SatinCorners::Divided,
+                ..SatinStitch::auto()
+            })
+        );
         sew_as(&mut words, Kind::Run);
         assert!(set_font_of(&mut words, "Hershey Script"));
         assert!(matches!(&words.stitch, Stitch::Run(run) if run.joined));

@@ -432,6 +432,48 @@ it and shorter and shorter. `Rails::legs` makes them of a centerline
 and `Rails::cornered` of a column drawn by its sides, or found in a
 shape, where both sides turn sharply facing each other.
 
+`Divided` (since 0.3.17, `stitch::satin::divide`) is how letters are
+sewn: straight pieces that butt and lap, nothing mitred and nothing
+fanned. At a corner one piece runs straight on to the outline, its
+inside edge continued past the corner, and the other ends on that
+edge, 0.4 mm under it (`CAP_OVER`, a row of its own stitches; less
+under a column narrower than a millimetre). Where the edge lies at a
+slant across the piece that ends, that piece comes to a point along
+it: its stitches keep the direction they had, shorter and shorter
+(`Leg::point`, to where they'd be under `TIP`, 0.5 mm), and their
+spacing is measured square across them there (`Rails::straight`), so a
+point is no denser than the rest. The wider of the two runs through
+(by 1.27 times, `UNLIKE`); of two as wide the more upright, and of two
+as upright the one that goes off to the left. A corner is where the
+inside turns 50° or more at a point, or within a bend short against
+the column's width, with the outside turning too or a stroke butting
+there; a curve is left to turn. A line's column (`Rails::legs`) is
+divided leg by leg the same way: the leg before a corner runs on
+square with the outside and the next begins 0.4 mm under its side.
+
+In a shape (`plan::sew::auto_rails`), `Divided` reads the strokes with
+`columns::columns_to_divide`: where three meet, the two that run
+straightest into each other are always one column and the third butts
+against it, so that what's left is a corner to divide and never three
+ends at a point. A column found that way has one more kind of corner:
+where a stroke butts against it its side goes across that stroke's
+mouth (a step longer than `MOUTH_LEAST`), and where the column ends
+there turned from the mouth (an N's upright into the top of its
+diagonal), it's cut straight on along its own side, and what's past
+the cut (a `Tail`) is given to the stroke that butts, which runs on
+into it as a point with its own stitches (`divide::divided` hands the
+tails round; `Leg::unbutted` squares that stroke's end first). Where a
+side leaves its line across a mouth and comes back to it (a K's stem
+past its arms), the column is made straight and the triangle is the
+butting stroke's. So an M is four pieces: two uprights whole, and two
+diagonals that end in points on them and on each other. Everything
+that decides this is worked out on the columns' points put on a grain
+of a 2048th of a millimetre, with the thresholds as written cosines,
+so a letter a hair larger or smaller, or on another system, is divided
+the same. A design saved before 0.3.17 has no `Divided` in it and sews
+as it did: lettering is given it where it's newly sewn in satin
+(`Object::resewn`), and any satin can be set to it.
+
 `SatinStitch::colors` adds up to three threads to the object's own.
 The column is then sewn in strips side by side along it
 (`Rails::strip`), one in each thread, each with its own underlay: a
@@ -509,7 +551,11 @@ with an end on the other meet at the end of one) into stretches. The
 places and stretches are a graph, kept only where it branches (more
 than two stretches meet at a place: columns that only meet end to end,
 an L's, a V's or a line's legs at its mitred corners, are sewn one
-after another as before), and `Branches::sewn` walks it from
+after another as before; except for a satin divided at its corners,
+`find`'s `chains`, where three or more columns in a chain are walked
+too, so an M's four pieces are one length of thread, and
+`Branches::pointed` then leaves for last, at each place, the stretch
+whose end lies furthest from it), and `Branches::sewn` walks it from
 the place nearest where the needle comes in, a tree of it found
 breadth first: down each stretch with its underlay alone
 (`satin::underlay_alone`, with a walk down its middle first where its

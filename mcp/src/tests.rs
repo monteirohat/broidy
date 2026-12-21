@@ -2902,6 +2902,14 @@ fn a_satins_figure_is_asked_for_by_name() {
     agent.said("update_object", json!({"id": plain, "stitch": {"corners": "mitred"}}));
     let object = agent.said("get_object", json!({"id": plain}));
     assert_eq!(object["stitch"]["corners"], json!("mitred"));
+    // And divided at them into straight pieces, as lettering is.
+    assert!(
+        crate::tools::STITCH.contains("divided (straight pieces"),
+        "the tools don't say what divided is"
+    );
+    agent.said("update_object", json!({"id": plain, "stitch": {"corners": "divided"}}));
+    let object = agent.said("get_object", json!({"id": plain}));
+    assert_eq!(object["stitch"]["corners"], json!("divided"));
     // Another figure, the rest as it was; and none.
     agent.said(
         "update_object",

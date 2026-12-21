@@ -832,7 +832,7 @@ pub struct Words {
     /// against the other, and one over the other (as
     /// `SatinCorners`'s are in order).
     pub satin_corners: &'static str,
-    pub satin_corner_names: [&'static str; 4],
+    pub satin_corner_names: [&'static str; 5],
     pub no_pattern: &'static str,
     pub chevron: &'static str,
     pub hearts: &'static str,
@@ -1942,7 +1942,7 @@ const ENGLISH: Words = Words {
     zig_zag: "Zig-zag",
     satin_pattern: "Pattern",
     satin_corners: "Corners",
-    satin_corner_names: ["Round", "Pointed", "Square", "Overlap"],
+    satin_corner_names: ["Round", "Pointed", "Square", "Overlap", "Divided"],
     no_pattern: "None",
     chevron: "Chevron",
     hearts: "Hearts",
@@ -3073,7 +3073,7 @@ const PORTUGUESE: Words = Words {
     zig_zag: "Zigue-zague",
     satin_pattern: "Padrão",
     satin_corners: "Cantos",
-    satin_corner_names: ["Redondo", "Pontiagudo", "Quadrado", "Sobreposto"],
+    satin_corner_names: ["Redondo", "Pontiagudo", "Quadrado", "Sobreposto", "Dividido"],
     no_pattern: "Nenhum",
     chevron: "Chevron",
     hearts: "Corações",

@@ -68,9 +68,16 @@ pub struct Columns {
 
 /// Finds the satin columns of everything `area` covers.
 pub fn columns(area: &Area) -> Columns {
+    columns_through(area, THROUGH)
+}
+
+/// The columns of everything `area` covers, two strokes that meet
+/// going on as one where their directions' dot product is under
+/// `through`.
+fn columns_through(area: &Area, through: f64) -> Columns {
     let mut found = Columns::default();
     for polygon in &area.polygons {
-        let shape = Shape::of(polygon);
+        let shape = Shape::of(polygon, through);
         shape.columns(&mut found);
     }
     found
@@ -87,7 +94,7 @@ pub fn columns(area: &Area) -> Columns {
 pub fn joins(area: &Area) -> Vec<(Point, Point)> {
     let mut found = Vec::new();
     for polygon in &area.polygons {
-        let shape = Shape::of(polygon);
+        let shape = Shape::of(polygon, THROUGH);
         for t in 0..shape.tris.len() as u32 {
             if shape.gone[t as usize] {
                 continue;
@@ -127,12 +134,28 @@ const JOIN_OVER: f64 = BUTT / 2.0;
 /// cloth shows between them. A join's ends are taken to the nearest
 /// points of the outline first.
 pub fn columns_joined(area: &Area, joins: &[(Point, Point)]) -> Columns {
+    columns_met(area, joins, THROUGH)
+}
+
+/// The columns of everything `area` covers as [`columns_joined`] finds
+/// them, for a satin divided at its corners (see
+/// [`crate::model::SatinCorners::Divided`]): where three strokes meet,
+/// the two straightest always go on as one, however far from straight,
+/// and the third ends on them. The column they make is one with a
+/// corner there, which is divided as any corner is, where by the usual
+/// way the three would each run on into the meeting place and lie
+/// there one over another.
+pub fn columns_to_divide(area: &Area, joins: &[(Point, Point)]) -> Columns {
+    columns_met(area, joins, 1.0)
+}
+
+fn columns_met(area: &Area, joins: &[(Point, Point)], through: f64) -> Columns {
     let Some(parts) = parts_joined(area, joins) else {
-        return columns(area);
+        return columns_through(area, through);
     };
     let mut found = Columns::default();
     for part in parts {
-        let some = columns(&part);
+        let some = columns_through(&part, through);
         found.widest = found.widest.max(some.widest);
         found.rails.extend(some.rails);
     }
@@ -294,7 +317,7 @@ struct Shape {
 const NONE: u32 = u32::MAX;
 
 impl Shape {
-    fn of(polygon: &Polygon) -> Shape {
+    fn of(polygon: &Polygon, through: f64) -> Shape {
         let around: f64 = polygon
             .rings()
             .map(|r| crate::geom::polyline::length(&crate::geom::polyline::closed(r)))
@@ -371,7 +394,7 @@ impl Shape {
             shape.sides.insert(side, what);
         }
         shape.take_back_stubs();
-        shape.find_throughs();
+        shape.find_throughs(through);
         shape
     }
 
@@ -529,7 +552,7 @@ impl Shape {
 
     /// Where three strokes meet, whether two of them are one stroke going
     /// through.
-    fn find_throughs(&mut self) {
+    fn find_throughs(&mut self, through: f64) {
         for t in 0..self.tris.len() as u32 {
             if self.gone[t as usize] {
                 continue;
@@ -538,7 +561,7 @@ impl Shape {
             let (ha, hb, hc) = (self.heading(t, a), self.heading(t, b), self.heading(t, c));
             let pairs = [(ha.dot(hb), a, b), (ha.dot(hc), a, c), (hb.dot(hc), b, c)];
             let straightest = pairs.iter().min_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
-            if straightest.0 < THROUGH {
+            if straightest.0 < through {
                 self.through.insert(t, (straightest.1, straightest.2));
             }
         }
@@ -923,6 +946,7 @@ impl Stroke {
             b: self.b,
             closed,
             sync,
+            straight: Vec::new(),
         };
         Some((rails, widest))
     }

@@ -27,7 +27,8 @@ pub use travel::{Ground, MAX_TRAVEL, TRAVEL_LENGTH};
 
 use crate::geom::{Area, Point, Rect, polyline};
 use crate::model::{
-    After, Carry, Color, Design, Link, NoStitchEdit, Object, ObjectId, Settings, Spool, Stitch, StitchRun, Stitches,
+    After, Carry, Color, Design, Link, NoStitchEdit, Object, ObjectId, SatinCorners, Settings, Spool, Stitch,
+    StitchRun, Stitches,
 };
 use crate::stitch::satin::satin_between;
 use crate::stitch::{Ends, Joins, Layer, Piece, running};
@@ -455,7 +456,8 @@ impl Builder {
             // not where an order of its parts is said by hand, which is
             // kept, each part sewn whole.
             let mut branches: Vec<branch::Branches> = if satin && said.is_none() && named.iter().all(Option::is_none) {
-                branch::find(&left)
+                let divided = matches!(&object.stitch, Stitch::Satin(s) if s.corners == SatinCorners::Divided);
+                branch::find(&left, divided)
             } else {
                 Vec::new()
             };

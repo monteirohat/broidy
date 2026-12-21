@@ -11,6 +11,10 @@ use crate::model::{SatinCorners, SatinPattern, SatinStyle, SatinUnderlay};
 use crate::stitch::Layer;
 use crate::stitch::satin_pattern::{self, Figure};
 
+mod divide;
+
+pub use divide::divided;
+
 /// The two sides of a satin column, drawn in the same direction.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rails {
@@ -24,6 +28,14 @@ pub struct Rails {
     /// before the first and after the last) the rails are matched in
     /// proportion. None: matched end to end.
     pub sync: Vec<(f64, f64)>,
+    /// Where the column is a straight piece cut at a slant (a piece of
+    /// one divided at a corner: see [`Rails::divided`]): for each
+    /// stretch between two of `sync`'s places (the first, from the
+    /// column's start; one more than `sync` has, to its end), whether
+    /// its stitches all lie one way there. The column's length is then
+    /// measured square across them, and not along its sides: a side cut
+    /// at a slant is longer than the piece is. None: nowhere.
+    pub straight: Vec<bool>,
 }
 
 /// How far along `rail` a line first crosses it, where it does: where a
@@ -150,6 +162,12 @@ struct Corner {
 
 /// How sharply both sides of a column turn at a corner, radians (50°).
 const CORNER_TURN: f64 = 0.87;
+/// Where a line's column is divided at its corners, how far the column
+/// that begins on another's side there runs back under it, mm, and no
+/// further than this share of its width. (As a column found in a shape
+/// is divided: see [`divide`].)
+const LEG_OVER: f64 = 0.4;
+const LEG_OVER_SHARE: f64 = 0.4;
 /// How finely a middle line is cut up before its sides are drawn, mm.
 const CENTERLINE_STEP: f64 = 0.5;
 /// A corner's rail goes no further out than this many half-widths.
@@ -191,7 +209,13 @@ impl Rails {
         }
         let (ma, mb) = (Measured::new(&a), Measured::new(&b));
         let sync = (1..a.len() - 1).map(|i| (ma.along(i), mb.along(i))).collect();
-        Some(Rails { a, b, closed, sync })
+        Some(Rails {
+            a,
+            b,
+            closed,
+            sync,
+            straight: Vec::new(),
+        })
     }
 
     /// The column between two drawn sides. The second is turned round if
@@ -225,6 +249,7 @@ impl Rails {
             b,
             closed,
             sync: Vec::new(),
+            straight: Vec::new(),
         })
     }
 
@@ -246,6 +271,7 @@ impl Rails {
         }
         if !sync.is_empty() {
             self.sync = sync;
+            self.straight.clear();
         }
         self
     }
@@ -282,18 +308,21 @@ impl Rails {
         }
         let steps = (column.length / CENTERLINE_STEP).ceil().max(1.0) as usize;
         let (mut a, mut b) = (Vec::with_capacity(steps + 1), Vec::with_capacity(steps + 1));
+        let place = |k: usize| column.length * k as f64 / steps as f64;
         for k in 0..=steps {
-            let across = column.at(column.length * k as f64 / steps as f64);
+            let across = column.at(place(k));
             a.push(across.a.lerp(across.b, from));
             b.push(across.a.lerp(across.b, to));
         }
         let (ma, mb) = (Measured::new(&a), Measured::new(&b));
         let sync = (1..a.len() - 1).map(|i| (ma.along(i), mb.along(i))).collect();
+        let straight = column.straight_between((0..=steps).map(place));
         Some(Rails {
             a,
             b,
             closed: self.closed,
             sync,
+            straight,
         })
     }
 
@@ -313,18 +342,21 @@ impl Rails {
         }
         let steps = ((to - from) / CENTERLINE_STEP).ceil().max(1.0) as usize;
         let (mut a, mut b) = (Vec::with_capacity(steps + 1), Vec::with_capacity(steps + 1));
+        let place = |k: usize| from + (to - from) * k as f64 / steps as f64;
         for k in 0..=steps {
-            let across = column.at(from + (to - from) * k as f64 / steps as f64);
+            let across = column.at(place(k));
             a.push(across.a);
             b.push(across.b);
         }
         let (ma, mb) = (Measured::new(&a), Measured::new(&b));
         let sync = (1..a.len() - 1).map(|i| (ma.along(i), mb.along(i))).collect();
+        let straight = column.straight_between((0..=steps).map(place));
         Some(Rails {
             a,
             b,
             closed: false,
             sync,
+            straight,
         })
     }
 
@@ -371,6 +403,9 @@ impl Rails {
     /// sharply, facing each other. Without one, or left to turn round
     /// them, it's the column as it is.
     pub fn cornered(&self, how: SatinCorners) -> Vec<Rails> {
+        if how == SatinCorners::Divided {
+            return self.divided();
+        }
         let corners = if how == SatinCorners::Auto {
             Vec::new()
         } else {
@@ -518,6 +553,15 @@ impl Rails {
             let far = half / (turn(i) / 2.0).cos().max(1e-9);
             pts[i] + out * far.min(half.hypot(width))
         };
+        // Divided, no corner is mitred: the column before it runs on,
+        // square with the outside, and the one after begins on its
+        // side, a little under it.
+        let mitred = how == SatinCorners::Mitred;
+        let lap = if how == SatinCorners::Divided {
+            LEG_OVER.min(width * LEG_OVER_SHARE)
+        } else {
+            0.0
+        };
         let mut made = Vec::with_capacity(stretches.len());
         for (from, to, starts, ends) in stretches {
             let mut piece: Vec<Point> = if to > from {
@@ -544,8 +588,8 @@ impl Rails {
             }
             if starts {
                 // (Cut: begun against the side of the column before.)
-                let back = if how == SatinCorners::Cut {
-                    -past(from)
+                let back = if matches!(how, SatinCorners::Cut | SatinCorners::Divided) {
+                    lap - past(from)
                 } else {
                     past(from)
                 };
@@ -555,7 +599,7 @@ impl Rails {
             let Some(rails) = Rails::from_centerline(&piece, false, width) else {
                 continue;
             };
-            if how != SatinCorners::Mitred {
+            if !mitred {
                 made.push(rails);
                 continue;
             }
@@ -744,6 +788,7 @@ impl Rails {
             b,
             closed: false,
             sync,
+            straight: Vec::new(),
         }
     }
 
@@ -840,6 +885,9 @@ struct Column<'a> {
     /// longer between two of these, so stitches are never further apart
     /// than asked on the outside of a bend.
     stations: Vec<(f64, f64, f64)>,
+    /// Whether the stitches all lie one way from the station before
+    /// each to it (see [`Rails::straight`]); the first's says nothing.
+    straight: Vec<bool>,
     length: f64,
 }
 
@@ -853,21 +901,58 @@ impl<'a> Column<'a> {
     fn spaced(r: &'a Rails, even: bool) -> Column<'a> {
         let (a, b) = (Measured::new(&r.a), Measured::new(&r.b));
         let mut stations = vec![(0.0, 0.0, 0.0)];
+        let mut straight = vec![false];
         let ends = std::iter::once((a.length(), b.length()));
-        for (sa, sb) in r.sync.iter().copied().chain(ends) {
+        for (k, (sa, sb)) in r.sync.iter().copied().chain(ends).enumerate() {
             let &(u, la, lb) = stations.last().unwrap();
             let (sa, sb) = (sa.clamp(la, a.length()), sb.clamp(lb, b.length()));
-            let step = if even {
+            let one_way = r.straight.get(k).copied().unwrap_or(false);
+            let step = if one_way {
+                // Square across the stitches, which lie as the longer
+                // of the two lines across does.
+                let (from, to) = ([a.at(la), b.at(lb)], [a.at(sa), b.at(sb)]);
+                let (first, last) = (from[1] - from[0], to[1] - to[0]);
+                let way = if first.length() >= last.length() { first } else { last }.normalized();
+                ((to[0] - from[0]).cross(way).abs()).max((to[1] - from[1]).cross(way).abs())
+            } else if even {
                 ((sa - la) + (sb - lb)) / 2.0
             } else {
                 (sa - la).max(sb - lb)
             };
             if step > 1e-9 {
                 stations.push((u + step, sa, sb));
+                straight.push(one_way);
             }
         }
         let length = stations.last().unwrap().0;
-        Column { a, b, stations, length }
+        Column {
+            a,
+            b,
+            stations,
+            straight,
+            length,
+        }
+    }
+
+    /// For a column made of this one's places at `at` along it, one
+    /// after another: whether its stitches all lie one way between each
+    /// and the next (see [`Rails::straight`]). None, where they don't
+    /// anywhere.
+    fn straight_between(&self, at: impl Iterator<Item = f64>) -> Vec<bool> {
+        if !self.straight.iter().any(|one_way| *one_way) {
+            return Vec::new();
+        }
+        let at: Vec<f64> = at.collect();
+        (at.windows(2))
+            .map(|pair| {
+                let middle = ((pair[0] + pair[1]) / 2.0).clamp(0.0, self.length);
+                let hi = self
+                    .stations
+                    .partition_point(|s| s.0 < middle)
+                    .clamp(1, self.stations.len().max(2) - 1);
+                self.straight.get(hi).copied().unwrap_or(false)
+            })
+            .collect()
     }
 
     fn at(&self, u: f64) -> Across {

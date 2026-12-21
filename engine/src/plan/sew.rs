@@ -10,7 +10,7 @@ use crate::model::defaults::{
 };
 use crate::model::{
     Color, FabricPreset, FillPattern, FillStitch, FillUnderlay, Image, MotifLayout, Object, PhotoStitch, RunStitch,
-    SatinColumn, SatinStitch, SatinUnderlay, Stitch,
+    SatinColumn, SatinCorners, SatinStitch, SatinUnderlay, Stitch,
 };
 use crate::stitch::applique::{AppliqueParams, applique};
 use crate::stitch::border::border;
@@ -659,7 +659,12 @@ pub fn satin_rails(object: &Object, s: &SatinStitch) -> Result<Vec<Rails>, Strin
 /// at its joins, where they're set by hand.
 fn auto_rails(area: &Area, s: &SatinStitch) -> Result<Vec<Rails>, String> {
     let corners = s.corners;
-    let found = columns::columns_joined(area, &s.joins_at());
+    // (Divided at their corners, the two straightest of three strokes
+    // that meet are always one column, with a corner to divide.)
+    let found = match corners {
+        SatinCorners::Divided => columns::columns_to_divide(area, &s.joins_at()),
+        _ => columns::columns_joined(area, &s.joins_at()),
+    };
     if found.rails.is_empty() {
         Err("No satin columns were found in this shape".into())
     } else if found.widest > AUTO_SATIN_WIDEST {
@@ -668,7 +673,12 @@ fn auto_rails(area: &Area, s: &SatinStitch) -> Result<Vec<Rails>, String> {
             found.widest
         ))
     } else {
-        Ok(found.rails.iter().flat_map(|r| r.cornered(corners)).collect())
+        // (Divided, they're looked at together: what's cut off one may
+        // be the end of another.)
+        Ok(match corners {
+            SatinCorners::Divided => crate::stitch::satin::divided(&found.rails),
+            _ => found.rails.iter().flat_map(|r| r.cornered(corners)).collect(),
+        })
     }
 }
 

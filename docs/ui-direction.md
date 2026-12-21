@@ -2376,9 +2376,19 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       shorter and shorter into its point; **Square**, the first column
       run square right out to the corner and the second begun against
       its side; **Overlap**, both run square out to the corner, the
-      second over the first; four choices side by side, in a row of
-      their own under the name where the panel's too narrow for them
-      beside it), Density (0.2 to 1 mm),
+      second over the first; **Divided**, since 0.3.17, how letters
+      are sewn: straight pieces, one run through to the outline and
+      the other ended on its side, 0.4 mm under it, as a point where
+      it meets it at a slant, each piece's stitches keeping their own
+      direction, none fanned and nothing mitred; in a shape or in
+      lettering a stroke that butts another's side ends the same way,
+      so an M is two uprights and two diagonals; five choices, since
+      0.3.17 more than the panel holds side by side, so in a box that
+      says the one chosen and opens on them all, as a satin's Pattern
+      is; four were side by side, in a row of
+      their own under the name where the panel was too narrow for them
+      beside it; lettering newly sewn in satin is Divided, since
+      0.3.17, and a design saved before sews as it did), Density (0.2 to 1 mm),
       Pull comp., Underlay (Automatic, or Center, Contour and Zigzag)
       and its Inset, and, while a zigzag goes under it, **Zigzag gap**
       (since 0.3.15, asked with the fill's Row gap): how far apart the
@@ -3397,8 +3407,14 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       lines, and Fill is the running stitch along them, with nothing
       there to fill. Changed to such a font, a satin or a fill becomes
       that running stitch; changed back to a font of outlines, the
-      running stitch becomes a satin. Lettering sewn as some other
-      kind (in the Stitch panel) has none of the three lit.
+      running stitch becomes a satin. Since 0.3.17 a satin of
+      outlined letters is made with its Corners **Divided** (the
+      Stitch panel, below): every stroke a straight piece, or one that
+      turns only as a curve does, one run through where two meet and
+      the other ended on its side, so no thread piles up in a letter's
+      points; lettering in a design saved before is left as it was,
+      and is sewn so by choosing Divided there. Lettering sewn as some
+      other kind (in the Stitch panel) has none of the three lit.
     - With the next words in hand, under a line: **Add to Design**
       (solid accent; not to be pressed with no words), which puts them
       in the middle of the hoop, picked: one change; and "Or click the

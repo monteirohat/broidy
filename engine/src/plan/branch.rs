@@ -105,13 +105,21 @@ pub(super) struct Branches {
     /// all: to tell how far a place is from the columns.
     middles: Vec<Vec<(Point, f64)>>,
     bounds: Rect,
+    /// They're the pieces of a satin divided at its corners, which end
+    /// in points: of the stretches that leave a place, the one whose
+    /// end lies furthest from it is sewn last, so the needle comes back
+    /// from the others near where each next one begins.
+    pointed: bool,
 }
 
 /// The columns among `pieces` that meet others, a [`Branches`] for each
 /// lot that meet one another where they branch: what's sewn of them is
 /// one walk. (A column that meets no other is in none, nor are those
-/// that only meet end to end.)
-pub(super) fn find(pieces: &[Piece]) -> Vec<Branches> {
+/// that only meet end to end: unless `chains`, for a satin divided at
+/// its corners (see [`crate::model::SatinCorners::Divided`]), whose
+/// pieces meet end to end three or more in a row, an M's two uprights
+/// and two diagonals, and are one walk as well.)
+pub(super) fn find(pieces: &[Piece], chains: bool) -> Vec<Branches> {
     let columns: Vec<(usize, &(Rails, SatinParams))> = (pieces.iter().enumerate())
         .filter_map(|(i, piece)| piece.column.as_deref().map(|column| (i, column)))
         .collect();
@@ -210,6 +218,7 @@ pub(super) fn find(pieces: &[Piece]) -> Vec<Branches> {
                 places: Vec::new(),
                 middles: Vec::new(),
                 bounds: Rect::EMPTY,
+                pointed: chains,
             });
             sums.push(Vec::new());
             found.len() - 1
@@ -241,7 +250,7 @@ pub(super) fn find(pieces: &[Piece]) -> Vec<Branches> {
     // Only where they branch: columns that meet end to end, in a line
     // or a ring (a centerline's legs at its corners, an L, a V, an O),
     // are sewn one after another as they always were.
-    found.retain(Branches::branch);
+    found.retain(|lot| lot.branch() || (chains && lot.columns.len() > 2));
     found
 }
 
@@ -459,8 +468,22 @@ impl Branches {
             way_on[back] = Some(k);
             place = back;
         }
+        // How far each stretch's ends lie from the places they're at.
+        let off: Vec<[f64; 2]> = (stretches.iter())
+            .map(|stretch| {
+                if !self.pointed {
+                    return [0.0; 2];
+                }
+                let rails = &self.columns[stretch.column].0;
+                [
+                    rails.middle_at(stretch.from).distance(self.places[stretch.ends[0]]),
+                    rails.middle_at(stretch.to).distance(self.places[stretch.ends[1]]),
+                ]
+            })
+            .collect();
         let mut walk = Walk {
             stretches,
+            off: &off,
             meets: &meets,
             reached: &reached,
             way_on: &way_on,
@@ -595,6 +618,9 @@ fn end_on_side(sewing: &mut Sewing, toward: Point, split: f64, back: bool) {
 /// The walk being made: what's known of the graph, and what's done.
 struct Walk<'a> {
     stretches: &'a [Stretch],
+    /// How far each stretch's ends lie from the places they're at:
+    /// nothing, but for a satin divided at its corners.
+    off: &'a [[f64; 2]],
     meets: &'a [Vec<usize>],
     reached: &'a [Option<usize>],
     way_on: &'a [Option<usize>],
@@ -619,6 +645,9 @@ impl Walk<'_> {
         let mut stretches: Vec<usize> = (self.meets[place].iter().copied())
             .filter(|k| Some(*k) != way_on && !goes_on(k))
             .collect();
+        // (The one that ends furthest from the place last.)
+        let off = |k: &usize| self.off[*k][usize::from(self.stretches[*k].ends[0] != place)];
+        stretches.sort_by(|a, b| off(a).total_cmp(&off(b)));
         stretches.extend((self.meets[place].iter().copied()).filter(|k| Some(*k) != way_on && goes_on(k)));
         stretches.extend(way_on);
         for k in stretches {

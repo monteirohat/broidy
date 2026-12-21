@@ -1415,12 +1415,14 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
     }
     // What it does at a sharp corner: its stitches turn round it, or
     // it's two columns there, meeting in a point, one square against
-    // the other, or one over the other.
+    // the other, one over the other, or one run through and the other
+    // ended on its side with its own stitches (as letters are sewn).
     let ways = [
         SatinCorners::Auto,
         SatinCorners::Mitred,
         SatinCorners::Cut,
         SatinCorners::Overlap,
+        SatinCorners::Divided,
     ];
     let way = ways.iter().position(|way| *way == satin.corners).unwrap_or(0);
     if let Some(way) = pick_row(ui, said.satin_corners, &said.satin_corner_names, way) {

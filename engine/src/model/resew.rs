@@ -8,7 +8,7 @@ use super::{
     AppliqueStitch, BlanketStitch, BorderStitch, Color, ContourStitch, CrossStitch, Design, FillStitch, FillTexture,
     FlashRows, FlowDirection, FlowPattern, FlowStitch, MeanderPattern, MeanderStitch, MotifLayout, MotifStitch, Object,
     ObjectId, PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RowShape, RunStitch, SashikoStitch, SatinColumn,
-    SatinStitch, Stitch, Stripe, TartanStitch, defaults,
+    SatinCorners, SatinStitch, Stitch, Stripe, TartanStitch, defaults,
 };
 use crate::geom::{Anchor, FLATTEN_TOLERANCE, Path, Point, Rect, Segment, Subpath, Transform, polyline, pt};
 use crate::stitch::motif;
@@ -875,14 +875,16 @@ impl Object {
     /// sews: a line that's given a stitch that covers an area is closed,
     /// to go round one; a column drawn as its two sides is the shape
     /// between them. Lettering stays the letters it is, a satin of it
-    /// one whose columns are found in them. None, where that leaves
-    /// nothing to sew: an area that goes round nothing.
+    /// one whose columns are found in them and divided at their
+    /// corners. None, where that leaves nothing to sew: an area that
+    /// goes round nothing.
     pub fn resewn(&self, stitch: Stitch) -> Option<Object> {
         let mut made = self.clone();
         if self.lettering.is_some() {
             made.stitch = match stitch {
                 Stitch::Satin(satin) if self.path.is_closed() => Stitch::Satin(SatinStitch {
                     column: SatinColumn::Auto,
+                    corners: SatinCorners::Divided,
                     ..satin
                 }),
                 stitch => stitch,
@@ -1799,6 +1801,15 @@ mod tests {
         let satin = words.resewn(Stitch::usual("satin", NAVY).unwrap()).unwrap();
         assert_eq!(satin.path, words.path);
         assert!(matches!(&satin.stitch, Stitch::Satin(satin) if satin.column == SatinColumn::Auto));
+        // And divides them at their corners, where a shape that's no
+        // lettering is given the satin that turns round its own.
+        assert!(
+            matches!(&satin.stitch, Stitch::Satin(satin) if satin.corners == SatinCorners::Divided),
+            "{:?}",
+            satin.stitch
+        );
+        let shape = fill(0.0, 10.0).resewn(Stitch::usual("satin", NAVY).unwrap()).unwrap();
+        assert!(matches!(&shape.stitch, Stitch::Satin(satin) if satin.corners == SatinCorners::Auto));
     }
 
     #[test]

@@ -152,7 +152,8 @@ Type words straight, round an arc, or along a line you drew. See
 [Type](docs/tools/type.md) and [Type on a Path](docs/tools/type-on-a-path.md).
 
 - Use fonts of filled or satin letters, or single-line fonts sewn as a
-  running stitch.
+  running stitch. Satin letters are divided into straight pieces at
+  their corners, so no thread piles up there.
 - The list of fonts shows each name in its own font. **Browse Fonts**
   tries your words in a font, at their true size against the hoop. It
   leaves out fonts that are missing letters of your words.
