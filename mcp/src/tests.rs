@@ -2910,6 +2910,16 @@ fn a_satins_figure_is_asked_for_by_name() {
     agent.said("update_object", json!({"id": plain, "stitch": {"corners": "divided"}}));
     let object = agent.said("get_object", json!({"id": plain}));
     assert_eq!(object["stitch"]["corners"], json!("divided"));
+    // Where across the column its spacing is measured (fractional
+    // spacing), said with the range the engine keeps it in.
+    let most = broidy_engine::model::defaults::SPACING_AT_MOST;
+    assert!(
+        crate::tools::STITCH.contains(&format!("spacing_at (0 to {most}: ")),
+        "the tools don't say what spacing_at is, from 0 to {most}"
+    );
+    agent.said("update_object", json!({"id": plain, "stitch": {"spacing_at": 0.33}}));
+    let object = agent.said("get_object", json!({"id": plain}));
+    assert_eq!(object["stitch"]["spacing_at"], json!(0.33));
     // Another figure, the rest as it was; and none.
     agent.said(
         "update_object",

@@ -1008,6 +1008,32 @@ mod tests {
     }
 
     #[test]
+    fn a_name_says_where_a_satins_spacing_is_measured_and_that_its_corners_are_divided() {
+        let drawn = read(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60">
+                <path id="swoosh satin fs=0.33" d="M 5 40 L 30 40" fill="none" stroke="#c9452e" stroke-width="3"/>
+                <path id="bend satin fs=3 divided" d="M 5 10 L 30 10 L 30 30" fill="none" stroke="#c9452e" stroke-width="3"/>
+            </svg>"##,
+        );
+        let satin = |name: &str| match &drawn.objects.iter().find(|o| o.name == name).expect("named").stitch {
+            Stitch::Satin(satin) => satin.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(satin("swoosh").spacing_at, Some(0.33));
+        // (No further in than may be asked.)
+        let bend = satin("bend");
+        assert_eq!(bend.spacing_at, Some(crate::model::defaults::SPACING_AT_MOST));
+        assert_eq!(bend.corners, crate::model::SatinCorners::Divided);
+        // And an object's name says them again.
+        let written: Vec<String> = drawn.objects.iter().map(crate::io::names::written).collect();
+        assert!(written[0].contains("fs=0.33"), "{written:?}");
+        assert!(
+            written[1].contains("divided") && written[1].contains("fs=0.75"),
+            "{written:?}"
+        );
+    }
+
+    #[test]
     fn names_say_how_a_drawing_is_sewn() {
         // As Illustrator writes names, a layer's settings holding for
         // what's in it, and a thing's own over them.

@@ -474,6 +474,28 @@ the same. A design saved before 0.3.17 has no `Divided` in it and sews
 as it did: lettering is given it where it's newly sewn in satin
 (`Object::resewn`), and any satin can be set to it.
 
+Round a bend the two sides of a column aren't as long, and its
+stitches can be `spacing` apart on one line across it only.
+`SatinStitch::spacing_at` (since 0.3.17, fractional spacing) says on
+which, as a share of the way from the outside of each bend to the
+inside: 0, where it isn't said, the outside, so the stitches are never
+further apart than asked and are closer on the inside, where round a
+tight bend they pile up; further in, they're as far apart as asked
+there, a little further on the outside and less piled on the inside
+(0.33 suits letters). `Column::spaced` measures each stretch between
+two facing places so: the longer side's length, less that share of
+what the shorter lacks. It's kept within 0 and
+`defaults::SPACING_AT_MOST` (0.75: further in, the outside of a tight
+bend is left too open to cover the cloth), written to the file only
+where it's set, and `SatinStitch::measured_at` says what a satin goes
+by: `even`, the older word for the middle, is 0.5 to the point where
+`spacing_at` isn't said, so a design saved before sews as it did. On a
+straight run, and in a piece of a divided corner whose stitches all lie
+one way, it changes nothing. Short stitches (`short_stitches`) are
+apart from it: where one side passes at under 0.6 of the other's pace,
+every other stitch stops short of the inside by up to 0.35 of the
+width, whatever the spacing is measured on.
+
 `SatinStitch::colors` adds up to three threads to the object's own.
 The column is then sewn in strips side by side along it
 (`Rails::strip`), one in each thread, each with its own underlay: a

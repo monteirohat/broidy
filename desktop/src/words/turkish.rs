@@ -657,6 +657,7 @@ pub(super) const WORDS: Words = Words {
     add_join: "Birleşim Ekle",
     delete_join: "Birleşimi Sil",
     zigzag_gap: "Zikzak aralığı",
+    spacing_at: "Kesirli aralık",
     satin_style: "Dikiş",
     plain_satin: "Saten",
     s_stitch: "S dikişi",

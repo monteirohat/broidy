@@ -352,6 +352,16 @@ pub struct SatinStitch {
     /// apart than asked there, and closer on the inside.
     #[serde(default, skip_serializing_if = "is_false")]
     pub even: bool,
+    /// Where across the column its `spacing` is measured, as a share of
+    /// the way from the outside of each bend to the inside (fractional
+    /// spacing): at 0 the stitches are that far apart along the
+    /// outside, and closer on the inside, where they pile up round a
+    /// tight bend; further in, they're that far apart there, a little
+    /// further apart on the outside and less piled on the inside. From
+    /// 0 to [`defaults::SPACING_AT_MOST`]. None: 0, or the middle (0.5)
+    /// where `even` is said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing_at: Option<f64>,
     /// Every stitch over goes straight across the column, and the one
     /// back takes the whole step along it. Left out, the two share the
     /// step: each leans half as much.
@@ -410,6 +420,7 @@ impl SatinStitch {
             short_stitches: None,
             lean: 0.0,
             even: false,
+            spacing_at: None,
             square: false,
             corners: SatinCorners::Auto,
             colors: Vec::new(),
@@ -467,6 +478,18 @@ impl SatinStitch {
         SatinStitch {
             column: SatinColumn::Rails,
             ..SatinStitch::of_width(0.0)
+        }
+    }
+
+    /// Where across the column its spacing is measured, from the outside
+    /// of each bend (0) toward the inside: as `spacing_at` says, within
+    /// what may be; left out, the middle where `even` is said, and the
+    /// outside.
+    pub fn measured_at(&self) -> f64 {
+        match self.spacing_at {
+            Some(at) if at.is_finite() => at.clamp(0.0, defaults::SPACING_AT_MOST),
+            _ if self.even => 0.5,
+            _ => 0.0,
         }
     }
 
@@ -1880,6 +1903,11 @@ pub mod defaults {
     /// zigzag's points, may be asked to be.
     pub const UNDERLAY_SPACING_LEAST: f64 = 0.5;
     pub const UNDERLAY_SPACING_MOST: f64 = 6.0;
+    /// The furthest toward the inside of a bend a satin's spacing may
+    /// be asked to be measured, as a share of the way across the column
+    /// from the outside (see `SatinStitch::spacing_at`): further in,
+    /// the outside of a tight bend is left too open to cover the cloth.
+    pub const SPACING_AT_MOST: f64 = 0.75;
     /// The closest two rows or stitches may be asked to be.
     pub const MIN_SPACING: f64 = 0.1;
     /// The shortest stitch length that may be asked for.
@@ -2078,6 +2106,35 @@ mod tests {
             serde_json::to_string(&leaning).unwrap(),
             r#"{"kind":"satin","column":"centerline","width":3.0,"style":"s_stitch","lean":20.0,"even":true}"#
         );
+        // Where its spacing is measured is kept only where it's set;
+        // a satin saved before there was such a setting reads as it
+        // was, `even` the middle.
+        let plain = SatinStitch::of_width(3.0);
+        assert_eq!((plain.spacing_at, plain.measured_at()), (None, 0.0));
+        let third = SatinStitch {
+            spacing_at: Some(0.33),
+            ..plain.clone()
+        };
+        let kept = serde_json::to_string(&Stitch::Satin(third.clone())).unwrap();
+        assert_eq!(
+            kept,
+            r#"{"kind":"satin","column":"centerline","width":3.0,"style":"satin","spacing_at":0.33}"#
+        );
+        assert_eq!(serde_json::from_str::<Stitch>(&kept).unwrap(), Stitch::Satin(third));
+        let Stitch::Satin(old) = &leaning else { unreachable!() };
+        assert_eq!((old.spacing_at, old.measured_at()), (None, 0.5));
+        let beyond = SatinStitch {
+            spacing_at: Some(2.0),
+            even: true,
+            ..plain.clone()
+        };
+        assert_eq!(beyond.measured_at(), defaults::SPACING_AT_MOST);
+        let outside = SatinStitch {
+            spacing_at: Some(0.0),
+            even: true,
+            ..plain
+        };
+        assert_eq!(outside.measured_at(), 0.0);
         let hearts = Stitch::Satin(SatinStitch {
             pattern: Some(SatinPattern::Hearts),
             pattern_length: Some(5.0),

@@ -675,6 +675,7 @@ pub(super) const WORDS: Words = Words {
     add_join: "Übergang hinzufügen",
     delete_join: "Übergang löschen",
     zigzag_gap: "Zickzackabstand",
+    spacing_at: "Anteiliger Abstand",
     satin_style: "Stich",
     plain_satin: "Satin",
     s_stitch: "S-Stich",

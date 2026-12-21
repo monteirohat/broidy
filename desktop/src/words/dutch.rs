@@ -660,6 +660,7 @@ pub(super) const WORDS: Words = Words {
     add_join: "Verbinding toevoegen",
     delete_join: "Verbinding verwijderen",
     zigzag_gap: "Zigzagafstand",
+    spacing_at: "Fractionele afstand",
     satin_style: "Steek",
     plain_satin: "Satijn",
     s_stitch: "S-steek",

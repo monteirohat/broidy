@@ -15166,6 +15166,44 @@ fn a_satins_corners_are_picked_in_the_stitch_panel() {
     assert_eq!(points(&mut harness), round);
 }
 
+/// Where across a satin's column its spacing is measured is set in the
+/// Stitch panel, under Density: Fractional spacing, from the outside of
+/// each bend (0%, as it is until it's set) to three quarters of the way
+/// to the inside, where the stitches of a tight bend pile up less.
+#[test]
+fn a_satins_fractional_spacing_is_set_in_the_stitch_panel() {
+    let (mut harness, id) = at_stitches("star");
+    tap(&mut harness, "Satin");
+    let at = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Satin(satin) => satin.spacing_at,
+        other => panic!("{other:?}"),
+    };
+    let stitches = |harness: &mut Harness<'_, App>| app(harness).document().plan.stitch_count();
+    assert_eq!(
+        (at(&mut harness), set_to(&harness, "Fractional spacing")),
+        (None, "0%".into())
+    );
+    let usual = stitches(&mut harness);
+    // All the way: measured three quarters of the way in, the star's
+    // turns take fewer stitches.
+    slide(&mut harness, "Fractional spacing", 1.0);
+    assert_eq!(at(&mut harness), Some(0.75));
+    assert_eq!(set_to(&harness, "Fractional spacing"), "75%");
+    let fewer = stitches(&mut harness);
+    assert!(fewer < usual, "{fewer} {usual}");
+    assert!(app(&mut harness).document().plan.notes.is_empty());
+    slider(&harness, "Fractional spacing").scroll_to_me();
+    harness.run_steps(6);
+    keep(&mut harness, "stitch-satin-fractional-spacing");
+    // One change, to go back over; and back at the outside it's not
+    // kept at all.
+    undo(&mut harness);
+    assert_eq!((at(&mut harness), stitches(&mut harness)), (None, usual));
+    slide(&mut harness, "Fractional spacing", 1.0);
+    slide(&mut harness, "Fractional spacing", 0.0);
+    assert_eq!((at(&mut harness), stitches(&mut harness)), (None, usual));
+}
+
 #[test]
 fn a_satins_figure_is_picked_in_the_stitch_panel() {
     let (mut harness, id) = at_stitches("circle");

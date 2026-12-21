@@ -659,6 +659,7 @@ pub(super) const WORDS: Words = Words {
     add_join: "Dodaj połączenie",
     delete_join: "Usuń połączenie",
     zigzag_gap: "Odstęp zygzaka",
+    spacing_at: "Odstęp ułamkowy",
     satin_style: "Ścieg",
     plain_satin: "Satyna",
     s_stitch: "Ścieg S",

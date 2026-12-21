@@ -684,6 +684,7 @@ pub(super) const WORDS: Words = Words {
     add_join: "Ajouter une jonction",
     delete_join: "Supprimer la jonction",
     zigzag_gap: "Écart du zigzag",
+    spacing_at: "Espacement fractionnel",
     satin_style: "Point",
     plain_satin: "Satin",
     s_stitch: "Point en S",

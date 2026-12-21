@@ -893,12 +893,14 @@ struct Column<'a> {
 
 impl<'a> Column<'a> {
     fn new(r: &'a Rails) -> Column<'a> {
-        Column::spaced(r, false)
+        Column::spaced(r, 0.0)
     }
 
-    /// `even`: the column's own distance is its middle's (the mean of
-    /// the two rails'), and not the longer rail's.
-    fn spaced(r: &'a Rails, even: bool) -> Column<'a> {
+    /// The column with its own distance measured `at` so much of the
+    /// way from the outside of each bend to the inside: 0, the longer
+    /// rail's; 0.5, its middle's (the mean of the two rails'); 1, the
+    /// shorter rail's.
+    fn spaced(r: &'a Rails, at: f64) -> Column<'a> {
         let (a, b) = (Measured::new(&r.a), Measured::new(&r.b));
         let mut stations = vec![(0.0, 0.0, 0.0)];
         let mut straight = vec![false];
@@ -914,10 +916,15 @@ impl<'a> Column<'a> {
                 let (first, last) = (from[1] - from[0], to[1] - to[0]);
                 let way = if first.length() >= last.length() { first } else { last }.normalized();
                 ((to[0] - from[0]).cross(way).abs()).max((to[1] - from[1]).cross(way).abs())
-            } else if even {
+            } else if at == 0.5 {
                 ((sa - la) + (sb - lb)) / 2.0
             } else {
-                (sa - la).max(sb - lb)
+                let (outside, inside) = ((sa - la).max(sb - lb), (sa - la).min(sb - lb));
+                if at > 0.0 {
+                    outside + (inside - outside) * at.min(1.0)
+                } else {
+                    outside
+                }
             };
             if step > 1e-9 {
                 stations.push((u + step, sa, sb));
@@ -1057,6 +1064,10 @@ pub struct SatinParams {
     /// Stitches spaced evenly along the column's middle, and not along
     /// the outside of each bend.
     pub even: bool,
+    /// Where across the column `spacing` is measured: 0, along the
+    /// outside of each bend; 1, along the inside. (`even` is 0.5, where
+    /// this is 0.)
+    pub spacing_at: f64,
     /// Every stitch over straight across, the one back taking the whole
     /// step; and not the two sharing it.
     pub square: bool,
@@ -1088,6 +1099,7 @@ impl Default for SatinParams {
             short_stitches: true,
             lean: 0.0,
             even: false,
+            spacing_at: 0.0,
             square: false,
             pattern: None,
             pattern_length: 0.0,
@@ -1233,8 +1245,15 @@ fn passes(col: &Column, rails: &Rails, p: &SatinParams, from_end: bool) -> (Vec<
 /// A column's top, begun at its far end where `backward`; `square`:
 /// whether it's squared across at its start and at its far end.
 fn top_from(col: &Column, rails: &Rails, p: &SatinParams, backward: bool, square: [bool; 2]) -> Vec<Point> {
-    if p.even {
-        top(&Column::spaced(rails, true), rails.closed, p, backward, square)
+    let at = if p.spacing_at > 0.0 {
+        p.spacing_at
+    } else if p.even {
+        0.5
+    } else {
+        0.0
+    };
+    if at > 0.0 {
+        top(&Column::spaced(rails, at), rails.closed, p, backward, square)
     } else {
         top(col, rails.closed, p, backward, square)
     }
@@ -2073,6 +2092,63 @@ mod tests {
         assert!((middle - std::f64::consts::PI * 10.0 / 0.2).abs() < 5.0, "{middle}");
         // On the straight it's all one.
         assert_eq!(count(&straight(4.0), false), count(&straight(4.0), true));
+    }
+
+    #[test]
+    fn spacing_is_measured_where_its_said_between_the_outside_of_a_bend_and_its_inside() {
+        // A half ring, 10 mm to its middle and 6 mm wide: 13 mm out to
+        // its outside and 7 to its inside.
+        let arc: Vec<Point> = (0..=60)
+            .map(|i| Point::from_angle(i as f64 * 3f64.to_radians()) * 10.0)
+            .collect();
+        let bent = Rails::from_centerline(&arc, false, 6.0).unwrap();
+        let sewn = |rails: &Rails, spacing_at: f64, even: bool| {
+            let p = SatinParams {
+                spacing_at,
+                even,
+                short_stitches: false,
+                ..SatinParams::default()
+            };
+            satin(rails, &p, false).points
+        };
+        // How far apart the needle points are along one side, most of
+        // them: the outside's, or the inside's.
+        let apart = |points: &[Point], outside: bool| {
+            let side: Vec<Point> = (points.iter().copied())
+                .filter(|p| (p.length() > 10.0) == outside)
+                .collect();
+            let mut gaps: Vec<f64> = side.windows(2).map(|pair| pair[0].distance(pair[1])).collect();
+            gaps.sort_by(f64::total_cmp);
+            gaps[gaps.len() / 2]
+        };
+        // Along the outside (0), the middle (0.5), three quarters of
+        // the way in (8.5 mm out), and the inside itself: the spacing
+        // is 0.4 where it's measured, and as the radius goes elsewhere.
+        for (at, radius) in [(0.0, 13.0), (0.5, 10.0), (0.75, 8.5), (1.0, 7.0)] {
+            let points = sewn(&bent, at, false);
+            let (outside, inside) = (apart(&points, true), apart(&points, false));
+            assert!(
+                (outside - 0.4 * 13.0 / radius).abs() < 0.015 && (inside - 0.4 * 7.0 / radius).abs() < 0.015,
+                "measured {at} of the way in: {outside:.3} apart outside, {inside:.3} inside"
+            );
+        }
+        // Not said, it's the outside as ever; and the middle is what
+        // `even` has always been, to the point.
+        assert_eq!(
+            sewn(&bent, 0.0, false),
+            satin(
+                &bent,
+                &SatinParams {
+                    short_stitches: false,
+                    ..SatinParams::default()
+                },
+                false
+            )
+            .points
+        );
+        assert_eq!(sewn(&bent, 0.5, false), sewn(&bent, 0.0, true));
+        // On the straight it's all one.
+        assert_eq!(sewn(&straight(4.0), 0.0, false), sewn(&straight(4.0), 0.75, false));
     }
 
     #[test]

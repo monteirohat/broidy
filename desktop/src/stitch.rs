@@ -1449,6 +1449,17 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
     if let Some(spacing) = form.length(ui, said.density, spacing, 0.2..=1.0, 0.01) {
         adjust!(form, Satin, |satin| satin.spacing = Some(spacing));
     }
+    // Where across the column that's measured, from the outside of each
+    // bend toward the inside. (At the outside it's not kept at all, nor
+    // the older word for the middle with it.)
+    let at = satin.measured_at();
+    let shown = percent(at * 100.0);
+    if let Some(at) = slider_row(ui, said.spacing_at, at, 0.0..=defaults::SPACING_AT_MOST, 0.01, &shown) {
+        adjust!(form, Satin, |satin| {
+            satin.spacing_at = (at > 0.0).then_some(at);
+            satin.even = false;
+        });
+    }
     let pull = satin.pull.unwrap_or(cloth.satin_pull);
     if let Some(pull) = form.length(ui, said.pull_comp, pull, 0.0..=0.6, 0.05) {
         adjust!(form, Satin, |satin| satin.pull = Some(pull));

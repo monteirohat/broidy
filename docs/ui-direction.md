@@ -2389,6 +2389,20 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       their own under the name where the panel was too narrow for them
       beside it; lettering newly sewn in satin is Divided, since
       0.3.17, and a design saved before sews as it did), Density (0.2 to 1 mm),
+      **Fractional spacing** (since 0.3.17, the row under Density: where
+      across the column the density is measured round a bend, as a
+      share of the way from the outside of the bend to the inside; 0%
+      until it's set, the outside, where the stitches are as far apart
+      as Density says and closer on the inside; up to 75%, by one in a
+      hundred, the stitches as far apart as Density says that far in,
+      a little further apart on the outside and less piled up on the
+      inside of a tight curve, 33% a usual choice for letters; on a
+      straight run it changes nothing; the engine's `spacing_at`, 0 to
+      0.75, kept in the design's file only where it's set, `fs=` in an
+      object's name, a setting agents have too; back at 0% it isn't
+      kept at all; one number and not one for the inside and one for
+      the outside, since a column has one number of stitches along it
+      and the two spacings come of where it's counted),
       Pull comp., Underlay (Automatic, or Center, Contour and Zigzag)
       and its Inset, and, while a zigzag goes under it, **Zigzag gap**
       (since 0.3.15, asked with the fill's Row gap): how far apart the

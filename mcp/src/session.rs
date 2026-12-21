@@ -69,6 +69,7 @@ const SETTINGS: [(&str, &[&str]); 16] = [
             "short_stitches",
             "lean",
             "even",
+            "spacing_at",
             "square",
             "corners",
             "colors",

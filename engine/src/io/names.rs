@@ -54,7 +54,7 @@ const KINDS: [(&str, &str); 27] = [
     ("edging", "border"),
 ];
 /// Words that are a setting with nothing after them.
-const FLAGS: [&str; 15] = [
+const FLAGS: [&str; 16] = [
     "border",
     "trim",
     "trimbefore",
@@ -66,6 +66,7 @@ const FLAGS: [&str; 15] = [
     "overlap",
     "cut",
     "mitred",
+    "divided",
     "turning",
     "nobg",
     "outside",
@@ -271,6 +272,13 @@ impl Said {
                         Value::from(v.clamp(UNDERLAY_SPACING_LEAST, UNDERLAY_SPACING_MOST))
                     }),
                 ),
+                "fs" if matches!(stitch, Stitch::Satin(_)) => put(
+                    stitch,
+                    "spacing_at",
+                    number
+                        .filter(|v| *v >= 0.0)
+                        .map(|v| Value::from(v.min(crate::model::defaults::SPACING_AT_MOST))),
+                ),
                 "lean" => put(stitch, "lean", number.map(Value::from)),
                 "cell" => put(stitch, "cell", number.filter(|v| *v >= 1.0).map(Value::from)),
                 "fade" => put(stitch, "fade", number.map(|v| Value::from(v.clamp(-100.0, 100.0)))),
@@ -435,7 +443,7 @@ impl Said {
                     column_said = true;
                     put(stitch, "column", Some(Value::from(text)))
                 }
-                "cut" | "mitred" | "overlap" if on == Some(true) && matches!(stitch, Stitch::Satin(_)) => {
+                "cut" | "mitred" | "overlap" | "divided" if on == Some(true) && matches!(stitch, Stitch::Satin(_)) => {
                     put(stitch, "corners", Some(Value::from(word.as_str())))
                 }
                 "corners" if matches!(stitch, Stitch::Satin(_)) => {
@@ -797,6 +805,7 @@ pub(crate) fn written(object: &Object) -> String {
             ("underlay", Stitch::Applique(_)) => Some(format!("u={}", on(value))),
             ("underlay_inset", _) => set("ui"),
             ("underlay_spacing", _) => set("ug"),
+            ("spacing_at", Stitch::Satin(_)) => set("fs"),
             ("style", Stitch::Satin(_)) => match value.as_str() {
                 Some("s_stitch") => Some("style=s".to_string()),
                 Some("zigzag") => Some("style=zigzag".to_string()),
