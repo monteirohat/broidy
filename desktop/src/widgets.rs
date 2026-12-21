@@ -450,6 +450,10 @@ pub fn slider(
     slider_by(ui, name, value, &scale, wide, shown)
 }
 
+/// Half the width of a slider's knob: its middle stops that far short
+/// of each end of the slider, so that's where its rail begins and ends.
+pub const SLIDER_KNOB: f32 = 8.0;
+
 /// How a slider's rail is read, where it isn't evenly from one end to
 /// the other: how far along it a value is, from 0 to 1; the value that
 /// far along, to the nearest it can be set to; and a value so many
@@ -463,7 +467,7 @@ pub struct Scale<'a> {
 /// A slider whose rail is read by `scale`: as [`slider`] is, which is
 /// one read evenly.
 pub fn slider_by(ui: &mut Ui, name: &str, value: &mut f64, scale: &Scale<'_>, wide: f32, shown: &str) -> Response {
-    const KNOB: f32 = 8.0;
+    const KNOB: f32 = SLIDER_KNOB;
     let colors = theme::palette(ui.ctx());
     let (rect, mut response) = ui.allocate_exact_size(vec2(wide, 22.0), Sense::click_and_drag());
     // (The knob's middle stops its own half short of each end.)

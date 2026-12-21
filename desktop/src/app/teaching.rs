@@ -75,9 +75,12 @@ fn outside(what: &str) -> String {
 }
 
 /// A click this near where the teacher's button was last let go, and
-/// this soon after by the window's clock, would be taken with that one
-/// for one place clicked twice: it waits.
-const APART: (f32, f64) = (8.0, 0.4);
+/// sooner after it by the window's clock than the window takes two
+/// clicks for one place clicked twice, would be taken so: it waits, that
+/// long and this much more. (How long that is, is the window's to say:
+/// half a second as the app sets it, where this once waited four tenths
+/// whatever it was.)
+const APART: (f32, f64) = (8.0, 0.1);
 
 fn click(button: PointerButton) -> [Op; 7] {
     [
@@ -1321,8 +1324,9 @@ impl App {
         match op {
             Op::Apart => {
                 let now = ctx.input(|input| input.time);
+                let soon = ctx.options(|options| options.input_options.max_double_click_delay) + APART.1;
                 let twice = lesson.let_go.is_some_and(|(at, when)| {
-                    at.distance(lesson.pointer) < APART.0 && (0.0..APART.1).contains(&(now - when))
+                    at.distance(lesson.pointer) < APART.0 && (0.0..soon).contains(&(now - when))
                 });
                 if twice {
                     lesson.ops.push_front(Op::Apart);
@@ -2311,10 +2315,15 @@ impl App {
                         return Err(window_open());
                     }
                     // (A point of it that's asked for, a hair inside
-                    // its edges: the far end of a slider is still on it.)
+                    // its edges; along a slider, of its rail, which is
+                    // what its knob goes along: so far along it is that
+                    // share of what the slider can be set to.)
                     let spot = match at {
                         Some((across, down)) => {
-                            let inside = node.rect.shrink(0.5);
+                            let inside = match node.kind {
+                                Some(Kind::Slider) => node.rect.shrink2(vec2(crate::widgets::SLIDER_KNOB, 0.5)),
+                                _ => node.rect.shrink(0.5),
+                            };
                             inside.lerp_inside(egui::vec2(*across as f32, *down as f32))
                         }
                         None => node.rect.center(),

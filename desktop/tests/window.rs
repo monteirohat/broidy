@@ -616,3 +616,168 @@ fn a_lesson_types_into_a_field_in_a_window_without_the_keys() {
     assert!(told.starts_with("The lesson was shown: 3 steps"), "{told}");
     assert!((width(&window) - 50.0).abs() < 0.6, "{} mm wide", width(&window));
 }
+
+/// What the guide says of three things a real teacher got wrong is so,
+/// in a lesson written as it says: a slice of a circle drawn with
+/// Curvature has straight sides between its corners and a round edge
+/// through the points between them; a generator's drag is its box from
+/// corner to corner, and what it makes is sewn in its own threads
+/// whatever thread is in hand; and words typed after a click with the
+/// Type tool are set about the click.
+#[test]
+fn a_slice_a_flower_and_words_come_out_as_the_guide_says() {
+    let mut window = Window::new(MenuBar::InWindow);
+    let told = window.taught(json!({"title": "As the guide says", "steps": [
+        {"say": "A slice of a circle, its tip at the left.", "do": [
+            {"thread": "Red"},
+            {"tool": "Curvature"},
+            {"click": {"mm": [-20, 0]}}, {"click": {"mm": [-20, 0]}},
+            {"click": {"mm": [-20, -30]}}, {"click": {"mm": [-20, -30]}},
+            {"click": {"mm": [-5, -25.98]}},
+            {"click": {"mm": [5.98, -15]}},
+            {"click": {"mm": [10, 0]}}, {"click": {"mm": [10, 0]}},
+            {"click": {"mm": [-20, 0]}},
+        ]},
+        {"say": "A flower, from corner to corner.", "do": [
+            {"key": "Escape"},
+            {"tool": "Flower Generator"},
+            {"drag": {"from": {"mm": [15, -40]}, "to": {"mm": [45, -10]}}},
+        ]},
+        {"say": "A name.", "do": [
+            {"key": "Escape"},
+            {"tool": "Type"},
+            {"click": {"mm": [0, 30]}},
+            {"type": "Maria"},
+            {"key": "Escape"},
+        ]},
+    ]}));
+    let told = told.unwrap_or_else(|why| panic!("{why}"));
+    assert!(told.starts_with("The lesson was shown: 3 steps"), "{told}");
+    let design = window.app.persons_design().clone();
+    // The slice: one closed outline of five points, three of them
+    // corners; from each corner to the next with nothing between, a
+    // straight side; between the two ends of its round edge, the circle
+    // 30 mm about its tip.
+    let [slice] = &design.objects[0].path.subpaths[..] else {
+        panic!("not one outline")
+    };
+    assert!(slice.closed);
+    let anchors = slice.anchors();
+    assert_eq!(anchors.len(), 5, "{anchors:?}");
+    let corners: Vec<[f64; 2]> = (anchors.iter().filter(|anchor| anchor.corner))
+        .map(|anchor| [anchor.at.x.round(), anchor.at.y.round()])
+        .collect();
+    assert_eq!(corners, [[-20.0, 0.0], [-20.0, -30.0], [10.0, 0.0]]);
+    let mut worst: f64 = 0.0;
+    for at in slice.flatten(0.01) {
+        let straight = (at.x + 20.0).abs().min(at.y.abs());
+        let round = ((at.x + 20.0).hypot(at.y) - 30.0).abs();
+        worst = worst.max(straight.min(round));
+    }
+    println!("the slice keeps within {worst:.3} mm of its sides and its curve");
+    assert!(worst < 0.6, "{worst:.2} mm off");
+    // The flower: as large as the box dragged, and none of it red.
+    let red = design.objects[0].thread;
+    let (words, flower) = design.objects[1..].split_last().expect("the words, and a flower");
+    assert!(flower.len() > 3, "{told}");
+    let around = (flower.iter().map(|part| part.path.tight_bounds()))
+        .reduce(|all, part| all.union(part))
+        .expect("its parts");
+    for (drawn, dragged) in [around.min.x, around.min.y, around.max.x, around.max.y]
+        .iter()
+        .zip([15.0, -40.0, 45.0, -10.0])
+    {
+        assert!((drawn - dragged).abs() < 0.6, "the flower's box: {around:?}");
+    }
+    assert!(flower.iter().all(|part| part.thread != red), "{told}");
+    // The words: about the click, across and down.
+    assert_eq!(words.lettering.as_ref().map(|set| set.text.as_str()), Some("Maria"));
+    let about = words.path.tight_bounds();
+    assert!(about.center().x.abs() < 1.0, "{about:?}");
+    assert!(about.min.y < 30.0 && 30.0 < about.max.y, "{about:?}");
+    assert!((about.center().y - 30.0).abs() < 2.0, "{about:?}");
+}
+
+/// As a real teacher wrote a beach ball's first slice (the trial of
+/// 2026-12-21, its third round): the thread and the Curvature tool
+/// taken in one step, and the outline in the next, begun with two
+/// clicks on its first point for a corner there. At the fastest pace,
+/// in a window drawn 120 times a second, those two clicks were lost:
+/// the outline began at its second point, the click meant to close it
+/// placed one more, and the slice was left an open line in the thread
+/// of the next. At any pace and any rate it's the slice that was
+/// written: one closed outline, its first point a corner.
+#[test]
+fn an_outline_begun_with_a_corner_at_the_start_of_a_step_keeps_its_first_point() {
+    for (speed, tick) in [(8.0, 1.0 / 120.0), (8.0, FRAME), (1.0, 1.0 / 120.0)] {
+        let mut window = Window::new(MenuBar::Systems);
+        window.app.settings.lesson_speed = speed;
+        window.tick = tick;
+        let told = window.taught(json!({"title": "A slice", "steps": [
+            {"say": "The thread, and the tool.", "do": [
+                {"key": "Escape"},
+                {"thread": "Red"},
+                {"tool": "Curvature"},
+            ]},
+            {"say": "Round the slice, a corner at its tip and at each end of its arc.", "do": [
+                {"click": {"mm": [0, 0]}}, {"click": {"mm": [0, 0]}},
+                {"click": {"mm": [30, 0]}}, {"click": {"mm": [30, 0]}},
+                {"click": {"mm": [28.2, 10.3]}},
+                {"click": {"mm": [23, 19.3]}},
+                {"click": {"mm": [15, 26]}}, {"click": {"mm": [15, 26]}},
+                {"click": {"mm": [0, 0]}},
+            ]},
+        ]}));
+        let told = told.unwrap_or_else(|why| panic!("at {speed}, {tick}: {why}"));
+        let design = window.app.persons_design().clone();
+        assert_eq!(design.objects.len(), 1, "at {speed}, {tick}: {told}");
+        let slice = &design.objects[0];
+        assert_eq!(slice.stitch.kind(), "fill", "at {speed}, {tick}: {told}");
+        let [outline] = &slice.path.subpaths[..] else {
+            panic!("not one outline")
+        };
+        assert!(outline.closed, "at {speed}, {tick}: {told}");
+        let corners: Vec<[f64; 2]> = (outline.anchors().iter().filter(|anchor| anchor.corner))
+            .map(|anchor| [anchor.at.x.round(), anchor.at.y.round()])
+            .collect();
+        assert_eq!(
+            corners,
+            [[0.0, 0.0], [30.0, 0.0], [15.0, 26.0]],
+            "at {speed}, {tick}: {told}"
+        );
+    }
+}
+
+/// A slider is set to a number by how far along its range the number
+/// is: a star's points, 3 to 30, are made seven by a drag to 4/27 of the
+/// way along "Points", and five again by one to 2/27. (A real teacher's
+/// lesson, 2026-12-21: 0.1 of the way made a star of four points, 0.16
+/// one of six and 0.13 one of five, the place being taken across the
+/// whole of the slider where its knob stops half its own width short of
+/// each end.)
+#[test]
+fn a_slider_is_set_to_the_number_its_share_of_the_range_says() {
+    let mut window = Window::new(MenuBar::InWindow);
+    let star = |points: f64, left: f64| {
+        json!({"say": "So many points, and a star.", "do": [
+            {"tool": "Star"},
+            {"drag": {
+                "from": {"label": "Points", "kind": "slider"},
+                "to": {"label": "Points", "kind": "slider", "at": [(points - 3.0) / 27.0, 0.5]},
+            }},
+            {"drag": {"from": {"mm": [left, 0]}, "to": {"mm": [left, -15]}}},
+        ]})
+    };
+    let mut steps = Vec::new();
+    let wanted = [7.0, 5.0, 3.0, 30.0, 12.0];
+    for (k, points) in wanted.iter().enumerate() {
+        steps.push(star(*points, -36.0 + 18.0 * k as f64));
+    }
+    let told = window.taught(json!({"title": "Stars", "steps": steps}));
+    let told = told.unwrap_or_else(|why| panic!("{why}"));
+    let design = window.app.persons_design().clone();
+    let points: Vec<f64> = (design.objects.iter())
+        .map(|object| object.path.subpaths[0].anchors().len() as f64 / 2.0)
+        .collect();
+    assert_eq!(points, wanted, "{told}");
+}
