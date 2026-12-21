@@ -8348,6 +8348,23 @@ Not there yet, and set out part by part after this:
   width at each end), so [(7 − 3) / 27, 0.5] on a star's Points, 3 to
   30, makes them seven. (Taken across the whole slider, as it was, 0.1
   made four points, 0.16 six and 0.13 five in a real teacher's lesson.)
+- **The bar under the cloth, in `screen`** (since 0.3.17). What
+  `gui_guide`'s `screen` lists had the tools' bar, the panels and what's
+  open over the rest, and never the bar under the cloth, where the tool
+  in hand keeps how the next thing is drawn: a teacher asked for a star
+  of five points couldn't read that Points stood at five already, and
+  set it. It's listed now, after the tools' bar, by whose it is: "The
+  bar under the cloth (the Star tool's): Points: 5 (slider: 5, from 3
+  to 30); Inner radius: 50% (slider: 50, from 10 to 90)…", "(of what's
+  picked)" for the selection's bar (Round Corners, Copy, Center in
+  hoop…, each greyed where it can't be pressed), "(the Player's)", and
+  the bar of a way of working that's on (the order of parts, where
+  sewing begins and ends, a fill's angle, flow guides, stitches by
+  hand); and "No bar is under the cloth now" where there's none. A
+  slider that's read evenly from end to end says what it goes from and
+  to (the app's slider tells the window so), in every part of the
+  list: a place along it is that share of the way (A slider is set to
+  a number).
 - **A step checks that it took** (since 0.3.17). Before a step is said
   to be shown, the lesson looks at what it has just done, where that
   can be known from the design and from what the window says is in it;

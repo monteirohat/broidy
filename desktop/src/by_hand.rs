@@ -41,6 +41,10 @@ use eframe::egui::{
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
+/// What the area of this bar under the cloth goes by: what's in it is
+/// told by that, where the screen is listed for a teacher.
+pub(crate) const AREA: &str = "stitches-by-hand-bar";
+
 /// What's laid over the cloth and all else on it while an object's
 /// stitches are set by hand: a little dark, so the object stands out.
 pub(crate) const VEIL: Color32 = Color32::from_black_alpha(80);
@@ -966,7 +970,7 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, set: bool) -> Option<Asked> {
     let said = words();
     let colors = theme::palette(ctx);
     let mut asked = None;
-    egui::Area::new(egui::Id::unique("stitches-by-hand-bar"))
+    egui::Area::new(egui::Id::unique(AREA))
         .order(egui::Order::Middle)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(pos2(view.center().x, view.bottom() - FROM_EDGE))

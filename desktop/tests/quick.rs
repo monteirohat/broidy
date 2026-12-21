@@ -366,6 +366,11 @@ fn the_guide_is_one_answer() {
     }
     // (What's left to ask for: every command, and what's on the screen.)
     assert!(whole.contains("`menus`") && whole.contains("`screen`"), "{whole}");
+    // (`screen` has the bar under the cloth too, and where its sliders stand.)
+    assert!(
+        whole.contains("the bar under the cloth with where each slider stands"),
+        "the guide doesn't say what `screen` has of the bar under the cloth:\n{whole}"
+    );
     for topic in ["`tools`", "`panels`", "`places`", "`by_hand`"] {
         assert!(!whole.contains(topic), "the guide sends to {topic}:\n{whole}");
     }

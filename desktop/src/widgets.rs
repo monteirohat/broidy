@@ -447,7 +447,14 @@ pub fn slider(
         value: &|share| stepped(low + (high - low) * share),
         stepped: &|value, steps| stepped(value + steps * step),
     };
-    slider_by(ui, name, value, &scale, wide, shown)
+    let response = slider_by(ui, name, value, &scale, wide, shown);
+    // (What it goes from and to, for whoever reads the window: a place
+    // along it is that share of the way between the two.)
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_min_numeric_value(low);
+        node.set_max_numeric_value(high);
+    });
+    response
 }
 
 /// Half the width of a slider's knob: its middle stops that far short

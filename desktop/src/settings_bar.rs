@@ -22,6 +22,10 @@ use eframe::egui::{
 use std::ops::RangeInclusive;
 use std::sync::OnceLock;
 
+/// What the area of this bar under the cloth goes by: what's in it is
+/// told by that, where the screen is listed for a teacher.
+pub(crate) const AREA: &str = "tool-settings";
+
 /// How far the bar keeps from the foot of the work area.
 const FROM_EDGE: f32 = 16.0;
 /// Between one thing to set and the next.
@@ -169,7 +173,7 @@ pub(crate) fn show(
     let colors = theme::palette(ctx);
     let mut rows = Rows::last(ctx);
     let mut asked = None;
-    egui::Area::new(egui::Id::unique("tool-settings"))
+    egui::Area::new(egui::Id::unique(AREA))
         .order(egui::Order::Middle)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(pos2(view.center().x, view.bottom() - FROM_EDGE))

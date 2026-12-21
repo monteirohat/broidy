@@ -3746,6 +3746,11 @@ impl App {
             if !node.value.is_empty() && node.kind != Some(Kind::Text) {
                 said += &format!(": {}", node.value);
             }
+            // (A slider's range: a place along it is that share of the
+            // way from the one to the other.)
+            if let Some((least, most)) = node.range {
+                said += &format!(", from {least} to {most}");
+            }
             if node.on == Some(true) {
                 said += ", on";
             }
@@ -3786,6 +3791,35 @@ impl App {
         };
         if let Some(tools) = self.teacher.region(Region::Tools) {
             told += &format!("\nThe tools' bar: {}.\n", listed(tools, None));
+        }
+        // The bar under the cloth: the tool in hand's, with how the next
+        // thing is drawn; the one of what's picked; or the one of a way
+        // of working that's on. Told by the area it's drawn in.
+        let whose = [
+            (
+                crate::settings_bar::AREA,
+                format!(" (the {} tool's)", self.tools.in_hand().name()),
+            ),
+            (crate::selection_bar::AREA, " (of what's picked)".to_string()),
+            (crate::order::AREA, String::new()),
+            (crate::ends::AREA, String::new()),
+            (crate::rows::AREA, String::new()),
+            (crate::guides::AREA, String::new()),
+            (crate::by_hand::AREA, String::new()),
+            (crate::player::AREA, " (the Player's)".to_string()),
+        ];
+        let mut under = false;
+        for (area, whose) in whose {
+            let area = egui::Id::unique(area).value();
+            let had = listed(ctx.content_rect(), Some(area));
+            if !had.is_empty() {
+                told += &format!("\nThe bar under the cloth{whose}: {had}.\n");
+                under = true;
+            }
+        }
+        if !under {
+            told += "\nNo bar is under the cloth now: the tool in hand has nothing to set there, and nothing's picked \
+                     that has one.\n";
         }
         for panel in Panel::ALL {
             if panel == Panel::Assistant {

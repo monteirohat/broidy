@@ -16,6 +16,10 @@ use broidy_engine::geom::{Corner, Point};
 use broidy_engine::model::ObjectId;
 use eframe::egui::{self, Align2, CornerRadius, Margin, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 
+/// What the area of this bar under the cloth goes by: what's in it is
+/// told by that, where the screen is listed for a teacher.
+pub(crate) const AREA: &str = "selection-bar";
+
 /// How far the bar keeps from the foot of the work area.
 const FROM_EDGE: f32 = 16.0;
 /// One of its buttons, across.
@@ -159,7 +163,7 @@ impl SelectionBar {
         }
         let colors = theme::palette(ctx);
         let frame = settings_bar::frame(colors).inner_margin(Margin::symmetric(10, 6));
-        egui::Area::new(egui::Id::unique("selection-bar"))
+        egui::Area::new(egui::Id::unique(AREA))
             .order(egui::Order::Middle)
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(pos2(view.center().x, view.bottom() - FROM_EDGE))

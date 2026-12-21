@@ -23,6 +23,10 @@ use eframe::egui::{
     Ui, Vec2, pos2, vec2,
 };
 
+/// What the area of this bar under the cloth goes by: what's in it is
+/// told by that, where the screen is listed for a teacher.
+pub(crate) const AREA: &str = "flow-guides-bar";
+
 /// The lines' color, over any thread: yellow, on a darker shade.
 const LINE: Color32 = Color32::from_rgb(255, 200, 60);
 /// How near a point or a line is taken, on the screen.
@@ -450,7 +454,7 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, document: &Document, picked: 
         None => said.pick_a_flow,
     };
     let mut asked = None;
-    egui::Area::new(egui::Id::unique("flow-guides-bar"))
+    egui::Area::new(egui::Id::unique(AREA))
         .order(egui::Order::Middle)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(pos2(view.center().x, view.bottom() - FROM_EDGE))

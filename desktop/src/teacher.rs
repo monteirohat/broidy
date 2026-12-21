@@ -304,6 +304,9 @@ pub struct Node {
     pub within: Vec<u64>,
     /// It takes words: a field.
     pub field: bool,
+    /// What it goes from and to, where it's set along a range and says
+    /// so: a slider read evenly from one end to the other.
+    pub range: Option<(f64, f64)>,
 }
 
 /// What the window's input and the teacher both have.
@@ -550,6 +553,7 @@ fn read(update: &accesskit::TreeUpdate) -> Vec<Node> {
                 node.role(),
                 accesskit::Role::TextInput | accesskit::Role::MultilineTextInput | accesskit::Role::SearchInput
             ),
+            range: node.min_numeric_value().zip(node.max_numeric_value()),
         });
     }
     // (As they're read: down the window, and across it.)
@@ -2257,6 +2261,7 @@ mod tests {
             on: None,
             within: Vec::new(),
             field: kind == Kind::Field,
+            range: None,
         }
     }
 

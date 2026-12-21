@@ -972,3 +972,75 @@ fn a_border_clicked_on_nothing_stops_the_step() {
     assert!(why.starts_with("Step 2, action 2:"), "{why}");
     assert!(why.contains("made no border"), "{why}");
 }
+
+// --- the bar under the cloth, in what the screen says ---------------------------------
+
+/// The bar under the cloth, as `screen` says it: `None` where it says
+/// there's none.
+fn bar_under(screen: &str) -> Option<&str> {
+    assert!(
+        screen.contains("under the cloth"),
+        "nothing is said of the bar under the cloth: {screen}"
+    );
+    screen.lines().find(|line| line.starts_with("The bar under the cloth"))
+}
+
+/// What a teacher reads with `screen` listed the tools' bar, the panels
+/// and what's open over the rest, and never the bar under the cloth,
+/// where the tool in hand keeps how it draws: a real teacher asked for a
+/// star of five points (2026-12-21) couldn't read that Points stood at
+/// five already, and set it. `screen` lists that bar now, each control
+/// with where it stands, a slider with what it goes from and to; says
+/// so where there's none; and lists the bar of what's picked in its
+/// place, as the window has it.
+#[test]
+fn the_screen_lists_the_bar_under_the_cloth_with_where_each_control_stands() {
+    let mut window = Window::new(MenuBar::InWindow);
+    // The Select tool with nothing picked has none.
+    let screen = window.screen();
+    assert_eq!(bar_under(&screen), None, "{screen}");
+    assert!(screen.contains("No bar is under the cloth"), "{screen}");
+    // The Star tool's: how many points, on a slider, and where it stands.
+    let star = json!({"steps": [{"say": "The Star tool.", "do": [{"tool": "Star"}]}]});
+    window.taught(star).unwrap_or_else(|why| panic!("{why}"));
+    let screen = window.screen();
+    let bar = bar_under(&screen).unwrap_or_else(|| panic!("{screen}")).to_string();
+    assert!(bar.starts_with("The bar under the cloth (the Star tool's): "), "{bar}");
+    assert!(bar.contains("Points: 5 (slider: 5, from 3 to 30)"), "{bar}");
+    assert!(bar.contains("Inner radius"), "{bar}");
+    // Set by a lesson, it says what it was set to.
+    let seven = json!({"steps": [{"say": "Seven points.", "do": [{"drag": {
+        "from": {"label": "Points", "kind": "slider"},
+        "to": {"label": "Points", "kind": "slider", "at": [4.0 / 27.0, 0.5]},
+    }}]}]});
+    window.taught(seven).unwrap_or_else(|why| panic!("{why}"));
+    let screen = window.screen();
+    let bar = bar_under(&screen).unwrap_or_else(|| panic!("{screen}")).to_string();
+    assert!(bar.contains("Points: 7 (slider: 7, from 3 to 30)"), "{bar}");
+    // (Once only: it's no panel's, and isn't said to be open over the rest.)
+    assert_eq!(screen.matches("Points: 7").count(), 1, "{screen}");
+    // The Polygon tool's, in its place.
+    let polygon = json!({"steps": [{"say": "The Polygon tool.", "do": [{"tool": "Polygon"}]}]});
+    window.taught(polygon).unwrap_or_else(|why| panic!("{why}"));
+    let screen = window.screen();
+    let bar = bar_under(&screen).unwrap_or_else(|| panic!("{screen}")).to_string();
+    assert!(
+        bar.starts_with("The bar under the cloth (the Polygon tool's): "),
+        "{bar}"
+    );
+    assert!(bar.contains("Sides: 6 (slider: 6, from 3 to 20)"), "{bar}");
+    assert!(!bar.contains("Points"), "{bar}");
+    // Something drawn and picked with Select: the bar of what's picked.
+    let picked = json!({"steps": [{"say": "A square, picked.", "do": [
+        {"tool": "Rectangle"},
+        {"drag": {"from": {"mm": [-15, -15]}, "to": {"mm": [15, 15]}}},
+        {"tool": "Select"},
+        {"click": {"object": "Fill 1"}},
+    ]}]});
+    window.taught(picked).unwrap_or_else(|why| panic!("{why}"));
+    let screen = window.screen();
+    let bar = bar_under(&screen).unwrap_or_else(|| panic!("{screen}")).to_string();
+    assert!(bar.starts_with("The bar under the cloth (of what's picked): "), "{bar}");
+    assert!(bar.contains("Center in hoop (button)"), "{bar}");
+    assert!(!bar.contains("slider"), "{bar}");
+}

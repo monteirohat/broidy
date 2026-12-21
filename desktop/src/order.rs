@@ -27,6 +27,10 @@ use eframe::egui::{
     pos2, vec2,
 };
 
+/// What the area of this bar under the cloth goes by: what's in it is
+/// told by that, where the screen is listed for a teacher.
+pub(crate) const AREA: &str = "part-order-bar";
+
 /// A number on the cloth: as tall as this, on the screen.
 const TALL: f32 = 20.0;
 /// A part that isn't in the order yet: its number dark on white.
@@ -238,7 +242,7 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect) -> Option<Asked> {
     let said = words();
     let colors = theme::palette(ctx);
     let mut asked = None;
-    egui::Area::new(egui::Id::unique("part-order-bar"))
+    egui::Area::new(egui::Id::unique(AREA))
         .order(egui::Order::Middle)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(pos2(view.center().x, view.bottom() - FROM_EDGE))

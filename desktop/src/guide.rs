@@ -337,7 +337,8 @@ pub fn whole(menus_in_window: bool) -> String {
         "That's the whole of the guide: a lesson is written from it without reading more. Two topics are left to \
          ask for, where a step needs them: `menus`, every command with its keys and whether a lesson may choose \
          it; and `screen`, what's on the screen now by the names a step uses (each panel's rows as they are for \
-         what's picked, what's open), and how the open lesson stands."
+         what's picked, the bar under the cloth with where each slider stands, what's open), and how the open \
+         lesson stands."
             .to_string(),
     ]
     .join("\n\n")

@@ -31,6 +31,10 @@ use broidy_engine::geom::Point;
 use broidy_engine::model::{After, Object};
 use eframe::egui::{self, Align2, Color32, CornerRadius, Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
+/// What the area of this bar under the cloth goes by: what's in it is
+/// told by that, where the screen is listed for a teacher.
+pub(crate) const AREA: &str = "sewing-point-bar";
+
 /// Where sewing starts, on the cloth: green.
 const START: Color32 = Color32::from_rgb(0x34, 0xC7, 0x59);
 /// Where it ends: red.
@@ -386,7 +390,7 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, marker: Marker) -> bool {
         Marker::End => said.click_where_sewing_ends,
     };
     let mut cancelled = false;
-    egui::Area::new(egui::Id::unique("sewing-point-bar"))
+    egui::Area::new(egui::Id::unique(AREA))
         .order(egui::Order::Middle)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(pos2(view.center().x, view.bottom() - FROM_EDGE))

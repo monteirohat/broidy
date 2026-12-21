@@ -22,6 +22,10 @@ use eframe::egui::{
 };
 use std::ops::RangeInclusive;
 
+/// What the area of this bar under the cloth goes by: what's in it is
+/// told by that, where the screen is listed for a teacher.
+pub(crate) const AREA: &str = "player";
+
 /// How slow and how fast it can be set, stitches a second.
 pub const SPEEDS: RangeInclusive<f64> = 5.0..=2000.0;
 /// It opens at a speed that sews the design in about so many seconds.
@@ -232,7 +236,7 @@ pub(crate) fn show(
     let total = document.stats.stitches;
     let threads = document.plan.threads();
     let mut asked = None;
-    egui::Area::new(Id::unique("player"))
+    egui::Area::new(Id::unique(AREA))
         .order(egui::Order::Middle)
         .pivot(Align2::CENTER_BOTTOM)
         .fixed_pos(pos2(view.center().x, view.bottom() - FROM_EDGE))
