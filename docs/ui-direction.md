@@ -8398,7 +8398,10 @@ Not there yet, and set out part by part after this:
   hoop…, each greyed where it can't be pressed), "(the Player's)", and
   the bar of a way of working that's on (the order of parts, where
   sewing begins and ends, a fill's angle, flow guides, stitches by
-  hand); and "No bar is under the cloth now" where there's none. A
+  hand); and "No bar is under the cloth now" where there's none, with
+  why: in Teaching Mode what's picked has no bar (things are shown how
+  there, not done at a press), and it's said so, not that nothing's
+  picked that has one. A
   slider that's read evenly from end to end says what it goes from and
   to (the app's slider tells the window so), in every part of the
   list: a place along it is that share of the way (A slider is set to

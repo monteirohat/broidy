@@ -1043,4 +1043,17 @@ fn the_screen_lists_the_bar_under_the_cloth_with_where_each_control_stands() {
     assert!(bar.starts_with("The bar under the cloth (of what's picked): "), "{bar}");
     assert!(bar.contains("Center in hoop (button)"), "{bar}");
     assert!(!bar.contains("slider"), "{bar}");
+    // In Teaching Mode what's picked has no bar (things are shown how
+    // there, not done at a press): that's what is said, not that
+    // nothing's picked that has one. (A real teacher's `screen`, with a
+    // circle picked: "Picked: Fill 1", and "nothing's picked that has
+    // one" five lines on.)
+    window.app.panels.assistant.teaches(true);
+    let screen = window.screen();
+    assert_eq!(bar_under(&screen), None, "{screen}");
+    assert!(screen.contains("Picked: Fill 1"), "{screen}");
+    assert!(
+        screen.contains("No bar is under the cloth now: what's picked has its bar only out of Teaching Mode"),
+        "the screen says that nothing's picked that has a bar: {screen}"
+    );
 }

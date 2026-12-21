@@ -3704,6 +3704,10 @@ impl App {
             0 => "Nothing is picked.\n".to_string(),
             _ => format!("Picked: {}.\n", picked.join(", ")),
         };
+        // (What's picked would have its bar under the cloth, and in
+        // teaching mode that bar isn't there: said so further down.)
+        let unbarred = self.panels.assistant.teaching()
+            && crate::selection_bar::has(self.tools.in_hand(), &tab.canvas, &tab.document);
         if !design.objects.is_empty() {
             let names: Vec<&str> = (design.objects.iter().rev().take(40).rev())
                 .map(|object| object.name.as_str())
@@ -3827,7 +3831,10 @@ impl App {
                 under = true;
             }
         }
-        if !under {
+        if !under && unbarred {
+            told += "\nNo bar is under the cloth now: what's picked has its bar only out of Teaching Mode, where a thing \
+                     is done at a press and not shown how.\n";
+        } else if !under {
             told += "\nNo bar is under the cloth now: the tool in hand has nothing to set there, and nothing's picked \
                      that has one.\n";
         }
