@@ -46,6 +46,26 @@ pub const HURRY: f32 = 12.0;
 /// step is given up.
 pub const PATIENCE: f32 = 2.5;
 
+/// How fast the teacher's wheel is turned to bring a control into view,
+/// points a second of the lesson's clock; and the most of it handed to
+/// the window at a time. A turn of 8 points or more a window takes a
+/// part of at each frame that follows, so that it runs on after the
+/// wheel has stopped; a smaller one is taken whole, at once.
+pub const WHEEL: f32 = 600.0;
+pub const NOTCH: f32 = 6.0;
+
+/// A turn of the teacher's wheel: where the control it's bringing into
+/// view was then, how long the wheel had been at it, and whether what
+/// the turn did has been seen. (A list takes a turn at the frame after
+/// it's handed over and is drawn where that put it at the frame after
+/// that: one frame more than anything else the teacher's hand does.)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turned {
+    pub was: f32,
+    pub since: f32,
+    pub seen: bool,
+}
+
 /// The speed there is nearest to one asked for.
 pub fn snapped(speed: f32) -> f32 {
     let nearer = |a: &f32, b: &f32| (a - speed).abs().total_cmp(&(b - speed).abs());
@@ -321,6 +341,14 @@ impl egui::Plugin for Hooks {
             return;
         }
         wire.was_taken = true;
+        // The teacher's hand is its own: what it types is taken whether
+        // or not the window has the keys just now (the person may have
+        // gone to another program while the lesson plays), where a
+        // field takes what's typed only in a window that has them.
+        input.focused = true;
+        if let Some(viewport) = input.viewports.get_mut(&input.viewport_id) {
+            viewport.focused = Some(true);
+        }
         // The person's: set aside, but Escape, which is noted, and a
         // press on a button of the lesson's bar. The pointer the window
         // knows is the teacher's, which may be in the middle of a drag:
@@ -798,10 +826,12 @@ pub(crate) enum Op {
     /// The cloth's places, all to be in view and clear before a press.
     Clear(Vec<Aim>),
     /// The wheel turned over where the pointer is until a control is in
-    /// view.
+    /// the middle of what its panel shows, or as near it as the panel
+    /// scrolls: for how long now, and the wheel's last turn.
     Scroll {
         to: Aim,
         since: f32,
+        turned: Option<Turned>,
     },
     /// The file Import takes in place of the system's dialog.
     File(Option<std::path::PathBuf>),

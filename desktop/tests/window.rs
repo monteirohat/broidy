@@ -15,6 +15,7 @@
 
 use broidy_desktop::app::{App, Command, MenuBar};
 use broidy_desktop::clipboard::Clipboard;
+use broidy_desktop::panels::Panel;
 use broidy_desktop::settings::Settings;
 use eframe::egui;
 use serde_json::{Value, json};
@@ -32,16 +33,25 @@ struct Window {
     frame: u64,
     /// The last frame said what's in the window.
     said: bool,
+    /// How large the window is, and whether it has the keys.
+    size: egui::Vec2,
+    focused: bool,
+    /// A frame of this window, seconds.
+    tick: f64,
 }
 
 impl Window {
     fn new(menu_bar: MenuBar) -> Window {
+        Window::with(menu_bar, Settings::default(), egui::vec2(1180.0, 760.0))
+    }
+
+    /// A window of a size, with the settings it starts with.
+    fn with(menu_bar: MenuBar, mut settings: Settings, size: egui::Vec2) -> Window {
         let ctx = egui::Context::default();
         ctx.all_styles_mut(|style| {
             style.scroll_animation = egui::style::ScrollAnimation::none();
             style.animation_time = 0.0;
         });
-        let mut settings = Settings::default();
         settings.lesson_speed = 8.0;
         let mut app = App::new(&ctx, settings, menu_bar);
         // (Never the clipboard of whoever runs the tests, never a
@@ -55,24 +65,26 @@ impl Window {
             app,
             frame: 0,
             said: false,
+            size,
+            focused: true,
+            tick: FRAME,
         };
         window.steps(3);
         window
     }
 
     fn step(&mut self) {
-        let size = egui::vec2(1180.0, 760.0);
         let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-            time: Some(self.frame as f64 * FRAME),
-            predicted_dt: FRAME as f32,
-            focused: true,
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
+            time: Some(self.frame as f64 * self.tick),
+            predicted_dt: self.tick as f32,
+            focused: self.focused,
             system_theme: Some(egui::Theme::Light),
             ..egui::RawInput::default()
         };
         if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {
             viewport.native_pixels_per_point = Some(2.0);
-            viewport.focused = Some(true);
+            viewport.focused = Some(self.focused);
         }
         let app = &mut self.app;
         let mut drawn = self.ctx.run_ui(input, |ui| app.draw(ui));
@@ -89,7 +101,7 @@ impl Window {
 
     /// Draws frames until the call is answered.
     fn answered(&mut self, call: &Answer) -> Result<String, String> {
-        for _ in 0..6000 {
+        for _ in 0..(300.0 / self.tick) as usize {
             if let Ok(answer) = call.try_recv() {
                 return answer;
             }
@@ -523,4 +535,84 @@ fn the_pen_draws_straight_sides_and_closes_on_its_first_point() {
     let line = &design.objects[1].path.subpaths[0];
     assert!(!line.closed);
     assert!(line.flatten(0.01).len() > 6, "{:?}", line.flatten(0.01));
+}
+
+/// A square 30 mm across, drawn and picked, and its width set to 50 in
+/// the Transform panel: a click on the panel's Width field, and typing.
+fn widened() -> Value {
+    json!({"title": "50 mm wide", "steps": [
+        {"say": "A square.", "do": [
+            {"tool": "Rectangle"},
+            {"drag": {"from": {"mm": [-15, -15]}, "to": {"mm": [15, 15]}}},
+        ]},
+        {"say": "Pick it.", "do": [{"tool": "Select"}, {"click": {"object": "Fill 1"}}]},
+        {"say": "Its width is typed in the Transform panel.", "do": [
+            {"click": {"label": "Width", "panel": "Transform", "kind": "field"}},
+            {"type": "50"},
+        ]},
+    ]})
+}
+
+/// How wide the design's one object is, mm.
+fn width(window: &Window) -> f64 {
+    let design = window.app.persons_design();
+    assert_eq!(design.objects.len(), 1);
+    design.objects[0].path.tight_bounds().width()
+}
+
+/// As a real trial of the teacher went (2026-12-21, asked how a shape
+/// is made 50 mm wide): in a window 1280 by 820 with the panels of a
+/// first opening down its side (Layers, Sequence, Stitch, Document) and
+/// the Agent panel shown, on a screen drawn 120 times a second, the
+/// Transform panel the teacher opened showed a row or two, its Width
+/// field was scrolled out of sight, and the lesson stopped there
+/// ("out of sight where it is, and scrolling didn't bring it into
+/// view: the panel is too short for it now"), leaving its agent to fold
+/// a panel, which took it a call more and the person a stop. The panel
+/// wasn't too short: the wheel was turned 40 points a frame, which a
+/// window takes over the frames that follow, so the field went by and
+/// back and was never still in sight. (At the 20 frames a second of the
+/// other tests, and of a lesson's rehearsal, it happened to stop there.)
+#[test]
+fn a_field_scrolled_out_of_sight_in_a_short_panel_is_reached_at_120_frames_a_second() {
+    for speed in [1.0, 2.0, 8.0] {
+        let mut window = Window::with(MenuBar::Systems, Settings::at_first(), egui::vec2(1280.0, 820.0));
+        window.app.settings.lesson_speed = speed;
+        window.tick = 1.0 / 120.0;
+        if !window.app.panel_shown(Panel::Assistant) {
+            let ctx = window.ctx.clone();
+            window.app.run(Command::Panel(Panel::Assistant), &ctx);
+        }
+        window.steps(3);
+        let told = window
+            .taught(widened())
+            .unwrap_or_else(|why| panic!("at {speed}: {why}"));
+        assert!(told.starts_with("The lesson was shown: 3 steps"), "{told}");
+        // (As wide as was typed, to what the panel measures by: the
+        // stitches at its edge.)
+        assert!(
+            (width(&window) - 50.0).abs() < 0.6,
+            "at {speed}: {} mm wide",
+            width(&window)
+        );
+        // And the field is whole in what its panel shows, not a sliver
+        // of it at the edge.
+        let screen = window.screen();
+        assert!(screen.contains("Width (field: 50 mm)"), "at {speed}: {screen}");
+    }
+}
+
+/// A lesson types into a field whether or not the window has the keys:
+/// the person may have gone to another program while it plays, and the
+/// teacher's hand is its own. (The real trials' window was shown
+/// without the keys, and a width typed there was never taken, the
+/// lesson saying all the while that every step was shown.)
+#[test]
+fn a_lesson_types_into_a_field_in_a_window_without_the_keys() {
+    let mut window = Window::new(MenuBar::InWindow);
+    window.focused = false;
+    window.steps(3);
+    let told = window.taught(widened()).unwrap_or_else(|why| panic!("{why}"));
+    assert!(told.starts_with("The lesson was shown: 3 steps"), "{told}");
+    assert!((width(&window) - 50.0).abs() < 0.6, "{} mm wide", width(&window));
 }

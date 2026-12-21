@@ -1550,29 +1550,63 @@ impl App {
                 }
                 Ok(true)
             }
-            Op::Scroll { to, since } => {
+            Op::Scroll { to, since, turned } => {
                 let room = match &to {
                     Aim::Control { panel: Some(panel), .. } => self.teacher.region(Region::PanelBody(*panel)),
                     _ => None,
                 };
+                // (What the last turn did isn't drawn yet: a frame more.)
+                if let Some(turn) = turned.filter(|turn| !turn.seen) {
+                    lesson.ops.push_front(Op::Scroll {
+                        to,
+                        since: since + *passed,
+                        turned: Some(teacher::Turned { seen: true, ..turn }),
+                    });
+                    return Ok(true);
+                }
                 match (self.control_of(ctx, &to), room) {
-                    (Some(Ok((node, _, true))), Some(room)) if since < 7.5 => {
-                        let turn = if node.rect.center().y > room.center().y {
-                            -40.0
-                        } else {
-                            40.0
-                        };
+                    (Some(Ok((node, ..))), Some(room)) if since < 7.5 => {
+                        // How far it is from the middle of what its
+                        // panel shows: there, or as near as the panel
+                        // scrolls (the last turn moved nothing), the
+                        // wheel is left.
+                        let at = node.rect.center().y;
+                        let off = room.center().y - at;
+                        let stuck = turned.is_some_and(|turn| (turn.was - at).abs() < 0.25);
+                        if off.abs() < 1.0 || stuck {
+                            return Ok(false);
+                        }
+                        // So far and no farther, a notch at a time: each
+                        // is taken whole by the window at its next
+                        // frame, with nothing left to run on after.
+                        let since = since + *passed;
+                        let took = turned.map_or(*passed, |turn| since - turn.since);
+                        let far = off.abs().min(teacher::WHEEL * took);
+                        if far < 0.5 {
+                            lesson.ops.push_front(Op::Scroll { to, since, turned });
+                            return Ok(true);
+                        }
                         self.send(Event::PointerMoved(lesson.pointer));
-                        self.send(Event::MouseWheel {
-                            unit: egui::MouseWheelUnit::Point,
-                            delta: vec2(0.0, turn),
-                            phase: egui::TouchPhase::Move,
-                            source: egui::MouseWheelSource::Unknown,
-                            modifiers: Modifiers::NONE,
-                        });
+                        let mut left = far;
+                        while left > 0.0 {
+                            let notch = left.min(teacher::NOTCH);
+                            left -= notch;
+                            self.send(Event::MouseWheel {
+                                unit: egui::MouseWheelUnit::Point,
+                                delta: vec2(0.0, notch.copysign(off)),
+                                phase: egui::TouchPhase::Move,
+                                source: egui::MouseWheelSource::Unknown,
+                                modifiers: Modifiers::NONE,
+                            });
+                        }
                         lesson.ops.push_front(Op::Scroll {
                             to,
-                            since: since + *passed,
+                            since,
+                            turned: Some(teacher::Turned {
+                                was: at,
+                                since,
+                                seen: false,
+                            }),
                         });
                         Ok(true)
                     }
@@ -2627,6 +2661,7 @@ impl App {
             lesson.ops.push_front(Op::Scroll {
                 to: aim.clone(),
                 since: 0.0,
+                turned: None,
             });
             lesson.ops.push_front(Op::Go {
                 to: Aim::PanelMiddle(panel),

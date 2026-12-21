@@ -7890,11 +7890,15 @@ Not there yet, and set out part by part after this:
   note and run.
   While the teacher has the window the person's own keys and presses go
   nowhere, but on the lesson's bar and Escape, which closes the lesson;
-  between steps taken a step at a time the window is theirs.
+  between steps taken a step at a time the window is theirs. What the
+  teacher types is taken whether or not the window has the keys: a
+  lesson plays on while the person is in another program.
 - **On the way, by itself**, the teacher opens a panel that's closed,
   folded to its head or put away (from the View menu where the window
-  has its menus), scrolls a control that's out of sight in its panel
-  into view with the wheel, opens the list behind a tool's button for a
+  has its menus), scrolls a control of a panel to the middle of what the
+  panel shows with the wheel (as far as it is from there and no farther,
+  6 points at a time, so that nothing of the turn runs on after it,
+  whatever the screen's rate), opens the list behind a tool's button for a
   tool that's behind another (and Smart Objects' for a generator), goes
   to an object's row in the Layers panel where the object can't be
   clicked on the cloth, and slides the cloth from under the lesson's bar
