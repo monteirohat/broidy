@@ -501,51 +501,49 @@ fn outline(area: &Area) -> Path {
     }
 }
 
-/// The shapes a picture is sewn as, in the order they're sewn: what's
-/// filled, the largest first, then the satin columns, then the running
-/// stitches; an object for each thread of each. `place` is where the
-/// picture lies: what takes it as a square of one by one (its top left
-/// at nothing) to the page. None, of a picture with nothing in it, or
-/// laid nowhere.
-pub fn trace(picture: &Raster, place: Transform, how: &Trace) -> Vec<Object> {
+/// What a picture is found to hold, where it lies on the page.
+pub(super) struct Found {
+    /// Each region's color and the cloth it covers, in the order they're
+    /// painted: the one at the back first.
+    pub regions: Vec<([u8; 3], Area)>,
+    /// Whether they lie over each other (see [`regions`]): where they
+    /// do, a region is whole under those painted after it.
+    pub stacked: bool,
+    /// How far across a pixel is, on the page.
+    pub pixel: f64,
+}
+
+/// The regions of a picture laid by `place` (see [`trace`]), in `colors`
+/// colors at most, none of them smaller than `smallest` mm², its grain
+/// smoothed out first over `smoothing` mm. None, of a picture with
+/// nothing to find or laid nowhere.
+pub(super) fn found(picture: &Raster, place: Transform, colors: usize, smallest: f64, smoothing: f64) -> Option<Found> {
     let (across, down) = (
         place.apply_vector(pt(1.0, 0.0)).length(),
         place.apply_vector(pt(0.0, 1.0)).length(),
     );
     if !(across.is_finite() && down.is_finite() && across > 1e-6 && down > 1e-6) {
-        return Vec::new();
+        return None;
     }
-    let Ok(pixels) = tracer::Raster::new(picture.width(), picture.height(), picture.rgba().to_vec()) else {
-        return Vec::new();
-    };
+    let pixels = tracer::Raster::new(picture.width(), picture.height(), picture.rgba().to_vec()).ok()?;
     let looked_at = MOST_PIXELS.min(((across / GRAIN).ceil() * (down / GRAIN).ceil()).max(1.0) as u64);
     let pixels = match u64::from(pixels.width) * u64::from(pixels.height) > looked_at {
         true => tracer::Raster::fitted(&pixels, looked_at),
         false => pixels,
     };
     let (wide, tall) = (f64::from(pixels.width.max(1)), f64::from(pixels.height.max(1)));
-    // (How far across a pixel is, on the page.)
     let pixel = ((across / wide) * (down / tall)).sqrt();
-    // (One more is looked for where the ground is to be left as cloth:
-    // it's a color of the picture, and no thread.)
-    let most = how.threads.clamp(2, 16);
-    let looked_for = most + usize::from(!how.ground);
     // (Its grain smoothed out first, where that's asked: as many pixels
     // each way as make half of what's smoothed away.)
-    let reach = (how.smoothing.max(0.0) / (2.0 * pixel)).round();
+    let reach = (smoothing.max(0.0) / (2.0 * pixel)).round();
     let pixels = match reach >= 1.0 {
-        true => smoothed(&pixels, reach.min(MOST_REACH) as usize, looked_for),
+        true => smoothed(&pixels, reach.min(MOST_REACH) as usize, colors),
         false => pixels,
     };
-    let Some((found, stacked)) = regions(&pixels, looked_for, how.smallest.max(0.0) / (pixel * pixel)) else {
-        return Vec::new();
-    };
-    // Each region as the cloth it covers, on the page: of those that
-    // lie over each other, what shows of it.
+    let (found, stacked) = regions(&pixels, colors, smallest.max(0.0) / (pixel * pixel))?;
     let on_page = |p: kurbo::Point| place.apply(pt(p.x / wide, p.y / tall));
-    let mut over = Area::empty();
     let mut seen: Vec<([u8; 3], Area)> = Vec::new();
-    for region in found.paths.iter().rev().filter(|region| region.stroke.is_none()) {
+    for region in found.paths.iter().filter(|region| region.stroke.is_none()) {
         let mut rings: Vec<Vec<Point>> = Vec::new();
         let curves = region.path.to_bezpath();
         kurbo::flatten(
@@ -561,12 +559,40 @@ pub fn trace(picture: &Raster, place: Transform, how: &Trace) -> Vec<Object> {
                 _ => {}
             },
         );
-        let whole = Area::from_rings(&rings, FillRule::NonZero);
-        if stacked {
-            seen.push((region.color, whole.difference(&over)));
+        seen.push((region.color, Area::from_rings(&rings, FillRule::NonZero)));
+    }
+    Some(Found {
+        regions: seen,
+        stacked,
+        pixel,
+    })
+}
+
+/// The shapes a picture is sewn as, in the order they're sewn: what's
+/// filled, the largest first, then the satin columns, then the running
+/// stitches; an object for each thread of each. `place` is where the
+/// picture lies: what takes it as a square of one by one (its top left
+/// at nothing) to the page. None, of a picture with nothing in it, or
+/// laid nowhere.
+pub fn trace(picture: &Raster, place: Transform, how: &Trace) -> Vec<Object> {
+    // (One more color is looked for where the ground is to be left as
+    // cloth: it's a color of the picture, and no thread.)
+    let most = how.threads.clamp(2, 16);
+    let looked_for = most + usize::from(!how.ground);
+    let Some(found) = found(picture, place, looked_for, how.smallest, how.smoothing) else {
+        return Vec::new();
+    };
+    let pixel = found.pixel;
+    // Each region as the cloth it covers, on the page: of those that
+    // lie over each other, what shows of it.
+    let mut over = Area::empty();
+    let mut seen: Vec<([u8; 3], Area)> = Vec::new();
+    for (color, whole) in found.regions.into_iter().rev() {
+        if found.stacked {
+            seen.push((color, whole.difference(&over)));
             over = over.union(&whole);
         } else {
-            seen.push((region.color, whole));
+            seen.push((color, whole));
         }
     }
     seen.reverse();

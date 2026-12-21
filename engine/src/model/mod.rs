@@ -24,6 +24,7 @@ mod lettering;
 mod line_trace;
 mod measure;
 mod paintbrush;
+mod parts;
 pub mod pen;
 mod place;
 mod reference;
@@ -70,6 +71,7 @@ pub use lettering::{Align, Baseline, Case, Kern, LetterJoin, LetterLink, Letteri
 pub use line_trace::{LineSource, LineStitch, LineTrace, trace_lines};
 pub use measure::Measure;
 pub use paintbrush::{BrushStyle, Paintbrush};
+pub use parts::{Draw, Flip, MEASURE, MOST_PARTS, MOST_POINTS, Part, Read, Reading, USUAL_PARTS, read};
 pub use pen::{Brush, PenPoint};
 pub use place::{AlignBy, AlignTo, Distribute};
 pub use reference::{Reference, ReferenceId};
