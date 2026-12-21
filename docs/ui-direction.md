@@ -8341,7 +8341,11 @@ Not there yet, and set out part by part after this:
   a click on a slider sets it to where it's clicked, so one is shown
   with `point`; and words typed after a click with the Type tool are
   centred on the click. Claude Code's teacher is told after its brief
-  that each tool's whole name there begins with `mcp__broidy__`.
+  that each tool's whole name there begins with `mcp__broidy__`. And
+  of the Transform panel the guide says what its X and Y are: the
+  middle of what's picked, in mm from the hoop's middle, as a spot's
+  `mm` is (a real teacher, putting a roof back over its wall, took X
+  for the left edge and left the roof a wall's half to the left).
 - **A thing is pictured before it's drawn, and seen cold after** (since
   0.3.17). A real teacher asked for a beach ball went from the name to
   a circle cut in six wedges: every part where its steps put it, sewn
@@ -8468,7 +8472,12 @@ Not there yet, and set out part by part after this:
   - **Never more than twice** for one message of the person's: what the
     teacher gives to put a lesson right is answered in its own call
     where it's over within the 45 seconds; where it outlasts that too,
-    the teacher is shown once more, told that it's the last time.
+    the teacher is shown once more, told that it's the last time. So
+    too where what it gave is over before the turn it was given in is
+    (the teacher still at its last words, the bar waiting for them): it
+    is shown once that turn is over. The bar's wait for the teacher
+    isn't a question of the person's waiting for its answer, which
+    does keep the teacher from looking.
   - **Not given** where the lesson isn't the teacher's to judge any
     more: the person has written since (in the panel or from the
     lesson's bar), is writing (a draft in either, or a picture

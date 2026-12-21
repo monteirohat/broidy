@@ -1301,7 +1301,10 @@ impl App {
             || lesson.by_hand
             || lesson.away
             || asking.typing
-            || asking.waiting.is_some()
+            // (A question of theirs that waits for its answer: not the
+            // bar waiting for the teacher's word on the lesson as it
+            // was, in the turn that has just put it right.)
+            || (asking.waiting.is_some() && !asking.looked_at)
             || !asking.draft.trim().is_empty();
         if lesson.panels != Some(self.panels.assistant.asks()) || theirs || self.teacher.split.is_some() {
             return false;
@@ -3364,6 +3367,7 @@ impl App {
         if self.panels.assistant.look_began() {
             let asking = &mut self.teacher.asking;
             (asking.waiting, asking.showing) = (Some(said.teach.looking_back.to_string()), None);
+            asking.looked_at = true;
             // (It's told there where the lesson stopped, if it did: the
             // call it makes next isn't told again.)
             self.teacher.untold = None;
@@ -3503,6 +3507,7 @@ impl App {
                 self.panels.assistant.ask_teacher(&question, ctx, &mut self.settings);
                 let asking = &mut self.teacher.asking;
                 (asking.waiting, asking.showing, asking.focus) = (Some(question), None, true);
+                asking.looked_at = false;
             }
             Some(Asked::Answer(at)) => self.teacher.asking.showing = Some(at),
             // Split, put on or off. In the middle of a step, the step is

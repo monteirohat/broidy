@@ -1301,6 +1301,9 @@ pub(crate) struct Asking {
     pub typing: bool,
     /// A question was sent, and its answer isn't there yet.
     pub waiting: Option<String>,
+    /// What's waited for is no answer to a question of the person's:
+    /// it's the teacher's word on how the lesson came out.
+    pub looked_at: bool,
     /// Each question answered in words, and its answer.
     pub answers: Vec<(String, String)>,
     /// Which of them is shown.

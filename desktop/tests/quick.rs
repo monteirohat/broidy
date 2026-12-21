@@ -371,6 +371,13 @@ fn the_guide_is_one_answer() {
         whole.contains("the bar under the cloth with where each slider stands"),
         "the guide doesn't say what `screen` has of the bar under the cloth:\n{whole}"
     );
+    // (What the Transform panel's X and Y are of, and from where: a real
+    // teacher took X for the left edge, and put a roof a house's
+    // width to the left of it.)
+    assert!(
+        whole.contains("X and Y, its middle's, in mm from the hoop's middle as a spot's `mm` is"),
+        "the guide doesn't say what the Transform panel's X and Y are of:\n{whole}"
+    );
     for topic in ["`tools`", "`panels`", "`places`", "`by_hand`"] {
         assert!(!whole.contains(topic), "the guide sends to {topic}:\n{whole}");
     }

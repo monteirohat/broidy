@@ -91,7 +91,7 @@ fn what_sets(panel: Panel) -> &'static str {
         }
         Panel::Lettering => "the words, font and size of the lettering picked, or of what the Type tool sets next",
         Panel::Transform => {
-            "where what's picked is and how large (a field for each: X, Y, its width and its height), its turn, and flipping it"
+            "where what's picked is and how large (fields: X and Y, its middle's, in mm from the hoop's middle as a spot's `mm` is; its width and height), its turn, and flipping it"
         }
         Panel::Path => "what's done to outlines: unite, cut one from another, break apart, simplify, round corners",
         Panel::Document => "the design's own: its name, hoop, cloth and machine",

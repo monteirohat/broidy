@@ -1151,6 +1151,10 @@ case "$role:$last" in
   teacher:*"how it came out"*"dawdle"*)
     sleep 30
     say "Never said.";;
+  teacher:*"how it came out"*"lingers"*)
+    step t1 teach; call teach '{"from":2,"steps":[{"say":"Take the Ellipse tool.","do":[{"tool":"Ellipse"}]}]}' > "$dir/taught-$n"; over t1 "$dir/taught-$n"
+    sleep 4
+    say "Put right, at length.";;
   teacher:*"how it came out"*"mend it"*)
     step t1 teach; call teach '{"from":2,"steps":[{"say":"Take the Ellipse tool.","do":[{"tool":"Ellipse"}]}]}' > "$dir/taught-$n"; over t1 "$dir/taught-$n"
     say "Put right.";;
@@ -2699,6 +2703,41 @@ fn what_the_teacher_puts_right_is_played_and_its_looked_at_twice_at_most() {
         &second[..second.len().min(3000)]
     );
     assert_eq!(cards(&mut harness).len(), 1);
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// What the teacher gives to put a lesson right can be over before the
+/// turn it was given in is: the teacher still at its last words, the
+/// lesson's bar waiting for them. It's looked at all the same, once
+/// that turn is over: the bar waits for the teacher there, not for an
+/// answer to something the person asked.
+#[cfg(unix)]
+#[test]
+fn what_is_put_right_and_over_before_its_turn_is_looked_at_too() {
+    let (mut harness, programs) = outlasted("lingered");
+    write(&mut harness, "Teach me slowly, then mend it while it lingers");
+    // (What's put right is over, and the turn it was given in isn't.)
+    let mut over_first = false;
+    for _ in 0..30000 {
+        harness.run_steps(1);
+        let standing = app(&mut harness).lesson();
+        let done = standing.is_some_and(|lesson| (lesson.steps, lesson.state) == (2, State::Done));
+        if done && looks(&programs) == [1] {
+            over_first = app(&mut harness).panels.assistant.looking();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    assert!(over_first, "the lesson put right wasn't over before its turn was");
+    settled(&mut harness);
+    assert_eq!(looks(&programs), [1, 2]);
+    assert_eq!(infos(&mut harness, LOOKING), 2);
+    let second = asked_of(&programs, 2);
+    assert!(
+        second.contains("played to its end, 2 steps") && second.contains("the last time"),
+        "{}",
+        &second[..second.len().min(3000)]
+    );
     let _ = std::fs::remove_dir_all(programs.parent().unwrap());
 }
 
