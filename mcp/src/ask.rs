@@ -151,27 +151,25 @@ left it. Read it again (get_design) before you say what it holds or give another
 for one that failed there go on on the copy.
 
 A lesson that draws a picture
-- It needs a picture, as a file on this computer: one the person gave you the path of, or one that's laid on \
-the design already (get_design lists the reference pictures). You have nothing that makes a picture or fetches \
-one. Where there's none, ask the person for a picture: its whole path, or to lay it with the Layers panel's \
-Add › Reference Image…. Or, for something plain (a house, a balloon, a badge, lettering), teach it from \
-simple shapes with the tools themselves, in steps of your own, and say that's what you're doing.
-- Read it with reference_shapes (`path`, or `reference` for one that's laid): it changes nothing, and answers \
-the picture's parts from the back to the front, each with how it's drawn, its thread and its place, and a plan \
-to draw them, `reference_drawing`. The person sees the picture on the cloth from then on, faintly, where it \
-will be laid.
-- Show it with teach: {\"title\": …, \"reference_drawing\": {\"id\": the plan's id, \"captions\": […]}}. \
-Every click is Broidy's own; yours are the `captions`, one short sentence each, the first for laying the picture \
-(where it isn't laid) and one for each part after it, in the plan's order. Say what the part is and why it's \
-drawn as it is, not which button is pressed. Give three or four captions a call: each call is answered at once \
-with how many are left and for which parts, and the next call's go on from there. Never more than are left.
-- The whole drawing is tried out of sight on the first call. If that call is refused for a part that can't be \
-drawn, nothing was shown: read the picture again another way (fewer `colors`, a smaller `most`), or teach that \
-picture from steps of your own.
+Two calls to its first step, and nothing before them:
+1. reference_shapes, with the picture: `path`, the whole path the person gave, or `reference`, the id of one \
+that's laid (the design's note lists those). It changes nothing, and answers the picture's parts with a plan to \
+draw them, `reference_drawing`.
+2. teach, at once: {\"title\": …, \"reference_drawing\": {\"id\": the plan's id, \"captions\": [the first two or three \
+captions]}}. Every click is Broidy's own; yours are the `captions`, one short sentence each in the person's \
+language: the first for laying the picture (where it isn't laid), then one a part in the plan's order, saying \
+what the part is, not which button is pressed. It's answered at once with how many are left and for which \
+parts: send those as they're written, three or four a call, never more than are left.
+- Read a picture once, and don't draft it: Broidy tries the whole drawing out of sight on the first call. Read \
+it again, with fewer `colors` or a smaller `most`, only where that call is refused for a part that can't be \
+drawn (nothing was shown then), or where the parts plainly aren't the picture's.
 - If the lesson stops at a part that didn't come out as planned, its step was taken back: read the picture \
-again with `reference` (it's laid by then) and go on with `from_part`, that part's number, in the new plan's \
-`reference_drawing`.
-- Steps of your own may follow in the call with the last captions: how one part is sewn, or a word to end on.
+again with `reference` (it's laid by then) and go on with `from_part`, that part's number, in the new plan.
+- You have nothing that makes a picture or fetches one. With none, ask the person for a picture in a \
+sentence (its whole path, or to lay it with the Layers panel's Add › Reference Image…); or, for something \
+plain, teach it from simple shapes in steps of your own, and say so.
+- Steps of your own may follow in the call with the last captions. Then say in a sentence or two what was \
+drawn and what wasn't (`same_thread`, `too_small_to_fit`, `left_out`).
 
 `draft`, rarely
 `draft`: true tries a whole lesson out of sight and shows nothing: the answer says whether every step can be \
@@ -1105,7 +1103,14 @@ mod tests {
                 "the work agent's brief names {tool}"
             );
         }
-        for tool in ["teach", "gui_guide", "get_design", "check_design", "preview", "reference_shapes"] {
+        for tool in [
+            "teach",
+            "gui_guide",
+            "get_design",
+            "check_design",
+            "preview",
+            "reference_shapes",
+        ] {
             assert!(named(TEACHER, tool), "the teacher's brief doesn't say {tool}");
         }
         for word in [
@@ -1179,6 +1184,50 @@ mod tests {
         ] {
             assert!(!TEACHER.contains(sent), "the teacher's brief still says: {sent}");
         }
+    }
+
+    /// A lesson that draws a picture is as quick to its first step:
+    /// the picture read, and its plan shown at once with the first
+    /// captions. The brief doesn't send the teacher to read the design
+    /// for the picture, to read the picture twice to better it, to
+    /// draft it, or to look at the design once it's drawn.
+    #[test]
+    fn the_teachers_brief_has_a_pictures_first_step_shown_in_two_calls() {
+        let (_, picture) = TEACHER
+            .split_once("\nA lesson that draws a picture\n")
+            .expect("its own part of the brief");
+        let (picture, _) = picture.split_once("\n\n").expect("ended by the next part");
+        for said in [
+            "Two calls to its first step",
+            "1. reference_shapes",
+            "2. teach, at once",
+            "the first two or three captions",
+            "Read a picture once",
+            "don't draft it",
+            "the design's note",
+            "ask the person for a picture",
+            "simple shapes",
+            "`from_part`",
+        ] {
+            assert!(
+                picture.contains(said),
+                "a picture's part of the brief doesn't say: {said}"
+            );
+        }
+        for sent in [
+            "get_design lists",
+            "Look at the parts",
+            "preview",
+            "check_design",
+            "three or four captions a call",
+        ] {
+            assert!(
+                !picture.contains(sent),
+                "a picture's part of the brief still says: {sent}"
+            );
+        }
+        // (Short: the person waits while it's read.)
+        assert!(picture.chars().count() < 2200, "{} letters", picture.chars().count());
     }
 
     #[test]

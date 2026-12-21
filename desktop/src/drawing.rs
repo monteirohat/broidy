@@ -358,10 +358,8 @@ pub struct Ground<'a> {
     pub place: Transform,
     /// The picture is laid on the design already: its id there.
     pub laid: Option<u64>,
-    /// The chart in use, and whether it's the app's own colors (which
-    /// are all in sight; a maker's chart is searched).
+    /// The chart in use, as it lists its threads.
     pub threads: &'a [Thread],
-    pub basic: bool,
 }
 
 fn rounded(value: f64) -> f64 {
@@ -410,7 +408,7 @@ fn nearest(threads: &[Thread], color: Color) -> Thread {
 /// What a hand does to draw one part, in the groups that aren't parted
 /// between two steps: what comes before its first point, each point
 /// (with the second click that makes it a corner), and what ends it.
-fn hand(part: &Part, thread: &Thread, basic: bool, longer: f64) -> Vec<Vec<Value>> {
+fn hand(part: &Part, thread: &Thread, longer: f64) -> Vec<Vec<Value>> {
     let said = words();
     let b = part.bounds;
     let own = b.width().max(b.height());
@@ -423,17 +421,11 @@ fn hand(part: &Part, thread: &Thread, basic: bool, longer: f64) -> Vec<Vec<Value
         let middle = b.center();
         before.push(json!({"zoom": {"mm": [rounded(middle.x), rounded(middle.y)], "across_mm": across}}));
     }
-    before.push(json!({"click": said.thread_color}));
-    if !basic {
-        let sought = if thread.code.is_empty() {
-            &thread.name
-        } else {
-            &thread.code
-        };
-        before.push(json!({"click": {"label": said.search_code_or_name, "kind": "field"}}));
-        before.push(json!({"type": sought, "enter": false}));
-    }
-    before.push(json!({"click": thread.title()}));
+    // (One action: the teacher's own hand opens the threads and finds
+    // it, searching a maker's chart or turning the list where it's out
+    // of sight. By its own color, which is the nearest to itself in
+    // whatever chart the person has when the step comes.)
+    before.push(json!({"thread": thread.color.to_hex()}));
     before.push(json!({"tool": tool(part.draw).name_in(said)}));
     let mut groups = vec![before];
     if part.points.is_empty() {
@@ -496,7 +488,7 @@ pub fn planned(id: String, ground: &Ground<'_>, picture: Option<&Picture>, read:
         .collect();
     let mut drawn: Vec<usize> = (0..read.parts.len()).filter(|k| !same.contains(k)).collect();
     let lays = picture.filter(|_| ground.laid.is_none());
-    let each = |k: usize| steps_of(hand(&read.parts[k], &threads[k], ground.basic, longer));
+    let each = |k: usize| steps_of(hand(&read.parts[k], &threads[k], longer));
     // The smallest are left out while there are more steps than a plan
     // has.
     let mut too_small: Vec<usize> = Vec::new();
@@ -633,7 +625,7 @@ pub fn planned(id: String, ground: &Ground<'_>, picture: Option<&Picture>, read:
              `box_mm` with its tool; a path is a closed line with the {curvature} tool, a click on each of `points_mm` \
              in order, a second click on each of `corner_points` straight after it's placed (which makes it a corner), \
              and a click on the first point to close it; a line is the same left open, ended with Enter. `thread` is the \
-             nearest thread of the chart in use, by the name its cell has in the list the tools' bar's {thread} opens. \
+             nearest thread of the chart in use, chosen in a step of your own with {{\"thread\": its `thread_color`}}. \
              `copy_of` is an earlier part of the same shape (`flip`: mirrored `across` or `down`), given the same \
              points, moved; `on` the part it lies on. `left_out` counts the parts smaller than those kept (ask again \
              with a larger `most`, up to {MOST_PARTS}). To have it drawn, give `teach` the plan: `reference_drawing`.{by_hand}",
@@ -642,7 +634,6 @@ pub fn planned(id: String, ground: &Ground<'_>, picture: Option<&Picture>, read:
                 None => "where it will be laid",
             },
             curvature = Tool::Curvature.name_in(said),
-            thread = said.thread_color,
         ),
         "reference_drawing": {
             "id": id,

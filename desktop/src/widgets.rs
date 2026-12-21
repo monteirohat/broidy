@@ -590,7 +590,7 @@ pub fn search_field(ui: &mut Ui, name: &str, search: &mut String, hint: &str, wi
     // (A child of its own, for the field not to move where the next thing goes.)
     let mut inside = ui.new_child(within);
     inside.spacing_mut().interact_size.y = field.height();
-    let typed = egui::TextEdit::singleline(search)
+    egui::TextEdit::singleline(search)
         .id(egui::Id::unique(name))
         .font(theme::regular(13.0))
         .text_color(colors.text)
@@ -600,17 +600,7 @@ pub fn search_field(ui: &mut Ui, name: &str, search: &mut String, hint: &str, wi
         .desired_width(field.width())
         .min_size(field.size())
         .align(Align2::LEFT_CENTER)
-        .show(&mut inside)
-        .response
-        .response;
-    // (It goes by its hint: what's read out of it, and what a lesson's
-    // step names it by.)
-    let written = search.clone();
-    typed.widget_info(|| {
-        let mut told = WidgetInfo::text_edit(true, &written, &written, hint);
-        told.label = Some(hint.to_string());
-        told
-    });
+        .show(&mut inside);
     if !search.is_empty() {
         let response = ui.interact(clear, egui::Id::unique((name, "clear")), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, said.clear));

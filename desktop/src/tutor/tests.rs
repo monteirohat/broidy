@@ -293,3 +293,32 @@ fn a_message_about_an_open_lesson_carries_a_note_of_it() {
     assert!(note.contains("2 actions left out"), "{}", &note[note.len() - 900..]);
     assert!(note.contains(&format!("Step 1 {}…", "w".repeat(293))) && !note.contains(&"w".repeat(400)));
 }
+
+/// A reference picture laid on the design is in the design's note, by
+/// its id and what it's called: a lesson that draws over it is asked
+/// for without the design being read first. A design with none says
+/// nothing of pictures, and one that's hidden isn't one to draw over.
+#[test]
+fn the_designs_note_lists_the_reference_pictures_laid() {
+    use broidy_engine::raster::Raster;
+    let mut design = broidy_engine::model::Design::new("Untitled");
+    let bare = design_note("Untitled", "design-1", &design);
+    assert!(!bare.contains("picture"), "{bare}");
+    let picture = Raster::from_fn(8, 6, |x, _| [x as u8 * 30, 20, 40, 255]).png();
+    let house = design
+        .add_reference_in_hoop("house.png", picture.clone(), 5.0)
+        .expect("laid");
+    let hidden = design.add_reference_in_hoop("sketch.png", picture, 5.0).expect("laid");
+    let unseen = design.references.iter_mut().find(|reference| reference.id == hidden);
+    unseen.expect("the second").hidden = true;
+    let note = design_note("Untitled", "design-1", &design);
+    assert!(
+        note.contains(&format!("Reference pictures laid: {} \"house.png\"", house.0)),
+        "{note}"
+    );
+    assert!(!note.contains("sketch.png"), "{note}");
+    assert!(
+        note.starts_with("[The design in front: ") && note.ends_with(".]"),
+        "{note}"
+    );
+}

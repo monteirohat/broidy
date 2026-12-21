@@ -8248,7 +8248,8 @@ Not there yet, and set out part by part after this:
   - **The design, with each message.** The teacher is told the design
     in front before the person's words: what it goes by, its hoop, and
     its objects in the order they're sewn, each by name, stitch, thread
-    and place (fourteen at most, then how many more), written anew only
+    and place (fourteen at most, then how many more), and the reference
+    pictures laid on it, each by its id and name, written anew only
     when the design has changed.
   - **A thread is one action.** `{"thread": "#1f7a2e"}` chooses the
     thread nearest that color in the chart the person uses;
@@ -8339,9 +8340,10 @@ Not there yet, and set out part by part after this:
     Reference Image…, with the picture handed to it in place of the
     system's dialog), and each part after it is Escape, the cloth drawn
     in on the part (always for one drawn by points, and for a shape
-    under 35 % of the picture), its thread chosen from the tools' bar's
-    Thread Color (searched for by its code on a maker's chart), its
-    tool, and the drawing: one drag across the box for a rectangle or an
+    under 35 % of the picture), its thread in one action (`thread`, by
+    the thread's own color: the teacher's hand opens the threads and
+    finds it, searching a maker's chart or turning the list), its tool,
+    and the drawing: one drag across the box for a rectangle or an
     ellipse; a click on each point with Curvature, a second click on
     each corner, and a click on the first point to close (Enter for a
     line left open); then View › Zoom to Fit. A part of more than 30
@@ -8354,12 +8356,17 @@ Not there yet, and set out part by part after this:
     design it was read for.
   - **`teach` with `reference_drawing`** (`id`, `captions`,
     `from_part`) shows the plan: the agent gives what the person reads,
-    a caption for laying the picture and one a part, a few a call. Each
+    a caption for laying the picture and one a part, a few a call. Two
+    calls to the first step, as any lesson: the picture read once, then
+    its plan with the first two or three captions, with no draft and no
+    second reading before it (the teacher's brief and both tools'
+    descriptions say so). Each
     call is answered at once with how many are left and for which parts,
     and the next call's captions go on in the same lesson; none, or more
     than are left, is refused. Steps of the agent's own may follow the
-    last captions. Refused with `from`, `show_draft` and `stop`; `draft`
-    takes every caption in one call.
+    last captions; a part's mark on one of those, which is the app's own
+    to put, is taken off. Refused with `from`, `show_draft` and `stop`;
+    `draft` takes every caption in one call.
   - **Each part is looked at** once it's drawn: one new object, its box
     within 5 % of the one planned (0.3 to 1.2 mm), a path with the
     points that were planned. Where it isn't, the lesson stops there

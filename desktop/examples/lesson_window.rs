@@ -21,13 +21,19 @@
 //!
 //! The script is a JSON object: `dark` (the dark look), `speed` (the
 //! lesson's pace, 1 where not said), `seconds` (60 where not said),
-//! `rehearse` (false: lessons aren't tried out of sight first) and
-//! `do`, a list of:
+//! `rehearse` (false: lessons aren't tried out of sight first), `chart`
+//! (the thread chart in use, by its name: a maker's; the app's own
+//! colors where not said) and `do`, a list of:
 //!
 //! - `{"screen": true}`: what `gui_guide`'s `screen` answers;
 //! - `{"teach": {...}}`: a lesson as `teach` takes it, waited for until
 //!   it's answered, with each step's outcome and how long it took to
 //!   open;
+//! - `{"reference_shapes": {...}}`: a picture read as `reference_shapes`
+//!   reads one for an agent from outside (`path`, a picture's file where
+//!   one may be read, or `reference`), with how long the reading held
+//!   the window, its parts and its plan. A `teach` after it shows that
+//!   plan where its `reference_drawing` has `"id": "$plan"`;
 //! - `{"panel": "Agent"}`: a panel shown or put away, by its title;
 //! - `{"wait": 1.5}`: seconds.
 
@@ -63,6 +69,8 @@ struct Window {
     told: std::fs::File,
     began: Instant,
     frames: u64,
+    /// The id of the plan the last picture read came with.
+    plan: Option<String>,
 }
 
 impl Window {
@@ -80,9 +88,41 @@ impl Window {
         if thing.get("screen").is_some() {
             self.tell("screen asked");
             self.doing = Doing::Screen(self.app.guide(Some("screen")));
+        } else if let Some(asked) = thing.get("reference_shapes") {
+            let since = Instant::now();
+            let read = self.app.reference_shapes(asked.clone());
+            let took = since.elapsed().as_secs_f64();
+            match read.map(|read| serde_json::from_str::<Value>(&read).unwrap_or_default()) {
+                Ok(read) => {
+                    let plan = &read["reference_drawing"];
+                    self.plan = plan["id"].as_str().map(str::to_string);
+                    let parts: Vec<String> = (read["shapes"].as_array().into_iter().flatten())
+                        .map(|part| {
+                            format!(
+                                "{} {} in {} ({}) at {}",
+                                part["n"], part["draw"], part["thread"], part["thread_color"], part["box_mm"]
+                            )
+                        })
+                        .collect();
+                    self.tell(&format!(
+                        "reference_shapes answered after {took:.3} s: {} parts [{}], where {}, {} captions needed, {} steps planned",
+                        parts.len(),
+                        parts.join("; "),
+                        read["where"],
+                        plan["captions_needed"],
+                        plan["steps"]
+                    ));
+                }
+                Err(why) => self.tell(&format!("reference_shapes refused after {took:.3} s: {why}")),
+            }
         } else if let Some(lesson) = thing.get("teach") {
+            // (The plan of the picture read last, where it's asked for.)
+            let mut lesson = lesson.clone();
+            if lesson["reference_drawing"]["id"] == "$plan" {
+                lesson["reference_drawing"]["id"] = serde_json::json!(self.plan);
+            }
             self.tell(&format!("teach called: {lesson}"));
-            self.doing = Doing::Lesson(self.app.teach(lesson.clone()), Instant::now(), false, String::new());
+            self.doing = Doing::Lesson(self.app.teach(lesson), Instant::now(), false, String::new());
         } else if let Some(title) = thing.get("panel").and_then(Value::as_str) {
             match Panel::ALL.iter().find(|panel| panel.title() == title) {
                 Some(panel) => {
@@ -134,6 +174,27 @@ impl Window {
                     Ok(said) => {
                         let took = since.elapsed().as_secs_f64();
                         self.tell(&format!("teach answered after {took:.3} s: {said:?}"));
+                        let design = self.app.persons_design();
+                        let objects: Vec<String> = (design.objects.iter())
+                            .map(|object| {
+                                let b = object.path.tight_bounds();
+                                format!(
+                                    "{} {} [{:.1}, {:.1}, {:.1}, {:.1}]",
+                                    object.name,
+                                    object.thread.to_hex(),
+                                    b.min.x,
+                                    b.min.y,
+                                    b.max.x,
+                                    b.max.y
+                                )
+                            })
+                            .collect();
+                        self.tell(&format!(
+                            "the design has {} reference pictures and {} objects: {}",
+                            design.references.len(),
+                            objects.len(),
+                            objects.join("; ")
+                        ));
                     }
                     Err(_) => self.doing = Doing::Lesson(answer, since, opened, stood),
                 }
@@ -190,6 +251,9 @@ fn main() -> eframe::Result {
     if script["dark"] == true {
         settings.appearance = Appearance::Dark;
     }
+    if let Some(chart) = script["chart"].as_str() {
+        settings.browses(chart);
+    }
     let rehearse = script["rehearse"] != false;
     let things: VecDeque<Value> = script["do"].as_array().cloned().unwrap_or_default().into();
     let options = eframe::NativeOptions {
@@ -231,6 +295,7 @@ fn main() -> eframe::Result {
                 told,
                 began: Instant::now(),
                 frames: 0,
+                plan: None,
             };
             window.tell(&format!("the menu bar is {bar:?}"));
             Ok(Box::new(window))

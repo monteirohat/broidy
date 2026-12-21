@@ -251,3 +251,107 @@ fn a_lesson_goes_on_finding_its_controls_once_nothing_else_reads_the_window() {
     window.steps(3);
     assert!(!window.said);
 }
+
+/// A house to draw over: blue walls, a red roof and a yellow sun on
+/// white, its edges softened as a drawing program's are. 240 by 180.
+fn house() -> broidy_engine::raster::Raster {
+    let roof = [(30.0, 80.0), (140.0, 80.0), (85.0, 30.0)];
+    let within = move |x: f64, y: f64| {
+        (0..3).fold(false, |within, k| {
+            let (a, b): ((f64, f64), (f64, f64)) = (roof[k], roof[(k + 1) % 3]);
+            within ^ ((a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0))
+        })
+    };
+    let color = move |x: f64, y: f64| {
+        if (40.0..130.0).contains(&x) && (80.0..160.0).contains(&y) {
+            [20.0, 60.0, 160.0]
+        } else if within(x, y) {
+            [200.0, 30.0, 40.0]
+        } else if (x - 190.0).hypot(y - 45.0) <= 22.0 {
+            [240.0, 200.0, 30.0]
+        } else {
+            [255.0, 255.0, 255.0]
+        }
+    };
+    broidy_engine::raster::Raster::from_fn(240, 180, |x, y| {
+        let mut sum = [0.0; 3];
+        for k in 0..9 {
+            let at = color(
+                f64::from(x) + (f64::from(k % 3) + 0.5) / 3.0,
+                f64::from(y) + (f64::from(k / 3) + 0.5) / 3.0,
+            );
+            for (sum, part) in sum.iter_mut().zip(at) {
+                *sum += part / 9.0;
+            }
+        }
+        [sum[0] as u8, sum[1] as u8, sum[2] as u8, 255]
+    })
+}
+
+/// A lesson that draws a picture, in a window as a real one is, where
+/// the menus are the system's: the picture read while nothing asks the
+/// window what's in it, then its plan shown. Every step finds what it
+/// presses (the Layers panel's Add and Reference Image…, each part's
+/// thread chosen by the teacher's own hand, its tool, View › Zoom to
+/// Fit from the window's own menus drawn for the lesson), each part is
+/// drawn in the thread named for it, and a second such lesson finds
+/// its controls as the first did.
+#[test]
+fn a_picture_lesson_finds_its_controls_and_draws_each_part_in_its_thread() {
+    let folder = std::env::temp_dir().join(format!("broidy-window-picture-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("house.png");
+    std::fs::write(&file, house().png()).unwrap();
+    let file = file.canonicalize().unwrap();
+    let mut window = Window::new(MenuBar::Systems);
+    for round in 0..2 {
+        assert!(
+            !window.said,
+            "nothing asks the window what's in it before the picture is read"
+        );
+        let read = window.app.reference_shapes(json!({"path": file})).expect("read");
+        let read: Value = serde_json::from_str(&read).unwrap();
+        window.steps(3);
+        assert!(!window.said, "reading a picture asks nothing of the window");
+        let parts = read["shapes"].as_array().expect("its parts").clone();
+        assert_eq!(parts.len(), 3, "{read}");
+        let plan = &read["reference_drawing"];
+        let needed = plan["captions_needed"].as_u64().expect("how many captions") as usize;
+        // (Laid already the second time: no caption for laying it.)
+        assert_eq!(needed, 4 - round, "{plan}");
+        let captions: Vec<String> = (1..=needed).map(|k| format!("Caption {k}.")).collect();
+        let before = window.app.persons_design().objects.len();
+        let told =
+            window.taught(json!({"title": "A house", "reference_drawing": {"id": plan["id"], "captions": captions}}));
+        let told = told.unwrap_or_else(|why| panic!("round {round}: {why}"));
+        assert!(told.contains(&format!("{needed} steps")), "{told}");
+        let design = window.app.persons_design().clone();
+        assert_eq!((design.references.len(), design.objects.len()), (1, before + 3));
+        for (k, part) in parts.iter().enumerate() {
+            let object = &design.objects[before + k];
+            assert_eq!(part["thread_color"], json!(object.thread.to_hex()), "{part}");
+            let b = object.path.tight_bounds();
+            let planned: Vec<f64> = (0..4).map(|at| part["box_mm"][at].as_f64().unwrap()).collect();
+            let drawn = [b.min.x, b.min.y, b.max.x, b.max.y];
+            assert!(
+                drawn.iter().zip(&planned).all(|(a, b)| (a - b).abs() <= 0.05),
+                "{drawn:?} {part}"
+            );
+        }
+        window.stop();
+        window.steps(3);
+        assert!(!window.said, "with no lesson open the window isn't asked what's in it");
+        // (The second reads the picture where it's laid.)
+        if round == 0 {
+            let laid = design.references[0].id.0;
+            let again = window
+                .app
+                .reference_shapes(json!({"reference": laid}))
+                .expect("read where it lies");
+            let again: Value = serde_json::from_str(&again).unwrap();
+            assert_eq!(again["reference_drawing"]["captions_needed"], 3, "{again}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}

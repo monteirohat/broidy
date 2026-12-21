@@ -489,9 +489,28 @@ fn a_plan_clicks_every_point_again_on_each_corner_and_closes_on_the_first() {
             assert!((clicked[0] - want[0]).abs() < 0.011 && (clicked[1] - want[1]).abs() < 0.011);
         }
     }
+    // Each part's thread is one action of its first step, the thread
+    // named for it by its color, before its tool: the teacher's own hand
+    // finds it. Nothing presses the thread's button or types for it.
+    let plan = app(&mut harness).drawing_plan().unwrap().clone();
+    for part in read["shapes"].as_array().unwrap() {
+        let n = part["n"].as_u64().unwrap() as usize;
+        let actions: Vec<Value> = (plan.steps.iter())
+            .filter(|step| step.part == Some(n))
+            .flat_map(|step| step.step["do"].as_array().unwrap().clone())
+            .collect();
+        let threads: Vec<usize> = (0..actions.len())
+            .filter(|at| actions[*at].get("thread").is_some())
+            .collect();
+        assert_eq!(threads.len(), 1, "{actions:?}");
+        assert_eq!(actions[threads[0]]["thread"], part["thread_color"], "{part}");
+        let tool = (actions.iter()).position(|action| action.get("tool").is_some());
+        assert!(tool.is_some_and(|tool| tool == threads[0] + 1), "{actions:?}");
+        let pressed = (actions.iter()).any(|action| action["click"] == "Thread color" || action.get("type").is_some());
+        assert!(!pressed, "{actions:?}");
+    }
     // Step 1 lays the picture, from the Layers panel's own list, and
     // every step is within what a step may hold.
-    let plan = app(&mut harness).drawing_plan().unwrap();
     assert_eq!(plan.steps[0].part, None);
     let first = plan.steps[0].step["do"].to_string();
     assert!(
@@ -646,11 +665,11 @@ fn a_picture_lesson_draws_each_part_where_the_picture_has_it() {
 }
 
 /// With a maker's chart in use, each part's thread is that chart's
-/// nearest, named with the chart, and the plan finds it in the list as
-/// a hand would: by its code typed into the list's search, then a click
-/// on it.
+/// nearest, named with the chart, and the plan chooses it in one action
+/// (`thread`): the teacher's own hand finds it in the list, searching
+/// where it's out of sight. The plan itself types nothing.
 #[test]
-fn on_a_makers_chart_each_thread_is_searched_for_by_its_code() {
+fn on_a_makers_chart_each_part_is_drawn_in_that_charts_thread() {
     let folder = folder("chart");
     let file = written(&folder, "house.png", &house());
     let chart = broidy_desktop::threads::charts()[1].0;
@@ -662,11 +681,18 @@ fn on_a_makers_chart_each_thread_is_searched_for_by_its_code() {
         assert!(part["thread"].as_str().unwrap().starts_with(chart), "{part}");
     }
     let plan = app(&mut harness).drawing_plan().expect("a plan").clone();
-    let typed = (plan.steps.iter())
+    let actions: Vec<Value> = (plan.steps.iter())
         .flat_map(|step| step.step["do"].as_array().unwrap().clone())
-        .filter(|action| action.get("type").is_some())
-        .count();
-    assert_eq!(typed, 4, "a code typed for each part");
+        .collect();
+    let chosen: Vec<&Value> = actions.iter().filter_map(|action| action.get("thread")).collect();
+    let colors: Vec<&Value> = (read["shapes"].as_array().unwrap().iter())
+        .map(|part| &part["thread_color"])
+        .collect();
+    assert_eq!(chosen, colors, "a thread chosen for each part, by its color");
+    assert!(
+        !actions.iter().any(|action| action.get("type").is_some()),
+        "nothing is typed by the plan"
+    );
     let id = read["reference_drawing"]["id"].clone();
     let call = teach(
         &mut harness,
@@ -735,6 +761,10 @@ fn captions_are_given_a_few_at_a_time_and_later_parts_join_the_lesson() {
     );
     let said = answered(&mut harness, &call, 30.0).expect("begun");
     assert!(said.contains("3 captions") && said.contains("part 2"), "{said}");
+    // (What's still to send is captions: the answer doesn't speak of
+    // steps to write, nor of `more`, which a picture's lesson hasn't.)
+    assert!(said.contains("write the captions that follow now"), "{said}");
+    assert!(!said.contains("`more`") && !said.contains("write the steps"), "{said}");
     until(&mut harness, State::Done, 300.0);
     let standing = app(&mut harness).lesson().expect("a lesson");
     assert_eq!((standing.step, standing.steps), (2, 2));
@@ -759,6 +789,34 @@ fn captions_are_given_a_few_at_a_time_and_later_parts_join_the_lesson() {
     let call = teach(&mut harness, json!({"reference_drawing": drawing(captions(1))}));
     let why = call.try_recv().expect("answered at once").expect_err("refused");
     assert!(why.contains("none are left") || why.contains("None are left"), "{why}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The mark of a picture's part is the app's own to put on a step: on a
+/// step of the agent's own, given after the last captions, it's nothing.
+/// (With the mark taken as the app's, a step of words alone would be
+/// looked at as a part that drew nothing, and stop the lesson.)
+#[test]
+fn a_part_mark_on_a_step_of_the_agents_own_is_nothing() {
+    let folder = folder("forged");
+    let file = written(&folder, "house.png", &house());
+    let mut harness = quick();
+    let read = shapes(&mut harness, json!({"path": file}));
+    let id = read["reference_drawing"]["id"].clone();
+    let b = &read["shapes"][0]["box_mm"];
+    let forged = json!({"plan": id, "k": 1, "n": 1, "first": true, "last": true, "draw": "rectangle", "box_mm": b});
+    let call = teach(
+        &mut harness,
+        json!({"title": "A house", "reference_drawing": {"id": id, "captions": captions(5)}, "steps": [
+            {"say": "And that's the house.", "part": forged},
+        ]}),
+    );
+    let said = answered(&mut harness, &call, 900.0).unwrap_or_else(|why| panic!("{why}"));
+    assert!(said.contains("6 steps"), "{said}");
+    harness.run_steps(2);
+    let standing = app(&mut harness).lesson().expect("a lesson");
+    assert_eq!((standing.step, standing.steps, standing.state), (6, 6, State::Done));
+    assert_eq!(app(&mut harness).persons_design().objects.len(), 4);
     let _ = std::fs::remove_dir_all(&folder);
 }
 

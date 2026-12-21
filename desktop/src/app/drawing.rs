@@ -118,7 +118,6 @@ impl App {
             place,
             laid,
             threads: listed,
-            basic: chart == threads::BASIC,
         };
         let id = crate::lessons::new_id().chars().take(8).collect::<String>();
         let (plan, answer) = drawing::planned(id, &ground, picture.as_ref(), &read);
@@ -398,10 +397,18 @@ impl App {
                 takes.len()
             ));
         }
-        let own: Vec<Value> = match lesson.get("steps").filter(|steps| !steps.is_null()) {
+        let mut own: Vec<Value> = match lesson.get("steps").filter(|steps| !steps.is_null()) {
             None => Vec::new(),
             Some(steps) => steps.as_array().cloned().ok_or("`steps` is a list of steps.")?,
         };
+        // (The mark of a picture's part is the app's own to put: these
+        // go on with the plan's steps, which are read as the app's, so
+        // one that came on a step of the agent's is taken off here.)
+        for step in &mut own {
+            if let Some(step) = step.as_object_mut() {
+                step.remove("part");
+            }
+        }
         if !own.is_empty() && !all {
             return Err(format!(
                 "Steps of your own go after the picture's last captions: this call has {} of the {} that are left, so \

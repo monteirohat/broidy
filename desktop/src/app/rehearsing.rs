@@ -419,7 +419,7 @@ impl App {
                     Some(n) => format!("The drawing of part {n}"),
                 };
                 let _ = caller.send(Err(format!(
-                    "{which} can't be carried out: {why} That was found out of sight, trying the whole picture before                      showing any of it. Nothing has been shown, and the design is as it was. Read the picture again                      more simply (reference_shapes with a lower `most`, or fewer `colors`) and give the new plan; or                      draw it with steps of your own."
+                    "{which} can't be carried out: {why} That was found out of sight, trying the whole picture before showing any of it. Nothing has been shown, and the design is as it was. Read the picture again                      more simply (reference_shapes with a lower `most`, or fewer `colors`) and give the new plan; or                      draw it with steps of your own."
                 )));
                 return;
             }
@@ -429,7 +429,7 @@ impl App {
                     &tried.objects,
                     tried.picture.clone(),
                     &caller,
-                    "The whole drawing was tried out of sight, and every part can be drawn. Once all of it is shown the                      design has",
+                    "The whole drawing was tried out of sight, and every part can be drawn. Once all of it is shown the design has",
                 );
                 caller = caller.noted(left.trim());
             }

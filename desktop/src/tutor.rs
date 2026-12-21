@@ -343,8 +343,18 @@ pub fn design_note(title: &str, goes_by: &str, design: &broidy_engine::model::De
         1 => "1 object: ".to_string(),
         count => format!("{count} objects, in the order they're sewn: "),
     };
+    // (The pictures laid to draw over, each by its id: a lesson that
+    // draws one is asked for without the design being read first.)
+    let pictures: Vec<String> = (design.references.iter())
+        .filter(|reference| !reference.hidden)
+        .map(|reference| format!("{} \"{}\"", reference.id.0, design.reference_name(reference.id)))
+        .collect();
+    let laid = match pictures.is_empty() {
+        true => String::new(),
+        false => format!(". Reference pictures laid: {}", pictures.join(", ")),
+    };
     format!(
-        "[The design in front: \"{title}\" ({goes_by}), hoop {} × {} mm, {count}{}.]",
+        "[The design in front: \"{title}\" ({goes_by}), hoop {} × {} mm, {count}{}{laid}.]",
         whole(design.hoop.width),
         whole(design.hoop.height),
         crate::rehearsal::listed(&objects)

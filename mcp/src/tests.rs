@@ -6956,6 +6956,8 @@ fn a_lesson_is_taught_where_theres_a_window() {
         "`captions`",
         "`from_part`",
         "Reference Image…",
+        "Two calls to its first step: reference_shapes reads the picture, once",
+        "so it isn't drafted or read a second time first",
     ] {
         assert!(told.contains(word), "the description doesn't say {word}");
     }

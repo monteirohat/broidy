@@ -491,10 +491,18 @@ impl App {
             true => " They're shown in Split: on a copy beside the person's own design, which they leave as it is.",
             false => "",
         };
+        // (A picture's plan: what's still to send is captions, and the
+        // app says `more` itself. Which are left is said after this.)
+        let next = match lesson.steps.last().is_some_and(|step| step.part.is_some()) {
+            true => "write the captions that follow now and send only those.",
+            false => {
+                "write the steps that follow now and send only those, with `more` again while there are more still \
+                 to come; they join where these end."
+            }
+        };
         let _ = answer.send(Ok(format!(
             "Taken: {steps}, shown from now (the lesson is at {}).{beside} Don't watch them or wait for them, and read \
-             nothing meanwhile: write the steps that follow now and send only those, with `more` again while there are \
-             more still to come; they join where these end. If one of these can't be shown, the next call is told.{left}",
+             nothing meanwhile: {next} If one of these can't be shown, the next call is told.{left}",
             lesson.place()
         )));
     }
