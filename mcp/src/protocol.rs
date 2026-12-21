@@ -1,6 +1,7 @@
 //! The Model Context Protocol, as much of it as a server of tools needs:
 //! JSON-RPC 2.0 messages, one to a line.
 
+use crate::role::Role;
 use crate::session::Session;
 use crate::tools;
 use serde_json::{Value, json};
@@ -54,6 +55,21 @@ Art in a style (flat design, monoline, kawaii…) is drawn as one SVG and put in
 read the style's guide first (list_art_styles, get_art_style). \
 After drawing, check_design says what would sew badly, and preview shows the stitches.";
 
+/// What the teacher, of an app's own two agents, is told in their place.
+const TEACHERS_INSTRUCTIONS: &str = "\
+Broidy makes machine embroidery. The designs here are the app's own, and you are its teacher: you show the person \
+how a thing is done, in the app's window, with teach. You look with the other tools and change nothing with them: \
+list_designs says which designs there are, get_design what one holds (call each tool with a design's id, or its name, \
+as `design`), get_selection which objects the person has picked, and gui_guide what the window has, by the names \
+a lesson's steps use. A lesson's steps are real clicks on the design that's in front: each is a change the person \
+can take back. Lengths are millimetres. Places are measured from the middle of the hoop: x to the right, y down. \
+Objects are sewn in the order they're listed, the last on top.";
+
+/// And what the one that works is told besides.
+const WORKS_INSTRUCTIONS: &str = " \
+Showing the person how a thing is done, in a lesson, is another agent's work: where they may want to learn it \
+rather than have it done, ask_teach_or_do asks them which.";
+
 /// What a host on a computer, with its files, is told besides.
 const HOSTS_FILES: &str = " \
 open_design opens a file there as a design, save_design saves one to its file, \
@@ -72,6 +88,9 @@ fn instructions(session: &Session) -> String {
     let Some(holds) = session.holds() else {
         return INSTRUCTIONS.to_string();
     };
+    if session.role() == Some(Role::Teacher) {
+        return TEACHERS_INSTRUCTIONS.to_string();
+    }
     let mut told = HOSTS_INSTRUCTIONS.to_string();
     if holds.files {
         told += HOSTS_FILES;
@@ -81,6 +100,9 @@ fn instructions(session: &Session) -> String {
     }
     if holds.picks {
         told += HOSTS_PICKS;
+    }
+    if session.role() == Some(Role::Work) {
+        told += WORKS_INSTRUCTIONS;
     }
     told
 }
@@ -170,7 +192,7 @@ fn legacy(method: &str, params: &Value, session: &mut Session) -> Result<Value, 
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({"tools": tools::list(session.holds())})),
+        "tools/list" => Ok(json!({"tools": tools::list(session.holds(), session.role())})),
         "tools/call" => call(params, session),
         // (Asked without its version, this isn't the newer revisions'
         // request either: an agent trying them falls back on this.)
@@ -202,7 +224,9 @@ fn modern(method: &str, params: &Value, version: &Value, session: &mut Session) 
             "cacheScope": "public",
         }),
         "ping" => json!({}),
-        "tools/list" => json!({"tools": tools::list(session.holds()), "ttlMs": FRESH_FOR, "cacheScope": "public"}),
+        "tools/list" => {
+            json!({"tools": tools::list(session.holds(), session.role()), "ttlMs": FRESH_FOR, "cacheScope": "public"})
+        }
         "tools/call" => call(params, session)?,
         // These revisions have no handshake: said in a way an agent
         // that only knows the older ones can show.

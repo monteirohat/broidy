@@ -72,8 +72,39 @@ impl App {
     /// over.
     pub fn teach(&mut self, lesson: Value) -> Receiver<Answer> {
         let (answer, answered) = channel();
-        self.taught(lesson, answer);
+        self.taught(lesson, false, answer);
         answered
+    }
+
+    /// The same, as the Agent panel's own teacher hands one over.
+    pub fn teach_from_the_panel(&mut self, lesson: Value) -> Receiver<Answer> {
+        let (answer, answered) = channel();
+        self.taught(lesson, true, answer);
+        answered
+    }
+
+    /// The lesson that's open on the design in front, as the Agent
+    /// panel is told of it: for a message sent meanwhile to be the
+    /// teacher's, with a note of the lesson.
+    pub(crate) fn lesson_seen(&self) -> Option<crate::tutor::Open> {
+        use crate::tutor::Standing;
+        let lesson = self.teacher.lesson.as_ref()?;
+        if !self.at_work() || self.tabs[self.current].id != lesson.tab {
+            return None;
+        }
+        let standing = match lesson.state {
+            State::Done => Standing::Shown,
+            State::Stopped => Standing::Stopped,
+            State::Showing if lesson.playing => Standing::Playing,
+            _ => Standing::Paused,
+        };
+        Some(crate::tutor::Open {
+            id: None,
+            title: lesson.title.clone(),
+            step: lesson.on_bar(),
+            standing,
+            steps: lesson.steps.iter().map(|step| step.given.clone()).collect(),
+        })
     }
 
     /// Asks the app what its window has, as `gui_guide` was called.
@@ -112,7 +143,7 @@ impl App {
         self.teacher.last
     }
 
-    pub(crate) fn taught(&mut self, given: Value, answer: Sender<Answer>) {
+    pub(crate) fn taught(&mut self, given: Value, _panels: bool, answer: Sender<Answer>) {
         let said = |answer: Sender<Answer>, what: Answer| {
             let _ = answer.send(what);
         };

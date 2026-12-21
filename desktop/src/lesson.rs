@@ -78,6 +78,9 @@ pub struct Given {
 pub struct Step {
     pub say: String,
     pub actions: Vec<Action>,
+    /// The step exactly as the agent gave it: what a lesson that's
+    /// kept keeps, and what the teacher is told its lesson has.
+    pub given: Value,
 }
 
 /// One thing a hand does.
@@ -998,6 +1001,7 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
         read.push(Step {
             say: say.to_string(),
             actions: done,
+            given: step.clone(),
         });
     }
     // What the design hasn't is said now, as far as the first action

@@ -42,6 +42,8 @@ At most 40 steps a call and 30 actions a step; a lesson holds 50 steps. A long l
 
 const GUIDE: &str = "What Broidy's window has, for writing a lesson (teach) or telling the person where something is. With no `topic`: how the window is laid out, and the topics. `tools`: every tool of the tools' bar, its key, what it's for and which button it's behind. `menus`: every menu and command with its keys, and whether a lesson may choose it. `panels`: the panels and what each sets. `places`: how a step names a control, an object or a spot. `by_hand`: how the usual things are done by hand, a step at a time. `screen`: what's on the screen now, by the names a step uses (the tool in hand, the panels showing and each control in them, what's picked, any window or list that's open), and how the open lesson stands. Names are in the language the window speaks.";
 
+const ASK: &str = "Asks the person, with a card in the conversation, whether they'd like to be shown how to do this themselves or to have it done: two buttons, Teach me and Do it. Call it before doing or showing anything when there's a fair chance they want to learn: they ask how something is done, why something is as it is, or how they'd put it right by hand. Not for a plain request for a result, not when they've asked to be taught (that message has gone to the teacher already), not for a question that words alone answer, and not twice for one request. `task`: what they asked for, in a few words, shown on the card. Answered `asked`: true: end your reply now, in a line at most; their choice is their next message. Answered `asked`: false with why: no card was shown, so go on as the reason says.";
+
 pub(super) fn tools() -> Vec<Tool> {
     let place = "A place: a control's name; {\"label\", \"panel\", \"kind\", \"at\"}; {\"object\", \"at\"}; {\"mm\": [x, y]}; {\"layer\": name}.";
     vec![
@@ -76,6 +78,20 @@ pub(super) fn tools() -> Vec<Tool> {
             removes: false,
             at: At::Window,
             run: Session::teach,
+        },
+        Tool {
+            name: "ask_teach_or_do",
+            title: "Ask: teach me, or do it",
+            description: ASK.into(),
+            arguments: json!({
+                "task": {"type": "string", "description": "What was asked, in a few words: the card's second line."},
+            }),
+            needed: &["task"],
+            design: false,
+            looks: true,
+            removes: false,
+            at: At::Window,
+            run: Session::ask_teach_or_do,
         },
         Tool {
             name: "gui_guide",

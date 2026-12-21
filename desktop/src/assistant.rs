@@ -23,8 +23,10 @@ use crate::assistant_words::{AssistantWords, Doing, Request};
 use crate::icons::{self, Icon};
 use crate::settings::Settings;
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
+use crate::tutor;
 use crate::widgets;
 use crate::words::words;
+use broidy_mcp::Role as Whose;
 use broidy_mcp::ask::{self, Failure, Os, Reader, Told, Way};
 use broidy_mcp::connect::Agent;
 use eframe::egui::{
@@ -295,6 +297,8 @@ struct Turn {
     asides: VecDeque<String>,
     /// It prints no more: since when.
     over: Option<Instant>,
+    /// Which of the panel's two agents it is.
+    role: Whose,
 }
 
 impl Turn {
@@ -350,6 +354,7 @@ impl Turn {
             began: Instant::now(),
             asides: VecDeque::new(),
             over: None,
+            role: Whose::Work,
         })
     }
 }
@@ -426,6 +431,28 @@ pub enum Line {
     /// The agent's done: in how many turns and how long, where it said.
     Done(String),
     Info(String),
+    /// A card the agent that works put, to ask whether the person would
+    /// rather be shown how this is done or have it done: what for, and
+    /// how it stands.
+    Offer {
+        task: String,
+        #[serde(default)]
+        state: Offer,
+    },
+}
+
+/// How a card that asks "teach me, or do it" stands. (One that was
+/// never answered is read back as passed over.)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Offer {
+    /// Its two buttons wait.
+    Open,
+    /// One was pressed: the answer is the person's message under it.
+    Answered,
+    /// Something else was asked instead.
+    #[default]
+    Passed,
 }
 
 /// A chat with an agent.
@@ -585,7 +612,32 @@ pub struct AssistantPanel {
     /// of them with it. The app says, at each drawing.
     comments: Vec<(usize, String)>,
     comments_told: String,
+    /// Teaching mode is on (the cap beside Send): every message is the
+    /// teacher's. Never kept: it's off whenever the app starts.
+    teaching: bool,
+    /// The teacher's own conversation with the agent's program, and the
+    /// agent it's with. It isn't kept with the chat: the teacher begins
+    /// anew in a chat that's opened again.
+    teachers: Option<(String, String)>,
+    /// Which of the two the message that waits is for; and which had
+    /// the last one, in this chat.
+    waits_for: Option<Whose>,
+    answers: Option<Whose>,
+    /// The turns there have been in this chat, for each of the two to
+    /// be told of the other's.
+    pasts: Vec<tutor::Past>,
+    /// The lesson that's open on the design in front, and the objects
+    /// picked there, by their names. The app says, at each drawing.
+    lesson: Option<tutor::Open>,
+    picked: Vec<String>,
+    /// A card's button was pressed: the card, by its line, and whether
+    /// it was Teach me.
+    chosen: Option<(usize, bool)>,
 }
+
+/// The most turns that are remembered, for one agent to be told of the
+/// other's.
+const PASTS: usize = 12;
 
 impl AssistantPanel {
     /// The agent the panel talks to, where one was chosen.
@@ -620,7 +672,9 @@ impl AssistantPanel {
             return false;
         }
         self.setup = false;
-        self.say(shown, asked);
+        let role = self.whose(&shown);
+        self.pass_over();
+        self.say(shown, asked, role);
         self.to_lay.clear();
         self.asked_to_lay = false;
         self.begin(ctx, settings);
@@ -843,9 +897,9 @@ impl AssistantPanel {
                 }
             }
         }
-        let agent = turn.agent;
+        let (agent, role) = (turn.agent, turn.role);
         for told in told {
-            self.take(told, agent);
+            self.take(told, agent, role);
         }
         let Some(turn) = &mut self.turn else {
             return;
@@ -879,6 +933,7 @@ impl AssistantPanel {
         let code = status.and_then(|status| status.code());
         self.turn = None;
         self.settle(worked);
+        self.turned(role);
         let ended = (self.chat.lines.iter().rev())
             .take_while(|line| !matches!(line, Line::You(_)))
             .any(|line| matches!(line, Line::Done(_) | Line::Error(_)));
@@ -904,13 +959,17 @@ impl AssistantPanel {
     }
 
     /// Something an agent's program told is put in the chat.
-    fn take(&mut self, told: Told, agent: Agent) {
+    fn take(&mut self, told: Told, agent: Agent, role: Whose) {
         let said = &words().assistant;
         match told {
-            Told::Session(session) => {
-                self.chat.agent = agent.key().to_string();
-                self.chat.session = Some(session);
-            }
+            // (Each of the two has a conversation of its own.)
+            Told::Session(session) => match role {
+                Whose::Work => {
+                    self.chat.agent = agent.key().to_string();
+                    self.chat.session = Some(session);
+                }
+                Whose::Teacher => self.teachers = Some((agent.key().to_string(), session)),
+            },
             Told::Said(text) => self.chat.lines.push(Line::Said(text)),
             Told::Began { id, tool, given } => self.chat.lines.push(Line::Step {
                 tool,
@@ -942,7 +1001,10 @@ impl AssistantPanel {
                         about(said.not_signed_in, agent)
                     }
                     Failure::Forgotten => {
-                        self.chat.session = None;
+                        match role {
+                            Whose::Work => self.chat.session = None,
+                            Whose::Teacher => self.teachers = None,
+                        }
                         about(said.forgotten, agent)
                     }
                 };
@@ -973,7 +1035,173 @@ impl AssistantPanel {
 
     /// The agent at work is stopped.
     fn stop_turn(&mut self) {
-        self.turn = None;
+        if let Some(turn) = self.turn.take() {
+            self.turned(turn.role);
+        }
+    }
+
+    /// A turn is over: it's remembered, for the other agent to be told.
+    fn turned(&mut self, role: Whose) {
+        if let Some(past) = tutor::Past::of(role, &self.chat.lines) {
+            self.pasts.push(past);
+            let over = self.pasts.len().saturating_sub(PASTS);
+            self.pasts.drain(..over);
+        }
+    }
+
+    /// Whether teaching mode is on.
+    pub fn teaching(&self) -> bool {
+        self.teaching
+    }
+
+    /// The app says what a message is sent about: the lesson that's
+    /// open on the design in front, and the objects picked there.
+    pub fn sees(&mut self, lesson: Option<tutor::Open>, picked: Vec<String>) {
+        (self.lesson, self.picked) = (lesson, picked);
+    }
+
+    /// Which of the two a message is for: the teacher while teaching
+    /// mode is on, while a lesson is open on the design in front, and
+    /// where the message asks to be taught; the one that works
+    /// otherwise.
+    fn whose(&self, text: &str) -> Whose {
+        if self.teaching || self.lesson.is_some() || tutor::asks_to_be_taught(text) {
+            Whose::Teacher
+        } else {
+            Whose::Work
+        }
+    }
+
+    /// A card that still waited is passed over: something else was asked.
+    fn pass_over(&mut self) {
+        for line in &mut self.chat.lines {
+            if let Line::Offer { state, .. } = line
+                && *state == Offer::Open
+            {
+                *state = Offer::Passed;
+            }
+        }
+    }
+
+    /// The agent that works asks, with `ask_teach_or_do`, whether the
+    /// person would rather be shown how `task` is done or have it done:
+    /// a card is put in the chat, and the agent told to end its reply;
+    /// or none is, and it's told why.
+    pub fn offer(&mut self, task: &str) -> Result<String, String> {
+        let told = |asked: bool, note: &str| Ok(serde_json::json!({"asked": asked, "note": note}).to_string());
+        if self.turn.as_ref().map(|turn| turn.role) != Some(Whose::Work) {
+            return Err(
+                "Nobody's waiting on a card here: ask_teach_or_do is for a reply to a message in Broidy's Agent panel."
+                    .into(),
+            );
+        }
+        let lines = &self.chat.lines;
+        let last = lines.iter().rposition(|line| matches!(line, Line::You(_)));
+        let asks = last.is_some_and(|at| matches!(&lines[at], Line::You(text) if tutor::asks_to_be_taught(text)));
+        // (A card they answered in the reply before their message.)
+        let chose = last.is_some_and(|at| {
+            (lines[..at].iter().rev())
+                .take_while(|line| !matches!(line, Line::You(_)))
+                .any(|line| {
+                    matches!(
+                        line,
+                        Line::Offer {
+                            state: Offer::Answered,
+                            ..
+                        }
+                    )
+                })
+        });
+        let open = (lines[last.map_or(0, |at| at + 1)..].iter())
+            .any(|line| matches!(line, Line::Offer { state: Offer::Open, .. }));
+        if self.teaching {
+            return told(
+                false,
+                "Teaching Mode is on, so the person's messages are the teacher's already. No card was shown: end your reply.",
+            );
+        }
+        if asks {
+            return told(
+                false,
+                "Their message asks to be taught, and the teacher has it. No card was shown: end your reply.",
+            );
+        }
+        if chose {
+            return told(
+                false,
+                "They've just chosen on a card, so no other was shown. Do as they chose, without asking again.",
+            );
+        }
+        if open {
+            return told(
+                false,
+                "A card is already open for this request, so no other was shown. End your reply now.",
+            );
+        }
+        self.chat.lines.push(Line::Offer {
+            task: task.to_string(),
+            state: Offer::Open,
+        });
+        told(
+            true,
+            "The card is shown. End your reply now, in a line at most: the person's choice is their next message.",
+        )
+    }
+
+    /// A card's button was pressed: Teach me is the teacher's, Do it
+    /// the agent's that works, whatever else would say whose. The
+    /// button's word is the person's message; what's being written in
+    /// the field stays there.
+    fn choose_on_card(&mut self, at: usize, teach: bool, ctx: &egui::Context, settings: &mut Settings) {
+        if self.turn.is_some() || self.waiting.is_some() {
+            return;
+        }
+        let said = &words().teach;
+        let Some(Line::Offer { task, state }) = self.chat.lines.get_mut(at) else {
+            return;
+        };
+        if *state != Offer::Open {
+            return;
+        }
+        *state = Offer::Answered;
+        let (word, role, chose) = match teach {
+            true => (said.teach_me, Whose::Teacher, "to be shown: show it in a lesson"),
+            false => (
+                said.do_it,
+                Whose::Work,
+                "to have it done: make the change now, without asking again",
+            ),
+        };
+        let asked = format!(
+            "[The person was asked whether they'd rather be shown how or have it done, for \"{task}\", and chose {chose}.]\n\n{word}"
+        );
+        self.say(word.to_string(), asked, role);
+        self.to_lay.clear();
+        self.asked_to_lay = false;
+        self.begin(ctx, settings);
+    }
+
+    /// What an agent is told before a message: what the other of the
+    /// two did since it last answered, what's picked on the cloth, and,
+    /// the teacher, the lesson that's open.
+    fn told_first(&self, role: Whose) -> String {
+        let mut told = String::new();
+        if let Some(news) = tutor::handoff(&self.pasts, role) {
+            told += &news;
+            told += "\n\n";
+        }
+        // (The teacher alone: what the agent that works is asked is as
+        // it was.)
+        if role == Whose::Teacher && !self.picked.is_empty() {
+            told += &format!("[Picked on the cloth now: {}.]\n\n", self.picked.join(", "));
+        }
+        if role == Whose::Teacher
+            && let Some(open) = &self.lesson
+        {
+            told += &tutor::lesson_note(open);
+            told += "\n\n";
+        }
+        told
     }
 
     /// The chat is kept, where chats are.
@@ -999,7 +1227,10 @@ impl AssistantPanel {
         // the cloth until the agent's done, and Annotate is off.
         let comments = std::mem::take(&mut self.comments).len();
         asked.push_str(&std::mem::take(&mut self.comments_told));
-        self.say(text, asked);
+        // (Whose it is; and a card that waited is passed over.)
+        let role = self.whose(&text);
+        self.pass_over();
+        self.say(text, asked, role);
         if comments > 0 {
             let went = words().assistant.comments_went(comments);
             self.chat.lines.push(Line::Info(went));
@@ -1012,7 +1243,7 @@ impl AssistantPanel {
 
     /// A message of the person's in the chat (the chat's first names
     /// it), which waits to be asked of the agent as `asked`.
-    fn say(&mut self, shown: String, asked: String) {
+    fn say(&mut self, shown: String, asked: String, role: Whose) {
         if self.chat.id.is_empty() {
             let since = SystemTime::now().duration_since(UNIX_EPOCH);
             self.chat.id = format!("{:x}", since.map_or(0, |since| since.as_nanos()));
@@ -1022,7 +1253,18 @@ impl AssistantPanel {
             self.chat.title = first.chars().take(80).collect();
         }
         self.chat.lines.push(Line::You(shown));
-        (self.waiting, self.asked_server) = (Some(asked), false);
+        // Where it isn't the one that had the last that answers, it's
+        // said who does from here: in a new chat, only of the teacher.
+        let before = self.answers.replace(role);
+        if before != Some(role) && (before.is_some() || role == Whose::Teacher) {
+            let said = &words().teach;
+            let who = match role {
+                Whose::Teacher => said.teacher_answers,
+                Whose::Work => said.work_answers,
+            };
+            self.chat.lines.push(Line::Info(who.to_string()));
+        }
+        (self.waiting, self.asked_server, self.waits_for) = (Some(asked), false, Some(role));
     }
 
     /// Attaches a picture to the message being written: no more than a
@@ -1104,34 +1346,62 @@ impl AssistantPanel {
             return;
         };
         self.waiting = None;
+        let role = self.waits_for.take().unwrap_or(Whose::Work);
         let Some(program) = self.program(agent).cloned() else {
             (self.chat.lines).push(Line::Error(about(said.not_installed, agent)));
             return;
         };
-        // (A conversation is gone on with by the agent it was with.)
-        let session = (self.chat.session.clone()).filter(|_| self.chat.agent == agent.key());
+        // (A conversation is gone on with by the agent it was with:
+        // each of the two its own.)
+        if self.chat.agent != agent.key() {
+            self.chat.session = None;
+        }
         self.chat.agent = agent.key().to_string();
-        let tools: Vec<&str> = (broidy_mcp::offered_with(Some(agents::HOLDS)).iter())
-            .map(|tool| tool.name)
-            .collect();
+        let session = match role {
+            Whose::Work => self.chat.session.clone(),
+            Whose::Teacher => (self.teachers.clone())
+                .filter(|(with, _)| with == agent.key())
+                .map(|(_, session)| session),
+        };
+        // Each has its own tools, of the server's, and is told first
+        // what it is: the teacher has none that changes a design by
+        // itself. It's quick and thinks little unless a model was
+        // chosen, for a lesson to start sooner.
+        let tools = broidy_mcp::offered_to(agents::HOLDS, role);
         let home = std::env::var("HOME").or(std::env::var("USERPROFILE")).ok();
+        let model = settings.assistant_models.get(agent.key()).map(String::as_str);
+        let effort = settings.assistant_efforts.get(agent.key()).map(String::as_str);
+        let (brief, (model, effort)) = match role {
+            Whose::Work => (ask::BRIEF, (model, effort)),
+            Whose::Teacher => (ask::TEACHER, ask::teachers(agent, model, effort)),
+        };
+        let prompt = self.told_first(role) + &text;
         let run = ask::run(&ask::Ask {
             agent,
-            prompt: &text,
+            prompt: &prompt,
             address: &address,
             session: session.as_deref(),
-            brief: ask::BRIEF,
+            brief,
             tools: &tools,
             home: home.as_deref(),
-            model: settings.assistant_models.get(agent.key()).map(String::as_str),
-            effort: settings.assistant_efforts.get(agent.key()).map(String::as_str),
+            model,
+            effort,
+            role: Some(role),
         });
-        let mut folder = Self::folder(settings).join("assistant");
+        // (Each in a folder of its own: what one is told first is a
+        // file there, where its program reads it from one.)
+        let mut folder = Self::folder(settings).join(match role {
+            Whose::Work => "assistant",
+            Whose::Teacher => "teacher",
+        });
         if agent == Agent::Antigravity {
             folder = folder.join("antigravity");
         }
         match Turn::start(&program, self.path(), &folder, run, agent, ctx) {
-            Ok(turn) => self.turn = Some(turn),
+            Ok(mut turn) => {
+                turn.role = role;
+                self.turn = Some(turn);
+            }
             Err(why) => {
                 let why = put(&about(said.not_started, agent), &[("why", &why.to_string())]);
                 self.chat.lines.push(Line::Error(why));
@@ -1145,6 +1415,14 @@ impl AssistantPanel {
         self.stop_all();
         self.chat = Chat::default();
         self.unfolded.clear();
+        self.begin_anew();
+    }
+
+    /// Both agents begin anew: the teacher's conversation is let go,
+    /// and nothing is remembered of who did what.
+    fn begin_anew(&mut self) {
+        (self.teachers, self.waits_for, self.answers, self.chosen) = (None, None, None, None);
+        self.pasts.clear();
     }
 
     /// Has the panel talk to this agent from now on: a new chat, where
@@ -1217,6 +1495,10 @@ impl AssistantPanel {
         self.chat = chat;
         self.unfolded.clear();
         self.setup = false;
+        // (It's gone on with by the agent that works: the teacher
+        // begins anew in it. A card nobody answered was passed over.)
+        self.begin_anew();
+        self.pass_over();
         // With another agent now, it's said that this one starts anew.
         let said = &words().assistant;
         let with = Agent::of(&self.chat.agent);
@@ -1733,7 +2015,14 @@ impl AssistantPanel {
         // are room for in sight, then the pictures.)
         let noted_tall = self.comments.len().div_ceil(2).min(NOTED_ROWS) as f32 * (CHIP + 6.0);
         let chips_tall = noted_tall + self.attached.len().div_ceil(2) as f32 * (CHIP + 6.0);
-        let foot_tall = ROOM + chips_tall + field_tall + 8.0 + BAR + 10.0;
+        // (Over them all, while teaching mode is on, a line that says so.)
+        let mode_said = self.teaching.then(|| {
+            let wide = room.width() - 2.0 * ROOM - 8.0;
+            let said = words().teach.mode_on.to_string();
+            (ui.painter()).layout(said, theme::regular(12.0), colors.text_secondary, wide)
+        });
+        let mode_tall = mode_said.map_or(0.0, |said| said.size().y + 6.0);
+        let foot_tall = ROOM + mode_tall + chips_tall + field_tall + 8.0 + BAR + 10.0;
         let (over, foot) = room.split_top_bottom_at_y(room.bottom() - foot_tall);
         // Between them, what there is to ask for by a name: listed by
         // its button, and while a name is being written after a slash,
@@ -1815,6 +2104,9 @@ impl AssistantPanel {
                         });
                 });
         }
+        if let Some((at, teach)) = self.chosen.take() {
+            self.choose_on_card(at, teach, &ctx, settings);
+        }
 
         // Under it, the field a message is written in, the pictures
         // attached to it named over it; and under the field a bar: at
@@ -1836,24 +2128,40 @@ impl AssistantPanel {
         let adds = Rect::from_center_size(pos2(bar.left() + 14.0, bar.center().y), Vec2::splat(28.0));
         let lists = adds.translate(vec2(30.0, 0.0));
         let ring = Rect::from_center_size(pos2(lists.right() + 6.0 + 10.0, bar.center().y), Vec2::splat(20.0));
-        // (Annotate, just before Send.)
+        // (Annotate, just before Send; and Teaching Mode before it.)
         let annotate = Rect::from_center_size(pos2(button.left() - 4.0 - 14.0, bar.center().y), Vec2::splat(28.0));
+        let cap = annotate.translate(vec2(-32.0, 0.0));
+        let top = foot.top() + ROOM + mode_tall;
+        if self.teaching {
+            let line = Rect::from_min_size(
+                pos2(foot.left() + ROOM + 4.0, foot.top() + ROOM),
+                vec2(foot.width() - 2.0 * ROOM - 8.0, mode_tall - 6.0),
+            );
+            let words = egui::RichText::new(words().teach.mode_on)
+                .font(theme::regular(12.0))
+                .color(colors.text_secondary);
+            let within = egui::UiBuilder::new()
+                .max_rect(line)
+                .layout(Layout::top_down(Align::Min));
+            let mut said = ui.new_child(within);
+            said.add(egui::Label::new(words).wrap().selectable(false));
+        }
         if !self.comments.is_empty() {
             let noted = Rect::from_min_size(
-                pos2(foot.left() + ROOM + 2.0, foot.top() + ROOM),
+                pos2(foot.left() + ROOM + 2.0, top),
                 vec2(foot.width() - 2.0 * ROOM - 4.0, noted_tall - 6.0),
             );
             self.noted(ui, noted);
         }
         if !self.attached.is_empty() {
             let chips = Rect::from_min_size(
-                pos2(foot.left() + ROOM + 2.0, foot.top() + ROOM + noted_tall),
+                pos2(foot.left() + ROOM + 2.0, top + noted_tall),
                 vec2(foot.width() - 2.0 * ROOM - 4.0, chips_tall - noted_tall - 6.0),
             );
             self.chips(ui, chips);
         }
         let field = Rect::from_min_max(
-            pos2(foot.left() + ROOM + 4.0, foot.top() + ROOM + chips_tall),
+            pos2(foot.left() + ROOM + 4.0, top + chips_tall),
             pos2(foot.right() - ROOM - 4.0, bar.top() - 8.0),
         );
         let id = egui::Id::unique("assistant-prompt");
@@ -1942,7 +2250,33 @@ impl AssistantPanel {
             self.ring(ui, ring, tokens, of);
         }
         let from = if used.is_some() { ring.right() } else { lists.right() };
-        self.model_and_effort(ui, agent, from + 8.0, annotate.left() - 8.0, bar.center().y, settings);
+        self.model_and_effort(ui, agent, from + 8.0, cap.left() - 8.0, bar.center().y, settings);
+        // Teaching Mode: a cap, plain while it's off, white on the
+        // teacher's blue while it's on. On, every message is the
+        // teacher's, which shows how rather than does.
+        let mode = &words().teach;
+        let on = self.teaching;
+        let pressed = ui.interact(cap, egui::Id::unique("assistant-cap"), Sense::click());
+        pressed.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, mode.mode));
+        let blue = crate::teacher::BLUE;
+        let (disc, ink) = match (on, pressed.hovered()) {
+            (true, false) => (Some(blue), Color32::WHITE),
+            (true, true) => (Some(faded(blue, 0.85)), Color32::WHITE),
+            (false, true) => (Some(colors.pressed_fill()), colors.text),
+            (false, false) => (None, colors.text),
+        };
+        if let Some(disc) = disc {
+            ui.painter().circle_filled(cap.center(), 14.0, disc);
+        }
+        icons::paint(
+            ui.painter(),
+            Icon::Cap,
+            Rect::from_center_size(cap.center(), Vec2::splat(16.0)),
+            ink,
+        );
+        if pressed.on_hover_text(mode.mode_hint).clicked() {
+            self.teaching = !self.teaching;
+        }
         // Annotate: on, a click on the cloth puts a comment there for
         // the agent, and a drag marks a box.
         let noting = egui::UiBuilder::new()
@@ -2340,9 +2674,50 @@ impl AssistantPanel {
                     self.steps(ui, at, &lines[at..at + run]);
                     at += run - 1;
                 }
+                Line::Offer {
+                    state: Offer::Passed, ..
+                } => {
+                    widgets::quiet(ui, words().teach.offered_earlier, 12.0);
+                }
+                Line::Offer { task, state } => self.offered(ui, at, task, *state == Offer::Open),
             }
             at += 1;
         }
+    }
+
+    /// The card that asks whether to be shown how or to have it done:
+    /// the question, what it's about, and, until one is pressed, its
+    /// two buttons, which wait for the agent to be done.
+    fn offered(&mut self, ui: &mut Ui, at: usize, task: &str, open: bool) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().teach;
+        let working = self.turn.is_some() || self.waiting.is_some();
+        egui::Frame::new()
+            .stroke(Stroke::new(1.0, colors.divider))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+                two_lines(ui, said.card_question, theme::font(13.0, MEDIUM), colors.text);
+                two_lines(ui, task, theme::regular(12.0), colors.text_secondary);
+                if !open {
+                    return;
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    for (word, teach) in [(said.teach_me, true), (said.do_it, false)] {
+                        let pressed = card_button(ui, word, teach, !working);
+                        let pressed = match working {
+                            true => pressed.on_hover_text(said.once_done),
+                            false => pressed,
+                        };
+                        if pressed.clicked() && !working {
+                            self.chosen = Some((at, teach));
+                        }
+                    }
+                });
+            });
     }
 
     /// A run of steps, as one line: what the agent is doing while one
@@ -2481,6 +2856,43 @@ impl AssistantPanel {
 }
 
 /// Something that went wrong, said on a wash of its color.
+/// Words that go on to a second line where they must, and no further.
+fn two_lines(ui: &mut Ui, text: &str, font: egui::FontId, ink: Color32) -> Response {
+    let mut job = egui::text::LayoutJob::simple(text.to_string(), font, ink, ui.available_width());
+    job.wrap.max_rows = 2;
+    ui.add(egui::Label::new(job).selectable(false))
+}
+
+/// A button of a card in the chat: the one that goes ahead filled with
+/// the accent, the other plain; 30 tall.
+fn card_button(ui: &mut Ui, word: &str, goes_ahead: bool, enabled: bool) -> Response {
+    let colors = theme::palette(ui.ctx());
+    let ink = match (goes_ahead, enabled) {
+        (true, _) => colors.on_accent,
+        (false, true) => colors.text,
+        (false, false) => colors.text_secondary,
+    };
+    let words = ui
+        .painter()
+        .layout_no_wrap(word.to_string(), theme::font(13.0, SEMIBOLD), ink);
+    let size = vec2((words.size().x + 28.0).max(76.0), 30.0);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, word));
+    if ui.is_rect_visible(rect) {
+        let fill = match (goes_ahead, enabled, response.hovered()) {
+            (true, false, _) => faded(colors.accent, 0.45),
+            (true, true, true) => faded(colors.accent, 0.9),
+            (true, true, false) => colors.accent,
+            (false, true, true) => faded(colors.pressed_fill(), 0.8),
+            (false, ..) => colors.pressed_fill(),
+        };
+        ui.painter().rect_filled(rect, CornerRadius::same(15), fill);
+        ui.painter().galley(rect.center() - words.size() / 2.0, words, ink);
+    }
+    response
+}
+
 fn callout(ui: &mut Ui, text: &str, ink: Color32) {
     let colors = theme::palette(ui.ctx());
     egui::Frame::new()
@@ -2640,6 +3052,50 @@ mod tests {
         let kept = kept_in(&folder);
         assert_eq!(kept[0].id, "c7");
         assert_eq!(kept.iter().filter(|kept| kept.id == "c7").count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_card_nobody_answered_is_read_back_as_passed_over() {
+        let folder = std::env::temp_dir().join(format!("broidy-cards-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("settings.json"), "{}").unwrap();
+        let settings = Settings::kept_in(folder.join("settings.json"));
+        let card = |state| Line::Offer {
+            task: "a circle".into(),
+            state,
+        };
+        let chat = Chat {
+            id: "c1".into(),
+            title: "A circle".into(),
+            agent: "claude".into(),
+            session: Some("s".into()),
+            updated: 1,
+            lines: vec![
+                Line::You("How do I draw a circle?".into()),
+                card(Offer::Answered),
+                Line::You("Do it".into()),
+                card(Offer::Open),
+            ],
+            used: None,
+        };
+        keep(&folder.join("chats"), &chat);
+        // As it's written: what it's for and how it stood.
+        let written = std::fs::read_to_string(folder.join("chats/c1.json")).unwrap();
+        assert!(
+            written.contains(r#"{"offer":{"task":"a circle","state":"open"}}"#),
+            "{written}"
+        );
+        let mut panel = AssistantPanel::default();
+        panel.open("c1", &settings);
+        assert_eq!(
+            panel.lines()[1..],
+            [card(Offer::Answered), Line::You("Do it".into()), card(Offer::Passed)]
+        );
+        // One written with no word of how it stood is passed over too.
+        let read: Line = serde_json::from_str(r#"{"offer":{"task":"a circle"}}"#).unwrap();
+        assert_eq!(read, card(Offer::Passed));
         std::fs::remove_dir_all(folder).unwrap();
     }
 

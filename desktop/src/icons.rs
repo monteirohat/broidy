@@ -163,6 +163,10 @@ pub enum Icon {
     Requests,
     /// Annotate, beside Send: a comment pinned on the cloth.
     Annotate,
+    /// Teaching Mode, beside Annotate: a graduation cap. And asking the
+    /// teacher, on a lesson's bar: a speech bubble with a question.
+    Cap,
+    AskTeacher,
     FlipHorizontal,
     FlipVertical,
     TurnLeft,
@@ -378,6 +382,8 @@ impl Icon {
             Icon::Stop => include_str!("../assets/icons/square.svg"),
             Icon::Requests => include_str!("../assets/icons/square-slash.svg"),
             Icon::Annotate => include_str!("../assets/icons/annotate.svg"),
+            Icon::Cap => include_str!("../assets/icons/cap.svg"),
+            Icon::AskTeacher => include_str!("../assets/icons/ask-teacher.svg"),
             // (Lucide names the two by the line they're turned over
             // across; here it's by which way what's picked goes: left to
             // right is the one with a shape either side of an upright line.)
@@ -748,6 +754,8 @@ mod tests {
             Icon::Stop,
             Icon::Requests,
             Icon::Annotate,
+            Icon::Cap,
+            Icon::AskTeacher,
             Icon::FlipHorizontal,
             Icon::FlipVertical,
             Icon::TurnLeft,

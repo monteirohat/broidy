@@ -38,6 +38,9 @@ pub enum Doing {
     Teaching,
     Undoing,
     Redoing,
+    /// Putting the card that asks: teach me, or do it. (Its word is the
+    /// lesson's own: see [`AssistantWords::doing`].)
+    Asking,
 }
 
 impl Doing {
@@ -73,6 +76,7 @@ impl Doing {
             "select_objects" => Doing::Selecting,
             "save_design" | "export" => Doing::Saving,
             "teach" => Doing::Teaching,
+            "ask_teach_or_do" => Doing::Asking,
             "undo" => Doing::Undoing,
             "redo" => Doing::Redoing,
             _ => Doing::Working,
@@ -267,7 +271,10 @@ impl AssistantWords {
     }
 
     pub fn doing(&self, doing: Doing) -> &'static str {
-        self.doing[doing as usize]
+        match doing {
+            Doing::Asking => crate::words::words().teach.asking,
+            _ => self.doing[doing as usize],
+        }
     }
 
     /// "3 steps".

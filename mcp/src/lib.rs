@@ -18,11 +18,13 @@ pub mod ask;
 pub mod connect;
 mod picture;
 pub mod protocol;
+mod role;
 mod session;
 mod smart;
 #[cfg(test)]
 mod tests;
 mod tools;
 
+pub use role::{CARD, Role, TEACHERS};
 pub use session::{Holds, Host, Listed, Session};
-pub use tools::{Offered, offered, offered_with};
+pub use tools::{Offered, offered, offered_to, offered_with};

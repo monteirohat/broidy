@@ -2,6 +2,7 @@
 
 use crate::args::{self, Args, mm};
 use crate::picture;
+use crate::role::Role;
 use broidy_engine::checks::{self, Issue, Problem, Severity};
 use broidy_engine::formats::{self, Format};
 use broidy_engine::geom::{Path, Point, Rect, Transform};
@@ -27,6 +28,11 @@ mod smart;
 
 /// What a tool answers with: the blocks of its result.
 pub type Said = Result<Vec<Value>, String>;
+
+/// What a design says to an agent from outside while the person has
+/// teaching mode on.
+const TEACHING_MODE: &str = "The person has Teaching Mode on: they want to be shown how it's done, not to have it done. \
+Show it in the window with teach, a step at a time, rather than change the design with the other tools.";
 
 /// How many changes to a design can be taken back.
 const UNDO: usize = 30;
@@ -431,6 +437,18 @@ pub trait Host: Send {
     fn lesson(&self) -> Option<String> {
         None
     }
+    /// Whether the person has asked to be shown how things are done
+    /// rather than have them done (its teaching mode is on): said to an
+    /// agent from outside in the design it reads.
+    fn teaching(&self) -> bool {
+        false
+    }
+    /// Puts the choice to the person in its own conversation, as
+    /// `ask_teach_or_do` was called: to be shown how `task` is done, or
+    /// to have it done. What the agent is told: whether it was asked.
+    fn offer(&self, _task: &str) -> Said {
+        Err("There's no conversation here to ask the person in.".into())
+    }
     /// Makes the change last taken back again.
     fn redo(&self, _id: &str) -> Result<(), String> {
         Err("Nothing can be made again here.".into())
@@ -490,6 +508,9 @@ pub struct Session {
     library: Option<Library>,
     /// Whose the designs are, where they aren't files.
     host: Option<Box<dyn Host>>,
+    /// Which of the host's own two agents is calling, where it's one of
+    /// them: said with each message ([`Session::acts_as`]).
+    role: Option<Role>,
 }
 
 impl Default for Session {
@@ -1277,6 +1298,7 @@ impl Session {
             open: Vec::new(),
             library: None,
             host: None,
+            role: None,
         }
     }
 
@@ -1287,7 +1309,28 @@ impl Session {
             open: Vec::new(),
             library: Some(Library::of(fonts, lines)),
             host: Some(host),
+            role: None,
         }
+    }
+
+    /// Says who the messages after this are from: one of the host's own
+    /// two agents, or (None) an agent from outside. Its tools are that
+    /// one's, listed and called.
+    pub fn acts_as(&mut self, role: Option<Role>) {
+        self.role = role;
+    }
+
+    /// Who's calling, as last said.
+    pub fn role(&self) -> Option<Role> {
+        self.role
+    }
+
+    pub(crate) fn ask_teach_or_do(&mut self, args: &Args) -> Said {
+        let task = args::need_string(args, "task")?.trim();
+        if task.is_empty() {
+            return Err("`task` is empty: say what was asked, in a few words.".into());
+        }
+        self.host()?.offer(task)
     }
 
     /// Whether the designs are a host's, and not files.
@@ -1708,7 +1751,12 @@ impl Session {
     }
 
     pub fn get_design(&mut self, args: &Args) -> Said {
-        Ok(said(self.design(args)?))
+        let mut design = self.design(args)?;
+        // (The host's own agents are told with each message.)
+        if self.role.is_none() && self.host.as_deref().is_some_and(Host::teaching) {
+            design["teaching_mode"] = json!(TEACHING_MODE);
+        }
+        Ok(said(design))
     }
 
     pub fn set_design(&mut self, args: &Args) -> Said {

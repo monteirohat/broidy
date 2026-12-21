@@ -6815,6 +6815,12 @@ struct Windowed {
     app: App,
     taught: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
     lesson: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    /// What it holds besides its window, where it's more than the least.
+    more: Option<crate::Holds>,
+    /// The person has asked to be shown (teaching mode).
+    teaching: std::sync::Arc<std::sync::Mutex<bool>>,
+    /// What it was asked to put to the person: teach it, or do it.
+    offered: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl crate::Host for Windowed {
@@ -6839,8 +6845,17 @@ impl crate::Host for Windowed {
     fn holds(&self) -> crate::Holds {
         crate::Holds {
             window: true,
-            ..crate::Holds::default()
+            ..self.more.unwrap_or_default()
         }
+    }
+    fn teaching(&self) -> bool {
+        *self.teaching.lock().expect("teaching")
+    }
+    fn offer(&self, task: &str) -> crate::session::Said {
+        self.offered.lock().expect("offered").push(task.to_string());
+        Ok(vec![
+            json!({"type": "text", "text": json!({"asked": true}).to_string()}),
+        ])
     }
     fn teach(&self, lesson: &serde_json::Map<String, Value>) -> crate::session::Said {
         self.taught.lock().expect("taught").push(Value::Object(lesson.clone()));
@@ -6940,4 +6955,178 @@ fn a_lesson_is_taught_where_theres_a_window() {
     *host.lesson.lock().expect("lesson") = None;
     let looked = agent.call("get_design", json!({"design": "d1"})).expect("a look");
     assert_eq!(looked.len(), 1);
+}
+
+/// The Agent panel has two agents behind its one conversation, and the
+/// server is told which is calling: the teacher has the tools that look
+/// and `teach`, and none that changes a design by itself; the one that
+/// works has every tool but `teach`, and the card to ask with; an agent
+/// from outside has every tool but the card. A tool that isn't its
+/// caller's is refused when it's called, too, and each is told what the
+/// server is in its own words.
+#[test]
+fn the_panels_two_agents_each_have_their_own_tools() {
+    use crate::Role;
+    let host = Windowed {
+        more: Some(crate::Holds {
+            whole: true,
+            files: true,
+            arranged: true,
+            picks: true,
+            window: true,
+        }),
+        ..Windowed::default()
+    };
+    let mut agent = Agent::new("roles");
+    agent.session = Session::hosted(Box::new(host.clone()), broidy_engine::text::Fonts::new(), &[]);
+    let names = |agent: &mut Agent| -> Vec<(String, bool)> {
+        let listed = agent.ask("tools/list", json!({}));
+        (listed["result"]["tools"].as_array().expect("tools").iter())
+            .map(|tool| {
+                (
+                    tool["name"].as_str().expect("a name").to_string(),
+                    tool["annotations"]["readOnlyHint"] == true,
+                )
+            })
+            .collect()
+    };
+    let has = |tools: &[(String, bool)], name: &str| tools.iter().any(|(tool, _)| tool == name);
+
+    // From outside: every tool, `teach` with them, and no card.
+    let outside = names(&mut agent);
+    assert_eq!(outside.len(), 77);
+    assert!(has(&outside, "teach") && has(&outside, "gui_guide") && has(&outside, "add_shape"));
+    assert!(!has(&outside, "ask_teach_or_do"));
+    let why = agent
+        .call("ask_teach_or_do", json!({"task": "a satin border"}))
+        .expect_err("the panel's own");
+    assert!(why.contains("Agent panel"), "{why}");
+    assert!(host.offered.lock().expect("offered").is_empty());
+
+    // The teacher: what looks, and the lesson. Nothing else.
+    agent.session.acts_as(Some(Role::Teacher));
+    let teachers = names(&mut agent);
+    let mut listed: Vec<&str> = teachers.iter().map(|(name, _)| name.as_str()).collect();
+    let mut wanted = crate::TEACHERS.to_vec();
+    listed.sort_unstable();
+    wanted.sort_unstable();
+    assert_eq!(listed, wanted);
+    assert_eq!(teachers.len(), 15);
+    for (name, looks) in &teachers {
+        assert_eq!(*looks, name != "teach", "{name}");
+    }
+    agent.session.acts_as(None);
+    agent.said("new_design", json!({"name": "Rose"}));
+    agent.session.acts_as(Some(Role::Teacher));
+    for (tool, given) in [
+        (
+            "add_shape",
+            json!({"design": "d1", "shape": {"kind": "circle", "radius": 5}, "stitch": {"kind": "fill"}, "thread": "#c8102e"}),
+        ),
+        ("undo", json!({"design": "d1"})),
+        ("select_objects", json!({"design": "d1", "objects": []})),
+        ("save_design", json!({"design": "d1"})),
+        ("export", json!({"design": "d1", "path": "/tmp/rose.pes"})),
+        ("new_design", json!({"name": "Another"})),
+        ("ask_teach_or_do", json!({"task": "a satin border"})),
+    ] {
+        let why = agent.call(tool, given).expect_err("not the teacher's");
+        assert!(why.contains("teacher") && why.contains("lesson"), "{tool}: {why}");
+    }
+    assert_eq!(crate::Host::read(&host.app, "d1").expect("there").0.objects.len(), 0);
+    assert_eq!(crate::Host::designs(&host.app).len(), 1);
+    // (Its own it has.)
+    agent.call("get_design", json!({"design": "d1"})).expect("a look");
+    agent
+        .call("teach", json!({"steps": [{"say": "Take the Fill tool."}]}))
+        .expect("a lesson");
+
+    // The one that works: all but the lesson, and the card.
+    agent.session.acts_as(Some(Role::Work));
+    let works = names(&mut agent);
+    assert_eq!(works.len(), 77);
+    assert!(!has(&works, "teach") && has(&works, "ask_teach_or_do") && has(&works, "gui_guide"));
+    let taught = host.taught.lock().expect("taught").len();
+    let why = agent
+        .call("teach", json!({"steps": [{"say": "Take the Fill tool."}]}))
+        .expect_err("not the work agent's");
+    assert!(why.contains("ask_teach_or_do") && why.contains("in words"), "{why}");
+    assert_eq!(host.taught.lock().expect("taught").len(), taught);
+
+    // What each is told of the server.
+    let mut told = |role: Option<Role>| {
+        agent.session.acts_as(role);
+        let answer = agent.ask(
+            "initialize",
+            json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}),
+        );
+        answer["result"]["instructions"].as_str().expect("told").to_string()
+    };
+    let (outside, teacher, work) = (told(None), told(Some(Role::Teacher)), told(Some(Role::Work)));
+    assert!(teacher.contains("teach") && teacher.contains("gui_guide") && !teacher.contains("add_drawing"));
+    assert!(work.contains("ask_teach_or_do") && work.starts_with(&outside));
+    assert!(!outside.contains("ask_teach_or_do"));
+
+    // A role is the panel's to give, on the address: with its mark.
+    assert_eq!(Role::Teacher.query(), "panel=1&role=teacher");
+    assert_eq!(Role::asked(&Role::Work.query()), Some(Role::Work));
+    assert_eq!(Role::asked("role=teacher&panel=1"), Some(Role::Teacher));
+    for query in [
+        "",
+        "role=teacher",
+        "panel=1",
+        "panel=1&role=boss",
+        "panel=0&role=teacher",
+    ] {
+        assert_eq!(Role::asked(query), None, "{query}");
+    }
+}
+
+/// The agent that works puts the choice to the person, to be shown how
+/// or to have it done, with `ask_teach_or_do`: what was asked, in a few
+/// words, handed to the app, whose answer is the tool's.
+#[test]
+fn the_work_agent_asks_whether_to_teach_or_do() {
+    let host = Windowed::default();
+    let mut agent = Agent::new("card");
+    agent.session = Session::hosted(Box::new(host.clone()), broidy_engine::text::Fonts::new(), &[]);
+    agent.session.acts_as(Some(crate::Role::Work));
+    for given in [json!({}), json!({"task": "  "}), json!({"task": 3})] {
+        let why = agent.call("ask_teach_or_do", given).expect_err("needs what was asked");
+        assert!(why.contains("task"), "{why}");
+    }
+    assert!(host.offered.lock().expect("offered").is_empty());
+    let said = agent
+        .call("ask_teach_or_do", json!({"task": " a satin border round the leaf "}))
+        .expect("asked");
+    assert_eq!(said[0]["text"], json!({"asked": true}).to_string());
+    assert_eq!(
+        *host.offered.lock().expect("offered"),
+        ["a satin border round the leaf"]
+    );
+    // (With designs kept as files there's nobody to ask.)
+    let mut alone = Agent::new("card-alone");
+    alone.session.acts_as(Some(crate::Role::Work));
+    assert!(alone.call("ask_teach_or_do", json!({"task": "a border"})).is_err());
+}
+
+/// An agent from outside isn't told with each message whether the
+/// person wants to be shown: while teaching mode is on, the design it
+/// reads says so. The panel's own agents are told another way.
+#[test]
+fn an_outside_agent_reads_teaching_mode_in_the_design() {
+    let host = Windowed::default();
+    let mut agent = Agent::new("mode");
+    agent.session = Session::hosted(Box::new(host.clone()), broidy_engine::text::Fonts::new(), &[]);
+    agent.said("new_design", json!({"name": "Rose"}));
+    let read = |agent: &mut Agent| agent.said("get_design", json!({"design": "d1"}));
+    assert!(read(&mut agent).get("teaching_mode").is_none());
+    *host.teaching.lock().expect("teaching") = true;
+    let said = read(&mut agent);
+    let told = said["teaching_mode"].as_str().expect("said");
+    assert!(told.contains("teach") && told.contains("shown"), "{told}");
+    for role in [crate::Role::Teacher, crate::Role::Work] {
+        agent.session.acts_as(Some(role));
+        assert!(read(&mut agent).get("teaching_mode").is_none(), "{role:?}");
+    }
 }

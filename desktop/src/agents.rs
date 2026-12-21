@@ -24,7 +24,7 @@ use crate::words::words;
 use broidy_engine::model::{Design, ObjectId};
 use broidy_engine::shapes::catalog::CatalogShape;
 use broidy_mcp::connect::{self, Agent, Reached, Step};
-use broidy_mcp::{Holds, Host, Listed, Session, protocol};
+use broidy_mcp::{Holds, Host, Listed, Role, Session, protocol};
 use eframe::egui::{self, Align, Color32, Key, Layout, Modifiers, Rect, Sense, Ui, WidgetInfo, vec2};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -64,8 +64,9 @@ fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Debug, PartialEq)]
 struct Request {
     method: String,
-    /// Where it's sent, without what's asked after a `?`.
+    /// Where it's sent, without what's asked after a `?`; and that.
     path: String,
+    query: String,
     /// Its headers, their names in small letters.
     headers: HashMap<String, String>,
     body: Vec<u8>,
@@ -149,9 +150,11 @@ fn read(data: &[u8]) -> Read {
         }
         (rest[..said].to_vec(), said)
     };
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let request = Request {
         method: method.to_string(),
-        path: target.split('?').next().unwrap_or("").to_string(),
+        path: path.to_string(),
+        query: query.to_string(),
         headers,
         body,
         closes,
@@ -275,7 +278,12 @@ pub enum What {
     /// A lesson to show in the window, as `teach` was called: answered
     /// once it's over or the person has taken it over (or at once,
     /// where it's refused or more steps follow).
-    Teach(Value, Sender<Result<String, String>>),
+    /// With it: whether it's the Agent panel's own teacher that calls.
+    Teach(Value, bool, Sender<Result<String, String>>),
+    /// The choice put to the person in the Agent panel's chat, as the
+    /// panel's agent called `ask_teach_or_do`: to be shown how this is
+    /// done, or to have it done. Answered with what the agent is told.
+    Offer(String, Sender<Result<String, String>>),
     /// What the window has, as `gui_guide` was called: a topic of it.
     Guide(Option<String>, Sender<Result<String, String>>),
 }
@@ -364,6 +372,11 @@ struct Shelf {
     ctx: egui::Context,
     /// The run of an extension that asks through it, where one does.
     run: Option<u64>,
+    /// Which of the Agent panel's two agents is calling, where it's
+    /// one of them: as the address said.
+    role: Option<Role>,
+    /// The person has teaching mode on, as the app last said.
+    teaching: Arc<AtomicBool>,
 }
 
 impl Shelf {
@@ -434,7 +447,7 @@ impl Host for Shelf {
         let (answer, answered) = channel();
         let ask = Ask {
             at: Instant::now(),
-            what: What::Teach(Value::Object(lesson.clone()), answer),
+            what: What::Teach(Value::Object(lesson.clone()), self.role == Some(Role::Teacher), answer),
             run: self.run,
         };
         self.asking.send(ask).map_err(|_| busy())?;
@@ -470,6 +483,15 @@ impl Host for Shelf {
 
     fn lesson(&self) -> Option<String> {
         held(&self.lesson).playing.clone()
+    }
+
+    fn teaching(&self) -> bool {
+        self.teaching.load(Ordering::SeqCst)
+    }
+
+    fn offer(&self, task: &str) -> Result<Vec<Value>, String> {
+        let said = self.asked(|answer| What::Offer(task.to_string(), answer))??;
+        Ok(vec![json!({"type": "text", "text": said})])
     }
 
     fn redo(&self, id: &str) -> Result<(), String> {
@@ -680,6 +702,8 @@ struct Shared {
     ctx: egui::Context,
     /// How the open lesson stands, as the app last said.
     lesson: Arc<Mutex<Glance>>,
+    /// Whether teaching mode is on, as the app last said.
+    teaching: Arc<AtomicBool>,
 }
 
 /// Whether a message is one call of a tool that's about the window:
@@ -703,13 +727,15 @@ fn client(message: &Value) -> Option<String> {
 impl Shared {
     /// The app's designs, for a server to work on: an extension's run
     /// says which it is.
-    fn shelf(&self, run: Option<u64>) -> Shelf {
+    fn shelf(&self, run: Option<u64>, role: Option<Role>) -> Shelf {
         Shelf {
             lesson: self.lesson.clone(),
             asking: self.asking.clone(),
             names: self.names.clone(),
             ctx: self.ctx.clone(),
             run,
+            role,
+            teaching: self.teaching.clone(),
         }
     }
 
@@ -780,6 +806,9 @@ impl Shared {
             return answer(405, &[("Allow", "POST")], b"", closing);
         }
         let message = String::from_utf8_lossy(&request.body);
+        // Which of the Agent panel's two agents is calling, where the
+        // address says it's one of them: its tools are that one's.
+        let role = Role::asked(&request.query);
         let (body, said, calls, extension) = match guest {
             Some((name, session)) => {
                 let (body, _, calls) = self.reply(&message, &mut held(&session));
@@ -789,7 +818,9 @@ impl Shared {
             // as long as the lesson: answered by a server of their own,
             // so that the others are answered meanwhile.
             None if windows(&message) => {
-                let mut session = Session::hosted(Box::new(self.shelf(None)), broidy_engine::text::Fonts::new(), &[]);
+                let shelf = Box::new(self.shelf(None, role));
+                let mut session = Session::hosted(shelf, broidy_engine::text::Fonts::new(), &[]);
+                session.acts_as(role);
                 let (body, said, calls) = self.reply(&message, &mut session);
                 (body, said, calls, None)
             }
@@ -797,11 +828,12 @@ impl Shared {
                 let mut session = held(&self.session);
                 let session = session.get_or_insert_with(|| {
                     Session::hosted(
-                        Box::new(self.shelf(None)),
+                        Box::new(self.shelf(None, None)),
                         document::fonts().clone(),
                         document::line_fonts(),
                     )
                 });
+                session.acts_as(role);
                 let (body, said, calls) = self.reply(&message, session);
                 (body, said, calls, None)
             }
@@ -1043,6 +1075,7 @@ impl Agents {
             told: Mutex::default(),
             ctx: ctx.clone(),
             lesson: Arc::default(),
+            teaching: Arc::default(),
         });
         let mut agents = Agents {
             shared,
@@ -1119,7 +1152,7 @@ impl Agents {
         self.for_guest = was_off;
         let run = next_revision();
         let visitor = Visitor {
-            shelf: self.shared.shelf(Some(run)),
+            shelf: self.shared.shelf(Some(run), None),
             design: design.to_string(),
             writes,
         };
@@ -1186,6 +1219,12 @@ impl Agents {
     pub fn counts(&self) -> (usize, usize) {
         let told = held(&self.shared.told);
         (told.call_count, told.request_count)
+    }
+
+    /// Says whether teaching mode is on, for the server to tell an
+    /// agent from outside by, in the design it reads.
+    pub fn teaching(&self, on: bool) {
+        self.shared.teaching.store(on, Ordering::SeqCst);
     }
 
     /// Says how the open lesson stands, for the server to tell agents
@@ -1587,6 +1626,8 @@ mod tests {
             ctx: egui::Context::default(),
             run: None,
             lesson: Arc::default(),
+            role: None,
+            teaching: Arc::default(),
         };
         let design = Design::new("Eyes");
         let eye = shelf.smart_names(&design, "eye");

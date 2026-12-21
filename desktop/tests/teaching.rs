@@ -16,7 +16,7 @@ use broidy_engine::geom::pt;
 use broidy_engine::model::Stitch;
 use eframe::egui;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::mpsc::Receiver;
@@ -1070,5 +1070,656 @@ fn teaching_pictures() {
         until(&mut harness, State::Done, 240.0);
         harness.run_steps(12);
         keep(&mut harness, &format!("teaching-done-{look}"));
+    }
+}
+
+// --- the teacher behind the Agent panel's chat ---------------------------------------
+//
+// An agent here is a program of the test's own, in a folder of the
+// test's own, that stands for Claude Code: it's started as the panel
+// starts one, writes down how it was started and what it was asked,
+// and calls the tools of the server the test's own app listens with
+// (at a port of its own choosing, never the running app's).
+
+/// The program that stands for an agent. What it does goes by who it's
+/// told it is (on the server's address) and the last line it's asked.
+#[cfg(unix)]
+const AGENT: &str = r##"#!/bin/sh
+if [ "$1" = "auth" ]; then echo '{"loggedIn": true}'; exit 0; fi
+dir=$(dirname "$0")
+url=""; again=""; model=""; effort=""; allowed=""; brief=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --mcp-config) url=$(printf '%s' "$2" | sed 's/.*"url":"\([^"]*\)".*/\1/'); shift;;
+    --resume) again="$2"; shift;;
+    --model) model="$2"; shift;;
+    --effort) effort="$2"; shift;;
+    --allowedTools) allowed="$2"; shift;;
+    --append-system-prompt) brief=$(printf '%s' "$2" | head -c 40); shift;;
+  esac
+  shift
+done
+asked=$(cat)
+role=outside
+case "$url" in *role=teacher*) role=teacher;; *role=work*) role=work;; esac
+n=$(ls "$dir" | grep -c '^asked-')
+printf '%s' "$asked" > "$dir/asked-$n"
+echo "role=$role resume=$again model=$model effort=$effort allowed=$allowed brief=$brief" >> "$dir/log"
+last=$(printf '%s' "$asked" | tail -n 1)
+call() { curl -s -m 110 -X POST -H 'Content-Type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$url"; }
+say() { echo '{"type":"assistant","message":{"content":[{"type":"text","text":"'"$1"'"}]}}'; }
+step() { echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"'"$1"'","name":"mcp__broidy__'"$2"'","input":{}}]}}'; }
+over() { echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"'"$1"'","is_error":false,"content":"ok"}]}}'; }
+echo '{"type":"system","subtype":"init","session_id":"'"$role"'-1"}'
+square='{"say":"Draw a square.","do":[{"tool":"Rectangle"},{"drag":{"from":{"mm":[-10,-10]},"to":{"mm":[10,10]}}}]}'
+case "$role:$last" in
+  work:*"TWICE"*)
+    step t1 ask_teach_or_do; call ask_teach_or_do '{"task":"a circle"}' > "$dir/card-$n"; over t1
+    step t2 ask_teach_or_do; call ask_teach_or_do '{"task":"a circle"}' > "$dir/again-$n"; over t2
+    say "Which would you like?";;
+  work:*"How do I"*)
+    step t1 ask_teach_or_do; call ask_teach_or_do '{"task":"a circle"}' > "$dir/card-$n"; over t1
+    sleep 0.4
+    say "Which would you like?";;
+  work:"Do it")
+    step t1 ask_teach_or_do; call ask_teach_or_do '{"task":"a circle"}' > "$dir/card-$n"; over t1
+    step t2 teach; call teach '{"steps":['"$square"']}' > "$dir/taught-$n"; over t2
+    say "Done.";;
+  work:*)
+    step t1 add_shape; call add_shape '{"design":"Untitled","shape":{"kind":"circle","radius":12},"stitch":{"kind":"fill"},"thread":"#1d4ed8"}' > /dev/null; over t1
+    say "A circle, as asked.";;
+  teacher:*"in parts"*)
+    step t1 teach; call teach '{"title":"Two squares","more":true,"steps":['"$square"']}' > "$dir/taught-$n"; over t1
+    sleep 30
+    say "Never said.";;
+  teacher:*"What does"*)
+    say "It sets how the fill is sewn.";;
+  teacher:*"wrong"*)
+    step t1 teach; call teach '{"from":1,"steps":[{"say":"Take the Ellipse tool.","do":[{"tool":"Ellipse"}]}]}' > "$dir/taught-$n"; over t1
+    say "Put right.";;
+  teacher:*)
+    step t1 add_shape; call add_shape '{"design":"Untitled","shape":{"kind":"circle","radius":12},"stitch":{"kind":"fill"},"thread":"#1d4ed8"}' > "$dir/refused-$n"; over t1
+    step t2 teach; call teach '{"title":"A square","steps":['"$square"']}' > "$dir/taught-$n"; over t2
+    say "That is how a square is drawn.";;
+esac
+echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_ms":400,"result":"","session_id":"'"$role"'-1"}'
+"##;
+
+/// A harness with an agent set up in the Agent panel, the panel in
+/// sight and the app's server listening at a port of its own: and the
+/// folder of the test's own the agent's program is in, where it writes
+/// what it was started with (`log`), what it was asked (`asked-0`…) and
+/// what its calls were answered. The settings are kept in that folder
+/// too, and so are the chats and the lessons.
+#[cfg(unix)]
+fn with_agent<'a>(name: &str, theme: egui::Theme) -> (Harness<'a, App>, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let folder = std::env::temp_dir().join(format!("broidy-teaching-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let programs = folder.join("programs");
+    std::fs::create_dir_all(&programs).unwrap();
+    let program = programs.join("claude");
+    std::fs::write(&program, AGENT).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(folder.join("settings.json"), "{}").unwrap();
+    let mut settings = Settings::kept_in(folder.join("settings.json"));
+    settings.lesson_speed = 8.0;
+    settings.assists_with("claude");
+    let mut harness = harness_with(theme, MenuBar::InWindow, settings);
+    (app(&mut harness).panels.assistant).look_in(std::slice::from_ref(&programs));
+    // (At a port of the system's choosing, for this test alone.)
+    app(&mut harness).agents.listen_at(0);
+    let state = app(&mut harness);
+    state.agents.lend(&mut state.settings);
+    harness.get_by_label("Agent").click();
+    for _ in 0..400 {
+        harness.run_steps(1);
+        if harness.query_by_label("Prompt").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    harness.get_by_label("Prompt");
+    (harness, programs)
+}
+
+/// Draws frames until the agent is no longer at work.
+#[cfg(unix)]
+fn rested(harness: &mut Harness<'_, App>) {
+    for _ in 0..6000 {
+        harness.run_steps(1);
+        if !app(harness).panels.assistant.glance().0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    harness.run_steps(2);
+    let lines = app(harness).panels.assistant.lines().to_vec();
+    assert!(
+        !app(harness).panels.assistant.glance().0,
+        "the agent is still at it: {lines:?}"
+    );
+}
+
+/// Writes a message in the Agent panel's field and sends it; and waits
+/// for the agent to be done with it.
+#[cfg(unix)]
+fn write(harness: &mut Harness<'_, App>, message: &str) {
+    harness.get_by_label("Prompt").click();
+    harness.run_steps(2);
+    harness.get_by_label("Prompt").type_text(message);
+    harness.run_steps(2);
+    harness.get_by_label("Send").click();
+    harness.run_steps(1);
+}
+
+#[cfg(unix)]
+fn sent(harness: &mut Harness<'_, App>, message: &str) {
+    write(harness, message);
+    rested(harness);
+}
+
+/// How the agent's program was started, each time; and what it was
+/// asked the nth time.
+#[cfg(unix)]
+fn started(programs: &Path) -> Vec<String> {
+    let log = std::fs::read_to_string(programs.join("log")).unwrap_or_default();
+    log.lines().map(str::to_string).collect()
+}
+
+#[cfg(unix)]
+fn asked_of(programs: &Path, nth: usize) -> String {
+    std::fs::read_to_string(programs.join(format!("asked-{nth}"))).unwrap_or_default()
+}
+
+/// Ends the open lesson with its bar's End, which brings the Agent
+/// panel back.
+#[cfg(unix)]
+fn ended(harness: &mut Harness<'_, App>) {
+    harness.get_by_label("End").click();
+    harness.run_steps(4);
+    assert!(app(harness).lesson().is_none());
+    harness.get_by_label("Prompt");
+}
+
+/// Asks the test's own app's server something, as an agent from
+/// anywhere would: at its address, with what's after a `?` there.
+#[cfg(unix)]
+fn post(harness: &mut Harness<'_, App>, query: &str, message: Value) -> Value {
+    use std::io::{Read as _, Write as _};
+    let address = app(harness).agents.address().expect("listening");
+    let (host, path) = (address.strip_prefix("http://").expect("an address"))
+        .split_once('/')
+        .expect("a path");
+    let (host, body) = (host.to_string(), message.to_string());
+    let path = if query.is_empty() {
+        format!("/{path}")
+    } else {
+        format!("/{path}?{query}")
+    };
+    let asking = std::thread::spawn(move || {
+        let mut stream = std::net::TcpStream::connect(&host).expect("the test's own server");
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut answer = String::new();
+        let _ = stream.read_to_string(&mut answer);
+        answer
+    });
+    while !asking.is_finished() {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let answer = asking.join().expect("answered");
+    let body = answer.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+    serde_json::from_str(body).unwrap_or_else(|_| panic!("not an answer: {answer}"))
+}
+
+#[cfg(unix)]
+fn tools_listed(harness: &mut Harness<'_, App>, query: &str) -> Vec<String> {
+    let listed = post(
+        harness,
+        query,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    );
+    (listed["result"]["tools"].as_array().expect("tools").iter())
+        .map(|tool| tool["name"].as_str().expect("a name").to_string())
+        .collect()
+}
+
+#[cfg(unix)]
+fn called(harness: &mut Harness<'_, App>, query: &str, tool: &str, given: Value) -> (bool, String) {
+    let params = json!({"name": tool, "arguments": given});
+    let answer = post(
+        harness,
+        query,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}),
+    );
+    let failed = answer["result"]["isError"] == true;
+    let said = answer["result"]["content"][0]["text"].as_str().unwrap_or_default();
+    (failed, said.to_string())
+}
+
+/// The server offers each of the panel's two agents its own tools, by
+/// who the address says is calling, and refuses the other's when one is
+/// called: the teacher the tools that look and `teach`, the agent that
+/// works all but `teach` with the card's; and an agent from outside
+/// every tool, `teach` with them.
+#[cfg(unix)]
+#[test]
+fn the_apps_server_gives_each_of_the_panels_agents_its_own_tools() {
+    let (mut harness, programs) = with_agent("roles", egui::Theme::Light);
+    let outside = tools_listed(&mut harness, "");
+    assert_eq!(outside.len(), 77);
+    assert!(outside.contains(&"teach".to_string()) && !outside.contains(&"ask_teach_or_do".to_string()));
+    // (A role without the panel's mark is nobody's.)
+    assert_eq!(tools_listed(&mut harness, "role=teacher"), outside);
+
+    let teachers = tools_listed(&mut harness, "panel=1&role=teacher");
+    assert_eq!(teachers.len(), 15, "{teachers:?}");
+    for tool in [
+        "teach",
+        "gui_guide",
+        "get_design",
+        "get_selection",
+        "check_design",
+        "preview",
+    ] {
+        assert!(teachers.contains(&tool.to_string()), "{tool}");
+    }
+    for tool in [
+        "add_shape",
+        "update_object",
+        "remove_objects",
+        "undo",
+        "save_design",
+        "export",
+        "select_objects",
+    ] {
+        assert!(!teachers.contains(&tool.to_string()), "{tool}");
+    }
+    let works = tools_listed(&mut harness, "panel=1&role=work");
+    assert_eq!(works.len(), 77);
+    assert!(!works.contains(&"teach".to_string()) && works.contains(&"ask_teach_or_do".to_string()));
+
+    // Called all the same, the other's is refused, and nothing is done.
+    let circle = json!({"design": "Untitled", "shape": {"kind": "circle", "radius": 5}, "stitch": {"kind": "fill"}, "thread": "#c8102e"});
+    let (failed, why) = called(&mut harness, "panel=1&role=teacher", "add_shape", circle.clone());
+    assert!(failed && why.contains("teacher") && why.contains("lesson"), "{why}");
+    assert!(app(&mut harness).document().design.objects.is_empty());
+    let lesson = json!({"steps": [{"say": "Take the Fill tool.", "do": [{"tool": "Fill"}]}]});
+    let (failed, why) = called(&mut harness, "panel=1&role=work", "teach", lesson);
+    assert!(failed && why.contains("ask_teach_or_do"), "{why}");
+    assert!(app(&mut harness).lesson().is_none());
+    // (From outside it's done.)
+    let (failed, why) = called(&mut harness, "", "add_shape", circle);
+    assert!(!failed, "{why}");
+    assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+
+    // An agent from outside reads that the person wants to be shown,
+    // while the cap is on, in the design; the panel's own don't.
+    let design = json!({"design": "Untitled"});
+    let (_, read) = called(&mut harness, "", "get_design", design.clone());
+    assert!(!read.contains("teaching_mode"), "{read}");
+    harness.get_by_label("Teaching Mode").click();
+    harness.run_steps(2);
+    let (_, read) = called(&mut harness, "", "get_design", design.clone());
+    let read: Value = serde_json::from_str(&read).expect("the design");
+    assert!(
+        read["teaching_mode"]
+            .as_str()
+            .is_some_and(|told| told.contains("teach")),
+        "{read}"
+    );
+    let (_, read) = called(&mut harness, "panel=1&role=teacher", "get_design", design);
+    assert!(!read.contains("teaching_mode"), "{read}");
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// The cap beside Send turns teaching mode on: every message is the
+/// teacher's then, and the bar under what's picked is put away. It's
+/// off whenever the app starts, whatever a settings file says.
+#[cfg(unix)]
+#[test]
+fn the_cap_turns_teaching_mode_on_and_its_off_at_every_start() {
+    for (theme, look) in [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")] {
+        let (mut harness, programs) = with_agent(&format!("cap-{look}"), theme);
+        assert!(!app(&mut harness).panels.assistant.teaching());
+        // In the field's row, beside Annotate and Send, as large as Annotate.
+        let cap = harness.get_by_label("Teaching Mode");
+        assert_eq!(cap.accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
+        let (cap, annotate, send) = (
+            cap.rect(),
+            harness.get_by_label("Annotate").rect(),
+            harness.get_by_label("Send").rect(),
+        );
+        assert_eq!(cap.size(), annotate.size());
+        assert!((cap.center().y - send.center().y).abs() < 1.0, "{cap:?} {send:?}");
+        assert!(
+            cap.right() <= annotate.left() && annotate.left() - cap.right() < 6.0,
+            "{cap:?} {annotate:?}"
+        );
+        // A square, picked: the bar under it is there.
+        let call = app(&mut harness).teach(json!({"steps": [square(), pick()]}));
+        answered(&mut harness, &call, 60.0).expect("shown");
+        ended(&mut harness);
+        harness.run_steps(3);
+        harness.get_by_label("Center in hoop");
+        keep(&mut harness, &format!("teaching-cap-off-{look}"));
+
+        harness.get_by_label("Teaching Mode").click();
+        harness.run_steps(3);
+        assert!(app(&mut harness).panels.assistant.teaching());
+        let cap = harness.get_by_label("Teaching Mode");
+        assert_eq!(cap.accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
+        harness.get_by_label("Teaching Mode is on: each step is shown in this design.");
+        assert!(harness.query_by_label("Center in hoop").is_none());
+        keep(&mut harness, &format!("teaching-cap-on-{look}"));
+        // A plain request is the teacher's now.
+        sent(&mut harness, "A circle");
+        assert!(
+            started(&programs)[0].starts_with("role=teacher "),
+            "{:?}",
+            started(&programs)
+        );
+        ended(&mut harness);
+
+        // Never kept: not in the settings as they're written, and off
+        // in an app started from a file that says it's on.
+        let written = serde_json::to_string(&app(&mut harness).settings).expect("the settings");
+        assert!(!written.contains("teaching"), "{written}");
+        let folder = programs.parent().unwrap().to_path_buf();
+        let said_on = folder.join("on.json");
+        std::fs::write(
+            &said_on,
+            r#"{"teaching_mode": true, "teaching": true, "assistant": "claude"}"#,
+        )
+        .unwrap();
+        let again = harness_with(theme, MenuBar::InWindow, Settings::kept_in(said_on));
+        assert!(!again.state().panels.assistant.teaching());
+        // Off again, the bar under what's picked is back.
+        harness.get_by_label("Teaching Mode").click();
+        harness.run_steps(3);
+        assert!(!app(&mut harness).panels.assistant.teaching());
+        assert!(
+            harness
+                .query_by_label("Teaching Mode is on: each step is shown in this design.")
+                .is_none()
+        );
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}
+
+/// One chat, two agents: a message that asks to be taught is the
+/// teacher's, any other the agent's that works; each goes on with its
+/// own conversation, is started with its own brief and tools, and is
+/// told in a few lines what the other did meanwhile; the chat says
+/// where the one that answers changes.
+#[cfg(unix)]
+#[test]
+fn a_message_is_answered_by_the_teacher_or_by_the_agent_that_works() {
+    use broidy_desktop::assistant::Line;
+    let (mut harness, programs) = with_agent("routing", egui::Theme::Light);
+    let teacher_answers = "The teacher answers from here: it shows each step in this design.";
+    let work_answers = "The agent answers from here: it makes the changes itself.";
+
+    // A plain request: the agent that works, with the whole server.
+    sent(&mut harness, "A circle");
+    let log = started(&programs);
+    assert!(
+        log[0].starts_with("role=work resume= model= effort= allowed=mcp__broidy brief=You are the design assistant"),
+        "{log:?}"
+    );
+    assert_eq!(asked_of(&programs, 0), "A circle");
+    assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert!(!lines.iter().any(|line| matches!(line, Line::Info(_))), "{lines:?}");
+
+    // Asked to be taught: the teacher, in a conversation of its own,
+    // quick and thinking little, with its own tools alone; told what
+    // the other did. What it shows is a lesson in the window.
+    sent(&mut harness, "Teach me to draw a square");
+    let log = started(&programs);
+    assert!(
+        log[1].starts_with("role=teacher resume= model=sonnet effort=low allowed=mcp__broidy__"),
+        "{log:?}"
+    );
+    assert!(
+        log[1].contains("mcp__broidy__teach") && !log[1].contains("add_shape"),
+        "{log:?}"
+    );
+    assert!(
+        log[1].ends_with("brief=You are the teacher inside Broidy, an em"),
+        "{log:?}"
+    );
+    let asked = asked_of(&programs, 1);
+    assert!(asked.ends_with("\n\nTeach me to draw a square"), "{asked}");
+    assert!(asked.starts_with("[Since you last answered"), "{asked}");
+    for told in ["\"A circle\"", "add_shape", "\"A circle, as asked.\"", "read it again"] {
+        assert!(asked.contains(told), "{told}: {asked}");
+    }
+    // (It tried to draw outright, and was refused; then taught.)
+    let refused = std::fs::read_to_string(programs.join("refused-1")).expect("its call");
+    assert!(
+        refused.contains("\"isError\":true") && refused.contains("teacher"),
+        "{refused}"
+    );
+    let taught = std::fs::read_to_string(programs.join("taught-1")).expect("its call");
+    assert!(
+        taught.contains("\"isError\":false") && taught.contains("shown"),
+        "{taught}"
+    );
+    assert_eq!(app(&mut harness).document().design.objects.len(), 2);
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    let at = (lines.iter()).position(|line| *line == Line::You("Teach me to draw a square".into()));
+    assert_eq!(
+        lines[at.expect("said") + 1],
+        Line::Info(teacher_answers.into()),
+        "{lines:?}"
+    );
+    ended(&mut harness);
+    harness.get_by_label(teacher_answers);
+    keep(&mut harness, "teaching-chat-teacher");
+
+    // A plain request again: the agent that works goes on with its own
+    // conversation, told that a lesson was given.
+    sent(&mut harness, "Bigger");
+    let log = started(&programs);
+    assert!(log[2].starts_with("role=work resume=work-1 "), "{log:?}");
+    let asked = asked_of(&programs, 2);
+    assert!(
+        asked.ends_with("\n\nBigger") && asked.contains("gave a lesson"),
+        "{asked}"
+    );
+    assert!(
+        asked.contains("\"Teach me to draw a square\"") && asked.contains("may have changed"),
+        "{asked}"
+    );
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    let at = lines.iter().position(|line| *line == Line::You("Bigger".into()));
+    assert_eq!(
+        lines[at.expect("said") + 1],
+        Line::Info(work_answers.into()),
+        "{lines:?}"
+    );
+
+    // The teacher goes on with its own, too; and is told what's picked.
+    sent(&mut harness, "Now show me how a square is drawn");
+    let log = started(&programs);
+    assert!(log[3].starts_with("role=teacher resume=teacher-1 "), "{log:?}");
+    let asked = asked_of(&programs, 3);
+    assert!(
+        asked.contains("\"Bigger\"") && !asked.contains("\"A circle\""),
+        "{asked}"
+    );
+    ended(&mut harness);
+    // An agent's own turn is no news to it; and what's picked on the
+    // cloth is said, for "this" to mean something.
+    let top = json!({"say": "Pick it.", "do": [{"key": "Escape"}, {"tool": "Select"}, {"click": {"object": 3}}]});
+    let call = app(&mut harness).teach(json!({"steps": [top]}));
+    answered(&mut harness, &call, 60.0).expect("shown");
+    ended(&mut harness);
+    sent(&mut harness, "Teach me again");
+    let asked = asked_of(&programs, 4);
+    assert!(
+        asked.starts_with("[Picked on the cloth now: ") && asked.contains("(object "),
+        "{asked}"
+    );
+    assert!(asked.ends_with(".]\n\nTeach me again"), "{asked}");
+    ended(&mut harness);
+
+    // A new chat: both begin anew, the agent that works first.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(3);
+    sent(&mut harness, "A circle");
+    sent(&mut harness, "Teach me to draw a square");
+    let log = started(&programs);
+    assert!(log[5].starts_with("role=work resume= "), "{log:?}");
+    assert!(log[6].starts_with("role=teacher resume= "), "{log:?}");
+    ended(&mut harness);
+    // A model chosen in the panel is the teacher's too.
+    (app(&mut harness).settings.assistant_models).insert("claude".to_string(), "opus".to_string());
+    sent(&mut harness, "Teach me once more");
+    let log = started(&programs);
+    assert!(
+        log[7].starts_with("role=teacher resume=teacher-1 model=opus effort= "),
+        "{log:?}"
+    );
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// The agent that works asks, with a card in the chat, whether the
+/// person would rather be shown how or have it done: Teach me is the
+/// teacher's, Do it the agent's own, whatever the words; the buttons
+/// wait for the agent to be done; what was being written stays; a
+/// message written instead passes the card over; and it isn't put
+/// twice, nor again once it's been answered.
+#[cfg(unix)]
+#[test]
+fn a_card_asks_whether_to_teach_or_do() {
+    use broidy_desktop::assistant::{Line, Offer};
+    let can = |harness: &Harness<'_, App>, name: &str| !harness.get_by_label(name).accesskit_node().is_disabled();
+    let card = |harness: &mut Harness<'_, App>| -> Vec<Offer> {
+        (app(harness).panels.assistant.lines().iter())
+            .filter_map(|line| match line {
+                Line::Offer { task, state } => {
+                    assert_eq!(task, "a circle");
+                    Some(*state)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    for (theme, look) in [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")] {
+        let (mut harness, programs) = with_agent(&format!("card-{look}"), theme);
+        // Nobody's asking: there's no one to put a card for.
+        assert!(app(&mut harness).panels.assistant.offer("a circle").is_err());
+
+        // Asked how: the agent puts the card, and is told to end there.
+        write(&mut harness, "How do I draw a circle?");
+        for _ in 0..3000 {
+            harness.run_steps(1);
+            if !card(&mut harness).is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(card(&mut harness), [Offer::Open]);
+        harness.run_steps(1);
+        // (While the agent is still at it, the buttons wait.)
+        assert!(app(&mut harness).panels.assistant.glance().0);
+        assert!(!can(&harness, "Teach me") && !can(&harness, "Do it"));
+        rested(&mut harness);
+        let answered = std::fs::read_to_string(programs.join("card-0")).expect("its call");
+        assert!(
+            answered.contains("\\\"asked\\\":true") && answered.contains("End your reply"),
+            "{answered}"
+        );
+        assert!(can(&harness, "Teach me") && can(&harness, "Do it"));
+        harness.get_by_label("Learn to do this yourself, or have it done?");
+        harness.get_by_label("a circle");
+        let (teach, done) = (
+            harness.get_by_label("Teach me").rect(),
+            harness.get_by_label("Do it").rect(),
+        );
+        assert!(teach.height() >= 30.0 && done.height() >= 30.0, "{teach:?} {done:?}");
+        keep(&mut harness, &format!("teaching-card-{look}"));
+
+        // Teach me, with something half written: the teacher's, and
+        // what was being written is still there.
+        harness.get_by_label("Prompt").click();
+        harness.run_steps(2);
+        harness.get_by_label("Prompt").type_text("half a thought");
+        harness.run_steps(2);
+        harness.get_by_label("Teach me").click();
+        harness.run_steps(1);
+        rested(&mut harness);
+        assert_eq!(card(&mut harness), [Offer::Answered]);
+        let log = started(&programs);
+        assert!(log[1].starts_with("role=teacher "), "{log:?}");
+        let asked = asked_of(&programs, 1);
+        assert!(
+            asked.ends_with("\n\nTeach me") && asked.contains("chose to be shown"),
+            "{asked}"
+        );
+        assert!(asked.contains("the next message is their answer"), "{asked}");
+        let lines = app(&mut harness).panels.assistant.lines().to_vec();
+        assert!(lines.contains(&Line::You("Teach me".into())), "{lines:?}");
+        assert_eq!(app(&mut harness).panels.assistant.draft(), "half a thought");
+        ended(&mut harness);
+        assert!(harness.query_by_label("Do it").is_none());
+        keep(&mut harness, &format!("teaching-card-answered-{look}"));
+
+        // Do it: the agent's that works, told to get on with it. It
+        // can't put the card again for that, nor give a lesson.
+        // (Sent with what was half written before it.)
+        write(&mut harness, ": How do I draw a star? TWICE");
+        rested(&mut harness);
+        assert_eq!(app(&mut harness).panels.assistant.draft(), "");
+        assert_eq!(card(&mut harness), [Offer::Answered, Offer::Open]);
+        let again = std::fs::read_to_string(programs.join("again-2")).expect("its second call");
+        assert!(
+            again.contains("\\\"asked\\\":false") && again.contains("already"),
+            "{again}"
+        );
+        harness.get_by_label("Do it").click();
+        harness.run_steps(1);
+        rested(&mut harness);
+        assert_eq!(card(&mut harness), [Offer::Answered, Offer::Answered]);
+        let log = started(&programs);
+        assert!(log[3].starts_with("role=work resume=work-1 "), "{log:?}");
+        let asked = asked_of(&programs, 3);
+        assert!(
+            asked.ends_with("\n\nDo it") && asked.contains("without asking again"),
+            "{asked}"
+        );
+        let again = std::fs::read_to_string(programs.join("card-3")).expect("its call");
+        assert!(
+            again.contains("\\\"asked\\\":false") && again.contains("chosen"),
+            "{again}"
+        );
+        let taught = std::fs::read_to_string(programs.join("taught-3")).expect("its call");
+        assert!(
+            taught.contains("\"isError\":true") && taught.contains("ask_teach_or_do"),
+            "{taught}"
+        );
+        assert!(app(&mut harness).lesson().is_none());
+
+        // A message written instead passes the card over.
+        harness.get_by_label("New Chat").click();
+        harness.run_steps(3);
+        sent(&mut harness, "How do I draw a leaf?");
+        assert_eq!(card(&mut harness), [Offer::Open]);
+        sent(&mut harness, "Never mind, a circle");
+        assert_eq!(card(&mut harness), [Offer::Passed]);
+        assert!(harness.query_by_label("Teach me").is_none());
+        harness.get_by_label("Offered earlier: a lesson, or having it done.");
+        let log = started(&programs);
+        assert!(log.last().expect("started").starts_with("role=work "), "{log:?}");
+        keep(&mut harness, &format!("teaching-card-passed-{look}"));
+        let _ = std::fs::remove_dir_all(programs.parent().unwrap());
     }
 }

@@ -146,6 +146,7 @@ pub mod threads;
 pub mod tools;
 pub mod transform;
 mod turn;
+pub mod tutor;
 pub mod unit;
 pub mod update;
 pub mod widgets;

@@ -1267,6 +1267,23 @@ impl App {
             agents::State::Failed(why) => Some(why),
             _ => None,
         };
+        // What it tells an agent with a message: the objects picked on
+        // the design in front, by their names.
+        let picked = match self.at_work() {
+            true => {
+                let document = &self.tabs[self.current].document;
+                (document.selection().iter())
+                    .filter_map(|id| document.design.object(*id))
+                    .map(|object| match object.name.is_empty() {
+                        true => format!("object {}", object.id.0),
+                        false => format!("\"{}\" (object {})", object.name, object.id.0),
+                    })
+                    .collect()
+            }
+            false => Vec::new(),
+        };
+        self.panels.assistant.sees(self.lesson_seen(), picked);
+        self.agents.teaching(self.panels.assistant.teaching());
         self.panels.assistant.tend(ctx, &mut self.settings);
         self.give_assistant(ctx);
         self.tend_comments();
@@ -2079,7 +2096,10 @@ impl App {
                     let _ = answer.send(downloaded.iter().map(shapes::DownloadedShape::catalog).collect());
                 }
                 // A lesson, and what the window has: the teacher's.
-                What::Teach(lesson, answer) => self.taught(lesson, answer),
+                What::Teach(lesson, panels, answer) => self.taught(lesson, panels, answer),
+                What::Offer(task, answer) => {
+                    let _ = answer.send(self.panels.assistant.offer(&task));
+                }
                 What::Guide(topic, answer) => self.guided(topic, answer),
                 What::Pick(id, ids, answer) => {
                     let document = found(&self.tabs, &id).map(|place| &mut self.tabs[place].document);
@@ -3551,9 +3571,11 @@ impl App {
                     }
                     None => {}
                 }
-                if tab.canvas.work.is_typing() {
+                if tab.canvas.work.is_typing() || self.panels.assistant.teaching() {
                     // (While its words are typed, lettering isn't
-                    // turned, copied or taken away by the arrow's bar.)
+                    // turned, copied or taken away by the arrow's bar.
+                    // Nor is the bar there in teaching mode, where
+                    // things are shown how, not done at a press.)
                     self.selection_bar.shut(&mut tab.document);
                 } else {
                     (self.selection_bar).show(&ctx, view, tool, &mut tab.canvas, &mut tab.document, unit);

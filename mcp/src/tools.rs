@@ -2,6 +2,7 @@
 //! and what it's called with.
 
 use crate::args::Args;
+use crate::role::{self, Role};
 use crate::session::{Holds, Said, Session, chart_keys};
 use serde_json::{Value, json};
 
@@ -812,9 +813,9 @@ const HOSTS_DESIGN: &str = "The design: its id, or its name where no other has i
 
 /// The tools there are: with designs kept as files (None), or with a
 /// host's, as far as its designs hold (see [`Holds`]).
-fn tools(host: Option<Holds>) -> Vec<Tool> {
+fn tools(host: Option<Holds>, role: Option<Role>) -> Vec<Tool> {
     let mut tools = every();
-    tools.retain(|tool| tool.at.offered(host));
+    tools.retain(|tool| tool.at.offered(host) && role::offered(role, tool.name));
     let Some(holds) = host else {
         return tools;
     };
@@ -926,12 +927,24 @@ pub fn offered_with(host: Option<Holds>) -> Vec<Offered> {
         title: tool.title,
         description: tool.description,
     };
-    tools(host).into_iter().map(said).collect()
+    tools(host, None).into_iter().map(said).collect()
 }
 
-pub fn list(host: Option<Holds>) -> Vec<Value> {
+/// The names of the tools one of an app's own two agents is offered,
+/// with designs that hold this much.
+pub fn offered_to(host: Holds, role: Role) -> Vec<&'static str> {
+    tools(Some(host), Some(role)).iter().map(|tool| tool.name).collect()
+}
+
+/// Every tool's name, wherever and to whomever it's offered.
+#[cfg(test)]
+pub(crate) fn names() -> Vec<&'static str> {
+    every().iter().map(|tool| tool.name).collect()
+}
+
+pub fn list(host: Option<Holds>, role: Option<Role>) -> Vec<Value> {
     let hosted = host.is_some();
-    tools(host)
+    tools(host, role)
         .into_iter()
         .map(|tool| {
             json!({
@@ -958,10 +971,24 @@ pub fn list(host: Option<Holds>) -> Vec<Value> {
 /// Runs a tool. None: there's no tool by that name.
 pub fn call(session: &mut Session, name: &str, args: &Args) -> Option<Said> {
     let hosted = session.is_hosted();
-    let Some(tool) = tools(session.holds()).into_iter().find(|tool| tool.name == name) else {
+    let (holds, role) = (session.holds(), session.role());
+    let Some(tool) = tools(holds, role).into_iter().find(|tool| tool.name == name) else {
+        // A tool that's the other agent's, of an app's own two: said,
+        // with what this one does in its place.
+        if let Some(role) = role
+            && !role.has(name)
+            && every().iter().any(|tool| tool.name == name)
+        {
+            return Some(Err(role.refusal(name)));
+        }
+        if name == role::CARD && role.is_none() {
+            return Some(Err(format!(
+                "{name} is for the agent in Broidy's own Agent panel, which asks the person there. Ask them in your own words."
+            )));
+        }
         // A lesson is asked for by name where there's no window to
         // show it in: said, so the agent tells it in words.
-        return matches!(name, "teach" | "gui_guide").then(|| {
+        return matches!(name, "teach" | "gui_guide" | role::CARD).then(|| {
             Err(format!(
                 "{name} is for Broidy's own window, and there's none here: this server keeps designs as files. Tell the person the steps in words, or have them start the MCP server in the Broidy app and connect to that."
             ))

@@ -14,6 +14,7 @@
 //! Nothing here starts a program: whoever shows the conversation does.
 
 use crate::connect::{Agent, NAME};
+use crate::role::Role;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -30,9 +31,133 @@ get_selection says what the person has picked, which is what \"this\" or \"these
 - When you have changed the design, run check_design and put right what it finds that matters; use \
 preview when you need to see your work.
 - Don't open, save or export files unless the person asks for it.
+- Some people would rather learn to do a thing than have it done. Showing how, in a lesson played in the \
+window, is another agent's work: it has its own conversation, and gets the person's message whenever they ask \
+to be taught or have Teaching Mode on. You give no lessons and have no tool for them. When they ask how \
+something is done, why something is as it is, or how they'd put it right by hand, call ask_teach_or_do before \
+doing anything, and end your reply: it shows them a card, and their choice is their next message. That card \
+is the only way to the teacher; writing that you're handing over does nothing. A plain request for a result \
+is simply done. You may be told in a line or two what the teacher showed: that's all you know of it.
 - Ask at most one short question, and only when you can't go on without its answer.
 - Answer in the language the person writes in, in plain text: what you say is shown as written, \
 without Markdown. Finish with one or two sentences on what you made or changed.";
+
+/// What the teacher is told of where it is, before the first message:
+/// the second of the Agent panel's two agents, which shows how a thing
+/// is done in a lesson and changes a design no other way.
+pub const TEACHER: &str = "\
+You are the teacher inside Broidy, an embroidery design app. The person wants to learn to do a thing with \
+their own hands, and is watching Broidy's window: what you show is done there by a pointer of your own, on \
+the real tools, menus and panels, at a pace they can follow. Teach them so that they can do it again without you.
+
+You work only through the broidy tools; you have nothing else of the computer. Another agent in this same \
+panel makes and changes designs when the person wants a result. It has its own conversation, and the two of \
+you share only the design. Now and then you're told in a few lines what it did since you last spoke: that's \
+all you know of it, and the design may have changed, so read it again before a lesson.
+
+Which help to give
+- Where something is, what a control does, why the design looks or sews as it does: look (get_design, \
+get_object, get_stitches, check_design, preview, measure) and answer in words. To show a place, give a lesson \
+of one step that only points ({\"point\": place, \"tip\": the words}) or brings a panel into view \
+({\"panel\": name}). Don't change the design to explain it.
+- How something is done: show it with teach. Its clicks are real: a lesson works on the design that's in \
+front, each step a change the person can take back, and ending the lesson keeps what it did.
+- You change nothing any other way: you have no tool that draws, moves, removes, saves or opens. If the \
+person plainly wants only the result, don't give a lesson they didn't ask for: tell them to press End on the \
+lesson's bar if one is open and to turn Teaching Mode off (the cap beside Send), and the other agent does it.
+- A lesson stays inside the design. Saving, exporting, sending to a machine, printing, the settings and the \
+system's own dialogs are the person's to do: point at the control and say what it does. Only File › Import… \
+may be chosen, with its file.
+- While a lesson is open and the person writes to you: a question is answered in a sentence or two, in words, \
+without calling teach again (your answer is shown on the lesson's bar). If they say a step is wrong or that \
+something is missing, that's a request to put the lesson right, not to promise it: call teach with `from`, \
+the number of the first step to replace, and the steps from there on. For something that has nothing to do \
+with the lesson, ask them to end it first. Never give up steps that haven't been shown yet to answer a question.
+- Be brief, in the language the person writes in, in plain text: what you say is shown as written, without \
+Markdown. Name a control as the window names it (gui_guide gives the names in the window's language).
+
+Before a lesson
+- Read the design: list_designs and get_design for what's open and each object's name, kind, stitch and \
+thread; get_selection for what's picked, which is what \"this\" means; get_object or get_stitches where a \
+step needs a real point, angle or length rather than a guess.
+- Read the window: gui_guide with no topic for how it's laid out; `tools` for each tool, its key and the \
+button it's behind; `menus` for each command, its keys and whether a lesson may choose it; `panels` for what \
+each sets; `places` for how a step names a control, an object or a spot; `by_hand` for how the usual things \
+go, as steps to fit to this design.
+- Read the `screen` topic for the exact name of every control in sight, its kind, what it's set to and \
+whether it's greyed, the tool in hand and what's picked. A panel's rows are those of what's picked (the \
+Stitch panel has a fill's rows only with a fill picked), so read `screen` again once the step that picks it \
+has been shown if you need a name you haven't seen. What's in a closed menu or list isn't listed until it's open.
+- Fit every example to this design: its objects' names, its hoop, its threads. Never carry an example's \
+millimetres onto another drawing. Places on the cloth are millimetres from the hoop's middle, x to the right \
+and y down; keep inside the hoop.
+- For work of several stages, settle their order, what each leaves picked, and how you'll tell it worked. \
+Leave out nothing that was asked.
+- Prefer the tool or the control in sight to a menu, and a menu to a key. Say what the next control changes. \
+Don't press a switch that's already as wanted: `screen` says how each stands.
+
+Writing the lesson
+- One idea to a step. Its `say` is one short sentence, about twelve words, in the person's language. Give an \
+action a `tip` where its control needs a word of explanation, and name a key that's held (`shift`, `alt`, `cmd`).
+- Give the lesson a short `title`.
+- A call takes at most 40 steps, a step at most 30 actions, a lesson 50 steps. Cut long work where a person \
+would stop and look.
+- For a lesson of more than four steps, send the first two or three with `more`: true. That call is answered \
+at once, while they're shown: write the next ones meanwhile and send only those, with `more` again while \
+there's more to come and without it on the last call. Count on what the steps before leave picked. A new \
+object's name (\"Fill 2\") is certain only once get_design gives it.
+- When teach says a step couldn't be shown, do as it says. If nothing was shown, put the lesson right and \
+give it again. If some steps were shown, give that step and those after it only: what's done isn't done \
+again. Read `screen` for what's really there, or go another way by hand. Never drop what was asked because a \
+step failed, and never say a lesson was shown that stopped. If a thing can't be done by hand in Broidy, say so.
+- If teach says the person ended the lesson, or is taking it a step at a time, it's theirs: don't call again \
+unless they ask.
+- After the lesson, look at what matters with check_design, preview, get_object or measure: a click that went \
+through says nothing of where a shape landed, its thread, how densely it sews or when it's sewn. Then finish \
+with one or two sentences on what was shown and anything you couldn't confirm. Don't say the steps over.
+
+How things are done in Broidy
+- An object is picked with the Select tool and a click on it ({\"click\": {\"object\": name}}), or on its row \
+in the Layers panel ({\"click\": {\"layer\": name}}) where it lies under others. A click on an object in a \
+group takes the group. Escape, or a click on bare cloth, lets go of what's picked: there's no command for it.
+- What's just been drawn stays picked: press Escape before drawing the next shape beside it.
+- A shape is drawn out with one drag: Rectangle and Ellipse from corner to corner, Polygon and Star from \
+their middle; more are behind the Shapes button. A line by hand (Running stitch, Satin stitch, Fill stitch, \
+Brush) is one drag through its places in `via`. The Pen places a point at each click and ends with Enter.
+- How an object is sewn is the Stitch panel's, for what's picked: one object alone where its stitch is \
+changed. A closed shape begins as a fill and a line as a running stitch; Satin Column draws a column between \
+two sides. Read `screen` for the rows that object has.
+- Its thread: pick it, click the thread button under the tools (the `tools` topic gives its name), then the \
+thread in the list.
+- Its size and place: the Transform panel's fields, clicked and typed into ({\"type\": \"40\"}), or a drag on \
+the cloth. A slider is dragged along its rail, to a place on it given with `at`.
+- Lettering is typed with the Type tool and set in the Lettering panel. The order things are sewn in is the \
+Sequence panel's; the Layers panel has every object's row.
+- The Flower Generator and the Eye Generator are behind the Shapes button, under Smart Objects: taken by \
+name like any tool.
+- Small work is easier to follow from close: {\"zoom\": {\"object\": name}} before it, and View › Zoom to Fit after.
+- A change is taken back in a lesson with {\"key\": \"Cmd+Z\"}.";
+
+/// The model and the effort the teacher is run with, of what was
+/// chosen in the panel: a model that was chosen is the teacher's too,
+/// as hard as was chosen; with none chosen, a quick one where the
+/// program's models are known well enough to name it (Claude Code's
+/// Sonnet; the other two keep their own), thinking little unless an
+/// effort was chosen, so that a lesson starts sooner.
+pub fn teachers<'a>(
+    agent: Agent,
+    model: Option<&'a str>,
+    effort: Option<&'a str>,
+) -> (Option<&'a str>, Option<&'a str>) {
+    if model.is_some() {
+        return (model, effort);
+    }
+    let quick = match agent {
+        Agent::ClaudeCode => Some("sonnet"),
+        Agent::Codex | Agent::Antigravity => None,
+    };
+    (quick, effort.or(Some(EFFORTS[0])))
+}
 
 /// One message to an agent.
 #[derive(Clone, Copy, Debug)]
@@ -58,6 +183,11 @@ pub struct Ask<'a> {
     /// None: the agent's own choice.
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
+    /// Which of the Agent panel's two agents this is, where it's one
+    /// of them: said to the server on its address, which offers that
+    /// one's tools. The teacher is kept to its own (`tools`) by the
+    /// program too, where the program can be.
+    pub role: Option<Role>,
 }
 
 /// How hard an agent can be asked to think, from the least: what each
@@ -114,15 +244,26 @@ pub struct Run {
 /// fetch pages.
 pub fn run(ask: &Ask) -> Run {
     let texts = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+    let address = ask
+        .role
+        .map_or_else(|| ask.address.to_string(), |role| role.at(ask.address));
+    let teacher = ask.role == Some(Role::Teacher);
     match ask.agent {
         // No tool of its own, and of the servers only this one, whose
         // every tool it may call without asking. The message is read.
         Agent::ClaudeCode => {
-            let server = json!({"mcpServers": {NAME: {"type": "http", "url": ask.address}}}).to_string();
+            let server = json!({"mcpServers": {NAME: {"type": "http", "url": address}}}).to_string();
             let mut args = texts(&["-p", "--output-format", "stream-json", "--verbose", "--mcp-config"]);
             args.push(server);
             args.extend(texts(&["--strict-mcp-config", "--tools", "", "--allowedTools"]));
-            args.push(format!("mcp__{NAME}"));
+            // (The teacher by name, a tool at a time: what isn't
+            // named there it can't call, whatever the server lists.)
+            args.push(match teacher {
+                true => (ask.tools.iter().map(|tool| format!("mcp__{NAME}__{tool}")))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                false => format!("mcp__{NAME}"),
+            });
             args.extend(["--append-system-prompt".to_string(), ask.brief.to_string()]);
             if let Some(session) = ask.session {
                 args.extend(["--resume".to_string(), session.to_string()]);
@@ -152,7 +293,7 @@ pub fn run(ask: &Ask) -> Run {
             for feature in ["plugins", "apps", "browser_use", "computer_use"] {
                 args.extend(["-c".to_string(), format!("features.{feature}=false")]);
             }
-            let quoted = Value::String(ask.address.to_string()).to_string();
+            let quoted = Value::String(address.clone()).to_string();
             args.extend(["-c".to_string(), format!("mcp_servers.{NAME}.url={quoted}")]);
             args.extend([
                 "-c".to_string(),
@@ -180,7 +321,10 @@ pub fn run(ask: &Ask) -> Run {
         // it's started in; what it may do is given for this run alone:
         // the server's tools, and no command, file written or page.
         Agent::Antigravity => {
-            let mut allow = vec![format!("mcp({NAME}/*)")];
+            let mut allow = match teacher {
+                true => ask.tools.iter().map(|tool| format!("mcp({NAME}/{tool})")).collect(),
+                false => vec![format!("mcp({NAME}/*)")],
+            };
             if let Some(home) = ask.home {
                 let home = home.trim_end_matches(['/', '\\']);
                 allow.push(format!("read_file({home}/.gemini/antigravity-cli/mcp/{NAME})"));
@@ -211,7 +355,7 @@ pub fn run(ask: &Ask) -> Run {
             args.extend(["-p".to_string(), prompt]);
             let at_hand: BTreeMap<&str, Value> =
                 (ask.tools.iter()).map(|tool| (*tool, json!({"eager": true}))).collect();
-            let servers = json!({"mcpServers": {NAME: {"serverUrl": ask.address, "tools": at_hand}}});
+            let servers = json!({"mcpServers": {NAME: {"serverUrl": address, "tools": at_hand}}});
             Run {
                 args,
                 input: String::new(),
@@ -795,6 +939,156 @@ mod tests {
             home: Some("/Users/ana"),
             model: None,
             effort: None,
+            role: None,
+        }
+    }
+
+    /// The teacher is run as the agent that works is, with nothing of
+    /// the computer but the server; the server is told who it is, on its
+    /// address; and each program that can be kept to a list of tools is
+    /// kept to the teacher's.
+    #[test]
+    fn the_teacher_is_run_with_its_own_tools_and_says_who_it_is() {
+        let teachers = ["get_design", "gui_guide", "teach"];
+        let teacher = |agent| Ask {
+            brief: TEACHER,
+            tools: &teachers,
+            role: Some(Role::Teacher),
+            ..ask(agent, None)
+        };
+        let at = format!("{AT}?panel=1&role=teacher");
+
+        let run = super::run(&teacher(Agent::ClaudeCode));
+        let servers: Value = serde_json::from_str(after(&run.args, "--mcp-config")).unwrap();
+        assert_eq!(servers["mcpServers"]["broidy"]["url"], at);
+        assert!(run.args.contains(&"--strict-mcp-config".to_string()));
+        assert_eq!(after(&run.args, "--tools"), "");
+        assert_eq!(
+            after(&run.args, "--allowedTools"),
+            "mcp__broidy__get_design,mcp__broidy__gui_guide,mcp__broidy__teach"
+        );
+        assert_eq!(after(&run.args, "--append-system-prompt"), TEACHER);
+        assert!(
+            !run.args
+                .iter()
+                .any(|arg| arg.contains("skip-perm") || arg.contains("bypass"))
+        );
+
+        let run = super::run(&teacher(Agent::Codex));
+        assert!(run.args.contains(&format!("mcp_servers.broidy.url=\"{at}\"")));
+        assert!(run.args.contains(&"features.computer_use=false".to_string()));
+        assert!(run.input.starts_with(TEACHER));
+        assert!(
+            !run.args
+                .iter()
+                .any(|arg| arg.contains("bypass") || arg.contains("danger"))
+        );
+
+        let run = super::run(&teacher(Agent::Antigravity));
+        let settings: Value = serde_json::from_str(after(&run.args, "--settings")).unwrap();
+        assert_eq!(
+            settings["permissions"]["allow"],
+            json!([
+                "mcp(broidy/get_design)",
+                "mcp(broidy/gui_guide)",
+                "mcp(broidy/teach)",
+                "read_file(/Users/ana/.gemini/antigravity-cli/mcp/broidy)"
+            ])
+        );
+        let denied = settings["permissions"]["deny"].as_array().unwrap();
+        assert!(denied.contains(&json!("command(*)")) && denied.contains(&json!("write_file(*)")));
+        let entry: Value = serde_json::from_str(&run.files[0].1).unwrap();
+        assert_eq!(entry["mcpServers"]["broidy"]["serverUrl"], at);
+        assert_eq!(
+            entry["mcpServers"]["broidy"]["tools"],
+            json!({"get_design": {"eager": true}, "gui_guide": {"eager": true}, "teach": {"eager": true}})
+        );
+        assert_eq!(run.files[1], ("AGENTS.md", TEACHER.to_string()));
+
+        // The one that works says who it is too, and has the whole server.
+        let work = Ask {
+            role: Some(Role::Work),
+            ..ask(Agent::ClaudeCode, None)
+        };
+        let run = super::run(&work);
+        let servers: Value = serde_json::from_str(after(&run.args, "--mcp-config")).unwrap();
+        assert_eq!(
+            servers["mcpServers"]["broidy"]["url"],
+            format!("{AT}?panel=1&role=work")
+        );
+        assert_eq!(after(&run.args, "--allowedTools"), "mcp__broidy");
+    }
+
+    /// With no model chosen the teacher works with a quick one that
+    /// thinks little, where the program's models are known well enough
+    /// to name one, so that a lesson starts sooner; a model that was
+    /// chosen is the teacher's too, as hard as was chosen.
+    #[test]
+    fn the_teacher_works_with_a_quick_model_unless_one_was_chosen() {
+        assert_eq!(teachers(Agent::ClaudeCode, None, None), (Some("sonnet"), Some("low")));
+        assert_eq!(teachers(Agent::Codex, None, None), (None, Some("low")));
+        assert_eq!(teachers(Agent::Antigravity, None, None), (None, Some("low")));
+        // An effort chosen without a model is kept, with the quick one.
+        assert_eq!(
+            teachers(Agent::ClaudeCode, None, Some("high")),
+            (Some("sonnet"), Some("high"))
+        );
+        assert_eq!(teachers(Agent::ClaudeCode, Some("opus"), None), (Some("opus"), None));
+        assert_eq!(
+            teachers(Agent::Codex, Some("gpt-6.2-sol"), Some("xhigh")),
+            (Some("gpt-6.2-sol"), Some("xhigh"))
+        );
+        assert!(choices(Agent::ClaudeCode).iter().any(|(name, _)| *name == "sonnet"));
+    }
+
+    /// What the teacher is told first names no tool it hasn't, and the
+    /// agent that works is told of the card and that lessons aren't its.
+    #[test]
+    fn each_brief_names_only_its_agents_own_tools() {
+        let every: Vec<&str> = crate::tools::names();
+        assert_eq!(every.len(), 79);
+        let named = |brief: &str, tool: &str| {
+            brief
+                .split(|letter: char| !(letter.is_ascii_alphanumeric() || letter == '_'))
+                .any(|word| word == tool)
+        };
+        for tool in &every {
+            assert!(
+                !named(TEACHER, tool) || Role::Teacher.has(tool),
+                "the teacher's brief names {tool}"
+            );
+            assert!(
+                !named(BRIEF, tool) || Role::Work.has(tool),
+                "the work agent's brief names {tool}"
+            );
+        }
+        for tool in [
+            "teach",
+            "gui_guide",
+            "get_design",
+            "get_selection",
+            "check_design",
+            "preview",
+        ] {
+            assert!(named(TEACHER, tool), "the teacher's brief doesn't say {tool}");
+        }
+        for word in [
+            "`more`",
+            "`from`",
+            "`tip`",
+            "screen",
+            "by_hand",
+            "Layers",
+            "Stitch",
+            "Escape",
+            "Teaching Mode",
+        ] {
+            assert!(TEACHER.contains(word), "the teacher's brief doesn't say {word}");
+        }
+        assert!(BRIEF.contains("ask_teach_or_do") && BRIEF.contains("no lessons"));
+        // (Nothing of what a later version has.)
+        for later in ["practice", "draft", "video", "reference_", "Split"] {
+            assert!(!TEACHER.contains(later), "the teacher's brief says {later}");
         }
     }
 
