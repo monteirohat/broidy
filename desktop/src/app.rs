@@ -3,7 +3,7 @@
 
 use crate::agents::{self, Agents};
 use crate::annotate;
-use crate::assistant::{Laid, Wanted};
+use crate::assistant::{Card, Laid, Wanted};
 use crate::canvas::{self, Canvas, ClothView, NATURAL_CLOTH, Played, Seen};
 use crate::clipboard::Clipboard;
 use crate::cloth_menu::MenuAsk;
@@ -590,6 +590,9 @@ pub struct App {
     pub agents: Agents,
     /// What plays a lesson in the window, and the lesson that's open.
     pub(crate) teacher: crate::teacher::Teacher,
+    /// The lessons that are kept, to open again from their cards in the
+    /// chat: in the app's own folder, beside the settings.
+    pub(crate) lessons: crate::lessons::Lessons,
     pub settings: Settings,
     /// What takes a design's file away when it's deleted from the
     /// start screen: into the system's Trash.
@@ -745,6 +748,7 @@ impl App {
         let mut settings = settings;
         let agents = Agents::new(ctx, &mut settings);
         let subjects = subject::Means::of(&settings);
+        let lessons_folder = settings.folder().map(|folder| folder.join("lessons"));
         let mut app = App {
             tabs: Vec::new(),
             current: 0,
@@ -766,6 +770,7 @@ impl App {
             notes_source: update::Source::default(),
             agents,
             teacher: crate::teacher::Teacher::new(ctx),
+            lessons: crate::lessons::Lessons::kept_in(lessons_folder),
             settings,
             discards: to_trash,
             export: None,
@@ -1246,7 +1251,7 @@ impl App {
     /// clean view left), its field with the keys for a message. With no
     /// agent set up, the panel shows how one is.
     fn ask_agent(&mut self, ctx: &egui::Context) {
-        if !self.can_ask_agent(ctx) {
+        if !self.can_ask_agent(ctx) || self.asks_on_bar() {
             return;
         }
         self.panels.bring(Panel::Assistant, &mut self.settings);
@@ -1283,6 +1288,19 @@ impl App {
             false => Vec::new(),
         };
         self.panels.assistant.sees(self.lesson_seen(), picked);
+        // How each lesson's card in the chat stands.
+        let showing = self.teacher.lesson.as_ref().and_then(|lesson| lesson.id.clone());
+        let cards = (self.panels.assistant.carded().into_iter())
+            .map(|id| {
+                let stands = match (showing.as_deref() == Some(id.as_str()), self.lessons.steps(&id)) {
+                    (true, _) => Card::Showing,
+                    (false, Some(steps)) => Card::Kept(steps),
+                    (false, None) => Card::Gone,
+                };
+                (id, stands)
+            })
+            .collect();
+        self.panels.assistant.cards_are(cards);
         self.agents.teaching(self.panels.assistant.teaching());
         self.panels.assistant.tend(ctx, &mut self.settings);
         self.give_assistant(ctx);
@@ -1385,6 +1403,10 @@ impl App {
                     ctx.request_repaint();
                 }
                 // One that waits taken away, by its number.
+                Wanted::Reopen(id) => {
+                    self.reopen_lesson(&id);
+                    ctx.request_repaint();
+                }
                 Wanted::Uncomment(number) => {
                     let at = (self.comments.iter().enumerate())
                         .filter(|(_, comment)| comment.sent.is_none())
@@ -3755,7 +3777,13 @@ impl App {
             }
             Asked::NewColor => self.new_color = Some(NewColor::default()),
             Asked::Agents => self.agents.open(),
-            Asked::Assistant => self.toggle_panel(Panel::Assistant),
+            // (While a lesson's bar is up, it's the bar's field for a
+            // question to the teacher.)
+            Asked::Assistant => {
+                if !self.asks_on_bar() {
+                    self.toggle_panel(Panel::Assistant);
+                }
+            }
             // (Run where the bar is shown, as its item in the menu is.)
             Asked::Extension(_) => {}
             // A color table's file is asked for, and added to the

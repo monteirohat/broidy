@@ -90,7 +90,8 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `find_thread` | the nearest spool to a color in each maker's chart |
 | `list_fonts`, `list_shapes` | the fonts and ready shapes there are, and, in the app, the shapes downloaded there |
 | `undo`, `redo` | takes back the last change made here, and makes it again |
-| `teach` | in the app, shows the person how something is done, in the app's own window (Teaching Mode, since 0.3.17): a lesson of `steps`, each a sentence (`say`) and what a hand does while it's read (`do`: a `tool` taken, a `menu` command chosen, a `panel` brought into view, a `click`, a `drag`, text to `type`, a `key`, a place to `point` at, the view to `zoom`, any with a `tip` shown beside it), played on the window's real controls by a pointer of the teacher's own while a bar over the cloth lets the person pause, go a step at a time, go back and end it; what it does is done to the design, the person's to undo; at most 40 steps a call, 30 actions a step and 50 steps a lesson, given in parts with `more`; the call is answered when the lesson is over (what was shown, the step that couldn't be shown and why, or that the person ended it); it never reaches outside the design (no file opened, saved, exported, printed or sent, but File › Import… with the `file` to add) |
+| `teach` | in the app, shows the person how something is done, in the app's own window (Teaching Mode, since 0.3.17): a lesson of `steps`, each a sentence (`say`) and what a hand does while it's read (`do`: a `tool` taken, a `menu` command chosen, a `panel` brought into view, a `click`, a `drag`, text to `type`, a `key`, a place to `point` at, the view to `zoom`, any with a `tip` shown beside it), played on the window's real controls by a pointer of the teacher's own while a bar over the cloth lets the person pause, go a step at a time, go back and end it; what it does is done to the design, the person's to undo; at most 40 steps a call, 30 actions a step and 50 steps a lesson, given in parts with `more`; the call is answered when the lesson is over (what was shown, the step that couldn't be shown and why, or that the person ended it); it never reaches outside the design (no file opened, saved, exported, printed or sent, but File › Import… with the `file` to add); `from` changes the lesson that's open, its steps from that one on replaced by the `steps` given (from a step still to come only what's to come changes; from the one being shown or before it the design is put back as it was before that step and the lesson plays from there) |
+| `ask_teach_or_do` | in the app, and only for the agent that works in the app's own Agent panel (since 0.3.17): puts a card in the conversation asking whether the person would rather be shown how (`task`, in a few words) or have it done, Teach me or Do it; answered `asked` true (end the reply: their choice is the next message) or false with why (Teaching Mode is on, they asked to be taught, they've just chosen, a card is open already) |
 | `gui_guide` | in the app, what the window has, for writing a lesson or telling the person where something is (since 0.3.17): how it's laid out, and by `topic` its `tools`, `menus`, `panels`, how a step names a place (`places`), how the usual things are done by hand (`by_hand`), and what's on the screen now with how an open lesson stands (`screen`) |
 
 The kinds of stitch: run, satin, blanket, border and manual along an
@@ -136,17 +137,37 @@ says with `Host::holds`:
 | `files` | is on a computer whose files an agent can name | `export`, `add_photo`, `add_reference` (with `whole`), and `open_design` and `save_design` (`Host::open`, `Host::save`) in place of `import_design` (the desktop app's `open_design` opens an EXP in the threads of the `.inf` beside it, looked for where `io::thread_lists_beside` says, as `import_design` does) |
 | `arranged` | shows layers and groups | the tools for layers and groups, and `group` and `layer` wherever objects are named; and, with `whole`, the flower's (`add_flower`, `update_flower`, `convert_to_paths`, since 0.3.16) and the eye's (`add_eye`, `update_eye`, `unlink_eye_pair`, since 0.3.17): a flower, an eye or a pair of eyes is a group that keeps what it's made from |
 | `picks` | has objects picked on its screen | `get_selection` and `select_objects` (`Host::picked`, `Host::pick`) |
-| `window` | has a window a lesson can be shown in | `teach` and `gui_guide` (`Host::teach`, `Host::guide`; since 0.3.17), and, while a lesson has the window (`Host::lesson`), every other tool told so: one that only looks is answered with a note of it, one that changes a design isn't run |
+| `window` | has a window a lesson can be shown in | `teach`, `gui_guide` and `ask_teach_or_do` (`Host::teach`, `Host::guide`, `Host::offer`; since 0.3.17), and, while a lesson has the window (`Host::lesson`), every other tool told so: one that only looks is answered with a note of it, one that changes a design isn't run |
 
 A program that says nothing holds the least: the iPad app does, and is
 offered those forty-six. The desktop app holds the whole of a
 design, files and what's picked, and shows how a design is arranged
 (its groups, and its layers as the folders of its Layers panel), and
 has a window to show a lesson in: it's
-offered all 77 (72 before 0.3.17). The server that stands alone keeps
-designs as files and has no window: it's offered 71, `teach` and
-`gui_guide` not among them, and a call of either by name is told
-there's no window there, and to say the steps in words.
+offered 77 of the 79 there are (72 before 0.3.17). The server that
+stands alone keeps designs as files and has no window: it's offered 71,
+`teach`, `gui_guide` and `ask_teach_or_do` not among them, and a call
+of one by name is told there's no window there, and to say the steps in
+words.
+
+Who's calling the desktop app's server decides which 77, or fewer
+(`Role`, since 0.3.17). Its Agent panel runs two agents behind one
+chat and marks the address it gives each: `?panel=1&role=work` for the
+agent that works, which has every tool but `teach`, with
+`ask_teach_or_do`; `?panel=1&role=teacher` for the teacher, which has
+the fifteen of `TEACHERS` (the tools that read a design, `gui_guide`
+and `teach`) and so changes a design only by showing a lesson. A role
+is honoured only with the panel's mark. Any other caller is an agent
+from outside: every tool but `ask_teach_or_do`, `teach` among them,
+and `teaching_mode` in what `get_design` answers while the person has
+Teaching Mode on in the panel (`Host::teaching`). Each is listed its
+own tools and refused the other's by name. `ask::run` starts the
+panel's agents: `Ask::role` puts the mark on the address, gives Claude
+Code the tools by name (`--allowedTools`) and Antigravity its
+permissions for them, and `ask::teachers` chooses the teacher's model
+and effort (as chosen in the panel; else Claude Code's `sonnet` at
+`low`, the others their own default at `low`). `ask::TEACHER` is the
+teacher's brief.
 `broidy_mcp::offered_with` gives the tools as a
 person is told of them, for a program to list.
 

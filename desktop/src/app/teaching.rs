@@ -18,8 +18,8 @@ use crate::lesson::{self, Action, Call, Does, Given, Held, Kind, Place, Which, Z
 use crate::panels::Panel;
 use crate::smart_picker::GENERATORS;
 use crate::teacher::{
-    self, Aim, Answer, Asked, Bar, Before, Check, Glide, Kept, Lesson, Missing, Node, Note, Op, Region, Sought,
-    Standing, State, Then,
+    self, Aim, Answer, AskBar, Asked, Asking, Bar, Before, Check, Glide, Kept, Lesson, Missing, Node, Note, Op, Region,
+    Sought, Standing, State, Then,
 };
 use crate::tools::{PLACES, Tool};
 use crate::words::words;
@@ -99,7 +99,7 @@ impl App {
             _ => Standing::Paused,
         };
         Some(crate::tutor::Open {
-            id: None,
+            id: lesson.id.clone(),
             title: lesson.title.clone(),
             step: lesson.on_bar(),
             standing,
@@ -143,7 +143,7 @@ impl App {
         self.teacher.last
     }
 
-    pub(crate) fn taught(&mut self, given: Value, _panels: bool, answer: Sender<Answer>) {
+    pub(crate) fn taught(&mut self, given: Value, panels: bool, answer: Sender<Answer>) {
         let said = |answer: Sender<Answer>, what: Answer| {
             let _ = answer.send(what);
         };
@@ -159,10 +159,14 @@ impl App {
         }
         let here = self.tabs[self.current].id;
         let open = (self.teacher.lesson.as_ref()).filter(|lesson| lesson.tab == here);
+        // (The person has written to the Agent panel's teacher since it
+        // gave the open lesson: what it gives now is a lesson of its own.)
+        let asked = self.panels.assistant.asks();
+        let anew = panels && open.is_some_and(|lesson| lesson.panels.is_some_and(|then| then != asked));
         // More of the open lesson: its steps go on where they end. Or
         // the steps from one that couldn't be shown, given again.
-        let joining = open.is_some_and(|lesson| lesson.more.is_some() && lesson.state != State::Stopped);
-        let going_on = open.is_some_and(|lesson| lesson.state == State::Stopped);
+        let joining = !anew && open.is_some_and(|lesson| lesson.more.is_some() && lesson.state != State::Stopped);
+        let going_on = !anew && open.is_some_and(|lesson| lesson.state == State::Stopped);
         let window = lesson::Window {
             design: &self.tabs[self.current].document.design,
             joining: joining || going_on,
@@ -192,6 +196,9 @@ impl App {
                      Call teach again with the steps from step {from} on."
                 )),
             );
+        }
+        if let Some(from) = given.from {
+            return self.changed_from(given, from, answer);
         }
         let now = self.now();
         let more = given.more.then_some(now);
@@ -233,6 +240,7 @@ impl App {
                 self.begin_step(&mut lesson);
             }
             let (from, to) = (kept + 1, lesson.steps.len());
+            self.keep_lesson(&mut lesson);
             self.hold_or_answer(&mut lesson, answer, from, to);
             self.teacher.lesson = Some(lesson);
             return;
@@ -240,18 +248,36 @@ impl App {
         // A lesson of its own.
         if let Some(open) = self.teacher.lesson.take() {
             if open.acting() {
-                let why = format!(
-                    "A lesson is being shown ({}): this one wasn't taken. Call again once it's over, \
-                     or close it first with {{\"stop\": true}}.",
-                    open.place()
-                );
+                let why = match open.state {
+                    State::Paused => format!(
+                        "The open lesson is paused in the middle of {}: this one wasn't taken. Change the open one \
+                         with `from`, answer in words, or ask the person to press End first.",
+                        open.place()
+                    ),
+                    _ => format!(
+                        "A lesson is being shown ({}): this one wasn't taken. Call again once it's over, \
+                         or close it first with {{\"stop\": true}}.",
+                        open.place()
+                    ),
+                };
                 self.teacher.lesson = Some(open);
                 return said(answer, Err(why));
             }
             self.close(open, Closed::Replaced);
         }
+        // (As the design is before its first step, for one that's kept.)
+        let began = self.began();
         let mut lesson = self.open_lesson(given, here);
         lesson.more = more;
+        if panels {
+            // The Agent panel's own teacher's: it has a card in the
+            // chat, and is kept from here on.
+            let id = (self.panels.assistant).lesson_began(lesson.title.as_deref(), &self.settings);
+            lesson.id = Some(id.clone());
+            lesson.panels = Some(asked);
+            lesson.keeping = Some(crate::lessons::Kept { id, ..began });
+            self.keep_lesson(&mut lesson);
+        }
         self.begin_step(&mut lesson);
         let to = lesson.steps.len();
         self.hold_or_answer(&mut lesson, answer, 1, to);
@@ -334,6 +360,284 @@ impl App {
             view_was: None,
             view_set: false,
             menus,
+            id: None,
+            panels: None,
+            keeping: None,
+            look: None,
+        }
+    }
+
+    // --- lessons kept, changed and opened again ---------------------------------------
+
+    /// As things are on the design in front, for a lesson that begins
+    /// here to be kept with.
+    fn began(&self) -> crate::lessons::Kept {
+        let document = &self.tabs[self.current].document;
+        let picked = (document.selection().iter())
+            .filter_map(|id| document.design.objects.iter().position(|object| object.id == *id))
+            .collect();
+        crate::lessons::Kept {
+            id: String::new(),
+            title: None,
+            steps: Vec::new(),
+            start: crate::lessons::drawn(&document.design),
+            picked,
+            tool: (self.tools.in_hand())
+                .name_in(crate::words::Language::English.words())
+                .to_string(),
+            look: self.settings.look,
+            end: None,
+            changed: 0,
+        }
+    }
+
+    /// Keeps the lesson as it is now, where it's one that's kept.
+    fn keep_lesson(&mut self, lesson: &mut Lesson) {
+        let Some(kept) = &mut lesson.keeping else {
+            return;
+        };
+        kept.title = lesson.title.clone();
+        kept.steps = lesson.steps.iter().map(|step| step.given.clone()).collect();
+        self.lessons.keep(kept.clone());
+    }
+
+    /// The same, with the design as the lesson has left it, to know it
+    /// again by.
+    fn keep_lesson_left(&mut self, lesson: &mut Lesson) {
+        let left = (self.tabs.iter())
+            .find(|tab| tab.id == lesson.tab)
+            .map(|tab| crate::lessons::fingerprint(&crate::lessons::drawn(&tab.document.design)));
+        if let (Some(kept), Some(left)) = (&mut lesson.keeping, left) {
+            kept.end = Some(left);
+        }
+        self.keep_lesson(lesson);
+    }
+
+    /// Waits for the lessons that are kept to be written where they're
+    /// kept. (For a test.)
+    pub fn lessons_settled(&self) {
+        self.lessons.settle();
+    }
+
+    /// `teach` with `from`: the open lesson's steps from that one on
+    /// are these. Later than the step being shown, only what's still
+    /// to come changes; at it or before it, the design is put back as
+    /// it was before that step, and the lesson plays from there.
+    fn changed_from(&mut self, given: Given, from: usize, answer: Sender<Answer>) {
+        let said = |answer: Sender<Answer>, why: String| {
+            let _ = answer.send(Err(why));
+        };
+        let here = self.tabs[self.current].id;
+        let open_here = (self.teacher.lesson.as_ref()).is_some_and(|lesson| lesson.tab == here && !lesson.away);
+        if !open_here {
+            return said(
+                answer,
+                "There's no lesson open here to change: `from` replaces steps of the lesson that's open on the design \
+                 in front. Give the lesson without `from`."
+                    .into(),
+            );
+        }
+        let Some(mut lesson) = self.teacher.lesson.take() else {
+            return;
+        };
+        let steps = lesson.steps.len();
+        let refuse = |this: &mut App, lesson: Lesson, answer: Sender<Answer>, why: String| {
+            this.teacher.lesson = Some(lesson);
+            said(answer, why);
+        };
+        if from < 1 || from > steps + 1 {
+            let why = format!(
+                "`from` is the number of a step of the open lesson, a whole number from 1 to {} ({} adds after its \
+                 last step): nothing was changed.",
+                steps + 1,
+                steps + 1
+            );
+            return refuse(self, lesson, answer, why);
+        }
+        if lesson.state == State::Stopped && from > lesson.shown + 1 {
+            let at = lesson.shown + 1;
+            let why = format!(
+                "The lesson stopped at step {at}, which couldn't be shown: `from` may not be later than {at}. Put that \
+                 step right first, or one before it."
+            );
+            return refuse(self, lesson, answer, why);
+        }
+        if from - 1 + given.steps.len() > lesson::MOST_STEPS {
+            let why = format!(
+                "A lesson holds {} steps: {} fit from step {from} on, and none of these {} was taken.",
+                lesson::MOST_STEPS,
+                lesson::MOST_STEPS - (from - 1),
+                given.steps.len()
+            );
+            return refuse(self, lesson, answer, why);
+        }
+        // How many of its steps have begun: shown, or under way.
+        let begun = lesson.shown + usize::from(lesson.under_way());
+        if from <= begun && lesson.befores.len() < from {
+            let why = format!(
+                "The design as it was before step {from} isn't kept any more, so the lesson can't go back there. \
+                 Give the changed steps from step {} on.",
+                begun + 1
+            );
+            return refuse(self, lesson, answer, why);
+        }
+        let now = self.now();
+        lesson.steps.truncate(from - 1);
+        lesson.steps.extend(given.steps);
+        lesson.title = lesson.title.take().or(given.title);
+        lesson.menus |= self.menu_bar == MenuBar::Systems && menus_wanted(&lesson.steps);
+        lesson.more = given.more.then_some(now);
+        lesson.failed = None;
+        self.teacher.untold = None;
+        lesson.answer(Ok(format!(
+            "The lesson was changed from step {from} on, in another call."
+        )));
+        if from > begun {
+            // Only what's still to come: where it is, what it holds and
+            // a step paused half way are as they were. One that had
+            // nothing more to show, or had stopped there, goes on.
+            if matches!(lesson.state, State::Stopped | State::Done) {
+                lesson.playing = true;
+                lesson.done_at = None;
+                self.begin_step(&mut lesson);
+            }
+        } else {
+            // As it was before that step, and played from there.
+            (lesson.playing, lesson.one_more, lesson.done_at) = (true, false, None);
+            self.back_to_before(&mut lesson, Then::At(from - 1));
+        }
+        self.keep_lesson(&mut lesson);
+        let to = lesson.steps.len();
+        self.hold_or_answer(&mut lesson, answer, from, to);
+        self.teacher.lesson = Some(lesson);
+    }
+
+    /// Opens a kept lesson again, from its card. On the design as the
+    /// lesson left it, it's open at its end, to be played again; on the
+    /// design as it was before the lesson, it plays from its first
+    /// step; on anything else, in a tab of its own, named after it, on
+    /// the design it began from. Nothing, while it's the one open or
+    /// another waits behind a tab; one that can't be read any more is
+    /// let go of, and its card says so.
+    pub(crate) fn reopen_lesson(&mut self, id: &str) {
+        if !self.at_work() {
+            return;
+        }
+        let here = self.tabs[self.current].id;
+        if let Some(open) = &self.teacher.lesson
+            && (open.id.as_deref() == Some(id) || open.tab != here || open.acting())
+        {
+            return;
+        }
+        let Some(kept) = self.lessons.get(id) else {
+            return;
+        };
+        let title = kept.title.clone();
+        let name = title.clone().unwrap_or_else(|| words().teach.lesson_word.to_string());
+        let start = crate::document::design_of(kept.start.as_bytes(), &name);
+        let read = start.ok().and_then(|start| {
+            let window = lesson::Window {
+                design: &start,
+                joining: false,
+            };
+            let given = serde_json::json!({"title": title, "steps": kept.steps});
+            match lesson::read(&given, &window) {
+                Ok(Call::Steps(given)) => Some((start, given)),
+                _ => None,
+            }
+        });
+        let Some((mut start, given)) = read else {
+            self.lessons.forget(id);
+            return;
+        };
+        if let Some(open) = self.teacher.lesson.take() {
+            self.close(open, Closed::Replaced);
+        }
+        let front = crate::lessons::drawn(&self.tabs[self.current].document.design);
+        let as_before = front == kept.start;
+        let as_left = !as_before && kept.end.as_deref() == Some(crate::lessons::fingerprint(&front).as_str());
+        if as_before || as_left {
+            start.name = self.tabs[self.current].document.design.name.clone();
+        } else {
+            // A tab of its own, on the design it began from.
+            start.name = name;
+            let document = crate::document::Document::reopened(start.clone(), None, (None, None, None), true);
+            let mut tab = super::Tab::of(document);
+            // (Where the cloth is, until the new one has been drawn.)
+            tab.canvas.view = self.tabs[self.current].canvas.view;
+            self.tabs.push(tab);
+            self.show_tab(self.tabs.len() - 1);
+            self.spare = false;
+        }
+        let tab = self.tabs[self.current].id;
+        let picked: Vec<_> = (kept.picked.iter())
+            .filter_map(|place| start.objects.get(*place).map(|object| object.id))
+            .collect();
+        let tool = lesson::tool_named(&kept.tool, words()).unwrap_or(Tool::Select);
+        // The cloth looked at as it was for the lesson, for as long.
+        let persons = self.settings.look;
+        let mut lesson = self.open_lesson(given, tab);
+        self.settings.look = kept.look;
+        lesson.id = Some(id.to_string());
+        lesson.look = Some((persons, kept.look));
+        if as_left {
+            // At its end, with where it began to go back to.
+            lesson.befores = vec![Before {
+                design: start,
+                picked,
+                tool,
+            }];
+            lesson.shown = lesson.steps.len();
+            (lesson.state, lesson.playing) = (State::Done, false);
+            lesson.done_at = Some(self.now());
+            // (Nothing's being shown: the Agent panel stays.)
+            if self.teacher.kept.as_ref().is_some_and(|kept| kept.assistant) {
+                self.settings.closes_panel(Panel::Assistant.name(), false);
+            }
+        } else {
+            self.tabs[self.current].document.select(&picked);
+            self.tools.take(tool);
+            self.begin_step(&mut lesson);
+        }
+        self.teacher.lesson = Some(lesson);
+    }
+
+    /// The field for a question on the lesson's bar, shown or put
+    /// away, where a lesson's bar is up on the design in front and
+    /// there's an agent to ask: in place of the Agent panel. True:
+    /// that's what was done.
+    pub(crate) fn asks_on_bar(&mut self) -> bool {
+        let here = self.at_work().then(|| self.tabs[self.current].id);
+        let up = (self.teacher.lesson.as_ref()).is_some_and(|lesson| Some(lesson.tab) == here && !lesson.away);
+        if !up || self.settings.ai_off || self.panels.assistant.agent(&self.settings).is_none() {
+            return false;
+        }
+        self.teacher.asking.wanted = true;
+        true
+    }
+
+    /// Whether there's a teacher to ask from a lesson's bar: an agent
+    /// set up in the Agent panel, with its program on the computer.
+    fn can_ask(&mut self, ctx: &egui::Context) -> bool {
+        let assistant = &mut self.panels.assistant;
+        !self.settings.ai_off
+            && assistant.agent(&self.settings).is_some()
+            && assistant.ready(ctx, &self.settings).is_some()
+    }
+
+    /// The lesson stops where it is, in the middle of a step too.
+    fn pause(lesson: &mut Lesson) {
+        (lesson.playing, lesson.one_more) = (false, false);
+        if lesson.state != State::Showing {
+            return;
+        }
+        if lesson.ops.is_empty() {
+            (lesson.state, lesson.gap) = (State::Waiting, 0.0);
+        } else if lesson.clicking {
+            // (In the middle of a click: once it's over.)
+            lesson.pausing = true;
+        } else {
+            lesson.state = State::Paused;
         }
     }
 
@@ -426,7 +730,8 @@ impl App {
             return;
         }
         // More steps that never come: it's what was given.
-        if lesson.more.is_some_and(|since| now - since > 240.0) {
+        let left = lesson.panels.is_some() && !self.panels.assistant.teachers_turn();
+        if lesson.more.is_some_and(|since| left || now - since > 240.0) {
             lesson.more = None;
         }
         // The window says what's in it for as long as a lesson is open.
@@ -520,7 +825,7 @@ impl App {
             let mut wire = self.teacher.wire();
             wire.taken = false;
             if closed {
-                wire.bar = None;
+                (wire.bar, wire.typing) = (None, false);
             }
             read && std::mem::take(&mut wire.asked)
         };
@@ -585,7 +890,11 @@ impl App {
             .chars()
             .take(200)
             .collect();
-        lesson.failed = Some((told, line.trim_end_matches(':').trim().to_string()));
+        let line = line.trim_end_matches(':').trim().to_string();
+        if lesson.panels.is_some() {
+            self.panels.assistant.step_failed(step, &line);
+        }
+        lesson.failed = Some((told, line));
         lesson.playing = false;
         lesson.one_more = false;
         self.back_to_before(lesson, Then::Stop);
@@ -642,6 +951,7 @@ impl App {
         lesson.state = State::Done;
         lesson.one_more = false;
         lesson.done_at = Some(self.now());
+        self.keep_lesson_left(lesson);
         if let Some((zoom, middle)) = lesson.view_was.take().filter(|_| !lesson.view_set) {
             self.tabs[self.current].canvas.look_at(zoom, middle);
         }
@@ -843,7 +1153,11 @@ impl App {
                 if lesson.befores.len() <= lesson.shown && lesson.shown > 0 && then == Then::Wait {
                     lesson.shown -= 1;
                 }
-                let to = if then == Then::Begin { 0 } else { lesson.shown };
+                let to = match then {
+                    Then::Begin => 0,
+                    Then::At(to) => to,
+                    _ => lesson.shown,
+                };
                 if let Some(before) = lesson.befores.get(to).cloned() {
                     self.restore(&before);
                 }
@@ -852,7 +1166,7 @@ impl App {
                 lesson.done_at = None;
                 match then {
                     Then::Wait => lesson.state = State::Waiting,
-                    Then::Begin => self.begin_step(lesson),
+                    Then::Begin | Then::At(_) => self.begin_step(lesson),
                     Then::Stop => {
                         lesson.state = State::Stopped;
                         if let Some((told, _)) = lesson.failed.clone() {
@@ -1887,6 +2201,12 @@ impl App {
             return false;
         }
         if !self.teacher.showing {
+            // (Ask Agent… is the bar's own field, which stops the
+            // lesson where it is.)
+            if *command == Command::AskAgent {
+                self.asks_on_bar();
+                return true;
+            }
             if !command.in_a_lesson() && self.teacher.theirs.is_none() {
                 self.teacher.theirs = Some((command.clone(), false));
             }
@@ -1937,6 +2257,30 @@ impl App {
         self.teacher.left_at = Some(lesson.pointer);
         self.teacher.untold = None;
         self.teacher.refused = None;
+        // Kept as it was given, with how it left the design; what was
+        // asked of the teacher from its bar goes with it; and the cloth
+        // is looked at as the person had it, but for what's changed since.
+        self.keep_lesson_left(&mut lesson);
+        self.teacher.asking = Asking::default();
+        self.teacher.wire().typing = false;
+        if let Some((persons, lessons)) = lesson.look.take() {
+            let look = &mut self.settings.look;
+            for (now, (mine, its)) in [
+                (&mut look.needle_points, (persons.needle_points, lessons.needle_points)),
+                (&mut look.jumps, (persons.jumps, lessons.jumps)),
+                (
+                    &mut look.realistic_thread,
+                    (persons.realistic_thread, lessons.realistic_thread),
+                ),
+                (&mut look.sewing_order, (persons.sewing_order, lessons.sewing_order)),
+                (&mut look.sewing_area, (persons.sewing_area, lessons.sewing_area)),
+                (&mut look.density, (persons.density, lessons.density)),
+            ] {
+                if *now == its {
+                    *now = mine;
+                }
+            }
+        }
         let kept = match how {
             Closed::Replaced => None,
             _ => self.teacher.kept.take(),
@@ -2007,7 +2351,7 @@ impl App {
                 None,
             ),
         };
-        let bar = Bar {
+        let mut bar = Bar {
             step,
             steps: lesson.steps.len(),
             more: lesson.more.is_some(),
@@ -2019,11 +2363,42 @@ impl App {
             playing: lesson.playing && lesson.state == State::Showing,
             finished: lesson.state == State::Done,
             can_go_back: !lesson.befores.is_empty(),
+            can_step_back: !lesson.befores.is_empty() && lesson.befores.len() >= lesson.shown,
             speed: self.settings.lesson_speed(),
             collapsed: self.teacher.collapsed,
+            ask: self.can_ask(ctx).then(|| AskBar {
+                thinking: self.teacher.asking.waiting.is_some(),
+                go_on: lesson.state != State::Done,
+            }),
         };
-        let (asked, drawn) = teacher::bar(ctx, view, &bar);
-        self.teacher.wire().bar = Some(drawn);
+        // What the teacher answered to a question from here.
+        if self.teacher.asking.waiting.is_some() {
+            let asking = &mut self.teacher.asking;
+            match self.panels.assistant.bars_answer() {
+                Some(answer) => {
+                    let question = asking.waiting.take().unwrap_or_default();
+                    asking.showing = answer.map(|answer| {
+                        asking.answers.push((question, answer));
+                        asking.answers.len() - 1
+                    });
+                }
+                None if !self.panels.assistant.bar_waits() => asking.waiting = None,
+                None => {}
+            }
+            if let Some(ask) = &mut bar.ask {
+                ask.thinking = self.teacher.asking.waiting.is_some();
+            }
+        }
+        let (asked, drawn) = teacher::bar(ctx, view, &bar, &mut self.teacher.asking);
+        // (Asked for from the tools' bar, or with Ask Agent….)
+        let asked = match std::mem::take(&mut self.teacher.asking.wanted) && bar.ask.is_some() {
+            true => Some(Asked::Ask),
+            false => asked,
+        };
+        {
+            let mut wire = self.teacher.wire();
+            (wire.bar, wire.typing) = (Some(drawn), self.teacher.asking.typing);
+        }
 
         // Over the window: what the teacher is at, and its pointer.
         let acting = lesson.acting();
@@ -2080,8 +2455,47 @@ impl App {
                 let next = teacher::next_speed(self.settings.lesson_speed());
                 self.settings.shows_lessons_at(next);
             }
-            Some(Asked::Collapse(collapsed)) => self.teacher.collapsed = collapsed,
+            Some(Asked::Collapse(collapsed)) => {
+                self.teacher.collapsed = collapsed;
+                self.teacher.asking.open &= !collapsed;
+            }
+            // The field for a question: shown, the lesson stops where
+            // it is and the bar is opened out; the same again puts it
+            // away, the lesson still stopped.
+            Some(Asked::Ask) => {
+                let asking = &mut self.teacher.asking;
+                asking.open = !asking.open;
+                if asking.open {
+                    asking.focus = true;
+                    self.teacher.collapsed = false;
+                    Self::pause(&mut lesson);
+                }
+            }
+            Some(Asked::PutAway) => self.teacher.asking.open = false,
+            Some(Asked::Send) => {
+                let question = std::mem::take(&mut self.teacher.asking.draft).trim().to_string();
+                Self::pause(&mut lesson);
+                self.panels.assistant.ask_teacher(&question, ctx, &mut self.settings);
+                let asking = &mut self.teacher.asking;
+                (asking.waiting, asking.showing, asking.focus) = (Some(question), None, true);
+            }
+            Some(Asked::Answer(at)) => self.teacher.asking.showing = Some(at),
+            Some(Asked::GoOn) => {
+                self.teacher.asking.showing = None;
+                (lesson.playing, lesson.pausing) = (true, false);
+                match lesson.state {
+                    State::Paused => lesson.state = State::Showing,
+                    State::Waiting | State::Stopped => self.begin_step(&mut lesson),
+                    State::Showing | State::Done => {}
+                }
+            }
             Some(Asked::End) => {
+                // (The teacher still giving it is stopped, and the chat
+                // says the lesson ended; one that's said all it had is
+                // left to say its last line.)
+                if lesson.panels.is_some() && !(lesson.state == State::Done && lesson.more.is_none()) {
+                    self.panels.assistant.lesson_ended(&self.settings);
+                }
                 self.close(lesson, Closed::Ended);
                 teacher::set_acting(false);
                 let mut wire = self.teacher.wire();
@@ -2090,6 +2504,8 @@ impl App {
             }
             Some(by_hand) => {
                 let at = lesson.place();
+                // (An answer that was up is put away.)
+                self.teacher.asking.showing = None;
                 match by_hand {
                     Asked::Toggle if lesson.playing && lesson.state == State::Showing => {
                         // Pause: where it is, in the middle of a step;

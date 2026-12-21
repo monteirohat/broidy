@@ -6904,10 +6904,18 @@ fn a_lesson_is_taught_where_theres_a_window() {
         .keys())
     .map(String::as_str)
     .collect();
-    assert_eq!(has, ["more", "steps", "stop", "title"]);
+    assert_eq!(has, ["from", "more", "steps", "stop", "title"]);
     assert_eq!(teach["annotations"]["readOnlyHint"], false);
     let told = teach["description"].as_str().expect("told");
-    for word in ["gui_guide", "screen", "point", "`more`", "outside the design", "Layers"] {
+    for word in [
+        "gui_guide",
+        "screen",
+        "point",
+        "`more`",
+        "`from`",
+        "outside the design",
+        "Layers",
+    ] {
         assert!(told.contains(word), "the description doesn't say {word}");
     }
     let guide = tool("gui_guide");

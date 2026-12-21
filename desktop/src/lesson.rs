@@ -38,11 +38,10 @@ const ZOOM_ACROSS: f64 = 10.0;
 const VERBS: [&str; 9] = ["tool", "menu", "panel", "click", "drag", "type", "key", "point", "zoom"];
 
 /// What's for the versions to come, and what each will be.
-const LATER: [(&str, &str); 6] = [
+const LATER: [(&str, &str); 5] = [
     ("practice", "a lesson shown on a copy beside the design"),
     ("draft", "a lesson tried out of sight first"),
     ("show_draft", "a lesson tried out of sight first"),
-    ("from", "an open lesson changed from one of its steps on"),
     ("reference_drawing", "a lesson that draws over a picture"),
     ("video_title", "a video of a lesson"),
 ];
@@ -71,6 +70,9 @@ pub struct Given {
     pub steps: Vec<Step>,
     /// More steps follow in another call.
     pub more: bool,
+    /// The steps take the place of the open lesson's from this one on
+    /// (counted from 1). (What's no whole number is 0: no step.)
+    pub from: Option<usize>,
 }
 
 /// One sentence, and what's done while it's read.
@@ -1004,9 +1006,14 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
             given: step.clone(),
         });
     }
+    let from = match lesson.get("from") {
+        None | Some(Value::Null) => None,
+        Some(from) => Some(from.as_u64().map_or(0, |from| from as usize)),
+    };
     // What the design hasn't is said now, as far as the first action
-    // that may make it.
-    if !window.joining {
+    // that may make it. (Steps that take the place of an open lesson's
+    // come after steps that may have made it.)
+    if !window.joining && from.is_none() {
         'steps: for (place, step) in read.iter().enumerate() {
             for (at, action) in step.actions.iter().enumerate() {
                 let places: Vec<&Place> = match &action.does {
@@ -1034,6 +1041,7 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
             None | Some(Value::Null) => false,
             Some(more) => more.as_bool().ok_or("`more` is true or false.")?,
         },
+        from,
     }))
 }
 

@@ -230,7 +230,7 @@ never used for the interface).
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
   | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Split into Columns: Broidy's own, a letter's three columns, apart · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them · Create Outlines: Broidy's own, a letter that's its outline · Restore Lettering: the Type tool's `type` |
-  | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · Annotate (since 0.3.16), Broidy's own `annotate`: a speech bubble with a pin in it · the model and effort's arrow `chevron-down` · the guide `book-open` |
+  | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · Annotate (since 0.3.16), Broidy's own `annotate`: a speech bubble with a pin in it · Teaching Mode (since 0.3.17), Broidy's own `cap`: a graduation cap, also on a lesson's card · Ask the Teacher (since 0.3.17, on a lesson's bar), Broidy's own `ask-teacher`: a speech bubble with a question mark · the model and effort's arrow `chevron-down` · the guide `book-open` |
   | Settings (the desktop's alone) | Settings, on the start screen: Lucide `settings` · in the window's list of parts: General `sliders-horizontal` · Appearance `palette` · Agent `sparkles` · Machines `spool` · on a machine's line: Duplicate `copy` · Delete `trash-2`, in the error color · on a hoop's line: Move Up `arrow-up` · Remove Hoop `x` |
   | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Fit the whole sewing `maximize-2` (in the Gantt chart's head while its time is zoomed, since 0.3.16) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: left to the plan `circle-dashed`, a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · in the Stitch panel's Start and End, the same, and a ring of 6.5 (in lines of 1.5) with a triangle in it, where sewing starts, or a square, where it ends · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
@@ -696,7 +696,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       Picture (`plus`, 28 × 28) and What You Can Ask For
       (`square-slash`, 28 × 28), then the conversation's size once the
       agent has said it; at its right the model and the effort,
-      Annotate (28 × 28, since 0.3.16), and last a round button 30
+      Teaching Mode (the cap, 28 × 28, since 0.3.17: see Teaching
+      Mode), Annotate (28 × 28, since 0.3.16), and last a round button 30
       across: Send (`arrow-up`), in the accent once there's something
       to send; while the agent works it's Stop (`square`), which stops
       it and says "Stopped." in the chat.
@@ -7962,18 +7963,138 @@ Not there yet, and set out part by part after this:
   greyed, or under an open window; an object that's gone) stops the
   lesson there, what the step had done taken back, and its agent is
   told which step, why, and what the screen has instead.
-- Not yet, and not shown: the teacher as an agent of its own in the
-  Agent panel with its cap button, lessons kept and reopened, the lesson
-  beside the person's own design (Split), asking the teacher from the
-  bar, lessons that draw a picture, a lesson rehearsed out of sight
-  before it's shown, and a lesson's video. Their arguments (`practice`,
-  `draft`, `show_draft`, `from`, `reference_drawing`, `video_title`, a
-  step's `fixes`) are refused as not there yet.
+- **The teacher** (since 0.3.17, Teaching Mode's second part) is a
+  second agent behind the Agent panel's one chat. The agent that works
+  has every tool but `teach`, and one more, `ask_teach_or_do`; the
+  teacher has fifteen: the ones that read a design (`list_designs`,
+  `get_design`, `get_object`, `get_stitches`, `get_selection`,
+  `preview`, `density_map`, `check_design`, `measure`, `list_fonts`,
+  `list_shapes`, `list_machines`, `find_thread`), `gui_guide` and
+  `teach`. It changes a design only by showing a lesson. It's the same
+  program the panel talks to (Claude Code, Codex or Antigravity),
+  started the same way with a brief of its own and the server's address
+  saying who's calling (`panel=1&role=teacher`, or `role=work`); the
+  server lists each its own tools and refuses the other's when one is
+  called by name. Where no model was chosen in the panel the teacher
+  runs on a quick one and thinks little (Claude Code: `sonnet`, effort
+  `low`; the others their own default at `low`). Each of the two keeps
+  a conversation of its own with the program: the agent that works its
+  chat's, the teacher one for as long as the chat is open (it begins
+  anew in a New Chat and in a chat opened again). Before a message each
+  is told, in a few lines, what the other did since it last answered
+  (the last three turns: what was asked, which tools changed the design,
+  that a lesson was given, what was said, a card's choice) and to read
+  the design again; the teacher is told, too, what's picked on the cloth
+  and of the lesson that's open. An agent from outside the panel has
+  `teach` as before, and never the card.
+- **Which of the two answers.** The teacher: while the cap is on;
+  while a lesson is open on the design in front; and where the message
+  asks to be taught ("teach me", "show me how", "walk me through", and
+  the like in the nine languages; not where it's said no to, "don't
+  teach me", nor inside quotes). The agent that works, otherwise. Where
+  the one that answers changes the chat says so in a quiet line: "The
+  teacher answers from here: it shows each step in this design." or
+  "The agent answers from here: it makes the changes itself."
+- **The cap** (Teaching Mode, since 0.3.17), in the bar under the
+  field, just before Annotate and as large: Broidy's own `cap.svg`,
+  drawn as Lucide's are. On, it's white on a disc of the teacher's
+  blue, and a quiet line over the field says "Teaching Mode is on: each
+  step is shown in this design."; every message is the teacher's, and
+  the bar under what's picked on the cloth is put away. It's never
+  kept: off whenever the app starts. An agent from outside reads
+  `teaching_mode` in `get_design` while it's on.
+- **Teach me, or Do it.** Asked how something is done, the agent that
+  works may put a card in the chat (`ask_teach_or_do`, with what was
+  asked in a few words): "Learn to do this yourself, or have it done?",
+  the task under it, and two buttons 30 tall, **Teach me** (filled) and
+  **Do it**. They wait, greyed, until the agent is done ("Once the
+  agent is done"). Teach me is the teacher's and Do it the agent's that
+  works, whatever the words; the button's word is the person's message,
+  and what was being written in the field stays there. A message
+  written instead passes the card over ("Offered earlier: a lesson, or
+  having it done."), as does a chat opened again. No card is put while
+  the cap is on, for a message that asks to be taught, twice for one
+  request, or just after one was answered: the agent is told why.
+- **A lesson's card** (since 0.3.17). A lesson the panel's teacher
+  gives has a card in the chat, put once as it starts: the cap, "Tutorial"
+  and the lesson's title, what the person had asked in quotes (its first
+  300 letters), and how it stands: **Showing now**, in the accent, while
+  it's the lesson that's open; so many steps, with **Open**, once it's
+  closed; **No longer kept**. It's a line of the chat, kept with it. A
+  lesson of an agent from outside has none.
+- **Lessons kept.** Each of those is kept from the moment its card is
+  there, again as steps join it or take the place of others, when it's
+  been shown through and when it's closed: its title, each step as the
+  agent gave it, the design as it was before the first step (as Save
+  writes one) with what was picked, the tool in hand and how the cloth
+  was looked at, and the design as the lesson left it, in short. In the
+  app's own folder beside the settings and the chats (`lessons`, a
+  folder for each: `lesson.json` and `start.svg`), written off to the
+  side, each file whole; never in a design's file or beside one. The
+  fifty last changed are kept.
+- **Open** on a card plays the lesson again as the design in front
+  stands: as the lesson left it, the lesson is open at its end, to play
+  again from where it began; as it was before the lesson, it plays from
+  its first step, there; anything else, in a tab of its own named after
+  the lesson, on the design it began from, the person's own left alone.
+  The cloth is looked at as it was for the lesson, and as the person
+  had it again after, but for what was changed meanwhile. Opened again
+  it adds no card. One that can't be read any more is let go of, and its
+  card says so.
+- **`from`** changes the lesson that's open: the steps given take the
+  place of its steps from that one on (one past the last adds to it).
+  From a step still to come, only what's to come changes, where the
+  lesson is and a step paused half way left as they were; from the step
+  being shown or one before it, the design is put back as it was before
+  that step and the lesson plays from there. It stays the one lesson,
+  with its card. Refused with no lesson open on the design in front,
+  outside 1 to one past its last step, and later than a step that
+  couldn't be shown.
+- **Asking the teacher** from the bar (since 0.3.17). Where an agent
+  is set up, the bar's controls end at the right with **Ask the
+  Teacher** (`ask-teacher.svg`). It opens a band at the bar's foot with
+  a field, "Ask about this step…", and a round button that sends; the
+  lesson stops where it is, in the middle of a step too, a folded bar
+  opens out, and the field has the keys: what's typed there is the
+  person's, while the teacher has the window too. The same again, or
+  Escape, puts the field away, the lesson still stopped. While a
+  lesson's bar is up, the tools' bar's Agent button and Ask Agent… (⌘K)
+  open this field, not the panel. What's sent is a message of the chat,
+  the teacher's, with a note of the lesson (its title, where it stands,
+  the step's sentence, its steps as they were given within 8,000
+  letters, and what to do: answer in a sentence or two, or change the
+  lesson with `from`); an agent at work is stopped for it, and the chat
+  says "The agent was stopped to send your question." The band says
+  "Thinking…" until the teacher is done; then its answer is there, in
+  the sentence's size, the question to hover for, with **Go on** under
+  it while the lesson has more to show, and, with more than one answer,
+  Previous Answer, "2/3" and Next Answer. A lesson changed for an
+  answer is the answer, with no words. Any of the bar's playing buttons
+  puts the answer away; closing the lesson, all of them.
+- **In the chat, of a lesson.** "Teaching" while `teach` runs and
+  "Asking" for the card. A step that couldn't be shown is a quiet line,
+  "Step 2 couldn't be shown." with the reason's first sentence, and no
+  warning on the tool; a lesson refused for its form is a warning as any
+  tool's. End, while the teacher is still giving the lesson (more to
+  come, or a step under way), stops the teacher and says "Lesson
+  ended."; a lesson played to its end is ended with nothing said, the
+  teacher left to say its line. A teacher that stops with more steps
+  promised leaves the lesson as what was given. A lesson asked for in a
+  new message, with one open, is a lesson of its own.
+- Not yet, and not shown: the lesson beside the person's own design
+  (Split) and practice, lessons that draw a picture, a lesson rehearsed
+  out of sight before it's shown, a lesson's video, and the picture on a
+  lesson's card. Their arguments (`practice`, `draft`, `show_draft`,
+  `reference_drawing`, `video_title`, a step's `fixes`) are refused as
+  not there yet.
   Seen in the screens pictures, light and dark: the bar playing, paused,
   folded and at its end, a step that couldn't be shown, the pointer on a
   row of the tools behind a button with its note, a square drawn out on
-  the cloth. Not yet: the real window, a lesson given by a real agent,
-  Windows and Linux.
+  the cloth; the cap off and on, the Teach me / Do it card open,
+  answered and passed over, a lesson's card showing, kept and no longer
+  kept, a kept lesson open again at its end, and the bar's field, its
+  answer and Go on. Not yet: the real window, a lesson given by a real
+  agent (none of the three programs was run), Windows and Linux.
 
 ## 13. Open decisions
 

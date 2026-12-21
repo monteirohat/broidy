@@ -214,6 +214,9 @@ pub struct Wire {
     was_taken: bool,
     /// Escape was pressed while the window was the teacher's.
     pub escaped: bool,
+    /// The bar's field for a question has the keys: what the person
+    /// types is theirs, for as long.
+    pub typing: bool,
     /// Where the person's own pointer is.
     pub person: Option<Pos2>,
     /// The controls as they were last drawn.
@@ -277,8 +280,18 @@ impl egui::Plugin for Hooks {
                 .map(|node| node.id)
         };
         let mut theirs = Vec::new();
+        let typing = wire.typing;
         for event in input.events.drain(..) {
             match &event {
+                // (What they write in the bar's field, and the keys that
+                // go with writing: Escape there puts the field away. No
+                // command's keys.)
+                Event::Text(_) | Event::Paste(_) if typing => theirs.push(event),
+                Event::Key { modifiers, .. }
+                    if typing && !modifiers.command && !modifiers.ctrl && !modifiers.mac_cmd && !modifiers.alt =>
+                {
+                    theirs.push(event);
+                }
                 Event::Key {
                     key: egui::Key::Escape,
                     pressed: true,
@@ -704,6 +717,9 @@ pub(crate) enum Then {
     Begin,
     /// It's stopped at the step that couldn't be shown.
     Stop,
+    /// It plays from the step after so many: the lesson was changed
+    /// from there on.
+    At(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -825,6 +841,40 @@ pub(crate) struct Lesson {
     /// The window's own menus are drawn for it, where they're the
     /// system's.
     pub menus: bool,
+    /// What its card in the chat goes by: a lesson the Agent panel's
+    /// teacher gave, or one opened again from its card.
+    pub id: Option<String>,
+    /// The Agent panel's teacher gave it: and how many messages the
+    /// person had sent by then.
+    pub panels: Option<u64>,
+    /// As it's kept, to be kept again as it changes. (None for one
+    /// opened again: it's kept already, as it was given.)
+    pub keeping: Option<crate::lessons::Kept>,
+    /// How the cloth is looked at for it, where it was opened again,
+    /// and how the person had it: given back at the end.
+    pub look: Option<(crate::settings::Look, crate::settings::Look)>,
+}
+
+/// Asking the teacher from the lesson's bar: for as long as a lesson
+/// is open.
+#[derive(Default)]
+pub(crate) struct Asking {
+    /// The field is shown.
+    pub open: bool,
+    pub draft: String,
+    /// The field is to have the keys.
+    pub focus: bool,
+    /// It has them.
+    pub typing: bool,
+    /// A question was sent, and its answer isn't there yet.
+    pub waiting: Option<String>,
+    /// Each question answered in words, and its answer.
+    pub answers: Vec<(String, String)>,
+    /// Which of them is shown.
+    pub showing: Option<usize>,
+    /// The field was asked for from outside the bar: the tools' bar's
+    /// Agent button, or Ask Agent….
+    pub wanted: bool,
 }
 
 impl Lesson {
@@ -910,6 +960,8 @@ pub struct Teacher {
     pub(crate) theirs: Option<(crate::app::Command, bool)>,
     /// As the person had things before the lesson, for End.
     pub(crate) kept: Option<Kept>,
+    /// Asking the teacher from the bar.
+    pub(crate) asking: Asking,
 }
 
 /// As the person had things before a lesson.
@@ -942,6 +994,7 @@ impl Teacher {
             regions: Vec::new(),
             theirs: None,
             kept: None,
+            asking: Asking::default(),
         }
     }
 
@@ -1171,8 +1224,21 @@ pub(crate) struct Bar {
     pub playing: bool,
     pub finished: bool,
     pub can_go_back: bool,
+    /// There's a step before this one to go back to.
+    pub can_step_back: bool,
     pub speed: f32,
     pub collapsed: bool,
+    /// The teacher can be asked, from here: none where there's no agent
+    /// to ask.
+    pub ask: Option<AskBar>,
+}
+
+/// How asking the teacher stands, for the bar.
+pub(crate) struct AskBar {
+    /// A question is with the teacher.
+    pub thinking: bool,
+    /// The lesson has more to show: Go on, under the latest answer.
+    pub go_on: bool,
 }
 
 /// What was asked for in the bar.
@@ -1186,6 +1252,16 @@ pub(crate) enum Asked {
     Next,
     Speed,
     Collapse(bool),
+    /// The field for a question, shown or put away.
+    Ask,
+    /// The field put away, with Escape.
+    PutAway,
+    /// What's written there sent.
+    Send,
+    /// The answer put away, and the lesson played on.
+    GoOn,
+    /// Another of the answers shown.
+    Answer(usize),
 }
 
 fn badge(ui: &mut egui::Ui, bar: &Bar) {
@@ -1225,7 +1301,8 @@ fn end(ui: &mut egui::Ui, bar: &Bar) -> bool {
 /// The lesson's bar, over the cloth: at the middle of its top edge,
 /// or, folded, in its top left corner. What was asked for in it, and
 /// where it was drawn.
-pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar) -> (Option<Asked>, Rect) {
+pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar, asking: &mut Asking) -> (Option<Asked>, Rect) {
+    asking.typing = false;
     let colors = theme::palette(ctx);
     let said = &words().teach;
     let mut asked = None;
@@ -1351,7 +1428,9 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar) -> (Option<Asked>,
                     if widgets::icon_button_when(ui, Icon::BackToStart, said.replay, 26.0, back).clicked() {
                         asked = Some(Asked::Replay);
                     }
-                    if widgets::icon_button_when(ui, Icon::PreviousColor, said.previous, 26.0, back).clicked() {
+                    if widgets::icon_button_when(ui, Icon::PreviousColor, said.previous, 26.0, bar.can_step_back)
+                        .clicked()
+                    {
                         asked = Some(Asked::Previous);
                     }
                     let (icon, name) = if bar.playing {
@@ -1365,10 +1444,166 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar) -> (Option<Asked>,
                     if widgets::icon_button_when(ui, Icon::NextColor, said.next, 26.0, going).clicked() {
                         asked = Some(Asked::Next);
                     }
+                    // At the right, the teacher to ask.
+                    if bar.ask.is_some() {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let button =
+                                widgets::icon_button_chosen(ui, Icon::AskTeacher, said.ask_teacher, 26.0, asking.open);
+                            if button.on_hover_text(said.ask_hint).clicked() {
+                                asked = Some(Asked::Ask);
+                            }
+                        });
+                    }
                 });
+                if let Some(ask) = &bar.ask
+                    && let Some(wanted) = asks(ui, ask, asking)
+                {
+                    asked = Some(wanted);
+                }
             });
         });
     (asked, shown.response.rect)
+}
+
+/// The band at the bar's foot for talking with the teacher: its answer
+/// (or that it's thinking), the answers before to page back to, and the
+/// field for a question.
+fn asks(ui: &mut egui::Ui, ask: &AskBar, asking: &mut Asking) -> Option<Asked> {
+    let colors = theme::palette(ui.ctx());
+    let said = &words().teach;
+    let shown = (asking.showing).and_then(|at| asking.answers.get(at).map(|answer| (at, answer.clone())));
+    if !asking.open && !ask.thinking && shown.is_none() {
+        return None;
+    }
+    let mut asked = None;
+    egui::Frame::new()
+        .fill(colors.pressed_fill())
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(egui::Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+            if ask.thinking {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().size(13.0).color(colors.text_secondary));
+                    let words = egui::RichText::new(said.thinking)
+                        .font(theme::font(13.0, MEDIUM))
+                        .color(colors.text_secondary);
+                    ui.add(egui::Label::new(words).selectable(false));
+                });
+            } else if let Some((at, (question, answer))) = &shown {
+                let words = egui::RichText::new(answer)
+                    .font(theme::font(14.5, MEDIUM))
+                    .color(colors.text);
+                ui.add(egui::Label::new(words).wrap().selectable(false))
+                    .on_hover_text(question.as_str());
+                let many = asking.answers.len();
+                let latest = at + 1 == many;
+                if (ask.go_on && latest) || many > 1 {
+                    ui.horizontal(|ui| {
+                        if ask.go_on && latest {
+                            let go_on = egui::RichText::new(said.go_on)
+                                .font(theme::font(13.0, MEDIUM))
+                                .color(colors.accent);
+                            let link = ui.add(egui::Label::new(go_on).selectable(false).sense(Sense::click()));
+                            link.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, said.go_on));
+                            if link.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if link.clicked() {
+                                asked = Some(Asked::GoOn);
+                            }
+                        }
+                        if many > 1 {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                let later = at + 1 < many;
+                                if widgets::icon_button_when(ui, Icon::NextColor, said.next_answer, 22.0, later)
+                                    .clicked()
+                                {
+                                    asked = Some(Asked::Answer(at + 1));
+                                }
+                                let which = egui::RichText::new(format!("{}/{many}", at + 1))
+                                    .font(theme::font(12.0, MEDIUM))
+                                    .color(colors.text_secondary);
+                                ui.add(egui::Label::new(which).selectable(false));
+                                let earlier = *at > 0;
+                                if widgets::icon_button_when(
+                                    ui,
+                                    Icon::PreviousColor,
+                                    said.previous_answer,
+                                    22.0,
+                                    earlier,
+                                )
+                                .clicked()
+                                {
+                                    asked = Some(Asked::Answer(at.saturating_sub(1)));
+                                }
+                            });
+                        }
+                    });
+                }
+            }
+            if !asking.open {
+                return;
+            }
+            ui.horizontal(|ui| {
+                let can_send = !asking.draft.trim().is_empty() && !ask.thinking;
+                let wide = ui.available_width() - 34.0;
+                let field = egui::TextEdit::singleline(&mut asking.draft)
+                    .id(bar_id().with("a question"))
+                    .font(theme::regular(13.0))
+                    .text_color(colors.text)
+                    .hint_text(egui::RichText::new(said.ask_field).color(colors.text_secondary))
+                    .frame(egui::Frame::NONE)
+                    .desired_width(wide)
+                    .min_size(vec2(0.0, 26.0))
+                    .align(Align2::LEFT_CENTER)
+                    .show(ui)
+                    .response
+                    .response;
+                let written = asking.draft.clone();
+                field.widget_info(|| {
+                    let mut told = egui::WidgetInfo::text_edit(true, &written, &written, said.ask_field);
+                    told.label = Some(said.ask_field.to_string());
+                    told
+                });
+                if std::mem::take(&mut asking.focus) {
+                    field.request_focus();
+                }
+                let (entered, escaped) = ui.input(|input| {
+                    (
+                        input.key_pressed(egui::Key::Enter),
+                        input.key_pressed(egui::Key::Escape),
+                    )
+                });
+                if field.lost_focus() && entered {
+                    // (Sent or not, the field keeps the keys.)
+                    field.request_focus();
+                    if can_send {
+                        asked = Some(Asked::Send);
+                    }
+                } else if field.lost_focus() && escaped {
+                    asked = Some(Asked::PutAway);
+                }
+                asking.typing = field.has_focus();
+                // The round button that sends.
+                let (round, send) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                send.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, can_send, said.send_to_teacher));
+                let fill = if can_send { colors.accent } else { colors.divider };
+                let ink = if can_send {
+                    colors.on_accent
+                } else {
+                    colors.text_secondary
+                };
+                ui.painter().circle_filled(round.center(), 13.0, fill);
+                crate::icons::paint(ui.painter(), Icon::Up, round.shrink(5.0), ink);
+                if send.on_hover_text(said.send_to_teacher).clicked() && can_send {
+                    asked = Some(Asked::Send);
+                }
+            });
+        });
+    asked
 }
 
 #[cfg(test)]

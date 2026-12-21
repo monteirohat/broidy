@@ -356,6 +356,14 @@ Codex, Claude Code or Antigravity, which draws in Broidy while you watch.
   is done. A pointer of its own takes the tools and presses the
   controls in Broidy's window, a step at a time. A bar over the cloth
   pauses the lesson, steps through it, goes back and ends it.
+- In the Agent panel, ask to be taught ("teach me to…") or turn on
+  Teaching Mode, the cap beside Send. A teacher answers with a lesson
+  in your own design. It never changes the design any other way.
+- Asked how something is done, the assistant may offer a card: Teach
+  me, or Do it.
+- Each lesson leaves a card in the chat. Open plays it again later.
+- Ask the Teacher, on the lesson's bar, stops the lesson for a
+  question. The answer shows on the bar, or the lesson is put right.
 - The assistant draws through Broidy's [MCP server](mcp/README.md),
   which the app runs itself.
 

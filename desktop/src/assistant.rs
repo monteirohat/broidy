@@ -34,7 +34,7 @@ use eframe::egui::{
     WidgetInfo, pos2, vec2,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -439,6 +439,27 @@ pub enum Line {
         #[serde(default)]
         state: Offer,
     },
+    /// The card of a lesson the teacher gave: what the lesson goes by
+    /// where it's kept, its title (none: just "Tutorial") and what the
+    /// person had asked.
+    Lesson {
+        id: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        prompt: String,
+    },
+}
+
+/// How a lesson's card stands: the app says, at each drawing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Card {
+    /// Its lesson is the one that's open.
+    Showing,
+    /// It's kept, with so many steps, to open again.
+    Kept(usize),
+    /// It's no longer kept.
+    Gone,
 }
 
 /// How a card that asks "teach me, or do it" stands. (One that was
@@ -537,6 +558,8 @@ pub enum Wanted {
     CommentsSent(usize),
     /// A comment on the cloth that waits taken away, by its number.
     Uncomment(usize),
+    /// A kept lesson opened again, by what it goes by.
+    Reopen(String),
 }
 
 /// A picture attached to a message, laid on a design: the design, by
@@ -633,6 +656,20 @@ pub struct AssistantPanel {
     /// A card's button was pressed: the card, by its line, and whether
     /// it was Teach me.
     chosen: Option<(usize, bool)>,
+    /// How many messages the person has sent, since the app started.
+    asks: u64,
+    /// How each lesson's card stands, by what the lesson goes by. The
+    /// app says, at each drawing.
+    cards: HashMap<String, Card>,
+    /// A step of the lesson couldn't be shown, and the chat says so
+    /// quietly: `teach` isn't marked as having failed for it.
+    step_failed: bool,
+    /// A question was sent from the lesson's bar: the chat's line it
+    /// is, for its answer to be what's said after. And the answer, once
+    /// the turn is over, for the bar to take (none: the teacher changed
+    /// the lesson, or said nothing).
+    from_bar: Option<usize>,
+    bars_answer: Option<Option<String>>,
 }
 
 /// The most turns that are remembered, for one agent to be told of the
@@ -731,6 +768,7 @@ impl AssistantPanel {
     /// Stops whatever's at work: an agent, an installer.
     pub fn stop_all(&mut self) {
         self.stop_turn();
+        self.from_bar = None;
         self.installing = None;
         self.waiting = None;
         self.to_lay.clear();
@@ -909,6 +947,7 @@ impl AssistantPanel {
             let minutes = (LONGEST.as_secs() / 60).to_string();
             self.stop_turn();
             self.settle(false);
+            self.answer_the_bar();
             (self.chat.lines).push(Line::Error(put(said.out_of_time, &[("n", &minutes)])));
             self.kept(settings);
             return;
@@ -934,6 +973,7 @@ impl AssistantPanel {
         self.turn = None;
         self.settle(worked);
         self.turned(role);
+        self.answer_the_bar();
         let ended = (self.chat.lines.iter().rev())
             .take_while(|line| !matches!(line, Line::You(_)))
             .any(|line| matches!(line, Line::Done(_) | Line::Error(_)));
@@ -981,8 +1021,16 @@ impl AssistantPanel {
             Told::Ended { id: ended, failed: why } => {
                 let step = (self.chat.lines.iter_mut().rev())
                     .find(|line| matches!(line, Line::Step { id, running: true, .. } if *id == ended));
-                if let Some(Line::Step { failed, running, .. }) = step {
-                    (*failed, *running) = (why, false);
+                let quietly = why.is_some() && self.step_failed;
+                if let Some(Line::Step {
+                    tool, failed, running, ..
+                }) = step
+                {
+                    // (A step that couldn't be shown is said in a line of
+                    // its own, quietly.)
+                    let quietly = quietly && tool.as_str() == "teach";
+                    (*failed, *running) = (why.filter(|_| !quietly), false);
+                    self.step_failed &= !quietly;
                 }
             }
             Told::Used { tokens, of } => self.chat.used = Some((tokens, of)),
@@ -1052,6 +1100,125 @@ impl AssistantPanel {
     /// Whether teaching mode is on.
     pub fn teaching(&self) -> bool {
         self.teaching
+    }
+
+    /// How many messages the person has sent.
+    pub fn asks(&self) -> u64 {
+        self.asks
+    }
+
+    /// Whether the teacher is at work, or about to be.
+    pub fn teachers_turn(&self) -> bool {
+        (self.turn.as_ref()).map_or(
+            self.waiting.is_some() && self.waits_for == Some(Whose::Teacher),
+            |turn| turn.role == Whose::Teacher,
+        )
+    }
+
+    /// The teacher's lesson has begun: its card is put in the chat,
+    /// with what the person had asked. What the lesson goes by from
+    /// here on.
+    pub fn lesson_began(&mut self, title: Option<&str>, settings: &Settings) -> String {
+        let id = crate::lessons::new_id();
+        let asked = (self.chat.lines.iter().rev()).find_map(|line| match line {
+            Line::You(asked) => Some(asked.trim().chars().take(300).collect::<String>()),
+            _ => None,
+        });
+        self.chat.lines.push(Line::Lesson {
+            id: id.clone(),
+            title: title.unwrap_or_default().to_string(),
+            prompt: asked.unwrap_or_default(),
+        });
+        self.kept(settings);
+        id
+    }
+
+    /// The lessons that have a card in the chat, by what each goes by.
+    pub fn carded(&self) -> Vec<String> {
+        (self.chat.lines.iter())
+            .filter_map(|line| match line {
+                Line::Lesson { id, .. } => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The app says how each card stands.
+    pub fn cards_are(&mut self, cards: HashMap<String, Card>) {
+        self.cards = cards;
+    }
+
+    /// A step of the teacher's lesson couldn't be shown: said quietly
+    /// in the chat, which step and why.
+    pub fn step_failed(&mut self, step: usize, why: &str) {
+        let said = words().teach.couldnt_step;
+        let told = said.replacen("{}", &step.to_string(), 1).replacen("{}", why, 1);
+        self.chat.lines.push(Line::Info(told.trim().to_string()));
+        self.step_failed = self.turn.is_some();
+    }
+
+    /// The person ended the lesson while the teacher was still giving
+    /// it: the teacher is stopped, and the chat says the lesson ended.
+    pub fn lesson_ended(&mut self, settings: &Settings) {
+        if !self.teachers_turn() {
+            return;
+        }
+        self.stop_all();
+        self.settle(true);
+        self.from_bar = None;
+        self.chat.lines.push(Line::Info(words().teach.lesson_ended.to_string()));
+        self.kept(settings);
+    }
+
+    /// A question from the lesson's bar: a message of the chat, the
+    /// teacher's, sent at once. Whatever the agent was at is stopped
+    /// for it, and the chat says so; what's being written in the
+    /// panel's own field stays there.
+    pub fn ask_teacher(&mut self, question: &str, ctx: &egui::Context, settings: &mut Settings) {
+        let question = question.trim().to_string();
+        if question.is_empty() {
+            return;
+        }
+        if self.turn.is_some() || self.waiting.is_some() {
+            self.stop_all();
+            self.settle(true);
+            (self.chat.lines).push(Line::Info(words().teach.stopped_to_ask.to_string()));
+        }
+        self.setup = false;
+        self.pass_over();
+        self.say(question.clone(), question, Whose::Teacher);
+        self.to_lay.clear();
+        self.asked_to_lay = false;
+        (self.from_bar, self.bars_answer) = (Some(self.chat.lines.len()), None);
+        self.begin(ctx, settings);
+    }
+
+    /// The turn a question from the bar began is over: what the
+    /// teacher said last is its answer; none, where it changed the
+    /// lesson or gave another, or said nothing.
+    fn answer_the_bar(&mut self) {
+        let Some(from) = self.from_bar.take() else {
+            return;
+        };
+        let after = self.chat.lines.get(from..).unwrap_or_default();
+        let taught =
+            (after.iter()).any(|line| matches!(line, Line::Step { tool, failed: None, .. } if tool == "teach"));
+        let said = (after.iter().rev()).find_map(|line| match line {
+            Line::Said(said) if !said.trim().is_empty() => Some(said.trim().to_string()),
+            _ => None,
+        });
+        self.bars_answer = Some(said.filter(|_| !taught));
+    }
+
+    /// The answer to the question sent from the bar, once: whether
+    /// there is one to take, and what it is.
+    pub fn bars_answer(&mut self) -> Option<Option<String>> {
+        self.bars_answer.take()
+    }
+
+    /// Whether a question from the bar is still with the teacher.
+    pub fn bar_waits(&self) -> bool {
+        self.from_bar.is_some()
     }
 
     /// The app says what a message is sent about: the lesson that's
@@ -1253,6 +1420,8 @@ impl AssistantPanel {
             self.chat.title = first.chars().take(80).collect();
         }
         self.chat.lines.push(Line::You(shown));
+        self.asks += 1;
+        self.step_failed = false;
         // Where it isn't the one that had the last that answers, it's
         // said who does from here: in a new chat, only of the teacher.
         let before = self.answers.replace(role);
@@ -1422,6 +1591,7 @@ impl AssistantPanel {
     /// and nothing is remembered of who did what.
     fn begin_anew(&mut self) {
         (self.teachers, self.waits_for, self.answers, self.chosen) = (None, None, None, None);
+        (self.from_bar, self.bars_answer, self.step_failed) = (None, None, false);
         self.pasts.clear();
     }
 
@@ -2680,6 +2850,7 @@ impl AssistantPanel {
                     widgets::quiet(ui, words().teach.offered_earlier, 12.0);
                 }
                 Line::Offer { task, state } => self.offered(ui, at, task, *state == Offer::Open),
+                Line::Lesson { id, title, prompt } => self.lesson_card(ui, id, title, prompt),
             }
             at += 1;
         }
@@ -2717,6 +2888,53 @@ impl AssistantPanel {
                         }
                     }
                 });
+            });
+    }
+
+    /// A lesson's card: "Tutorial" and its title, what was asked, in
+    /// quotes, how it stands, and, where it's kept and not the one
+    /// that's open, the button that opens it again.
+    fn lesson_card(&mut self, ui: &mut Ui, id: &str, title: &str, prompt: &str) {
+        let colors = theme::palette(ui.ctx());
+        let said = &words().teach;
+        let stands = self.cards.get(id).copied().unwrap_or(Card::Gone);
+        egui::Frame::new()
+            .stroke(Stroke::new(1.0, colors.divider))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(egui::Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
+                let heading = match title.is_empty() {
+                    true => said.lesson_word.to_string(),
+                    false => format!("{}: {title}", said.lesson_word),
+                };
+                ui.horizontal_top(|ui| {
+                    let (sign, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                    icons::paint(ui.painter(), Icon::Cap, sign.translate(vec2(0.0, 1.0)), colors.icon());
+                    two_lines(ui, &heading, theme::font(13.0, MEDIUM), colors.text);
+                });
+                if !prompt.is_empty() {
+                    let quoted = format!("“{prompt}”");
+                    two_lines(ui, &quoted, theme::regular(12.0), colors.text_secondary);
+                }
+                let (stands_as, ink) = match stands {
+                    Card::Showing => (said.showing_now.to_string(), colors.accent),
+                    Card::Kept(steps) => (words().assistant.steps(steps), colors.text_secondary),
+                    Card::Gone => (said.not_kept.to_string(), colors.text_secondary),
+                };
+                ui.add(egui::Label::new(
+                    egui::RichText::new(stands_as).font(theme::regular(12.0)).color(ink),
+                ));
+                if matches!(stands, Card::Kept(_)) {
+                    ui.add_space(6.0);
+                    if card_button(ui, said.open, true, true)
+                        .on_hover_text(said.open_hint)
+                        .clicked()
+                    {
+                        self.wanted.push(Wanted::Reopen(id.to_string()));
+                    }
+                }
             });
     }
 

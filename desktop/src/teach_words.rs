@@ -59,13 +59,17 @@ pub struct TeachWords {
     pub ask_teacher: &'static str,
     pub ask_hint: &'static str,
     pub ask_field: &'static str,
-    pub sent: &'static str,
     pub thinking: &'static str,
     pub go_on: &'static str,
     pub next_answer: &'static str,
     pub previous_answer: &'static str,
     /// Said in the chat where the agent was stopped for a question to go.
     pub stopped_to_ask: &'static str,
+    /// The bar's own button that sends a question.
+    pub send_to_teacher: &'static str,
+    /// Said in the chat of a step that couldn't be shown: the `{}` are
+    /// the step and why.
+    pub couldnt_step: &'static str,
 }
 
 pub const ENGLISH: TeachWords = TeachWords {
@@ -112,12 +116,13 @@ pub const ENGLISH: TeachWords = TeachWords {
     ask_teacher: "Ask the Teacher",
     ask_hint: "Ask the teacher about this step. The lesson waits meanwhile.",
     ask_field: "Ask about this step…",
-    sent: "Sent. The teacher reads it once it's done with what it's doing.",
     thinking: "Thinking…",
     go_on: "Go on",
     next_answer: "Next Answer",
     previous_answer: "Previous Answer",
     stopped_to_ask: "The agent was stopped to send your question.",
+    send_to_teacher: "Send to the Teacher",
+    couldnt_step: "Step {} couldn't be shown. {}",
 };
 
 pub const PORTUGUESE: TeachWords = TeachWords {
@@ -164,12 +169,13 @@ pub const PORTUGUESE: TeachWords = TeachWords {
     ask_teacher: "Perguntar ao professor",
     ask_hint: "Pergunte ao professor sobre este passo. A aula espera enquanto isso.",
     ask_field: "Pergunte sobre este passo…",
-    sent: "Enviado. O professor lê assim que terminar o que está fazendo.",
     thinking: "Pensando…",
     go_on: "Continuar",
     next_answer: "Próxima resposta",
     previous_answer: "Resposta anterior",
     stopped_to_ask: "O agente foi interrompido para enviar sua pergunta.",
+    send_to_teacher: "Enviar ao professor",
+    couldnt_step: "O passo {} não pôde ser mostrado. {}",
 };
 
 pub const GERMAN: TeachWords = TeachWords {
@@ -216,12 +222,13 @@ pub const GERMAN: TeachWords = TeachWords {
     ask_teacher: "Den Lehrer fragen",
     ask_hint: "Frag den Lehrer zu diesem Schritt. Die Lektion wartet so lange.",
     ask_field: "Frag zu diesem Schritt…",
-    sent: "Gesendet. Der Lehrer liest es, sobald er mit dem fertig ist, was er gerade tut.",
     thinking: "Denkt nach…",
     go_on: "Weiter",
     next_answer: "Nächste Antwort",
     previous_answer: "Vorherige Antwort",
     stopped_to_ask: "Der Agent wurde angehalten, um deine Frage zu senden.",
+    send_to_teacher: "An den Lehrer senden",
+    couldnt_step: "Schritt {} konnte nicht gezeigt werden. {}",
 };
 
 pub const SPANISH: TeachWords = TeachWords {
@@ -268,12 +275,13 @@ pub const SPANISH: TeachWords = TeachWords {
     ask_teacher: "Preguntar al profesor",
     ask_hint: "Pregunta al profesor sobre este paso. La lección espera mientras tanto.",
     ask_field: "Pregunta sobre este paso…",
-    sent: "Enviado. El profesor lo lee en cuanto termine lo que está haciendo.",
     thinking: "Pensando…",
     go_on: "Seguir",
     next_answer: "Respuesta siguiente",
     previous_answer: "Respuesta anterior",
     stopped_to_ask: "Se detuvo al agente para enviar tu pregunta.",
+    send_to_teacher: "Enviar al profesor",
+    couldnt_step: "El paso {} no se pudo mostrar. {}",
 };
 
 pub const FRENCH: TeachWords = TeachWords {
@@ -320,12 +328,13 @@ pub const FRENCH: TeachWords = TeachWords {
     ask_teacher: "Demander au professeur",
     ask_hint: "Posez une question au professeur sur cette étape. La leçon attend pendant ce temps.",
     ask_field: "Une question sur cette étape…",
-    sent: "Envoyé. Le professeur la lit dès qu'il a fini ce qu'il fait.",
     thinking: "Réflexion…",
     go_on: "Continuer",
     next_answer: "Réponse suivante",
     previous_answer: "Réponse précédente",
     stopped_to_ask: "L'agent a été arrêté pour envoyer votre question.",
+    send_to_teacher: "Envoyer au professeur",
+    couldnt_step: "L'étape {} n'a pas pu être montrée. {}",
 };
 
 pub const ITALIAN: TeachWords = TeachWords {
@@ -372,12 +381,13 @@ pub const ITALIAN: TeachWords = TeachWords {
     ask_teacher: "Chiedi all'insegnante",
     ask_hint: "Chiedi all'insegnante di questo passo. La lezione aspetta nel frattempo.",
     ask_field: "Chiedi di questo passo…",
-    sent: "Inviato. L'insegnante lo legge appena ha finito quello che sta facendo.",
     thinking: "Sto pensando…",
     go_on: "Continua",
     next_answer: "Risposta successiva",
     previous_answer: "Risposta precedente",
     stopped_to_ask: "L'agente è stato fermato per inviare la tua domanda.",
+    send_to_teacher: "Invia all'insegnante",
+    couldnt_step: "Il passo {} non è stato mostrato. {}",
 };
 
 pub const DUTCH: TeachWords = TeachWords {
@@ -424,12 +434,13 @@ pub const DUTCH: TeachWords = TeachWords {
     ask_teacher: "Vraag het de leraar",
     ask_hint: "Vraag de leraar iets over deze stap. De les wacht intussen.",
     ask_field: "Vraag iets over deze stap…",
-    sent: "Verzonden. De leraar leest het zodra die klaar is met waar die mee bezig is.",
     thinking: "Denkt na…",
     go_on: "Ga verder",
     next_answer: "Volgend antwoord",
     previous_answer: "Vorig antwoord",
     stopped_to_ask: "De agent is gestopt om je vraag te versturen.",
+    send_to_teacher: "Naar de leraar sturen",
+    couldnt_step: "Stap {} kon niet worden getoond. {}",
 };
 
 pub const POLISH: TeachWords = TeachWords {
@@ -476,12 +487,13 @@ pub const POLISH: TeachWords = TeachWords {
     ask_teacher: "Zapytaj nauczyciela",
     ask_hint: "Zapytaj nauczyciela o ten krok. Lekcja w tym czasie czeka.",
     ask_field: "Zapytaj o ten krok…",
-    sent: "Wysłano. Nauczyciel przeczyta, gdy skończy to, co teraz robi.",
     thinking: "Myśli…",
     go_on: "Dalej",
     next_answer: "Następna odpowiedź",
     previous_answer: "Poprzednia odpowiedź",
     stopped_to_ask: "Agent został zatrzymany, aby wysłać Twoje pytanie.",
+    send_to_teacher: "Wyślij do nauczyciela",
+    couldnt_step: "Kroku {} nie udało się pokazać. {}",
 };
 
 pub const TURKISH: TeachWords = TeachWords {
@@ -528,10 +540,11 @@ pub const TURKISH: TeachWords = TeachWords {
     ask_teacher: "Öğretmene Sor",
     ask_hint: "Öğretmene bu adımı sorun. Ders bu sırada bekler.",
     ask_field: "Bu adımı sorun…",
-    sent: "Gönderildi. Öğretmen yaptığı işi bitirince okuyacak.",
     thinking: "Düşünüyor…",
     go_on: "Devam et",
     next_answer: "Sonraki Yanıt",
     previous_answer: "Önceki Yanıt",
     stopped_to_ask: "Sorunuzu göndermek için ajan durduruldu.",
+    send_to_teacher: "Öğretmene gönder",
+    couldnt_step: "{}. adım gösterilemedi. {}",
 };

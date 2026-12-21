@@ -99,6 +99,7 @@ pub mod install;
 pub mod issues;
 pub mod layers;
 pub mod lesson;
+pub mod lessons;
 pub mod lettering;
 mod lines_words;
 mod look;

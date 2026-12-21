@@ -38,7 +38,9 @@ How things are done:
 
 A lesson never reaches outside the design: no step opens, saves, exports, prints or sends a file, starts a new design, copies or pastes, opens the settings, the extensions or the Agent panel. Only File › Import… may be chosen, with \"file\": the whole path of the file to add. For anything else of the kind, `point` at its control and say what it does.
 
-At most 40 steps a call and 30 actions a step; a lesson holds 50 steps. A long lesson is given in parts: `more`: true says more steps follow, and the call is answered at once, while the first are shown; the next call's steps join them. Without `more` the call is answered when the lesson is over, or the person has taken it over: with what was shown; or with the step that couldn't be shown and why, to give again from that step on; or that they ended it, which is theirs to decide: then don't go on unless asked. `stop`: true, by itself, closes the open lesson.";
+At most 40 steps a call and 30 actions a step; a lesson holds 50 steps. A long lesson is given in parts: `more`: true says more steps follow, and the call is answered at once, while the first are shown; the next call's steps join them. Without `more` the call is answered when the lesson is over, or the person has taken it over: with what was shown; or with the step that couldn't be shown and why, to give again from that step on; or that they ended it, which is theirs to decide: then don't go on unless asked. `stop`: true, by itself, closes the open lesson.
+
+`from`: changes the lesson that's open, where the person says it leaves something out or gets something wrong: the number of the first step to replace (one past the last adds to it), with the `steps` from there on. From a step still to come, only what's to come changes; from the step being shown or an earlier one, the design is put back as it was before that step and the lesson plays on from there. It stays the one lesson. Not later than a step that couldn't be shown.";
 
 const GUIDE: &str = "What Broidy's window has, for writing a lesson (teach) or telling the person where something is. With no `topic`: how the window is laid out, and the topics. `tools`: every tool of the tools' bar, its key, what it's for and which button it's behind. `menus`: every menu and command with its keys, and whether a lesson may choose it. `panels`: the panels and what each sets. `places`: how a step names a control, an object or a spot. `by_hand`: how the usual things are done by hand, a step at a time. `screen`: what's on the screen now, by the names a step uses (the tool in hand, the panels showing and each control in them, what's picked, any window or list that's open), and how the open lesson stands. Names are in the language the window speaks.";
 
@@ -70,6 +72,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 },
                 "title": {"type": "string", "description": "What the lesson is called."},
                 "more": {"type": "boolean", "description": "More steps follow in another call: this one is answered at once."},
+                "from": {"type": "integer", "minimum": 1, "description": "Changes the open lesson: these `steps` take the place of its steps from this one on (one past its last adds to it)."},
                 "stop": {"type": "boolean", "description": "Closes the open lesson. Given by itself."},
             }),
             needed: &[],

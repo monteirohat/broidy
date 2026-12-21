@@ -1109,7 +1109,11 @@ last=$(printf '%s' "$asked" | tail -n 1)
 call() { curl -s -m 110 -X POST -H 'Content-Type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$url"; }
 say() { echo '{"type":"assistant","message":{"content":[{"type":"text","text":"'"$1"'"}]}}'; }
 step() { echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"'"$1"'","name":"mcp__broidy__'"$2"'","input":{}}]}}'; }
-over() { echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"'"$1"'","is_error":false,"content":"ok"}]}}'; }
+over() {
+  failed=false
+  if [ -n "$2" ] && grep -q '"isError":true' "$2"; then failed=true; fi
+  echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"'"$1"'","is_error":'"$failed"',"content":"told"}]}}'
+}
 echo '{"type":"system","subtype":"init","session_id":"'"$role"'-1"}'
 square='{"say":"Draw a square.","do":[{"tool":"Rectangle"},{"drag":{"from":{"mm":[-10,-10]},"to":{"mm":[10,10]}}}]}'
 case "$role:$last" in
@@ -1134,9 +1138,20 @@ case "$role:$last" in
     say "Never said.";;
   teacher:*"What does"*)
     say "It sets how the fill is sewn.";;
+  teacher:*"Why"*)
+    say "Because a closed shape is filled.";;
   teacher:*"wrong"*)
-    step t1 teach; call teach '{"from":1,"steps":[{"say":"Take the Ellipse tool.","do":[{"tool":"Ellipse"}]}]}' > "$dir/taught-$n"; over t1
+    step t1 teach; call teach '{"from":1,"steps":[{"say":"Take the Ellipse tool.","do":[{"tool":"Ellipse"}]}]}' > "$dir/taught-$n"; over t1 "$dir/taught-$n"
     say "Put right.";;
+  teacher:*"broken"*)
+    step t1 teach; call teach '{"title":"Broken","steps":[{"say":"Press it.","do":[{"click":{"label":"No Such Button"}}]}]}' > "$dir/taught-$n"; over t1 "$dir/taught-$n"
+    say "That could not be shown.";;
+  teacher:*"badly"*)
+    step t1 teach; call teach '{"steps":[]}' > "$dir/taught-$n"; over t1 "$dir/taught-$n"
+    say "That was no lesson.";;
+  teacher:*"slowly"*)
+    step t1 teach; call teach '{"title":"Three steps","steps":['"$square"',{"say":"Take the Select tool.","do":[{"tool":"Select"}]},{"say":"Take the Ellipse tool.","do":[{"tool":"Ellipse"}]}]}' > "$dir/taught-$n"; over t1 "$dir/taught-$n"
+    say "Three steps, shown.";;
   teacher:*)
     step t1 add_shape; call add_shape '{"design":"Untitled","shape":{"kind":"circle","radius":12},"stitch":{"kind":"fill"},"thread":"#1d4ed8"}' > "$dir/refused-$n"; over t1
     step t2 teach; call teach '{"title":"A square","steps":['"$square"']}' > "$dir/taught-$n"; over t2
@@ -1722,4 +1737,645 @@ fn a_card_asks_whether_to_teach_or_do() {
         keep(&mut harness, &format!("teaching-card-passed-{look}"));
         let _ = std::fs::remove_dir_all(programs.parent().unwrap());
     }
+}
+
+// --- the lesson's card, lessons kept, and the open lesson changed -----------------------
+
+/// The Agent panel brought out, where a lesson put it away.
+#[cfg(unix)]
+fn chat(harness: &mut Harness<'_, App>) {
+    if harness.query_by_label("Prompt").is_none() {
+        let ctx = harness.ctx.clone();
+        app(harness).run(Command::Panel(Panel::Assistant), &ctx);
+        harness.run_steps(3);
+    }
+    harness.get_by_label("Prompt");
+}
+
+/// The lessons' cards in the chat: each by its id, its title and what
+/// was asked.
+#[cfg(unix)]
+fn cards(harness: &mut Harness<'_, App>) -> Vec<(String, String, String)> {
+    use broidy_desktop::assistant::Line;
+    (app(harness).panels.assistant.lines().iter())
+        .filter_map(|line| match line {
+            Line::Lesson { id, title, prompt } => Some((id.clone(), title.clone(), prompt.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Draws frames until something's so, the agent's program being given
+/// its time.
+#[cfg(unix)]
+fn waited(harness: &mut Harness<'_, App>, what: &str, so: impl Fn(&mut Harness<'_, App>) -> bool) {
+    for _ in 0..6000 {
+        harness.run_steps(1);
+        if so(harness) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    let (standing, lines) = (app(harness).lesson(), app(harness).panels.assistant.lines().to_vec());
+    panic!("never {what}: {standing:?} {lines:?}")
+}
+
+/// A lesson the panel's teacher gives has a card in the chat, once:
+/// "Tutorial", its title, what was asked, and how it stands (showing
+/// now, or kept with so many steps and Open). It's kept from then on in
+/// the app's own folder, beside the settings and the chats, as it was
+/// given, with the design it began from; a lesson of an agent from
+/// outside has no card and isn't kept; a card whose lesson is gone says
+/// so, and has nothing to open.
+#[cfg(unix)]
+#[test]
+fn a_lesson_the_teacher_gives_has_its_card_in_the_chat_and_is_kept() {
+    for (theme, look) in [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")] {
+        let (mut harness, programs) = with_agent(&format!("kept-{look}"), theme);
+        let folder = programs.parent().unwrap().to_path_buf();
+        // An agent's from outside: no card, nothing kept.
+        let call = app(&mut harness).teach(json!({"title": "From outside", "steps": [square()]}));
+        answered(&mut harness, &call, 60.0).expect("shown");
+        ended(&mut harness);
+        assert!(cards(&mut harness).is_empty());
+        app(&mut harness).lessons_settled();
+        assert!(!folder.join("lessons").exists());
+
+        sent(&mut harness, "Teach me to draw a square");
+        let carded = cards(&mut harness);
+        assert_eq!(carded.len(), 1, "{carded:?}");
+        let (id, title, prompt) = carded[0].clone();
+        assert!(id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit()), "{id}");
+        assert_eq!(
+            (title.as_str(), prompt.as_str()),
+            ("A square", "Teach me to draw a square")
+        );
+        // While it's the one that's open.
+        chat(&mut harness);
+        harness.get_by_label("Tutorial: A square");
+        harness.get_by_label("“Teach me to draw a square”");
+        harness.get_by_label("Showing now");
+        assert!(harness.query_by_label("Open").is_none());
+        keep(&mut harness, &format!("teaching-lesson-card-showing-{look}"));
+        // Closed, it's kept: how many steps, and Open.
+        ended(&mut harness);
+        harness.get_by_label("1 step");
+        let open = harness.get_by_label("Open").rect();
+        assert!(open.height() >= 30.0, "{open:?}");
+        assert!(harness.query_by_label("Showing now").is_none());
+        keep(&mut harness, &format!("teaching-lesson-card-kept-{look}"));
+
+        // In the app's own folder: the lesson as it was given, and the
+        // design it began from. Nothing of it anywhere else.
+        app(&mut harness).lessons_settled();
+        let kept = folder.join("lessons").join(&id);
+        let written = std::fs::read_to_string(kept.join("lesson.json")).expect("the lesson");
+        let written: Value = serde_json::from_str(&written).expect("a lesson");
+        assert_eq!(written["title"], "A square");
+        assert_eq!(written["steps"], json!([square()]));
+        assert!(written["end"].is_string(), "{written}");
+        let start = std::fs::read_to_string(kept.join("start.svg")).expect("where it began");
+        // (The square of the lesson from outside was there already.)
+        assert!(start.contains("<svg") && start.matches("<path").count() >= 1, "{start}");
+        let left: Vec<String> = (std::fs::read_dir(&kept).unwrap().flatten())
+            .map(|file| file.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(left.len(), 2, "{left:?}");
+        // The card is the chat's: kept with it.
+        let chats: Vec<_> = (std::fs::read_dir(folder.join("chats")).unwrap().flatten())
+            .filter(|file| file.file_name() != "index.json")
+            .collect();
+        let chat_kept = std::fs::read_to_string(chats[0].path()).unwrap();
+        assert!(
+            chat_kept.contains(&format!(
+                r#"{{"lesson":{{"id":"{id}","title":"A square","prompt":"Teach me to draw a square"}}}}"#
+            )),
+            "{chat_kept}"
+        );
+
+        // Gone from where it was kept, in an app started again: the
+        // card says so, with nothing to open.
+        app(&mut harness).lessons_settled();
+        std::fs::remove_dir_all(&kept).unwrap();
+        let mut settings = Settings::kept_in(folder.join("settings.json"));
+        settings.assists_with("claude");
+        let mut again = harness_with(theme, MenuBar::InWindow, settings);
+        (app(&mut again).panels.assistant).look_in(std::slice::from_ref(&programs));
+        app(&mut again).agents.listen_at(0);
+        again.run_steps(3);
+        // (The panel is where it was left: open.)
+        if again.query_by_label("Prompt").is_none() {
+            again.get_by_label("Agent").click();
+        }
+        waited(&mut again, "the chat", |harness| {
+            harness.query_by_label("Prompt").is_some()
+        });
+        again.get_by_label("Chat History").click();
+        again.run_steps(3);
+        again.get_by_label_contains("Teach me to draw a square  ·").click();
+        again.run_steps(4);
+        assert_eq!(cards(&mut again).len(), 1);
+        again.get_by_label("Tutorial: A square");
+        again.get_by_label("No longer kept");
+        assert!(again.query_by_label("Open").is_none());
+        assert!(again.query_by_label("1 step").is_none());
+        keep(&mut again, &format!("teaching-lesson-card-gone-{look}"));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}
+
+/// A kept lesson is opened again from its card: on the design as the
+/// lesson left it, at its end, to be played again; on the design as it
+/// was before, from its first step; on anything else, in a tab of its
+/// own on the design it began from, the person's left alone. It adds no
+/// card, and is the one "showing now" meanwhile.
+#[cfg(unix)]
+#[test]
+fn a_kept_lesson_is_opened_again_as_the_design_in_front_stands() {
+    for (theme, look) in [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")] {
+        let (mut harness, programs) = with_agent(&format!("reopen-{look}"), theme);
+        // (Given with the jumps showing on the cloth.)
+        app(&mut harness).settings.look.jumps = true;
+        sent(&mut harness, "Teach me to draw a square");
+        ended(&mut harness);
+        assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+        let tabs = app(&mut harness).tab_names().len();
+        // (Since then the person looks at the cloth another way.)
+        let seen = |harness: &mut Harness<'_, App>| {
+            let look = app(harness).settings.look;
+            (look.jumps, look.needle_points, look.density)
+        };
+        app(&mut harness).settings.look.jumps = false;
+        app(&mut harness).settings.look.needle_points = true;
+
+        // As the lesson left it: open at its end, not playing.
+        harness.get_by_label("Open").click();
+        harness.run_steps(4);
+        // (The cloth looked at as it was for the lesson.)
+        assert_eq!(seen(&mut harness), (true, false, false));
+        let standing = app(&mut harness).lesson().expect("open again");
+        assert_eq!(
+            (standing.state, standing.step, standing.steps),
+            (State::Done, 1, 1),
+            "{standing:?}"
+        );
+        assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+        assert_eq!(app(&mut harness).tab_names().len(), tabs);
+        assert_eq!(cards(&mut harness).len(), 1);
+        harness.get_by_label("That's the whole lesson.");
+        harness.get_by_label("Showing now");
+        keep(&mut harness, &format!("teaching-lesson-reopened-{look}"));
+        // Played again from where it began.
+        harness.get_by_label("Play it again").click();
+        harness.run_steps(2);
+        until(&mut harness, State::Done, 60.0);
+        assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+        // Closed, the cloth is looked at as the person had it, but for
+        // what they changed meanwhile.
+        app(&mut harness).settings.look.density = true;
+        ended(&mut harness);
+        assert_eq!(seen(&mut harness), (false, true, true));
+        app(&mut harness).settings.look.density = false;
+
+        // As it was before the lesson: played from its first step, here.
+        let ctx = harness.ctx.clone();
+        while !app(&mut harness).document().design.objects.is_empty() {
+            app(&mut harness).run(Command::Undo, &ctx);
+            harness.run_steps(1);
+        }
+        harness.get_by_label("Open").click();
+        harness.run_steps(2);
+        let standing = app(&mut harness).lesson().expect("open again");
+        assert_eq!(standing.state, State::Showing, "{standing:?}");
+        until(&mut harness, State::Done, 60.0);
+        assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+        assert_eq!(app(&mut harness).tab_names().len(), tabs);
+        ended(&mut harness);
+
+        // Anything else: a tab of its own, named after the lesson, on
+        // the design it began from; the person's own as it was.
+        let call = app(&mut harness).teach(json!({"steps": [{"say": "Another.", "do": [
+            {"tool": "Ellipse"},
+            {"drag": {"from": {"mm": [20, 20]}, "to": {"mm": [30, 30]}}},
+        ]}]}));
+        answered(&mut harness, &call, 60.0).expect("shown");
+        ended(&mut harness);
+        assert_eq!(app(&mut harness).document().design.objects.len(), 2);
+        harness.get_by_label("Open").click();
+        harness.run_steps(2);
+        let names = app(&mut harness).tab_names();
+        assert_eq!(names.len(), tabs + 1, "{names:?}");
+        assert_eq!(names.last().map(String::as_str), Some("A square"));
+        until(&mut harness, State::Done, 60.0);
+        assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+        ended(&mut harness);
+        assert_eq!(cards(&mut harness).len(), 1);
+        // (Their own design, behind it, as it was.)
+        app(&mut harness).show_tab(tabs - 1);
+        harness.run_steps(3);
+        assert_eq!(app(&mut harness).document().design.objects.len(), 2);
+        let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+    }
+}
+
+/// `from` changes the open lesson from one of its steps on: later than
+/// the step being shown, only what's still to come; at that step or
+/// before it, the design is as it was before that step and the lesson
+/// plays from there. It's read and refused as a call is: with no lesson
+/// open, out of the lesson's steps, or past a step that couldn't be
+/// shown.
+#[test]
+fn the_open_lesson_is_changed_from_one_of_its_steps_on() {
+    let mut harness = quick();
+    let take = |tool: &str| json!({"say": format!("Take the {tool} tool."), "do": [{"tool": tool}]});
+    // No lesson to change.
+    let why = stopped(&mut harness, json!({"from": 1, "steps": [square()]}));
+    assert!(
+        why.contains("no lesson open") && why.contains("without `from`"),
+        "{why}"
+    );
+    assert!(app(&mut harness).lesson().is_none());
+
+    // Three steps, taken one at a time.
+    let call = teach(
+        &mut harness,
+        json!({"steps": [square(), take("Ellipse"), take("Star")]}),
+    );
+    harness.run_steps(2);
+    harness.get_by_label("Pause Lesson").click();
+    until(&mut harness, State::Paused, 4.0);
+    harness.get_by_label("Next Step").click();
+    answered(&mut harness, &call, 60.0).expect("taken a step at a time");
+    until(&mut harness, State::Waiting, 60.0);
+    let standing = app(&mut harness).lesson().expect("open");
+    assert_eq!((standing.step, standing.steps), (2, 3), "{standing:?}");
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Ellipse);
+    assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+
+    // Out of its steps.
+    for from in [json!(0), json!(5), json!(1.5), json!("2")] {
+        let why = stopped(&mut harness, json!({"from": from, "steps": [take("Line")]}));
+        assert!(why.contains("`from`") && why.contains("1 to 4"), "{from}: {why}");
+    }
+    assert_eq!(app(&mut harness).lesson().expect("open").steps, 3);
+
+    // Later than what's shown: only what's to come changes.
+    let call = teach(&mut harness, json!({"from": 3, "steps": [take("Line"), take("Pen")]}));
+    let standing = app(&mut harness).lesson().expect("open");
+    assert_eq!(
+        (standing.step, standing.steps, standing.state),
+        (2, 4, State::Waiting),
+        "{standing:?}"
+    );
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Ellipse);
+    harness.get_by_label("Play Lesson").click();
+    let told = answered(&mut harness, &call, 60.0).expect("shown");
+    assert!(told.contains("4 steps"), "{told}");
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Pen);
+    assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+
+    // At a step shown already: the design as it was before it, and the
+    // lesson played from there.
+    let call = teach(&mut harness, json!({"from": 1, "steps": [take("Polygon")]}));
+    let told = answered(&mut harness, &call, 60.0).expect("shown");
+    assert!(told.contains("1 step"), "{told}");
+    let standing = app(&mut harness).lesson().expect("open");
+    assert_eq!(
+        (standing.step, standing.steps, standing.state),
+        (1, 1, State::Done),
+        "{standing:?}"
+    );
+    assert!(app(&mut harness).document().design.objects.is_empty());
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Polygon);
+    // After the last: added.
+    let call = teach(&mut harness, json!({"from": 2, "steps": [square()]}));
+    answered(&mut harness, &call, 60.0).expect("shown");
+    assert_eq!(app(&mut harness).lesson().expect("open").steps, 2);
+    assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+
+    // Stopped at a step that couldn't be shown: not from later than it.
+    let nothing = json!({"say": "Press it.", "do": [{"click": {"label": "No Such Button"}}]});
+    let why = stopped(&mut harness, json!({"from": 2, "steps": [nothing, take("Star")]}));
+    assert!(why.contains("Step 2"), "{why}");
+    assert_eq!(app(&mut harness).lesson().expect("open").state, State::Stopped);
+    let why = stopped(&mut harness, json!({"from": 3, "steps": [take("Star")]}));
+    assert!(
+        why.contains("couldn't be shown") && why.contains("later than 2"),
+        "{why}"
+    );
+    // (From it, it goes on.)
+    let call = teach(&mut harness, json!({"from": 2, "steps": [take("Star")]}));
+    answered(&mut harness, &call, 60.0).expect("shown");
+    let standing = app(&mut harness).lesson().expect("open");
+    assert_eq!((standing.steps, standing.state), (2, State::Done), "{standing:?}");
+    assert_eq!(app(&mut harness).tools.in_hand(), Tool::Star);
+}
+
+// --- asking the teacher from the lesson's bar ---------------------------------------------
+
+/// The bar's field for a question, typed into and sent with Enter.
+#[cfg(unix)]
+fn asked_on_the_bar(harness: &mut Harness<'_, App>, question: &str) {
+    harness.get_by_label("Ask about this step…").type_text(question);
+    harness.run_steps(2);
+    harness.get_by_label("Send to the Teacher").click();
+    harness.run_steps(2);
+}
+
+/// The teacher is asked from the lesson's bar: its button (or the
+/// tools' bar's Agent button, or Ask Agent…) opens a field there, which
+/// pauses the lesson where it is; what's sent is a message of the chat,
+/// the teacher's, with a note of the lesson; its answer is shown on the
+/// bar, the ones before to page back to, and Go on plays on. A teacher
+/// still at the lesson is stopped for the question to go.
+#[cfg(unix)]
+#[test]
+fn the_teacher_is_asked_from_the_lessons_bar() {
+    use broidy_desktop::assistant::Line;
+    for (theme, look) in [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")] {
+        let (mut harness, programs) = with_agent(&format!("ask-{look}"), theme);
+        // No lesson: the Agent button is the panel's, as ever.
+        assert!(harness.query_by_label("Ask the Teacher").is_none());
+
+        // A lesson shown through, its teacher done.
+        sent(&mut harness, "Teach me to draw a square");
+        assert!(harness.query_by_label("Ask about this step…").is_none());
+        // (Something half written in the panel's own field, and the
+        // panel put away again.)
+        let ctx = harness.ctx.clone();
+        chat(&mut harness);
+        harness.get_by_label("Prompt").click();
+        harness.run_steps(2);
+        harness.get_by_label("Prompt").type_text("half a thought");
+        harness.run_steps(2);
+        app(&mut harness).run(Command::Panel(Panel::Assistant), &ctx);
+        harness.run_steps(3);
+        assert!(harness.query_by_label("Prompt").is_none());
+        harness.get_by_label("Ask the Teacher").click();
+        harness.run_steps(3);
+        let field = harness.get_by_label("Ask about this step…");
+        assert!(field.accesskit_node().is_focused());
+        keep(&mut harness, &format!("teaching-ask-field-{look}"));
+        // (Nothing to send yet.)
+        assert!(
+            harness
+                .get_by_label("Send to the Teacher")
+                .accesskit_node()
+                .is_disabled()
+        );
+        asked_on_the_bar(&mut harness, "What does this do?");
+        harness.get_by_label("Thinking…");
+        rested(&mut harness);
+        harness.run_steps(3);
+        harness.get_by_label("It sets how the fill is sewn.");
+        // (Finished, there's nothing to go on with.)
+        assert!(harness.query_by_label("Go on").is_none());
+        assert!(harness.query_by_label("Previous Answer").is_none());
+        keep(&mut harness, &format!("teaching-ask-answer-{look}"));
+        let log = started(&programs);
+        assert!(log[1].starts_with("role=teacher resume=teacher-1 "), "{log:?}");
+        let asked = asked_of(&programs, 1);
+        assert!(asked.ends_with("\n\nWhat does this do?"), "{asked}");
+        for told in [
+            "\"A square\"",
+            "played through",
+            "Draw a square.",
+            "\"tool\":\"Rectangle\"",
+            "`from`",
+        ] {
+            assert!(asked.contains(told), "{told}: {asked}");
+        }
+        let lines = app(&mut harness).panels.assistant.lines().to_vec();
+        assert!(lines.contains(&Line::You("What does this do?".into())), "{lines:?}");
+        assert!(
+            lines.contains(&Line::Said("It sets how the fill is sewn.".into())),
+            "{lines:?}"
+        );
+        // What was half written in the panel's own field is still there.
+        assert_eq!(app(&mut harness).panels.assistant.draft(), "half a thought");
+
+        // Another: the one before is there to page back to.
+        asked_on_the_bar(&mut harness, "Why is it filled?");
+        rested(&mut harness);
+        harness.run_steps(3);
+        harness.get_by_label("Because a closed shape is filled.");
+        harness.get_by_label("2/2");
+        keep(&mut harness, &format!("teaching-ask-answers-{look}"));
+        harness.get_by_label("Previous Answer").click();
+        harness.run_steps(2);
+        harness.get_by_label("It sets how the fill is sewn.");
+        harness.get_by_label("1/2");
+        harness.get_by_label("Next Answer").click();
+        harness.run_steps(2);
+        harness.get_by_label("Because a closed shape is filled.");
+
+        // Escape puts the field away, and the lesson stays.
+        harness.get_by_label("Ask about this step…").click();
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        assert!(harness.query_by_label("Ask about this step…").is_none());
+        assert!(app(&mut harness).lesson().is_some());
+        // The tools' bar's Agent button opens it again, and not the panel.
+        harness.get_by_label("Agent").click();
+        harness.run_steps(3);
+        harness.get_by_label("Ask about this step…");
+        assert!(harness.query_by_label("Prompt").is_none());
+
+        // Told it's wrong, the teacher changes the lesson: that's the
+        // answer, and no words are shown for it.
+        asked_on_the_bar(&mut harness, "This is wrong");
+        rested(&mut harness);
+        until(&mut harness, State::Done, 60.0);
+        harness.run_steps(3);
+        let taught = std::fs::read_to_string(programs.join("taught-3")).expect("its call");
+        assert!(taught.contains("\"isError\":false"), "{taught}");
+        assert!(harness.query_by_label("Because a closed shape is filled.").is_none());
+        assert!(harness.query_by_label("Thinking…").is_none());
+        assert_eq!(app(&mut harness).tools.in_hand(), Tool::Ellipse);
+        assert!(app(&mut harness).document().design.objects.is_empty());
+        assert_eq!(cards(&mut harness).len(), 1);
+        ended(&mut harness);
+        // (Closed, the answers are gone with it.)
+        assert!(harness.query_by_label("Ask the Teacher").is_none());
+        assert_eq!(app(&mut harness).panels.assistant.draft(), "half a thought");
+        harness.get_by_label("Prompt").click();
+        harness.run_steps(2);
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        harness.run_steps(1);
+        harness.key_press(egui::Key::Backspace);
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).panels.assistant.draft(), "");
+
+        // A lesson still being shown, its teacher waiting on it: the
+        // field pauses it where it is, and the question stops the
+        // teacher and goes at once.
+        app(&mut harness).settings.shows_lessons_at(1.0);
+        harness.get_by_label("New Chat").click();
+        harness.run_steps(3);
+        write(&mut harness, "Teach me slowly");
+        // (Half way through drawing its square.)
+        waited(&mut harness, "a square being drawn", |harness| {
+            app(harness).tools.in_hand() == Tool::Rectangle
+                && app(harness).lesson().is_some_and(|lesson| lesson.pressing)
+        });
+        harness.run_steps(4);
+        harness.get_by_label("Ask the Teacher").click();
+        harness.run_steps(3);
+        let standing = app(&mut harness).lesson().expect("open");
+        assert_eq!((standing.state, standing.step), (State::Paused, 1), "{standing:?}");
+        assert!(app(&mut harness).panels.assistant.glance().0);
+        // (The person's own keys are theirs while the field has them.)
+        let field = harness.get_by_label("Ask about this step…");
+        assert!(field.accesskit_node().is_focused());
+        asked_on_the_bar(&mut harness, "What does this do?");
+        let lines = app(&mut harness).panels.assistant.lines().to_vec();
+        assert!(
+            lines.contains(&Line::Info("The agent was stopped to send your question.".into())),
+            "{lines:?}"
+        );
+        rested(&mut harness);
+        harness.run_steps(3);
+        harness.get_by_label("It sets how the fill is sewn.");
+        let asked = asked_of(&programs, 5);
+        assert!(asked.contains("paused at step 1 of 3"), "{asked}");
+        let standing = app(&mut harness).lesson().expect("open");
+        assert_eq!((standing.state, standing.step), (State::Paused, 1), "{standing:?}");
+        keep(&mut harness, &format!("teaching-ask-go-on-{look}"));
+        // Go on: played on from where it was, the answer put away.
+        harness.get_by_label("Go on").click();
+        harness.run_steps(2);
+        assert!(harness.query_by_label("It sets how the fill is sewn.").is_none());
+        until(&mut harness, State::Done, 240.0);
+        assert_eq!(app(&mut harness).tools.in_hand(), Tool::Ellipse);
+        // (Ask Agent… is the bar's too, while it's up.)
+        harness.get_by_label("Ask the Teacher").click();
+        harness.run_steps(2);
+        assert!(harness.query_by_label("Ask about this step…").is_none());
+        app(&mut harness).run(Command::AskAgent, &ctx);
+        harness.run_steps(3);
+        harness.get_by_label("Ask about this step…");
+        let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+    }
+}
+
+/// End, while the panel's teacher is still giving the lesson, stops it
+/// and says so in the chat; a teacher that stops by itself with more
+/// steps promised leaves the lesson as what was given; and one played
+/// to its end is ended with nothing said.
+#[cfg(unix)]
+#[test]
+fn a_lesson_ended_or_left_by_its_teacher_is_what_was_given() {
+    use broidy_desktop::assistant::Line;
+    let (mut harness, programs) = with_agent("ended", egui::Theme::Light);
+    let ended_said = |harness: &mut Harness<'_, App>| {
+        (app(harness).panels.assistant.lines().iter())
+            .filter(|line| **line == Line::Info("Lesson ended.".into()))
+            .count()
+    };
+    let part_shown = |harness: &mut Harness<'_, App>| {
+        app(harness)
+            .lesson()
+            .is_some_and(|lesson| lesson.state == State::Done && lesson.more)
+    };
+    // Given in parts, the teacher still at it: End stops it.
+    write(&mut harness, "Teach me in parts");
+    waited(&mut harness, "a part shown", part_shown);
+    assert!(app(&mut harness).panels.assistant.glance().0);
+    harness.get_by_label("That part is shown. The rest is on its way.");
+    ended(&mut harness);
+    assert!(!app(&mut harness).panels.assistant.glance().0);
+    assert_eq!(ended_said(&mut harness), 1);
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert!(!lines.contains(&Line::Said("Never said.".into())), "{lines:?}");
+    // (Kept as what was given.)
+    harness.get_by_label("1 step");
+
+    // The teacher stopped by the person: the lesson is what was given.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(3);
+    write(&mut harness, "Teach me in parts");
+    waited(&mut harness, "a part shown", part_shown);
+    app(&mut harness).panels.assistant.stop_all();
+    harness.run_steps(3);
+    let standing = app(&mut harness).lesson().expect("still open");
+    assert!(!standing.more && standing.state == State::Done, "{standing:?}");
+    harness.get_by_label("That's the whole lesson.");
+    ended(&mut harness);
+    assert_eq!(ended_said(&mut harness), 0);
+
+    // Played to its end with nothing more to come: nothing's said of End.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(3);
+    sent(&mut harness, "Teach me to draw a square");
+    ended(&mut harness);
+    assert_eq!(ended_said(&mut harness), 0);
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert!(
+        lines.contains(&Line::Said("That is how a square is drawn.".into())),
+        "{lines:?}"
+    );
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
+/// A step that couldn't be shown is a quiet line of the chat, which
+/// step and why in a sentence, and no warning on the tool; a lesson
+/// refused for its form is a warning as any tool's. A lesson asked for
+/// after that, in a new message, is one of its own.
+#[cfg(unix)]
+#[test]
+fn a_step_that_couldnt_be_shown_is_said_quietly_in_the_chat() {
+    use broidy_desktop::assistant::Line;
+    let (mut harness, programs) = with_agent("quiet", egui::Theme::Light);
+    let teach_failed = |harness: &mut Harness<'_, App>| -> Vec<Option<String>> {
+        (app(harness).panels.assistant.lines().iter())
+            .filter_map(|line| match line {
+                Line::Step { tool, failed, .. } if tool.ends_with("teach") => Some(failed.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    sent(&mut harness, "Teach me the broken way");
+    let taught = std::fs::read_to_string(programs.join("taught-0")).expect("its call");
+    assert!(
+        taught.contains("\"isError\":true") && taught.contains("Step 1"),
+        "{taught}"
+    );
+    assert_eq!(teach_failed(&mut harness), [None]);
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    let said: Vec<&String> = (lines.iter())
+        .filter_map(|line| match line {
+            Line::Info(said) if said.starts_with("Step 1 couldn't be shown") => Some(said),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said.len(), 1, "{lines:?}");
+    assert!(
+        said[0].contains("No Such Button") && said[0].chars().count() < 260,
+        "{said:?}"
+    );
+    // (Only its first sentence: nothing of what's there on the screen.)
+    assert!(!said[0].contains("What's there"), "{said:?}");
+    let standing = app(&mut harness).lesson().expect("open, stopped");
+    assert_eq!(standing.state, State::Stopped);
+    assert_eq!(cards(&mut harness).len(), 1);
+
+    // Asked again in a new message: a lesson of its own, the one that
+    // stopped closed.
+    chat(&mut harness);
+    sent(&mut harness, "Teach me to draw a square");
+    let standing = app(&mut harness).lesson().expect("the new one");
+    assert_eq!((standing.state, standing.steps), (State::Done, 1), "{standing:?}");
+    let carded = cards(&mut harness);
+    assert_eq!(carded.len(), 2, "{carded:?}");
+    assert_eq!(carded[1].1, "A square");
+    ended(&mut harness);
+
+    // No lesson at all: a warning, as any tool's.
+    sent(&mut harness, "Teach me badly");
+    let failed = teach_failed(&mut harness);
+    assert_eq!(failed.len(), 3, "{failed:?}");
+    assert!(failed[2].is_some(), "{failed:?}");
+    assert_eq!(cards(&mut harness).len(), 2);
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
 }

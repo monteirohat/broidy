@@ -516,7 +516,6 @@ fn whats_for_a_later_version_is_said_not_to_be_there_yet() {
         ("practice", json!(true)),
         ("draft", json!(true)),
         ("show_draft", json!(true)),
-        ("from", json!(2)),
         ("reference_drawing", json!({"id": "a", "captions": ["One."]})),
         ("video_title", json!("Rows")),
     ] {
