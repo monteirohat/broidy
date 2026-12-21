@@ -221,6 +221,10 @@ pub struct Canvas {
     /// Which of the shader's places its yarn is kept in: its own, where
     /// two cloths are drawn in the one window (a lesson in Split).
     yarns: u64,
+    /// A picture shown early (see [`crate::drawing`]): drawn faintly
+    /// where it will be laid, over the design's own, and no part of the
+    /// design. Said by the app before each drawing.
+    pub(crate) early: Option<(broidy_engine::model::Image, Transform)>,
 }
 
 impl Default for Canvas {
@@ -244,6 +248,7 @@ impl Default for Canvas {
             heat: crate::heat::Heat::default(),
             notes: crate::annotate::Noting::default(),
             yarns: 0,
+            early: None,
         }
     }
 }
@@ -866,6 +871,23 @@ impl Canvas {
             for (corner, uv) in reference.corners().iter().zip(within) {
                 laid.vertices.push(Vertex {
                     pos: self.placed(&[corner.x as f32, corner.y as f32], by),
+                    uv,
+                    color: ink,
+                });
+            }
+            laid.indices = vec![0, 1, 2, 0, 2, 3];
+            painter.add(Shape::mesh(laid));
+        }
+        // The picture shown early, before a lesson has laid it.
+        if let Some((image, place)) = &self.early
+            && let Some(drawn) = references::drawn(painter.ctx(), image)
+        {
+            let ink = Color32::from_white_alpha((crate::drawing::EARLY * 255.0).round() as u8);
+            let mut laid = Mesh::with_texture(drawn.whole);
+            for uv in within {
+                let corner = place.apply(pt(f64::from(uv.x), f64::from(uv.y)));
+                laid.vertices.push(Vertex {
+                    pos: self.placed(&[corner.x as f32, corner.y as f32], None),
                     uv,
                     color: ink,
                 });

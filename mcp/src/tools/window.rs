@@ -1,6 +1,6 @@
 //! The tools that are about the app's window, where there is one: a
-//! lesson shown in it, a step at a time, and what the window has to
-//! name in one.
+//! lesson shown in it, a step at a time, what the window has to name
+//! in one, and a picture read for a lesson that draws it.
 
 use super::{At, Tool};
 use crate::session::Session;
@@ -37,7 +37,7 @@ How things are done:
 - What's under an open window or list can't be pressed: close it in a step first (its own button, or Escape).
 - Keep to what was asked, in few steps and short sentences: one lesson where it can be one, and a first lesson short (a simple drawing is five or six steps).
 
-A lesson never reaches outside the design: no step opens, saves, exports, prints or sends a file, starts a new design, copies or pastes, opens the settings, the extensions or the Agent panel. Only File › Import… may be chosen, with \"file\": the whole path of the file to add. For anything else of the kind, `point` at its control and say what it does.
+A lesson never reaches outside the design: no step opens, saves, exports, prints or sends a file, starts a new design, copies or pastes, opens the settings, the extensions or the Agent panel. Only File › Import… may be chosen, with \"file\": the whole path of the file to add; and a picture to draw over is laid by the Layers panel's Add › Reference Image…, the click on that command given \"file\": the whole path of a picture reference_shapes has read ({\"click\": \"Reference Image…\", \"file\": path}, after a click on {\"label\": \"Add\", \"panel\": \"Layers\"}). For anything else of the kind, `point` at its control and say what it does.
 
 At most 40 steps a call and 30 actions a step; a lesson holds 50 steps. A lesson of more than four steps is given in parts, so that the person isn't kept waiting for the whole of it: send the first two or three steps with `more`: true, before the rest is worked out. That call is answered at once, while they're shown, with what they leave in the design; write the next steps meanwhile and send only those, which join them, with `more` again while more are to come. Without `more` the call is answered when the lesson is over, or the person has taken it over: with what was shown; or with the step that couldn't be shown and why, to give again from that step on; or that they ended it, which is theirs to decide: then don't go on unless asked. `stop`: true, by itself, closes the open lesson.
 
@@ -47,9 +47,19 @@ A lesson is tried out of sight first, on a copy of the design, before the person
 
 `practice`: true opens the lesson in Split, from its first step: the cloth in two, a copy of the design at the left, which the steps are carried out on, and the person's own design at the right, which the lesson leaves as it was and is theirs to try each step on, a step at a time. Use it where they ask to practise, for a demonstration that should change nothing, or where they want the design they have kept. It's for a lesson's first call, or its draft: the steps that follow with `more` go on on the copy, and it isn't given with `from`. The person may put Split on or off themselves from the lesson's bar, and take the teacher's work into their own design with Update: an answer says where a lesson was shown on a copy, and their design is then as they left it, not as the steps left the copy, so read it again before going on. The guide's `screen` topic says which side is in front.
 
-`from`: changes the lesson that's open, where the person says it leaves something out or gets something wrong: the number of the first step to replace (one past the last adds to it), with the `steps` from there on. From a step still to come, only what's to come changes; from the step being shown or an earlier one, the design is put back as it was before that step and the lesson plays on from there. It stays the one lesson. Not later than a step that couldn't be shown.";
+`from`: changes the lesson that's open, where the person says it leaves something out or gets something wrong: the number of the first step to replace (one past the last adds to it), with the `steps` from there on. From a step still to come, only what's to come changes; from the step being shown or an earlier one, the design is put back as it was before that step and the lesson plays on from there. It stays the one lesson. Not later than a step that couldn't be shown.
+
+`reference_drawing`: a lesson that draws a picture, over the picture, as someone who digitizes would: {\"id\": the plan's id from reference_shapes, \"captions\": [one short sentence each]}. Read the picture with reference_shapes first: its answer has the plan, every click of which is Broidy's own. You give only what the person reads: the first caption is for the step that lays the picture on the cloth (where it isn't laid already), and each one after it for a part, in the plan's order. Give `captions` a few at a time, three or four a call: the call is answered at once, saying how many are left and which parts they're for, and the next call's captions go on from there in the same lesson, with no `more` to give. Fewer captions than are left is the usual thing; more than are left, or none, is refused. A part of many points is drawn over more than one step: the earlier ones have captions of Broidy's own, and yours goes on the last. The whole drawing is tried out of sight on the first call, whatever part of it that call shows: a part that can't be drawn is said then, with nothing shown. `steps` of your own may follow in the call that gives the last captions (a word to end on, or how one part is sewn). Each part is looked at once it's drawn: where it isn't the outline that was planned, the lesson stops there with the step taken back and the answer names the part: read the picture again (reference_shapes with `reference`, the picture being laid by then) and go on with `from_part`: that part's number. `title` and `practice` go with the first call as ever; `draft` only with every caption in one call; `from`, `show_draft` and `stop` aren't given with it.";
 
 const GUIDE: &str = "What Broidy's window has, for writing a lesson (teach) or telling the person where something is. With no `topic` it's one answer, to be read once: how the window is laid out, every tool of the tools' bar with its key and the button it's behind, the panels and what each sets, how a step names a control, an object or a spot, and how the usual things are done by hand, as steps. Two topics have the rest, for the rare lesson that needs them. `menus`: every menu and command with its keys, and whether a lesson may choose it. `screen`: what's on the screen now, by the names a step uses (the tool in hand, the panels showing and each control in them, what's picked, any window or list that's open), which side is in front where a lesson is in Split, and how the open lesson stands: for a control's exact name where it can't be known otherwise, not to watch a lesson play. Names are in the language the window speaks.";
+
+const SHAPES: &str = "Reads a picture into the parts someone would draw over it, for a lesson that draws it (teach with `reference_drawing`). Nothing is changed: no picture is laid and nothing is drawn. Use it where the person asks to be shown how a picture is drawn or digitized by hand, and for a picture's real places and colors before writing steps of your own over it.
+
+Which picture: `path`, the whole path of a picture's file on this computer, as the person gave it; or `reference`, the id of a reference picture that's laid on the design already (get_design lists them). A file is read only as a picture (PNG, JPEG, BMP or GIF, told by its name and by what it holds), of at most 32 MB, from the person's home folder (Pictures, Documents, Downloads, the Desktop and the like) or a temporary folder: not from a hidden folder, an app's own folders or the system's, and never from an address. It's never written and never run, and a path that can't be read says why. Where there's no picture, ask the person for one.
+
+The picture is taken where the Layers panel's Add › Reference Image… lays it (as large as goes in the hoop with room to spare, its middle at the hoop's), or where it lies. Its regions of one color are found by Broidy's own tracing, as Trace finds them, each taken by its outer edge, from the back to the front; the ground is left out, and the largest `most` are kept (24 where it isn't said, 40 at most), none under 1 mm². `colors`, from 2 to 10, says how many colors to look for; left out, the picture's own are found. Flat pictures of a few solid colors and clean edges read best; a photograph reads as many small parts.
+
+The answer: `picture_mm`; `where` the picture lies or will; `shapes`, each part with its number `n`, how it's drawn (`draw`: rectangle, ellipse, path or line), its color and the nearest thread of the chart in use, its box, its area and, for a path or a line, the points a hand would click and which of them are corners (a part that is another over again says so: `copy_of`, `flip`; and `on` is the part it lies on); `left_out`, how many smaller parts weren't kept; `how` to draw from the list by hand; and `reference_drawing`, the plan: its `id` to give teach, the parts in the order they're drawn with each one's tool and thread, `captions_needed` (one for laying the picture where it isn't laid, and one a part) and what isn't drawn (`same_thread`: a part lying on one of its own thread; `too_small_to_fit`: the smallest, where there are more than a lesson holds). The plan is kept for the design it was read for, the last one read only. For the Agent panel's teacher the picture is shown on the cloth at once, faintly, where it will be laid, until the lesson lays it or the turn ends without one.";
 
 const ASK: &str = "Asks the person, with a card in the conversation, whether they'd like to be shown how to do this themselves or to have it done: two buttons, Teach me and Do it. Call it before doing or showing anything when there's a fair chance they want to learn: they ask how something is done, why something is as it is, or how they'd put it right by hand. Not for a plain request for a result, not when they've asked to be taught (that message has gone to the teacher already), not for a question that words alone answer, and not twice for one request. `task`: what they asked for, in a few words, shown on the card. Answered `asked`: true: end your reply now, in a line at most; their choice is their next message. Answered `asked`: false with why: no card was shown, so go on as the reason says.";
 
@@ -83,6 +93,20 @@ pub(super) fn tools() -> Vec<Tool> {
                 "show_draft": {"type": "boolean", "description": "Shows the lesson drafted last, as it was drafted. Given by itself."},
                 "practice": {"type": "boolean", "description": "Opens the lesson in Split, from its first step: shown on a copy beside the person's own design, which is left as it was. On a lesson's first call, or its draft."},
                 "from": {"type": "integer", "minimum": 1, "description": "Changes the open lesson: these `steps` take the place of its steps from this one on (one past its last adds to it)."},
+                "reference_drawing": {
+                    "type": "object",
+                    "description": "A lesson that draws a picture read with reference_shapes: the plan's clicks are Broidy's, and these are its captions, a few a call.",
+                    "properties": {
+                        "id": {"type": "string", "description": "The plan's id, as reference_shapes answered it."},
+                        "captions": {
+                            "type": "array",
+                            "description": "What the person reads, one short sentence each, in the plan's order from where the last call left off: three or four a call, never more than are left.",
+                            "items": {"type": "string"},
+                        },
+                        "from_part": {"type": "integer", "minimum": 1, "description": "Goes on from this part, after one didn't come out as planned and the picture was read again."},
+                    },
+                    "required": ["id", "captions"],
+                },
                 "stop": {"type": "boolean", "description": "Closes the open lesson. Given by itself."},
             }),
             needed: &[],
@@ -91,6 +115,23 @@ pub(super) fn tools() -> Vec<Tool> {
             removes: false,
             at: At::Window,
             run: Session::teach,
+        },
+        Tool {
+            name: "reference_shapes",
+            title: "Read a picture to draw",
+            description: SHAPES.into(),
+            arguments: json!({
+                "path": {"type": "string", "description": "The whole path of a picture's file on this computer: PNG, JPEG, BMP or GIF, at most 32 MB, in the person's home folder or a temporary one."},
+                "reference": {"type": "integer", "description": "Instead of `path`: the id of a reference picture laid on the design, as get_design lists them."},
+                "colors": {"type": "integer", "minimum": 2, "maximum": 10, "description": "How many colors to look for. The picture's own where it isn't said."},
+                "most": {"type": "integer", "minimum": 1, "maximum": 40, "description": "The most parts to keep, the largest: 24 where it isn't said."},
+            }),
+            needed: &[],
+            design: false,
+            looks: true,
+            removes: false,
+            at: At::Window,
+            run: Session::reference_shapes,
         },
         Tool {
             name: "ask_teach_or_do",

@@ -1342,15 +1342,17 @@ fn called(harness: &mut Harness<'_, App>, query: &str, tool: &str, given: Value)
 fn the_apps_server_gives_each_of_the_panels_agents_its_own_tools() {
     let (mut harness, programs) = with_agent("roles", egui::Theme::Light);
     let outside = tools_listed(&mut harness, "");
-    assert_eq!(outside.len(), 77);
+    assert_eq!(outside.len(), 78);
+    assert!(outside.contains(&"reference_shapes".to_string()));
     assert!(outside.contains(&"teach".to_string()) && !outside.contains(&"ask_teach_or_do".to_string()));
     // (A role without the panel's mark is nobody's.)
     assert_eq!(tools_listed(&mut harness, "role=teacher"), outside);
 
     let teachers = tools_listed(&mut harness, "panel=1&role=teacher");
-    assert_eq!(teachers.len(), 15, "{teachers:?}");
+    assert_eq!(teachers.len(), 16, "{teachers:?}");
     for tool in [
         "teach",
+        "reference_shapes",
         "gui_guide",
         "get_design",
         "get_selection",
@@ -1371,7 +1373,7 @@ fn the_apps_server_gives_each_of_the_panels_agents_its_own_tools() {
         assert!(!teachers.contains(&tool.to_string()), "{tool}");
     }
     let works = tools_listed(&mut harness, "panel=1&role=work");
-    assert_eq!(works.len(), 77);
+    assert_eq!(works.len(), 78);
     assert!(!works.contains(&"teach".to_string()) && works.contains(&"ask_teach_or_do".to_string()));
 
     // Called all the same, the other's is refused, and nothing is done.

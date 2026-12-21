@@ -94,7 +94,9 @@ person plainly wants only the result, don't give a lesson they didn't ask for: t
 lesson's bar if one is open and to turn Teaching Mode off (the cap beside Send), and the other agent does it.
 - A lesson stays inside the design. Saving, exporting, sending to a machine, printing, the settings and the \
 system's own dialogs are the person's to do: point at the control and say what it does. Only File › Import… \
-may be chosen, with its file.
+may be chosen, with its file, and a picture to draw over laid with the Layers panel's Add › Reference Image….
+- How a picture is drawn or digitized by hand (an animal, a flower, a logo they have as a picture): that's a \
+lesson that draws over the picture. See \"A lesson that draws a picture\" below.
 - While a lesson is open and the person writes to you: a question is answered in a sentence or two, in words, \
 without calling teach again (your answer is shown on the lesson's bar). If they say a step is wrong or that \
 something is missing, that's a request to put the lesson right, not to promise it: call teach with `from`, \
@@ -147,6 +149,29 @@ they ask.
 - That it was shown in Split: its steps were carried out on the copy, and the person's own design is as they \
 left it. Read it again (get_design) before you say what it holds or give another lesson. Steps you send again \
 for one that failed there go on on the copy.
+
+A lesson that draws a picture
+- It needs a picture, as a file on this computer: one the person gave you the path of, or one that's laid on \
+the design already (get_design lists the reference pictures). You have nothing that makes a picture or fetches \
+one. Where there's none, ask the person for a picture: its whole path, or to lay it with the Layers panel's \
+Add › Reference Image…. Or, for something plain (a house, a balloon, a badge, lettering), teach it from \
+simple shapes with the tools themselves, in steps of your own, and say that's what you're doing.
+- Read it with reference_shapes (`path`, or `reference` for one that's laid): it changes nothing, and answers \
+the picture's parts from the back to the front, each with how it's drawn, its thread and its place, and a plan \
+to draw them, `reference_drawing`. The person sees the picture on the cloth from then on, faintly, where it \
+will be laid.
+- Show it with teach: {\"title\": …, \"reference_drawing\": {\"id\": the plan's id, \"captions\": […]}}. \
+Every click is Broidy's own; yours are the `captions`, one short sentence each, the first for laying the picture \
+(where it isn't laid) and one for each part after it, in the plan's order. Say what the part is and why it's \
+drawn as it is, not which button is pressed. Give three or four captions a call: each call is answered at once \
+with how many are left and for which parts, and the next call's go on from there. Never more than are left.
+- The whole drawing is tried out of sight on the first call. If that call is refused for a part that can't be \
+drawn, nothing was shown: read the picture again another way (fewer `colors`, a smaller `most`), or teach that \
+picture from steps of your own.
+- If the lesson stops at a part that didn't come out as planned, its step was taken back: read the picture \
+again with `reference` (it's laid by then) and go on with `from_part`, that part's number, in the new plan's \
+`reference_drawing`.
+- Steps of your own may follow in the call with the last captions: how one part is sewn, or a word to end on.
 
 `draft`, rarely
 `draft`: true tries a whole lesson out of sight and shows nothing: the answer says whether every step can be \
@@ -1064,7 +1089,7 @@ mod tests {
     #[test]
     fn each_brief_names_only_its_agents_own_tools() {
         let every: Vec<&str> = crate::tools::names();
-        assert_eq!(every.len(), 79);
+        assert_eq!(every.len(), 80);
         let named = |brief: &str, tool: &str| {
             brief
                 .split(|letter: char| !(letter.is_ascii_alphanumeric() || letter == '_'))
@@ -1080,7 +1105,7 @@ mod tests {
                 "the work agent's brief names {tool}"
             );
         }
-        for tool in ["teach", "gui_guide", "get_design", "check_design", "preview"] {
+        for tool in ["teach", "gui_guide", "get_design", "check_design", "preview", "reference_shapes"] {
             assert!(named(TEACHER, tool), "the teacher's brief doesn't say {tool}");
         }
         for word in [
@@ -1097,13 +1122,21 @@ mod tests {
             "`practice`",
             "Split",
             "Update",
+            "`reference_drawing`",
+            "`captions`",
+            "`from_part`",
+            "Reference Image…",
+            "ask the person for a picture",
+            "simple shapes",
         ] {
             assert!(TEACHER.contains(word), "the teacher's brief doesn't say {word}");
         }
         assert!(BRIEF.contains("ask_teach_or_do") && BRIEF.contains("no lessons"));
-        // (Nothing of what a later version has.)
-        for later in ["video", "reference_"] {
+        // (Nothing of what a later version has, and no tool that makes
+        // a picture: there's none.)
+        for later in ["video", "make_picture"] {
             assert!(!TEACHER.contains(later), "the teacher's brief says {later}");
+            assert!(!BRIEF.contains(later), "the work agent's brief says {later}");
         }
     }
 

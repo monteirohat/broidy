@@ -85,6 +85,12 @@ pub struct TeachWords {
     pub update_hint: &'static str,
     /// Under a step's sentence, in Split, once the step was shown.
     pub your_turn: &'static str,
+    /// What a step of a picture's drawing says where it isn't its
+    /// part's last, which takes the teacher's own sentence: the one
+    /// that draws the cloth in on the part, and those that go on round
+    /// its outline.
+    pub zoom_in_for_points: &'static str,
+    pub click_round_outline: &'static str,
 }
 
 pub const ENGLISH: TeachWords = TeachWords {
@@ -146,6 +152,8 @@ pub const ENGLISH: TeachWords = TeachWords {
     update_name: "Update Your Design",
     update_hint: "Makes your design the teacher's as it is now. Undo takes it back.",
     your_turn: "Your turn: try it on your design, then go on with Next Step.",
+    zoom_in_for_points: "Zoom in to place the points accurately.",
+    click_round_outline: "Click round the outline, point by point.",
 };
 
 pub const PORTUGUESE: TeachWords = TeachWords {
@@ -207,6 +215,8 @@ pub const PORTUGUESE: TeachWords = TeachWords {
     update_name: "Atualizar o seu desenho",
     update_hint: "Deixa o seu desenho igual ao do professor como está agora. Desfazer traz o seu de volta.",
     your_turn: "Sua vez: tente no seu desenho e depois siga com Próximo passo.",
+    zoom_in_for_points: "Aproxime para colocar os pontos com precisão.",
+    click_round_outline: "Clique ao redor do contorno, ponto por ponto.",
 };
 
 pub const GERMAN: TeachWords = TeachWords {
@@ -268,6 +278,8 @@ pub const GERMAN: TeachWords = TeachWords {
     update_name: "Dein Design aktualisieren",
     update_hint: "Macht dein Design zu dem des Lehrers, wie es jetzt ist. Rückgängig holt deines zurück.",
     your_turn: "Du bist dran: Probier es an deinem Design aus und mach dann mit Nächster Schritt weiter.",
+    zoom_in_for_points: "Zoome heran, um die Punkte genau zu setzen.",
+    click_round_outline: "Klicke Punkt für Punkt um den Umriss.",
 };
 
 pub const SPANISH: TeachWords = TeachWords {
@@ -329,6 +341,8 @@ pub const SPANISH: TeachWords = TeachWords {
     update_name: "Actualizar tu diseño",
     update_hint: "Deja tu diseño igual al del profesor tal como está ahora. Deshacer te devuelve el tuyo.",
     your_turn: "Tu turno: pruébalo en tu diseño y luego sigue con Paso siguiente.",
+    zoom_in_for_points: "Acerca la vista para colocar los puntos con precisión.",
+    click_round_outline: "Haz clic alrededor del contorno, punto por punto.",
 };
 
 pub const FRENCH: TeachWords = TeachWords {
@@ -390,6 +404,8 @@ pub const FRENCH: TeachWords = TeachWords {
     update_name: "Mettre à jour votre motif",
     update_hint: "Rend votre motif identique à celui du professeur tel qu'il est maintenant. Annuler vous rend le vôtre.",
     your_turn: "À vous : essayez sur votre motif, puis continuez avec Étape suivante.",
+    zoom_in_for_points: "Zoomez pour placer les points avec précision.",
+    click_round_outline: "Cliquez tout autour du contour, point par point.",
 };
 
 pub const ITALIAN: TeachWords = TeachWords {
@@ -451,6 +467,8 @@ pub const ITALIAN: TeachWords = TeachWords {
     update_name: "Aggiorna il tuo disegno",
     update_hint: "Rende il tuo disegno uguale a quello dell'insegnante com'è adesso. Annulla ti restituisce il tuo.",
     your_turn: "Tocca a te: prova sul tuo disegno, poi continua con Passo successivo.",
+    zoom_in_for_points: "Ingrandisci per posizionare i punti con precisione.",
+    click_round_outline: "Fai clic lungo il contorno, punto per punto.",
 };
 
 pub const DUTCH: TeachWords = TeachWords {
@@ -512,6 +530,8 @@ pub const DUTCH: TeachWords = TeachWords {
     update_name: "Je ontwerp bijwerken",
     update_hint: "Maakt je ontwerp gelijk aan dat van de leraar zoals het nu is. Ongedaan maken haalt het jouwe terug.",
     your_turn: "Jouw beurt: probeer het op je ontwerp en ga dan verder met Volgende stap.",
+    zoom_in_for_points: "Zoom in om de punten nauwkeurig te plaatsen.",
+    click_round_outline: "Klik punt voor punt langs de omtrek.",
 };
 
 pub const POLISH: TeachWords = TeachWords {
@@ -573,6 +593,8 @@ pub const POLISH: TeachWords = TeachWords {
     update_name: "Aktualizuj swój projekt",
     update_hint: "Sprawia, że Twój projekt jest taki jak projekt nauczyciela w tej chwili. Cofnij przywraca Twój.",
     your_turn: "Twoja kolej: spróbuj na swoim projekcie, a potem przejdź dalej przyciskiem Następny krok.",
+    zoom_in_for_points: "Przybliż widok, aby dokładnie postawić punkty.",
+    click_round_outline: "Klikaj wzdłuż konturu, punkt po punkcie.",
 };
 
 pub const TURKISH: TeachWords = TeachWords {
@@ -634,4 +656,6 @@ pub const TURKISH: TeachWords = TeachWords {
     update_name: "Tasarımınızı Güncelleyin",
     update_hint: "Tasarımınızı öğretmeninkinin şu anki haline getirir. Geri Al sizinkini geri getirir.",
     your_turn: "Sıra sizde: tasarımınızda deneyin, sonra Sonraki Adım ile devam edin.",
+    zoom_in_for_points: "Noktaları tam yerine koymak için yakınlaştırın.",
+    click_round_outline: "Dış çizgi boyunca nokta nokta tıklayın.",
 };

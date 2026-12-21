@@ -6821,6 +6821,8 @@ struct Windowed {
     teaching: std::sync::Arc<std::sync::Mutex<bool>>,
     /// What it was asked to put to the person: teach it, or do it.
     offered: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// The pictures it was asked to read, each as it was asked.
+    pictures: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
 }
 
 impl crate::Host for Windowed {
@@ -6865,25 +6867,34 @@ impl crate::Host for Windowed {
         let topic = asked.get("topic").and_then(Value::as_str).unwrap_or("overview");
         Ok(vec![json!({"type": "text", "text": format!("The guide's {topic}.")})])
     }
+    fn drawing(&self, asked: &serde_json::Map<String, Value>) -> crate::session::Said {
+        self.pictures
+            .lock()
+            .expect("pictures")
+            .push(Value::Object(asked.clone()));
+        Ok(vec![json!({"type": "text", "text": "Read: 4 parts."})])
+    }
     fn lesson(&self) -> Option<String> {
         self.lesson.lock().expect("lesson").clone()
     }
 }
 
-/// A lesson is shown in a window: `teach` and `gui_guide` are offered
-/// by a host that has one, and handed to it as they were called; with
-/// designs kept as files there's no window, which a call by name is
-/// told. While a lesson has the window, a tool that only looks is
-/// answered with a note that it's playing, and one that changes the
-/// design isn't run.
+/// A lesson is shown in a window: `teach`, `gui_guide` and
+/// `reference_shapes` (a picture read for a lesson that draws it) are
+/// offered by a host that has one, and handed to it as they were
+/// called; with designs kept as files there's no window, which a call
+/// by name is told. While a lesson has the window, a tool that only
+/// looks is answered with a note that it's playing, and one that
+/// changes the design isn't run.
 #[test]
 fn a_lesson_is_taught_where_theres_a_window() {
-    // With files: neither is offered, and a call says why.
+    // With files: none is offered, and a call says why.
     let mut alone = Agent::new("teach-alone");
     let names: Vec<&str> = crate::offered(false).iter().map(|tool| tool.name).collect();
     assert!(!names.contains(&"teach") && !names.contains(&"gui_guide"), "{names:?}");
+    assert!(!names.contains(&"reference_shapes"), "{names:?}");
     assert_eq!(names.len(), 71);
-    for tool in ["teach", "gui_guide"] {
+    for tool in ["teach", "gui_guide", "reference_shapes"] {
         let why = alone
             .call(tool, json!({"steps": [{"say": "Take the Fill tool."}]}))
             .expect_err("no window");
@@ -6911,12 +6922,19 @@ fn a_lesson_is_taught_where_theres_a_window() {
             "from",
             "more",
             "practice",
+            "reference_drawing",
             "show_draft",
             "steps",
             "stop",
             "title"
         ]
     );
+    let drawing = &teach["inputSchema"]["properties"]["reference_drawing"];
+    let has: Vec<&str> = (drawing["properties"].as_object().expect("a drawing's own").keys())
+        .map(String::as_str)
+        .collect();
+    assert_eq!(has, ["captions", "from_part", "id"]);
+    assert_eq!(drawing["required"], json!(["id", "captions"]));
     assert_eq!(teach["annotations"]["readOnlyHint"], false);
     let told = teach["description"].as_str().expect("told");
     for word in [
@@ -6933,15 +6951,59 @@ fn a_lesson_is_taught_where_theres_a_window() {
         "picture",
         "`practice`",
         "Split",
+        "reference_shapes",
+        "`reference_drawing`",
+        "`captions`",
+        "`from_part`",
+        "Reference Image…",
     ] {
         assert!(told.contains(word), "the description doesn't say {word}");
     }
     let guide = tool("gui_guide");
     assert_eq!(guide["annotations"]["readOnlyHint"], true);
     assert_eq!(
-        crate::offered_with(Some(crate::Holds::default())).len() + 2,
+        crate::offered_with(Some(crate::Holds::default())).len() + 3,
         tools.len()
     );
+    // A picture read for a lesson that draws it: it looks, and changes
+    // nothing.
+    let shapes = tool("reference_shapes");
+    assert_eq!(shapes["annotations"]["readOnlyHint"], true);
+    let has: Vec<&str> = (shapes["inputSchema"]["properties"]
+        .as_object()
+        .expect("arguments")
+        .keys())
+    .map(String::as_str)
+    .collect();
+    assert_eq!(has, ["colors", "most", "path", "reference"]);
+    let properties = &shapes["inputSchema"]["properties"];
+    assert_eq!(
+        (&properties["colors"]["minimum"], &properties["colors"]["maximum"]),
+        (&json!(2), &json!(10))
+    );
+    assert_eq!(
+        (&properties["most"]["minimum"], &properties["most"]["maximum"]),
+        (&json!(1), &json!(40))
+    );
+    let told = shapes["description"].as_str().expect("told");
+    for word in [
+        "`reference_drawing`",
+        "captions",
+        "Reference Image…",
+        "PNG",
+        "JPEG",
+        "32 MB",
+        "home folder",
+        "never written",
+        "24",
+    ] {
+        assert!(told.contains(word), "reference_shapes' description doesn't say {word}");
+    }
+    // (No tool makes a picture, and none is spoken of.)
+    for told in tools.iter().map(|tool| tool["description"].as_str().expect("told")) {
+        assert!(!told.contains("make_picture"), "{told}");
+    }
+    assert!(!tools.iter().any(|tool| tool["name"] == "make_picture"));
 
     // Handed over as it was called, and the host's answer given back.
     let lesson = json!({"title": "A fill", "steps": [{"say": "Take the Fill tool.", "do": [{"tool": "Fill"}]}]});
@@ -6950,6 +7012,15 @@ fn a_lesson_is_taught_where_theres_a_window() {
     assert_eq!(*host.taught.lock().expect("taught"), vec![lesson]);
     let said = agent.call("gui_guide", json!({"topic": "tools"})).expect("guided");
     assert_eq!(said[0]["text"], "The guide's tools.");
+    let picture = json!({"path": "/Users/someone/Pictures/house.png", "most": 12});
+    let said = agent.call("reference_shapes", picture.clone()).expect("read");
+    assert_eq!(said[0]["text"], "Read: 4 parts.");
+    assert_eq!(*host.pictures.lock().expect("pictures"), vec![picture]);
+    let why = agent
+        .call("reference_shapes", json!({"url": "https://example.com/house.png"}))
+        .expect_err("a file on this computer alone");
+    assert!(why.contains("no argument `url`"), "{why}");
+    assert_eq!(host.pictures.lock().expect("pictures").len(), 1);
     // (What's for a later version isn't an argument yet.)
     let why = agent
         .call("teach", json!({"steps": [], "video_title": "A fill"}))
@@ -6977,6 +7048,8 @@ fn a_lesson_is_taught_where_theres_a_window() {
     // (The lesson's own are always taken.)
     agent.call("teach", json!({"stop": true})).expect("taken");
     agent.call("gui_guide", json!({})).expect("taken");
+    let said = agent.call("reference_shapes", json!({"reference": 1})).expect("taken");
+    assert_eq!(said.len(), 1, "{said:?}");
     // Once it's over, as ever.
     *host.lesson.lock().expect("lesson") = None;
     let looked = agent.call("get_design", json!({"design": "d1"})).expect("a look");
@@ -7070,8 +7143,9 @@ fn the_panels_two_agents_each_have_their_own_tools() {
 
     // From outside: every tool, `teach` with them, and no card.
     let outside = names(&mut agent);
-    assert_eq!(outside.len(), 77);
+    assert_eq!(outside.len(), 78);
     assert!(has(&outside, "teach") && has(&outside, "gui_guide") && has(&outside, "add_shape"));
+    assert!(has(&outside, "reference_shapes"));
     assert!(!has(&outside, "ask_teach_or_do"));
     let why = agent
         .call("ask_teach_or_do", json!({"task": "a satin border"}))
@@ -7087,7 +7161,8 @@ fn the_panels_two_agents_each_have_their_own_tools() {
     listed.sort_unstable();
     wanted.sort_unstable();
     assert_eq!(listed, wanted);
-    assert_eq!(teachers.len(), 15);
+    assert_eq!(teachers.len(), 16);
+    assert!(has(&teachers, "reference_shapes"));
     for (name, looks) in &teachers {
         assert_eq!(*looks, name != "teach", "{name}");
     }
@@ -7116,11 +7191,15 @@ fn the_panels_two_agents_each_have_their_own_tools() {
     agent
         .call("teach", json!({"steps": [{"say": "Take the Fill tool."}]}))
         .expect("a lesson");
+    agent
+        .call("reference_shapes", json!({"path": "/Users/someone/Pictures/house.png"}))
+        .expect("a picture read");
 
     // The one that works: all but the lesson, and the card.
     agent.session.acts_as(Some(Role::Work));
     let works = names(&mut agent);
-    assert_eq!(works.len(), 77);
+    assert_eq!(works.len(), 78);
+    assert!(has(&works, "reference_shapes"));
     assert!(!has(&works, "teach") && has(&works, "ask_teach_or_do") && has(&works, "gui_guide"));
     let taught = host.taught.lock().expect("taught").len();
     let why = agent

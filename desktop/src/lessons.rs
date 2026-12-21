@@ -54,6 +54,54 @@ pub struct Kept {
     /// opened again on the design it began on, it's shown so again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub practice: bool,
+    /// The pictures its steps lay on the design (see
+    /// [`crate::drawing`]): each kept in a file of its own beside the
+    /// lesson's, so that it plays again once the picture's own file is
+    /// gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<KeptPicture>,
+}
+
+/// A picture kept with a lesson.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KeptPicture {
+    /// The path the lesson's steps name it by.
+    pub path: PathBuf,
+    /// What it's called on the design.
+    #[serde(default)]
+    pub name: String,
+    /// The file it's kept in, in the lesson's folder: "picture-1.png".
+    pub file: String,
+    #[serde(skip)]
+    pub bytes: std::sync::Arc<Vec<u8>>,
+}
+
+impl KeptPicture {
+    /// A picture that's been read, as the lesson's so many'th.
+    pub fn of(picture: &crate::drawing::Picture, number: usize) -> KeptPicture {
+        let ending = (picture.path.extension())
+            .map(|ending| ending.to_string_lossy().to_lowercase())
+            .filter(|ending| broidy_engine::raster::FILE_EXTENSIONS.contains(&ending.as_str()))
+            .unwrap_or_else(|| "png".into());
+        KeptPicture {
+            path: picture.path.clone(),
+            name: picture.name.clone(),
+            file: format!("picture-{number}.{ending}"),
+            bytes: picture.bytes.clone(),
+        }
+    }
+
+    /// Whether its file's name is one written here: "picture-", a
+    /// number, and a picture's ending. Nothing else is read as one, or
+    /// written.
+    fn named(&self) -> bool {
+        let Some((number, ending)) = (self.file.strip_prefix("picture-")).and_then(|rest| rest.split_once('.')) else {
+            return false;
+        };
+        !number.is_empty()
+            && number.chars().all(|c| c.is_ascii_digit())
+            && broidy_engine::raster::FILE_EXTENSIONS.contains(&ending)
+    }
 }
 
 /// A design as it's told from another: what it holds, as Save would
@@ -141,6 +189,19 @@ fn read(folder: &Path, id: &str) -> Option<Kept> {
     let text = std::fs::read_to_string(at.join(LESSON)).ok()?;
     let mut kept: Kept = serde_json::from_str(&text).ok()?;
     kept.start = std::fs::read_to_string(at.join(START)).ok()?;
+    for picture in &mut kept.pictures {
+        if !picture.named() {
+            return None;
+        }
+        // (A file of its own folder, and no larger than a picture is
+        // ever read.)
+        let file = at.join(&picture.file);
+        let about = std::fs::symlink_metadata(&file).ok()?;
+        if !about.is_file() || about.len() > crate::drawing::MOST_FILE {
+            return None;
+        }
+        picture.bytes = std::sync::Arc::new(std::fs::read(file).ok()?);
+    }
     (kept.id == id && !kept.steps.is_empty()).then_some(kept)
 }
 
@@ -150,6 +211,12 @@ fn write(folder: &Path, kept: &Kept) -> std::io::Result<()> {
     // (Where it began doesn't change: written the once.)
     if !at.join(START).is_file() {
         crate::files::write_whole(&at.join(START), kept.start.as_bytes())?;
+    }
+    // (Nor does a picture: each is written the once.)
+    for picture in kept.pictures.iter().filter(|picture| picture.named()) {
+        if !at.join(&picture.file).is_file() {
+            crate::files::write_whole(&at.join(&picture.file), &picture.bytes)?;
+        }
     }
     let text = serde_json::to_string_pretty(kept).map_err(std::io::Error::other)?;
     crate::files::write_whole(&at.join(LESSON), text.as_bytes())

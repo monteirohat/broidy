@@ -112,6 +112,7 @@ impl App {
             theme: ctx.theme(),
             os: ctx.os(),
             listed: self.teacher.listed,
+            pictures: self.teacher.pictures.clone(),
         }
     }
 
@@ -172,6 +173,8 @@ impl App {
         (app.current, app.at_home, app.spare) = (0, false, false);
         (app.view, app.clean) = (staged.view, staged.clean);
         app.tools.stage(&staged.tools);
+        // (The pictures a lesson lays: in memory, with no file to read.)
+        app.teacher.pictures = staged.pictures.clone();
         app
     }
 
@@ -218,7 +221,9 @@ impl App {
     /// Has a lesson rehearsed, its call waiting meanwhile. `staged`:
     /// the window as it was when the lesson these steps join began;
     /// none, for a lesson of its own, which is rehearsed from the
-    /// window as it is.
+    /// window as it is. `whole`: the whole of a picture's plan, where
+    /// the call shows a part of one.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn rehearse(
         &mut self,
         purpose: Purpose,
@@ -227,12 +232,16 @@ impl App {
         panels: Option<u64>,
         caller: Caller,
         staged: Option<Arc<Staged>>,
+        whole: Option<Vec<Value>>,
     ) {
         let ctx = self.teacher.ctx.clone();
         let tab = self.tabs[self.current].id;
         let staged = staged.unwrap_or_else(|| Arc::new(self.staged(&ctx)));
         let given_steps = given.steps.iter().map(|step| step.given.clone());
         let (steps, before): (Vec<Value>, usize) = match (purpose, &self.teacher.lesson) {
+            // (The whole of a picture's plan, whatever part of it the
+            // call shows.)
+            (Purpose::Fresh, _) if whole.is_some() => (whole.clone().unwrap_or_default(), 0),
             (Purpose::Join(before), Some(open)) => {
                 let shown = open.steps.iter().take(before).map(|step| step.given.clone());
                 (shown.chain(given_steps).collect(), before)
@@ -242,10 +251,16 @@ impl App {
         if purpose == Purpose::Fresh {
             self.tell_from(tab);
         }
+        // (A picture's plan is given two seconds a step more.)
+        let longer = match &whole {
+            Some(whole) => Duration::from_secs(2 * whole.len() as u64),
+            None => Duration::ZERO,
+        };
         let asked = Asked {
             staged: staged.clone(),
             lesson: json!({"title": given.title, "steps": steps}),
             before,
+            longer,
         };
         self.teacher.rehearsals += 1;
         self.teacher.rehearsing = Some(Rehearsing {
@@ -257,6 +272,7 @@ impl App {
             caller,
             tab,
             staged,
+            whole,
         });
         ctx.request_repaint();
     }
@@ -373,14 +389,12 @@ impl App {
             mut given,
             raw,
             panels,
-            caller,
+            mut caller,
             tab,
             staged,
+            whole,
             ..
         } = rehearsing;
-        let said = |what: Answer| {
-            let _ = caller.send(what);
-        };
         // (What the copy listed of its screen, the agent has been told.)
         if let Some(listed) = result.as_ref().and_then(|result| result.listed) {
             self.teacher.listed = Some(listed);
@@ -390,7 +404,39 @@ impl App {
         // rehearsal.)
         let failed = (result.as_ref()).and_then(|result| Some((result.shown, result.failed.clone()?)));
         let passed = (result.as_ref()).is_some_and(|result| result.failed.is_none() && result.reached.is_none());
-        let seen = result.filter(|_| passed);
+        let mut seen = result.filter(|_| passed);
+        // The whole of a picture's plan was tried, and these steps are
+        // the first of it: a part that can't be drawn shows nothing of
+        // it; and where every part can, the answer has the whole
+        // drawing to look at.
+        if let Some(whole) = &whole {
+            if let Some((shown, why)) = &failed
+                && !self.changed_since(&staged, tab)
+            {
+                let part = whole.get(*shown).and_then(|step| step["part"]["n"].as_u64());
+                let which = match part {
+                    Some(0) | None => "A step of the drawing".to_string(),
+                    Some(n) => format!("The drawing of part {n}"),
+                };
+                let _ = caller.send(Err(format!(
+                    "{which} can't be carried out: {why} That was found out of sight, trying the whole picture before                      showing any of it. Nothing has been shown, and the design is as it was. Read the picture again                      more simply (reference_shapes with a lower `most`, or fewer `colors`) and give the new plan; or                      draw it with steps of your own."
+                )));
+                return;
+            }
+            if let Some(tried) = seen.take() {
+                self.teacher.told = Some((tab, tried.objects.clone()));
+                let left = told(
+                    &tried.objects,
+                    tried.picture.clone(),
+                    &caller,
+                    "The whole drawing was tried out of sight, and every part can be drawn. Once all of it is shown the                      design has",
+                );
+                caller = caller.noted(left.trim());
+            }
+        }
+        let said = |what: Answer| {
+            let _ = caller.send(what);
+        };
         if passed {
             self.teacher.refused_last = None;
         }

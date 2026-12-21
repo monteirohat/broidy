@@ -582,7 +582,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     and makes again as the person does). A design an agent starts is a
     new tab beside the rest; the one showing stays showing.
     The app tells the server what its designs hold, and the server
-    offers its tools by that (77 of them since 0.3.17, 72 before): the whole of a design (its
+    offers its tools by that (78 of them since 0.3.17, 72 before): the whole of a design (its
     name, notes, cloth and machine; stitches set by hand; a picture
     laid to draw over and made shapes; a swatch; besides what any
     program's designs have: shapes made of shapes, cut with a knife
@@ -8292,10 +8292,112 @@ Not there yet, and set out part by part after this:
   - Seen in the screens pictures, light and dark: the teacher's pointer
     on a thread of the app's own colors with its note, and on a thread
     of a maker's chart found by its number typed in the search field.
-- Not yet, and not shown: lessons that draw a picture, a lesson's
-  video, and the picture on a lesson's card. Their arguments
-  (`reference_drawing`, `video_title`, a step's `fixes`) are refused as
-  not there yet.
+- **A lesson that draws a picture** (since 0.3.17, Teaching Mode's
+  fourth part, its first half) is drawn over the picture, part by part,
+  as someone who digitizes would: the picture laid on the cloth, then
+  each of its parts drawn over it with its own tool, in its own thread.
+  - **The picture** is a file on this computer that the person gave, or
+    a reference picture laid on the design already. Nothing makes a
+    picture and nothing fetches one: where there's none, the teacher
+    asks for one, or teaches from simple shapes with steps of its own.
+  - **`reference_shapes`** reads it (`path`, or `reference` for one
+    that's laid; `colors` 2 to 10; `most`, 24 where it isn't said, 40 at
+    most) and changes nothing. The picture is taken where the Layers
+    panel's Add › Reference Image… lays it (as large as goes in the
+    hoop with 5 mm to spare, its middle at the hoop's), or where it
+    lies. Its regions are found by Broidy's own tracing, as Trace finds
+    them (the engine's `model::read`, on `trace`'s regions), each taken
+    by its outer edge, from the back to the front: the ground (a region
+    97 % of the picture's width and height) left out, the largest `most`
+    kept, none under 1 mm², `left_out` counting the rest. Each part is
+    drawn as a **rectangle** (it fills 93 % of its box), an **ellipse**
+    (its area within 4 % of the one its box holds, and its edge on that
+    one's), a closed **path** or an open **line** (nowhere wider than
+    1.2 mm); the sizes are for a picture 80 mm on its longer side, and
+    larger or smaller with it;
+    a path's points are those the Curvature tool, clicked through them,
+    follows the edge by, 24 at most (36, 48, then 64 for a ragged edge),
+    within the larger of 0.3 mm and 0.4 % of the part, none nearer the
+    next than a click can tell apart, its corners found where the edge
+    turns sharply. A part that is an earlier one over again (mirrored or
+    not) is given the same points, moved; a part lying on another says
+    which. Each has the nearest thread of the chart in use, by the name
+    its cell has in the thread list.
+  - **Where a picture's file may be.** It's read only as a picture
+    (PNG, JPEG, BMP or GIF, by its name and by what it holds), of at
+    most 32 MB, from the person's home folder or a temporary one, links
+    followed first: not from a hidden folder, nor from Library or
+    AppData in the home folder, nor from anywhere else on the computer,
+    and never from an address. It's read in one place
+    (`drawing::door`), by the server's own thread, never written and
+    never run; from then on it's held in memory (the six read last),
+    which is what a lesson lays, what a rehearsing copy is handed (a
+    copy reads no file: the door refuses there) and what a kept lesson
+    keeps.
+  - **The plan** (`reference_drawing` in the answer) is the lesson's
+    steps, every click the app's own: the first lays the picture (Add ›
+    Reference Image…, with the picture handed to it in place of the
+    system's dialog), and each part after it is Escape, the cloth drawn
+    in on the part (always for one drawn by points, and for a shape
+    under 35 % of the picture), its thread chosen from the tools' bar's
+    Thread Color (searched for by its code on a maker's chart), its
+    tool, and the drawing: one drag across the box for a rectangle or an
+    ellipse; a click on each point with Curvature, a second click on
+    each corner, and a click on the first point to close (Enter for a
+    line left open); then View › Zoom to Fit. A part of more than 30
+    actions takes more than one step, the earlier ones under captions of
+    the app's own ("Zoom in to place the points accurately.", "Click
+    round the outline, point by point.", in the nine languages). A part
+    lying on one of its own thread isn't drawn (`same_thread`), and
+    where the steps pass 45 the smallest parts aren't
+    (`too_small_to_fit`). One plan is held, the last read, for the
+    design it was read for.
+  - **`teach` with `reference_drawing`** (`id`, `captions`,
+    `from_part`) shows the plan: the agent gives what the person reads,
+    a caption for laying the picture and one a part, a few a call. Each
+    call is answered at once with how many are left and for which parts,
+    and the next call's captions go on in the same lesson; none, or more
+    than are left, is refused. Steps of the agent's own may follow the
+    last captions. Refused with `from`, `show_draft` and `stop`; `draft`
+    takes every caption in one call.
+  - **Each part is looked at** once it's drawn: one new object, its box
+    within 5 % of the one planned (0.3 to 1.2 mm), a path with the
+    points that were planned. Where it isn't, the lesson stops there
+    with the step taken back, and the agent is told which part, to read
+    the picture again and go on with `from_part`.
+  - **The picture shown early.** For the Agent panel's teacher the
+    picture shows on the cloth as soon as it's read, at 35 %, where it
+    will be laid: not in the design, nothing to undo or save. The
+    lesson's first step lays the real one on the same spot; it goes when
+    the teacher's turn ends with no lesson, and with its tab. None for
+    an agent from outside.
+  - **Rehearsed, in Split, kept.** The whole plan is tried out of sight
+    on the first call, whatever part of it that call shows, the picture
+    handed to the copy (2 s more of the copy's time a step): a part that
+    can't be drawn there is told with nothing shown; the calls after it
+    join with no rehearsal of their own. With `practice` it's drawn on
+    the copy, the person's own design left without the picture. A kept
+    lesson keeps its picture beside it (`picture-1.png` in its folder, a
+    name of the app's own and no other read or written there) and is
+    opened again with it though the file has gone.
+  - **By hand.** A lesson of the agent's own steps lays a picture the
+    same way: a click on Add in the Layers panel, then a click on
+    Reference Image… with `file`, the path of a picture
+    `reference_shapes` has read, and no other file. `gui_guide`'s
+    `by_hand` says so, and how Curvature makes a corner and closes;
+    `screen` lists the reference pictures laid, the one shown early and
+    the plan held.
+  - Adapted to Broidy: the picture lies where Reference Image… lays it,
+    not at a size of its own; a corner is a second click on the point,
+    there being no key for it; a part that repeats is drawn again point
+    for point, and one cut by another is drawn whole under it, there
+    being no knife in a lesson's hand; the thread is chosen before the
+    part is drawn; a click on a point just placed waits 0.4 s after the
+    one before, so that the two aren't a double click, which would end
+    the line.
+- Not yet, and not shown: a lesson's video, and the picture on a
+  lesson's card. Their arguments (`video_title`, a step's `fixes`) are
+  refused as not there yet. No tool makes a picture.
   Seen in the screens pictures, light and dark: the bar playing, paused,
   folded and at its end, a step that couldn't be shown, the pointer on a
   row of the tools behind a button with its note, a square drawn out on
@@ -8304,7 +8406,8 @@ Not there yet, and set out part by part after this:
   kept, a kept lesson open again at its end, and the bar's field, its
   answer and Go on; "Preparing the lesson…" over the cloth; a lesson
   in Split at the teacher's turn and at the person's, the bar's Split
-  off and on, and after Update. Not yet: the real window, a lesson given by a real
+  off and on, and after Update; a picture shown early, a part being
+  drawn over it, the lesson at its end, and the same in Split. Not yet: the real window, a lesson given by a real
   agent (none of the three programs was run), Windows and Linux.
 
 ## 13. Open decisions

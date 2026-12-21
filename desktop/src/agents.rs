@@ -286,6 +286,17 @@ pub enum What {
     Offer(String, Sender<Result<String, String>>),
     /// What the window has, as `gui_guide` was called: a topic of it.
     Guide(Option<String>, Sender<Result<String, String>>),
+    /// A picture to read into its parts and a plan to draw them, as
+    /// `reference_shapes` was called: what was asked, the picture's
+    /// file where it's one's (read already, by the server: the window
+    /// reads no file for it), and whether it's the Agent panel's own
+    /// teacher that calls.
+    Drawing(
+        Box<crate::drawing::Asked>,
+        Option<crate::drawing::Picture>,
+        bool,
+        Sender<Result<String, String>>,
+    ),
 }
 
 /// How the open lesson stands, for the server to say while it waits
@@ -500,6 +511,20 @@ impl Host for Shelf {
     fn guide(&self, asked: &serde_json::Map<String, Value>) -> Result<Vec<Value>, String> {
         let topic = asked.get("topic").and_then(Value::as_str).map(str::to_string);
         let said = self.asked(|answer| What::Guide(topic, answer))??;
+        Ok(vec![json!({"type": "text", "text": said})])
+    }
+
+    /// The picture's file is read here, on the server's own thread, and
+    /// only as [`crate::drawing::door`] reads one; the window is handed
+    /// what was read.
+    fn drawing(&self, asked: &serde_json::Map<String, Value>) -> Result<Vec<Value>, String> {
+        let asked = crate::drawing::asked(&Value::Object(asked.clone()))?;
+        let picture = match &asked.path {
+            Some(path) => Some(crate::drawing::door(path)?),
+            None => None,
+        };
+        let teachers = self.role == Some(Role::Teacher);
+        let said = self.asked(|answer| What::Drawing(Box::new(asked), picture, teachers, answer))??;
         Ok(vec![json!({"type": "text", "text": said})])
     }
 
@@ -729,12 +754,16 @@ struct Shared {
 }
 
 /// Whether a message is one call of a tool that's about the window:
-/// a lesson, or the guide.
+/// a lesson, the guide, or a picture read for a lesson.
 fn windows(message: &str) -> bool {
     let Ok(asked) = serde_json::from_str::<Value>(message) else {
         return false;
     };
-    asked["method"] == "tools/call" && matches!(asked["params"]["name"].as_str(), Some("teach" | "gui_guide"))
+    asked["method"] == "tools/call"
+        && matches!(
+            asked["params"]["name"].as_str(),
+            Some("teach" | "gui_guide" | "reference_shapes")
+        )
 }
 
 /// Who an agent says it is, where a message says.

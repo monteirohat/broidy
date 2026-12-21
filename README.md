@@ -372,6 +372,9 @@ Codex, Claude Code or Antigravity, which draws in Broidy while you watch.
 - Each lesson leaves a card in the chat. Open plays it again later.
 - Ask the Teacher, on the lesson's bar, stops the lesson for a
   question. The answer shows on the bar, or the lesson is put right.
+- Give the teacher a picture, and it shows how to draw it. The picture
+  is laid on the cloth, and each part is drawn over it, point by point.
+- The picture is a file on your computer. Nothing is downloaded.
 - The assistant draws through Broidy's [MCP server](mcp/README.md),
   which the app runs itself.
 

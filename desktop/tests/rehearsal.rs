@@ -520,6 +520,7 @@ fn the_copy_is_given_the_window_as_it_is() {
         staged,
         lesson: json!({"steps": [{"say": "Look."}]}),
         before: 0,
+        longer: Duration::ZERO,
     };
     let done = std::thread::scope(|scope| {
         let run = scope.spawn(|| rehearsal::run(&asked, &means, &AtomicBool::new(false)));
@@ -557,7 +558,8 @@ fn the_copy_is_given_the_window_as_it_is() {
 /// no settings file, chats or kept lessons to write, opens no server
 /// and no port, looks for no update and nothing on the network, sends
 /// to no machine, writes no design's file, shows no dialog, starts no
-/// agent's program and no extension's, prints nothing, and touches
+/// agent's program and no extension's, prints nothing, reads no
+/// picture's file (it's handed the pictures that were read), and touches
 /// neither the Trash nor the clipboard. What it's asked to do outright
 /// it refuses and notes; what the app does by itself as it goes
 /// (looking for an update, for an agent's program) is quietly not done.
@@ -582,6 +584,17 @@ fn what_a_rehearsing_copy_never_does() {
     let seen: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
     let told = seen.clone();
     let mine = folder.join("mine.svg");
+    // (A picture the person's own app could read: red beside white.)
+    let picture = folder.join("house.png");
+    let red = |x: u32, _| {
+        if x < 20 {
+            [200, 30, 40, 255]
+        } else {
+            [255, 255, 255, 255]
+        }
+    };
+    std::fs::write(&picture, broidy_engine::raster::Raster::from_fn(40, 30, red).png()).unwrap();
+    let picture = picture.canonicalize().unwrap();
     let means = Means {
         each: Some(Arc::new(move |copy: &mut App, ctx: &egui::Context, frame| {
             if frame != 11 {
@@ -639,6 +652,9 @@ fn what_a_rehearsing_copy_never_does() {
             note("worksheet", (copy.worksheet_print)(b"%PDF", "sheet").is_err());
             note("trash", (copy.discards)(&mine).is_err());
             note("reveal", (copy.reveals)(&mine).is_err());
+            // A picture's file, read for a lesson that draws it.
+            let read = copy.reference_shapes(json!({"path": picture}));
+            note("picture", read.is_err() && copy.drawing_plan().is_none());
             // An agent's program.
             let asked = (copy.panels.assistant).ask("Hello".into(), "Hello".into(), ctx, &mut copy.settings);
             note("agent", !asked);
@@ -679,13 +695,14 @@ fn what_a_rehearsing_copy_never_does() {
         staged,
         lesson: json!({"steps": [{"say": "Look at the cloth for a good while, and at nothing else."}]}),
         before: 0,
+        longer: Duration::ZERO,
     };
     let done = std::thread::scope(|scope| {
         let run = scope.spawn(|| rehearsal::run(&asked, &means, &AtomicBool::new(false)));
         run.join().expect("the copy ran")
     });
     let seen = seen.lock().unwrap().clone();
-    assert_eq!(seen.len(), 32, "{seen:?}");
+    assert_eq!(seen.len(), 33, "{seen:?}");
     for (what, held) in &seen {
         assert!(held, "the copy didn't keep from: {what}");
     }
@@ -697,7 +714,7 @@ fn what_a_rehearsing_copy_never_does() {
     // The person's own: their settings as they were, their file there,
     // nothing new beside them (no chats, no lessons, nothing saved).
     assert_eq!(std::fs::read(folder.join("settings.json")).unwrap(), before);
-    assert_eq!(listed(&folder), ["mine.svg", "settings.json"]);
+    assert_eq!(listed(&folder), ["house.png", "mine.svg", "settings.json"]);
     assert!(!Path::new("/nowhere/at/all.svg").exists());
     // And the app itself is no copy: nothing is kept from it.
     assert!(!rehearsal::on());

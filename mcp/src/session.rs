@@ -431,6 +431,12 @@ pub trait Host: Send {
     fn guide(&self, _asked: &Args) -> Said {
         Err("There's no window here to tell of.".into())
     }
+    /// Reads a picture into the parts a lesson would draw and a plan
+    /// to draw them by, as `reference_shapes` was called: which file
+    /// it may be is the host's to say, and nothing is changed.
+    fn drawing(&self, _asked: &Args) -> Said {
+        Err("There's no window here to draw a picture in.".into())
+    }
     /// While a lesson has its window: how it stands, in a sentence
     /// ("A lesson is playing (step 2 of 5)."). The design is the
     /// lesson's then.
@@ -1354,6 +1360,10 @@ impl Session {
 
     pub(crate) fn gui_guide(&mut self, args: &Args) -> Said {
         self.host()?.guide(args)
+    }
+
+    pub(crate) fn reference_shapes(&mut self, args: &Args) -> Said {
+        self.host()?.drawing(args)
     }
 
     fn host(&self) -> Result<&dyn Host, String> {

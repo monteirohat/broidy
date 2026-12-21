@@ -17,10 +17,10 @@ pub enum Role {
     Teacher,
 }
 
-/// The teacher's tools: what looks at a design or at the window, and
-/// the lesson. None of them changes a design by itself, writes a file,
-/// opens one or picks an object.
-pub const TEACHERS: [&str; 15] = [
+/// The teacher's tools: what looks at a design, at the window or at a
+/// picture to draw, and the lesson. None of them changes a design by
+/// itself, writes a file, opens one or picks an object.
+pub const TEACHERS: [&str; 16] = [
     "list_designs",
     "get_design",
     "get_object",
@@ -35,6 +35,7 @@ pub const TEACHERS: [&str; 15] = [
     "list_machines",
     "find_thread",
     "gui_guide",
+    "reference_shapes",
     "teach",
 ];
 

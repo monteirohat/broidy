@@ -40,10 +40,7 @@ const VERBS: [&str; 10] = [
 ];
 
 /// What's for the versions to come, and what each will be.
-const LATER: [(&str, &str); 2] = [
-    ("reference_drawing", "a lesson that draws over a picture"),
-    ("video_title", "a video of a lesson"),
-];
+const LATER: [(&str, &str); 1] = [("video_title", "a video of a lesson")];
 
 /// What a lesson is read against: the design in front, for the names
 /// its steps use; and whether its steps join a lesson that's playing,
@@ -51,6 +48,60 @@ const LATER: [(&str, &str); 2] = [
 pub struct Window<'a> {
     pub design: &'a Design,
     pub joining: bool,
+    /// The pictures that have been read (see [`crate::drawing`]), by
+    /// their files' whole paths: what a click on Reference Image… may
+    /// lay, with `file`.
+    pub pictures: &'a [PathBuf],
+    /// The steps are the app's own writing: a picture's plan made
+    /// steps, a lesson it kept, or what a rehearsing copy is handed.
+    /// They may be as many as a lesson holds, and keep the mark of the
+    /// part of a picture they draw.
+    pub own: bool,
+}
+
+/// The mark on a step the app made of a picture's plan (see
+/// [`crate::drawing`]): which part it draws, and what that part is to
+/// come out as once its last step is through.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PartMark {
+    /// The plan it's a step of, and where it comes in it, from 0.
+    pub plan: String,
+    pub k: usize,
+    /// The part's number: 0, for the step that lays the picture.
+    pub n: usize,
+    /// The first step of its part, and the last.
+    pub first: bool,
+    pub last: bool,
+    /// How the part is drawn: "rectangle", "ellipse", "path" or "line".
+    pub draw: String,
+    /// The box of what's drawn, mm: left, top, right, bottom.
+    pub bounds: Option<[f64; 4]>,
+    /// How many points a path or a line is drawn through.
+    pub points: usize,
+}
+
+impl PartMark {
+    fn read(step: &Value) -> Option<PartMark> {
+        let mark = step.get("part")?.as_object()?;
+        let whole = |name: &str| mark.get(name).and_then(Value::as_u64).map(|n| n as usize);
+        let flag = |name: &str| mark.get(name).and_then(Value::as_bool).unwrap_or(false);
+        let bounds = mark.get("box_mm").and_then(Value::as_array).and_then(|b| {
+            let b: Vec<f64> = b.iter().filter_map(Value::as_f64).collect();
+            <[f64; 4]>::try_from(b).ok()
+        });
+        Some(PartMark {
+            plan: mark.get("plan")?.as_str()?.to_string(),
+            k: whole("k")?,
+            n: whole("n")?,
+            first: flag("first"),
+            last: flag("last"),
+            draw: (mark.get("draw").and_then(Value::as_str))
+                .unwrap_or_default()
+                .to_string(),
+            bounds,
+            points: whole("points").unwrap_or(0),
+        })
+    }
 }
 
 /// What a call asks for.
@@ -90,6 +141,9 @@ pub struct Step {
     /// The step exactly as the agent gave it: what a lesson that's
     /// kept keeps, and what the teacher is told its lesson has.
     pub given: Value,
+    /// The part of a picture it draws, where it's a step of a picture's
+    /// plan.
+    pub part: Option<PartMark>,
 }
 
 /// One thing a hand does.
@@ -145,6 +199,9 @@ pub enum Does {
         at: Place,
         double: bool,
         right: bool,
+        /// The picture Reference Image… lays in place of the system's
+        /// dialog: one that's been read, by its file's path.
+        file: Option<PathBuf>,
     },
     /// Pressed at `from`, moved through each of `via`, let go at `to`.
     Drag {
@@ -453,6 +510,7 @@ struct Reader<'a> {
     spoken: &'static Words,
     menus: Vec<MenuRow>,
     english: Vec<MenuRow>,
+    pictures: &'a [PathBuf],
 }
 
 impl Reader<'_> {
@@ -599,6 +657,42 @@ each 0 to 1}, the last three where they're needed; \
         if !path.is_absolute() || !path.is_file() {
             return Err(format!(
                 "There's no file at {}: `file` is the whole path of a file that's there.",
+                path.display()
+            ));
+        }
+        Ok(Some(path))
+    }
+
+    /// The picture a click lays, where it has `file`: on the Layers
+    /// panel's Reference Image… alone, and a picture that's been read.
+    /// (Nothing is read here: the picture is held in memory.)
+    fn picture(&self, action: &serde_json::Map<String, Value>, at: &Place) -> Result<Option<PathBuf>, String> {
+        let Some(file) = action.get("file").filter(|file| !file.is_null()) else {
+            return Ok(None);
+        };
+        let plain = |name: &str| {
+            let name = name.trim().trim_end_matches('…').trim_end_matches("...");
+            name.trim().to_lowercase()
+        };
+        let row = Language::English.words().reference_image;
+        let on_row = match at {
+            Place::Control { label, .. } => {
+                plain(label) == plain(self.spoken.reference_image) || plain(label) == plain(row)
+            }
+            _ => false,
+        };
+        if !on_row {
+            return Err(format!(
+                "`file` goes with a click on {} alone (in the list the Layers panel's {} opens): the picture that row lays \
+                 on the design to draw over, taken in place of the system's dialog. (And with File › Import…, by its menu.)",
+                self.spoken.reference_image, self.spoken.add
+            ));
+        }
+        let path = PathBuf::from(file.as_str().ok_or("`file` is a picture's whole path.")?);
+        if !self.pictures.contains(&path) {
+            return Err(format!(
+                "{} isn't a picture that's been read: call reference_shapes with its `path` first, which reads it (and \
+                 says where it will lie and what's in it), then give `file` exactly as it answers `picture`.",
                 path.display()
             ));
         }
@@ -760,11 +854,15 @@ or {\"mm\": [x, y], \"across_mm\": how many mm are to show across the cloth (10 
             }
             "menu" => self.menu(action, text("a path of the menus")?)?,
             "panel" => Does::Panel(self.panel(text("a panel's name")?)?),
-            "click" => Does::Click {
-                at: self.place(given)?,
-                double: flag("double")?,
-                right: flag("right")?,
-            },
+            "click" => {
+                let at = self.place(given)?;
+                Does::Click {
+                    file: self.picture(action, &at)?,
+                    at,
+                    double: flag("double")?,
+                    right: flag("right")?,
+                }
+            }
             "point" => Does::Point(self.place(given)?),
             "drag" => {
                 let ends = given
@@ -846,7 +944,7 @@ or {\"mm\": [x, y], \"across_mm\": how many mm are to show across the cloth (10 
                 Does::Thread(said.to_string())
             }
         };
-        if !matches!(does, Does::Menu { .. } | Does::Shortcut { .. }) {
+        if !matches!(does, Does::Menu { .. } | Does::Shortcut { .. } | Does::Click { .. }) {
             self.file(action, None)?;
         }
         Ok(Action { does, tip, held })
@@ -900,6 +998,7 @@ pub fn object_named(design: &Design, which: &Which) -> Result<(), String> {
         spoken,
         menus: Vec::new(),
         english: Vec::new(),
+        pictures: &[],
     };
     reader.there(which)
 }
@@ -989,7 +1088,7 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
     if steps.is_empty() {
         return Err("A lesson has at least one step: `steps` is empty.".into());
     }
-    if steps.len() > MOST_STEPS_A_CALL {
+    if steps.len() > MOST_STEPS_A_CALL && !(window.own && steps.len() <= MOST_STEPS) {
         return Err(format!(
             "This call has {} steps: one call takes {MOST_STEPS_A_CALL} at most. Give the first of them with `more`, \
              and teach the rest in another call.",
@@ -1002,6 +1101,7 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
         spoken,
         menus: menus_in(spoken),
         english: menus_in(Language::English.words()),
+        pictures: window.pictures,
     };
     let mut read = Vec::new();
     for (place, step) in steps.iter().enumerate() {
@@ -1038,10 +1138,23 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
             let action = (reader.action(action)).map_err(|why| format!("Step {number}, action {}: {why}", at + 1))?;
             done.push(action);
         }
+        // (The mark of a picture's part is the app's own to put: on a
+        // step an agent wrote, it's nothing.)
+        let mut given = step.clone();
+        let part = match window.own {
+            true => PartMark::read(step),
+            false => {
+                if let Some(given) = given.as_object_mut() {
+                    given.remove("part");
+                }
+                None
+            }
+        };
         read.push(Step {
             say: say.to_string(),
             actions: done,
-            given: step.clone(),
+            given,
+            part,
         });
     }
     let from = match lesson.get("from") {

@@ -25,6 +25,7 @@ fn lesson(n: usize) -> Kept {
         end: None,
         changed: 0,
         practice: false,
+        pictures: Vec::new(),
     }
 }
 
@@ -204,4 +205,77 @@ fn what_isnt_a_lessons_own_folder_is_never_taken_away() {
     assert_eq!(there(&folder.join("abc")), ["mine.txt"]);
     assert!(lessons.get("abc").is_none());
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A lesson that lays a picture is kept with the picture, in a file of
+/// its folder named by this app alone ("picture-1.png"), and read back
+/// with it; a lesson whose list names any other file isn't written
+/// there nor read from there, and a picture that's gone leaves the
+/// lesson unreadable rather than half of one.
+#[test]
+fn a_lessons_picture_is_kept_beside_it_under_a_name_of_the_apps_own() {
+    let folder = folder("pictures");
+    let bytes = std::sync::Arc::new(vec![137, 80, 78, 71, 1, 2, 3]);
+    let picture = crate::drawing::Picture {
+        path: PathBuf::from("/Users/someone/Pictures/A House.PNG"),
+        name: "A House".into(),
+        bytes: bytes.clone(),
+    };
+    let mut kept = lesson(1);
+    kept.pictures = vec![KeptPicture::of(&picture, 1)];
+    assert_eq!(kept.pictures[0].file, "picture-1.png");
+    let mut lessons = Lessons::kept_in(Some(folder.clone()));
+    lessons.keep(kept);
+    lessons.settle();
+    assert_eq!(
+        there(&folder.join(id(1))),
+        ["lesson.json", "picture-1.png", "start.svg"]
+    );
+    assert_eq!(std::fs::read(folder.join(id(1)).join("picture-1.png")).unwrap(), *bytes);
+    // (The picture's bytes aren't in the lesson's own file.)
+    let text = std::fs::read_to_string(folder.join(id(1)).join("lesson.json")).unwrap();
+    assert!(text.contains("picture-1.png") && !text.contains("bytes"), "{text}");
+    let mut later = Lessons::kept_in(Some(folder.clone()));
+    let read = later.get(&id(1)).expect("kept");
+    assert_eq!(read.pictures.len(), 1);
+    assert_eq!(
+        (read.pictures[0].path.clone(), read.pictures[0].name.as_str()),
+        (picture.path.clone(), "A House")
+    );
+    assert_eq!(read.pictures[0].bytes, bytes);
+
+    // A name that isn't one of the app's own: neither written nor read.
+    std::fs::write(folder.join("beside.png"), b"someone's own").unwrap();
+    for (n, name) in [
+        (2, "../beside.png"),
+        (3, "start.svg"),
+        (4, "picture-1.exe"),
+        (5, "picture-x.png"),
+        (6, "/etc/hosts"),
+        (7, "picture-1.png/../../beside.png"),
+    ] {
+        let mut kept = lesson(n);
+        kept.pictures = vec![KeptPicture {
+            path: picture.path.clone(),
+            name: "A House".into(),
+            file: name.into(),
+            bytes: std::sync::Arc::new(b"written over".to_vec()),
+        }];
+        let mut lessons = Lessons::kept_in(Some(folder.clone()));
+        lessons.keep(kept);
+        lessons.settle();
+        assert_eq!(there(&folder.join(id(n))), ["lesson.json", "start.svg"], "{name}");
+        assert_eq!(
+            std::fs::read(folder.join("beside.png")).unwrap(),
+            b"someone's own",
+            "{name}"
+        );
+        let mut later = Lessons::kept_in(Some(folder.clone()));
+        assert!(later.get(&id(n)).is_none(), "{name} was read");
+    }
+    // A picture that's gone: the lesson isn't read without it.
+    std::fs::remove_file(folder.join(id(1)).join("picture-1.png")).unwrap();
+    let mut later = Lessons::kept_in(Some(folder.clone()));
+    assert!(later.get(&id(1)).is_none());
+    let _ = std::fs::remove_dir_all(&folder);
 }

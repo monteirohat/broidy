@@ -186,6 +186,9 @@ pub struct Staged {
     /// What an agent was last told is on the screen, a control it
     /// named not being there (see [`crate::teacher::Teacher`]).
     pub(crate) listed: Option<u64>,
+    /// The pictures that have been read: handed to the copy, which
+    /// reads no file of them.
+    pub(crate) pictures: Vec<crate::drawing::Picture>,
 }
 
 /// A lesson to rehearse.
@@ -196,6 +199,9 @@ pub struct Asked {
     /// How many of its steps are shown or being shown already: a
     /// failure among those isn't the steps' that are new.
     pub before: usize,
+    /// How much longer than [`BUDGET`] the copy has, and is waited for:
+    /// a picture's plan is many steps of many clicks.
+    pub longer: Duration,
 }
 
 /// One object, as an agent is told of it.
@@ -300,7 +306,7 @@ pub fn run(asked: &Asked, means: &Means, stop: &AtomicBool) -> Option<Rehearsed>
     let mut calls = Vec::new();
     let mut frame = 0;
     loop {
-        if stop.load(Ordering::SeqCst) || means.clock.now().saturating_sub(began) > BUDGET {
+        if stop.load(Ordering::SeqCst) || means.clock.now().saturating_sub(began) > BUDGET + asked.longer {
             return None;
         }
         let mut input = egui::RawInput {
@@ -378,6 +384,8 @@ pub struct Running {
     result: Receiver<Option<Rehearsed>>,
     stop: Arc<AtomicBool>,
     since: Duration,
+    /// How much longer than [`PATIENCE`] it's waited for.
+    longer: Duration,
     /// What came of it, once it's over, until it's asked for.
     over: Mutex<Option<Option<Rehearsed>>>,
 }
@@ -387,6 +395,7 @@ impl Running {
         let stop = Arc::new(AtomicBool::new(false));
         let (send, result) = channel();
         let since = means.clock.now();
+        let longer = asked.longer;
         let (told, means) = (stop.clone(), means.clone());
         // (As deep as the window's own thread: the app is drawn on it.)
         let _ = std::thread::Builder::new()
@@ -403,6 +412,7 @@ impl Running {
             result,
             stop,
             since,
+            longer,
             over: Mutex::new(None),
         }
     }
@@ -415,7 +425,7 @@ impl Running {
             *over = match self.result.try_recv() {
                 Ok(rehearsed) => Some(rehearsed),
                 Err(TryRecvError::Disconnected) => Some(None),
-                Err(TryRecvError::Empty) if clock.now().saturating_sub(self.since) > PATIENCE => {
+                Err(TryRecvError::Empty) if clock.now().saturating_sub(self.since) > PATIENCE + self.longer => {
                     self.stop.store(true, Ordering::SeqCst);
                     Some(None)
                 }

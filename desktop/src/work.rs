@@ -877,6 +877,13 @@ enum Placing {
 }
 
 impl Placing {
+    fn count(&self) -> usize {
+        match self {
+            Placing::Pen { knots, .. } => knots.len(),
+            Placing::Curve { points, .. } | Placing::Column { points } => points.len(),
+        }
+    }
+
     fn with(tool: Tool) -> Placing {
         match tool {
             Tool::Curvature => Placing::Curve {
@@ -1311,6 +1318,13 @@ pub(crate) struct Work {
     /// where on the screen. Another soon after, there, is the second of
     /// two.
     clicked: Option<(f64, Pos2)>,
+}
+
+impl Canvas {
+    /// How many points the tool in hand is in the middle of placing.
+    pub(crate) fn placing_points(&self) -> usize {
+        self.work.placing.as_ref().map_or(0, Placing::count)
+    }
 }
 
 impl Work {

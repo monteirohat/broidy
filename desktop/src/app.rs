@@ -2140,6 +2140,9 @@ impl App {
                     let _ = answer.send(self.panels.assistant.offer(&task));
                 }
                 What::Guide(topic, answer) => self.guided(topic, answer),
+                What::Drawing(asked, picture, teachers, answer) => {
+                    let _ = answer.send(self.shapes_of(&asked, picture, teachers));
+                }
                 What::Pick(id, ids, answer) => {
                     let document = found(&self.tabs, &id).map(|place| &mut self.tabs[place].document);
                     let _ = answer.send(document.map(|document| document.select(&ids)).is_some());
@@ -3727,6 +3730,9 @@ impl App {
             self.run(command, &ctx);
         }
         match adding {
+            // (The teacher's own hand, with the picture its step names:
+            // laid from memory, with nothing asked.)
+            Some(Addition::ReferenceImage) if self.lesson_lays() => {}
             Some(Addition::ReferenceImage) if self.lesson_refuses("A picture asked for as a file") => {}
             Some(Addition::ReferenceImage) => self.ask_for_reference_image(),
             None => {}
@@ -3741,7 +3747,11 @@ impl App {
         }
         // The pictures laid on the cloths of the designs that are open
         // are the ones kept to draw.
-        references::keep_only(&ctx, self.tabs.iter().map(|tab| &tab.document.design));
+        references::keep_only(
+            &ctx,
+            self.tabs.iter().map(|tab| &tab.document.design),
+            self.early_image(),
+        );
         let title = match self.at_home {
             true => "Broidy".to_string(),
             false => format!("{} — Broidy", self.document().title()),
@@ -5881,6 +5891,7 @@ impl Command {
     }
 }
 
+mod drawing;
 mod rehearsing;
 mod splitting;
 mod teaching;

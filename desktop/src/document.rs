@@ -172,7 +172,7 @@ const REMEMBERED: usize = 50;
 const COPY_ASIDE: f64 = 5.0;
 
 /// How far inside the hoop's sides a reference picture is laid, mm.
-const REFERENCE_SPARE: f64 = 5.0;
+pub(crate) const REFERENCE_SPARE: f64 = 5.0;
 
 /// Why a file wasn't opened or saved, in words to show.
 pub type Refusal = String;

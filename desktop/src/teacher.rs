@@ -107,6 +107,9 @@ pub fn reading(note: &str, titled: bool) -> f32 {
 pub struct Caller {
     answer: Sender<Answer>,
     picture: Pictured,
+    /// What's said after whatever it's told went well: what's left of
+    /// a picture's plan, say.
+    note: Option<Arc<str>>,
 }
 
 /// The picture that goes with an answer, where there's one: a PNG.
@@ -120,6 +123,7 @@ impl Caller {
         let caller = Caller {
             answer,
             picture: picture.clone(),
+            note: None,
         };
         (caller, answered, picture)
     }
@@ -127,7 +131,21 @@ impl Caller {
     /// Answers. (Whether anyone still waits is all that can go wrong,
     /// and nothing's to be done about it.)
     pub fn send(&self, answer: Answer) -> Result<(), std::sync::mpsc::SendError<Answer>> {
+        let answer = match (answer, &self.note) {
+            (Ok(said), Some(note)) => Ok(format!("{said} {note}")),
+            (answer, _) => answer,
+        };
         self.answer.send(answer)
+    }
+
+    /// The same caller, told this too after whatever went well.
+    pub fn noted(mut self, note: &str) -> Caller {
+        let note = match &self.note {
+            Some(had) => format!("{had} {note}"),
+            None => note.to_string(),
+        };
+        self.note = (!note.trim().is_empty()).then(|| Arc::from(note.trim()));
+        self
     }
 
     /// Puts a picture with the answer to come.
@@ -731,6 +749,10 @@ pub(crate) enum Op {
     /// worked out as the window is then.
     Act(usize),
     Wait(f32),
+    /// Waits, by the window's own clock, until a click where the
+    /// pointer is wouldn't be taken with the one before it for one
+    /// place clicked twice.
+    Apart,
     /// Waits as long as the note that's up takes to read, then takes
     /// it down (unless the lesson is taken a step at a time and this
     /// is the step's last).
@@ -944,6 +966,9 @@ pub(crate) struct Lesson {
     pub by_hand: bool,
     /// A click is under way.
     pub clicking: bool,
+    /// Where the teacher's button was last let go, and when by the
+    /// window's clock.
+    pub let_go: Option<(Pos2, f64)>,
     /// Pause was pressed in the middle of a click: it's paused once
     /// the click is over.
     pub pausing: bool,
@@ -1006,6 +1031,10 @@ pub(crate) struct Rehearsing {
     /// The design it's for, by its tab; and the window as it was.
     pub tab: u64,
     pub staged: Arc<crate::rehearsal::Staged>,
+    /// A picture's plan, all of it: what's rehearsed in place of the
+    /// steps given, which are the first of it. Each step as `teach`
+    /// takes one.
+    pub whole: Option<Vec<serde_json::Value>>,
 }
 
 /// A lesson drafted: tried out of sight, and shown when asked.
@@ -1283,6 +1312,28 @@ pub struct Teacher {
     /// The room the cloth has in the window, rulers and all, as it was
     /// last drawn: what Split cuts in two.
     pub(crate) room: Rect,
+    /// The pictures that have been read (see [`crate::drawing`]), the
+    /// last read last: what a lesson lays, by its file's path.
+    pub(crate) pictures: Vec<crate::drawing::Picture>,
+    /// The plan that draws a picture: the one made last.
+    pub(crate) plan: Option<crate::drawing::Plan>,
+    /// The picture shown early, before a lesson has laid it.
+    pub(crate) early: Option<Early>,
+}
+
+/// A picture the Agent panel's teacher has read, shown faintly where
+/// it will be laid until a lesson lays it: it's no part of the design.
+#[derive(Clone, Debug)]
+pub(crate) struct Early {
+    /// The design it's shown on, by its tab.
+    pub tab: u64,
+    /// What's drawn of it: the picture as the design's own are kept.
+    pub image: broidy_engine::model::Image,
+    /// Where: what takes it as a square of one by one to the page.
+    pub place: broidy_engine::geom::Transform,
+    /// The teacher's turn was seen under way since: once it's over
+    /// with no lesson open, the picture goes.
+    pub turn: bool,
 }
 
 /// Who has the window say what's in it: the tree of its controls, which
@@ -1352,6 +1403,9 @@ impl Teacher {
             refused_last: None,
             told: None,
             split: None,
+            pictures: Vec::new(),
+            plan: None,
+            early: None,
             room: Rect::NOTHING,
         }
     }

@@ -988,7 +988,7 @@ pub fn call(session: &mut Session, name: &str, args: &Args) -> Option<Said> {
         }
         // A lesson is asked for by name where there's no window to
         // show it in: said, so the agent tells it in words.
-        return matches!(name, "teach" | "gui_guide" | role::CARD).then(|| {
+        return matches!(name, "teach" | "gui_guide" | "reference_shapes" | role::CARD).then(|| {
             Err(format!(
                 "{name} is for Broidy's own window, and there's none here: this server keeps designs as files. Tell the person the steps in words, or have them start the MCP server in the Broidy app and connect to that."
             ))

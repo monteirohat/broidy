@@ -53,7 +53,9 @@ fn what_for(tool: Tool) -> &'static str {
         Tool::Pen => {
             "places a path's points one by one: a click is a corner, a drag a curve; Enter ends it, a click on the first point closes it"
         }
-        Tool::Curvature => "places points the line curves through by itself: clicks; Enter ends it",
+        Tool::Curvature => {
+            "places points the line curves through by itself: clicks; a second click on a point makes it a corner, a click on the first point closes it, Enter ends it open"
+        }
         Tool::Eraser => "rubs out what it's dragged over",
         Tool::Scissors => "cuts an outline where it's clicked",
         Tool::Shapes => "adds a ready-made shape: its button opens the shapes to choose from",
@@ -228,6 +230,12 @@ fn by_hand() -> String {
          - Draw a line by hand ({run}, {satin}, {fill}, {brush}): one drag with the places it goes through in `via`.\n\
          - Draw a path point by point ({pen}): a click for each corner, {{\"key\": \"Enter\"}} to end it, a click on the \
          first point to close it.\n\
+         - Draw a curved outline point by point ({curvature}): a click for each point round it, in order; a second \
+         click on a point just placed makes it a corner; a click on the first point closes it, {{\"key\": \"Enter\"}} \
+         leaves it open. Draw in close first (`zoom`), so that the points lie apart.\n\
+         - Draw over a picture: reference_shapes reads it and plans every click, and teach shows the plan \
+         (`reference_drawing`). In steps of your own, a picture it has read is laid with \
+         {{\"click\": {{\"label\": \"{add}\", \"panel\": \"{layers}\"}}}}, then {{\"click\": \"{reference}\", \"file\": its whole path}}.\n\
          - Choose a thread: {{\"thread\": \"#1f7a2e\"}} takes the thread nearest that color in the chart the person uses; \
          {{\"thread\": \"Red\"}} or {{\"thread\": \"1624\"}} takes one by its name or its number there. The teacher's hand \
          opens \"{thread}\" under the tools, finds the thread (a maker's chart is searched, a list scrolled) and clicks it: \
@@ -255,6 +263,9 @@ fn by_hand() -> String {
         fill = Tool::Fill.name(),
         brush = Tool::Brush.name(),
         pen = Tool::Pen.name(),
+        curvature = Tool::Curvature.name(),
+        add = said.add,
+        reference = said.reference_image,
         select = Tool::Select.name(),
         type_tool = Tool::Type.name(),
         layers = Panel::Layers.title(),

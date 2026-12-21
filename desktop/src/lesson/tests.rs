@@ -20,7 +20,15 @@ fn design() -> Design {
 }
 
 fn read_in(given: Value, design: &Design, joining: bool) -> Result<Call, String> {
-    read(&given, &Window { design, joining })
+    read(
+        &given,
+        &Window {
+            design,
+            joining,
+            pictures: &[],
+            own: false,
+        },
+    )
 }
 
 fn given(lesson: Value) -> Result<Call, String> {
@@ -194,6 +202,7 @@ fn a_panel_and_a_kind_are_ones_there_are() {
             },
             double: false,
             right: false,
+            file: None,
         }
     );
     // The agent's own panel isn't a lesson's.
@@ -234,6 +243,7 @@ fn a_place_is_a_control_an_object_a_spot_or_a_layers_row() {
             },
             double: true,
             right: false,
+            file: None,
         }
     );
     assert_eq!(
@@ -571,18 +581,11 @@ fn practice_is_read_with_a_lesson_of_its_own() {
 
 #[test]
 fn whats_for_a_later_version_is_said_not_to_be_there_yet() {
-    for (argument, value) in [
-        ("reference_drawing", json!({"id": "a", "captions": ["One."]})),
-        ("video_title", json!("Rows")),
-    ] {
-        let mut lesson = json!({"steps": [{"say": "One."}]});
-        lesson[argument] = value;
-        let why = refused(lesson);
-        assert!(
-            why.contains(argument) && why.contains("isn't available yet"),
-            "{argument}: {why}"
-        );
-    }
+    let why = refused(json!({"steps": [{"say": "One."}], "video_title": "Rows"}));
+    assert!(
+        why.contains("video_title") && why.contains("isn't available yet"),
+        "{why}"
+    );
     let fixes = refused(json!({"steps": [
         {"say": "One."},
         {"say": "Two.", "fixes": {"step": 1, "do": [{"key": "Escape"}]}},
@@ -609,4 +612,80 @@ fn a_tool_and_a_panel_are_named_in_the_windows_language_too() {
     assert_eq!(panel_named(portuguese.layers, portuguese), Some(Panel::Layers));
     assert_eq!(panel_named("Layers", portuguese), Some(Panel::Layers));
     assert_ne!(portuguese.layers, "Layers");
+}
+
+#[test]
+fn a_picture_is_laid_by_a_click_on_its_row_alone_and_only_one_thats_been_read() {
+    let design = Design::new("pictures");
+    let known = [std::path::PathBuf::from("/pictures/house.png")];
+    let reading = |given: Value, own: bool| {
+        super::read(
+            &given,
+            &Window {
+                design: &design,
+                joining: false,
+                pictures: &known,
+                own,
+            },
+        )
+    };
+    let lay = |file: &str, on: &str| json!({"steps": [{"say": "Lay it.", "do": [{"click": on, "file": file}]}]});
+    let Ok(Call::Steps(given)) = reading(lay("/pictures/house.png", "Reference Image…"), false) else {
+        panic!("a picture that's been read is laid");
+    };
+    let Does::Click { file, .. } = &given.steps[0].actions[0].does else {
+        panic!("a click");
+    };
+    assert_eq!(file.as_deref(), Some(std::path::Path::new("/pictures/house.png")));
+    // One that hasn't been read; and a file on any other control.
+    let why = reading(lay("/pictures/other.png", "Reference Image…"), false).unwrap_err();
+    assert!(why.contains("reference_shapes") && why.contains("other.png"), "{why}");
+    let why = reading(lay("/pictures/house.png", "Undo"), false).unwrap_err();
+    assert!(why.contains("Reference Image…"), "{why}");
+    let why = reading(
+        json!({"steps": [{"say": "No.", "do": [{"click": {"mm": [0, 0]}, "file": "/pictures/house.png"}]}]}),
+        false,
+    )
+    .unwrap_err();
+    assert!(why.contains("Reference Image…"), "{why}");
+}
+
+#[test]
+fn the_mark_of_a_pictures_part_is_the_apps_own_to_put_and_its_own_steps_may_be_as_many_as_a_lesson_holds() {
+    let design = Design::new("marks");
+    let reading = |given: Value, own: bool| {
+        super::read(
+            &given,
+            &Window {
+                design: &design,
+                joining: false,
+                pictures: &[],
+                own,
+            },
+        )
+    };
+    let mark = json!({"plan": "p1", "k": 3, "n": 2, "first": true, "last": true, "draw": "path",
+        "box_mm": [1.0, 2.0, 3.0, 4.5], "points": 7});
+    let marked = json!({"steps": [{"say": "Draw it.", "part": mark}]});
+    let Ok(Call::Steps(own)) = reading(marked.clone(), true) else {
+        panic!("read");
+    };
+    let part = own.steps[0].part.clone().expect("its mark");
+    assert_eq!((part.plan.as_str(), part.k, part.n, part.points), ("p1", 3, 2, 7));
+    assert_eq!((part.first, part.last, part.draw.as_str()), (true, true, "path"));
+    assert_eq!(part.bounds, Some([1.0, 2.0, 3.0, 4.5]));
+    assert!(own.steps[0].given.get("part").is_some());
+    // An agent's own step with such a mark: read without it, and kept
+    // without it.
+    let Ok(Call::Steps(theirs)) = reading(marked, false) else {
+        panic!("read");
+    };
+    assert!(theirs.steps[0].part.is_none() && theirs.steps[0].given.get("part").is_none());
+    // Forty steps a call for an agent; as many as a lesson holds for
+    // the app's own.
+    let many: Vec<Value> = (0..45).map(|k| json!({"say": format!("Step {k}.")})).collect();
+    assert!(reading(json!({"steps": many}), false).is_err());
+    assert!(reading(json!({"steps": many}), true).is_ok());
+    let more: Vec<Value> = (0..51).map(|k| json!({"say": format!("Step {k}.")})).collect();
+    assert!(reading(json!({"steps": more}), true).is_err());
 }

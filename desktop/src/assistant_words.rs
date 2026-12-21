@@ -67,7 +67,7 @@ impl Doing {
             | "smooth_objects" | "break_apart" | "distort_objects" | "narrow_to_satin" | "outline_stroke" | "snip"
             | "convert_to_paths" => Doing::Reshaping,
             "set_stitches" => Doing::Stitching,
-            "add_reference" | "trace_reference" => Doing::Tracing,
+            "add_reference" | "trace_reference" | "reference_shapes" => Doing::Tracing,
             "simplify_design" => Doing::Simplifying,
             "check_design" | "measure" | "density_map" => Doing::Checking,
             "preview" => Doing::Looking,

@@ -73,6 +73,7 @@ mod cloth_menu;
 pub mod designs;
 pub mod document;
 pub mod document_panel;
+pub mod drawing;
 pub mod drives;
 pub mod ends;
 pub mod export;

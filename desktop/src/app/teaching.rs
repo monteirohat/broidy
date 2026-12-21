@@ -74,8 +74,14 @@ fn outside(what: &str) -> String {
     )
 }
 
-fn click(button: PointerButton) -> [Op; 6] {
+/// A click this near where the teacher's button was last let go, and
+/// this soon after by the window's clock, would be taken with that one
+/// for one place clicked twice: it waits.
+const APART: (f32, f64) = (8.0, 0.4);
+
+fn click(button: PointerButton) -> [Op; 7] {
     [
+        Op::Apart,
         Op::Wait(0.22),
         Op::Clicking(true),
         Op::Press(button),
@@ -195,6 +201,16 @@ impl App {
             ));
         }
         let draft = self.teacher.draft.take();
+        // A picture's plan, given by its captions, is made the steps it
+        // stands for; and its answer says what's left of it.
+        let (raw, drawing) = match self.drawn_out(raw) {
+            Ok(out) => out,
+            Err(why) => return said(answer, Err(why)),
+        };
+        let answer = match &drawing {
+            Some(drawing) => answer.noted(&drawing.left),
+            None => answer,
+        };
         let here = self.tabs[self.current].id;
         let open = (self.teacher.lesson.as_ref()).filter(|lesson| lesson.tab == here);
         // (The person has written to the Agent panel's teacher since it
@@ -207,9 +223,14 @@ impl App {
         let going_on = !anew && open.is_some_and(|lesson| lesson.state == State::Stopped);
         // (In Split the open lesson's steps are carried out on its copy.)
         let in_split = self.split_here().is_some();
+        let pictures = self.pictures_read();
         let window = lesson::Window {
             design: self.lessons_design(),
             joining: joining || going_on,
+            pictures: &pictures,
+            // (The app's own: a plan's steps, and whatever a rehearsing
+            // copy is handed, which the app read before it.)
+            own: drawing.is_some() || crate::rehearsal::on(),
         };
         let given = match lesson::read(&raw, &window) {
             Ok(Call::Stop) => {
@@ -268,7 +289,7 @@ impl App {
                     )),
                 );
             }
-            return self.rehearse(Purpose::Draft, given, raw, panels.then_some(asked), answer, None);
+            return self.rehearse(Purpose::Draft, given, raw, panels.then_some(asked), answer, None, None);
         }
         // The steps drafted, given again as they were without `draft`:
         // the draft is shown.
@@ -305,9 +326,13 @@ impl App {
             // those of a lesson in Split, whose copy is no longer the
             // design the lesson began on once the person has made it
             // theirs or theirs it.)
-            let staged = (lesson.staged.clone()).filter(|_| joining && self.rehearsal.on && !in_split);
+            // (Nor more of a picture's plan, all of which was rehearsed
+            // with its first steps: unless steps of the agent's own
+            // come with it.)
+            let tried = drawing.as_ref().is_some_and(|drawing| !drawing.own);
+            let staged = (lesson.staged.clone()).filter(|_| joining && self.rehearsal.on && !in_split && !tried);
             return match staged {
-                Some(staged) => self.rehearse(Purpose::Join(kept), given, raw, None, answer, Some(staged)),
+                Some(staged) => self.rehearse(Purpose::Join(kept), given, raw, None, answer, Some(staged), None),
                 None => self.join(given, going_on, Some(answer), None),
             };
         }
@@ -316,7 +341,9 @@ impl App {
             return said(answer, Err(why));
         }
         if self.rehearsal.on {
-            return self.rehearse(Purpose::Fresh, given, raw, panels.then_some(asked), answer, None);
+            // (Of a picture's plan, the whole of it is rehearsed.)
+            let whole = drawing.map(|drawing| drawing.whole);
+            return self.rehearse(Purpose::Fresh, given, raw, panels.then_some(asked), answer, None, whole);
         }
         self.begin(given, panels.then_some(asked), Some(answer), None, None);
     }
@@ -514,6 +541,7 @@ impl App {
             failed: None,
             pointer,
             down: None,
+            let_go: None,
             held: Held::default(),
             note: None,
             outline: None,
@@ -560,6 +588,7 @@ impl App {
             end: None,
             changed: 0,
             practice: false,
+            pictures: Vec::new(),
         }
     }
 
@@ -570,6 +599,22 @@ impl App {
         };
         kept.title = lesson.title.clone();
         kept.steps = lesson.steps.iter().map(|step| step.given.clone()).collect();
+        // The pictures its steps lay are kept with it.
+        let laid = (lesson.steps.iter())
+            .flat_map(|step| &step.actions)
+            .filter_map(|action| match &action.does {
+                Does::Click { file: Some(file), .. } => Some(file),
+                _ => None,
+            });
+        for file in laid {
+            if kept.pictures.iter().any(|picture| picture.path == *file) {
+                continue;
+            }
+            if let Some(read) = self.teacher.pictures.iter().find(|picture| picture.path == *file) {
+                kept.pictures
+                    .push(crate::lessons::KeptPicture::of(read, kept.pictures.len() + 1));
+            }
+        }
         self.lessons.keep(kept.clone());
     }
 
@@ -711,12 +756,23 @@ impl App {
             return;
         };
         let title = kept.title.clone();
+        // (The pictures its steps lay, kept with it: held again.)
+        for picture in &kept.pictures {
+            self.hold_picture(crate::drawing::Picture {
+                path: picture.path.clone(),
+                name: picture.name.clone(),
+                bytes: picture.bytes.clone(),
+            });
+        }
+        let pictures = self.pictures_read();
         let name = title.clone().unwrap_or_else(|| words().teach.lesson_word.to_string());
         let start = crate::document::design_of(kept.start.as_bytes(), &name);
         let read = start.ok().and_then(|start| {
             let window = lesson::Window {
                 design: &start,
                 joining: false,
+                pictures: &pictures,
+                own: true,
             };
             let given = serde_json::json!({"title": title, "steps": kept.steps});
             match lesson::read(&given, &window) {
@@ -869,6 +925,8 @@ impl App {
         self.read_screens(ctx);
         self.hear(ctx);
         self.tend_rehearsal(ctx);
+        self.tend_early_picture(self.panels.assistant.teachers_turn());
+        self.show_early();
         self.glance(true);
         self.break_in(ctx);
         let Some(mut lesson) = self.teacher.lesson.take() else {
@@ -1221,6 +1279,12 @@ impl App {
         // before the next.)
         for _ in 0..64 {
             let Some(op) = lesson.ops.pop_front() else {
+                // (A part of a picture, once its last step is through:
+                // what was drawn is the outline that was planned.)
+                if let Err(why) = self.part_drawn(lesson) {
+                    self.fail(lesson, why);
+                    return;
+                }
                 self.step_shown(lesson);
                 return;
             };
@@ -1247,6 +1311,17 @@ impl App {
         passed: &mut f32,
     ) -> Result<bool, String> {
         match op {
+            Op::Apart => {
+                let now = ctx.input(|input| input.time);
+                let twice = lesson.let_go.is_some_and(|(at, when)| {
+                    at.distance(lesson.pointer) < APART.0 && (0.0..APART.1).contains(&(now - when))
+                });
+                if twice {
+                    lesson.ops.push_front(Op::Apart);
+                    return Ok(true);
+                }
+                Ok(false)
+            }
             Op::Wait(left) => {
                 if left > *passed {
                     lesson.ops.push_front(Op::Wait(left - *passed));
@@ -1350,6 +1425,7 @@ impl App {
             }
             Op::Release(button) => {
                 self.button(lesson, button, false);
+                lesson.let_go = Some((lesson.pointer, ctx.input(|input| input.time)));
                 // (A click that ends here is over with it.)
                 if matches!(lesson.ops.front(), Some(Op::Clicking(false))) {
                     lesson.ops.pop_front();
@@ -1403,6 +1479,10 @@ impl App {
                     Then::At(to) => to,
                     _ => lesson.shown,
                 };
+                // (A step that goes on with a line begun in the step
+                // before it can't be shown by itself: back to where its
+                // part of the picture begins.)
+                let to = super::drawing::part_begins(lesson, to);
                 if let Some(before) = lesson.befores.get(to).cloned() {
                     self.restore(&before);
                 }
@@ -1737,10 +1817,18 @@ impl App {
                 });
                 ops.push(Op::Wait(0.6));
             }
-            Does::Click { at, double, right } => {
+            Does::Click {
+                at,
+                double,
+                right,
+                file,
+            } => {
                 let aim = Self::aim_of(at);
                 let button = if *right { PointerButton::Secondary } else { primary };
                 ops.push(Op::Hold(action.held));
+                if file.is_some() {
+                    ops.push(Op::File(file.clone()));
+                }
                 ops.push(Op::Reach(aim.clone(), 0));
                 ops.push(Op::Go {
                     to: aim,
@@ -2757,6 +2845,10 @@ impl App {
 
     fn close(&mut self, mut lesson: Lesson, how: Closed) {
         let at = lesson.place();
+        // (A picture shown early for it goes with it.)
+        if self.teacher.early.as_ref().is_some_and(|early| early.tab == lesson.tab) {
+            self.teacher.early = None;
+        }
         // Whatever the teacher holds is let go, for the person.
         if let Some(button) = lesson.down {
             self.button(&mut lesson, button, false);
@@ -3237,6 +3329,42 @@ impl App {
                 .map(|object| object.name.as_str())
                 .collect();
             told += &format!("Objects, in sewing order (the last 40): {}.\n", names.join(", "));
+        }
+        // The pictures laid on the cloth to draw over; one shown early;
+        // and the plan that's held for one.
+        let laid: Vec<String> = (design.references.iter())
+            .map(|reference| {
+                let name = design.image(reference.image).map_or("", |image| image.name.as_str());
+                let (from, to) = (
+                    reference.place.apply(broidy_engine::geom::pt(0.0, 0.0)),
+                    reference.place.apply(broidy_engine::geom::pt(1.0, 1.0)),
+                );
+                format!(
+                    "{name} (reference {}, {:.1} × {:.1} mm{})",
+                    reference.id.0,
+                    (to.x - from.x).abs(),
+                    (to.y - from.y).abs(),
+                    if reference.hidden { ", hidden" } else { "" }
+                )
+            })
+            .collect();
+        if !laid.is_empty() {
+            told += &format!(
+                "Reference pictures laid on the cloth, to draw over: {}.\n",
+                laid.join(", ")
+            );
+        }
+        if self.early_picture().is_some() {
+            told += "A picture that's been read is shown faintly where it will be laid: it isn't in the design until a \
+                     lesson lays it.\n";
+        }
+        if let Some(plan) = self.teacher.plan.as_ref().filter(|plan| plan.tab == tab.id) {
+            told += &format!(
+                "A picture's plan is held for this design (reference_drawing id \"{}\": {} steps, {} captions).\n",
+                plan.id,
+                plan.steps.len(),
+                plan.captioned(0).len()
+            );
         }
         if ctx.memory(|memory| memory.top_modal_layer().is_some()) {
             told += "A window is open over Broidy's: a lesson presses nothing in it or under it until it's closed (Escape).\n";

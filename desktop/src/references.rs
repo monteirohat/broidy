@@ -85,7 +85,7 @@ pub fn drawn(ctx: &egui::Context, image: &Image) -> Option<Drawn> {
 
 /// Lets go of the pictures none of these designs has any more: the
 /// designs that are open.
-pub fn keep_only<'a>(ctx: &egui::Context, designs: impl Iterator<Item = &'a Design>) {
+pub fn keep_only<'a>(ctx: &egui::Context, designs: impl Iterator<Item = &'a Design>, also: Option<&Image>) {
     let read = read(ctx);
     let Ok(mut read) = read.lock() else {
         return;
@@ -93,7 +93,8 @@ pub fn keep_only<'a>(ctx: &egui::Context, designs: impl Iterator<Item = &'a Desi
     if read.kept.is_empty() {
         return;
     }
-    let had: Vec<&Image> = designs.flat_map(|design| &design.images).collect();
+    // (And a picture shown early, which is in no design yet.)
+    let had: Vec<&Image> = designs.flat_map(|design| &design.images).chain(also).collect();
     read.kept
         .retain(|kept| had.iter().any(|image| same(image, &kept.image)));
 }
