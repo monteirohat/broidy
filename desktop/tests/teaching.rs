@@ -1739,6 +1739,64 @@ fn a_card_asks_whether_to_teach_or_do() {
     }
 }
 
+/// A lesson closed while the person is on another design's tab is kept
+/// with how it left its own design, not with the one that's in front:
+/// opened again on its own design, it's known there by its end.
+#[test]
+fn a_lesson_closed_from_behind_another_tab_is_kept_with_its_own_designs_end() {
+    use broidy_desktop::lessons::{drawn, fingerprint};
+    let folder = std::env::temp_dir().join(format!("broidy-teaching-behind-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("settings.json"), "{}").unwrap();
+    let mut settings = Settings::kept_in(folder.join("settings.json"));
+    settings.lesson_speed = 8.0;
+    let mut harness = harness_with(egui::Theme::Light, MenuBar::InWindow, settings);
+    // The panel's own teacher's, so it's kept: a square, then words
+    // read for a while.
+    let reads = "Now look at the square that was drawn, for a good long while, before going on.";
+    let lesson = json!({"title": "A square", "steps": [square(), {"say": reads}]});
+    let call = app(&mut harness).teach_from_the_panel(lesson);
+    for _ in 0..4000 {
+        harness.step();
+        if app(&mut harness).lesson().is_some_and(|lesson| lesson.step == 2) {
+            break;
+        }
+    }
+    assert_eq!(app(&mut harness).lesson().map(|lesson| lesson.step), Some(2));
+    // Its own design as it stands: the square. The person goes to a new
+    // design, and the lesson is closed from there.
+    let own = fingerprint(&drawn(&app(&mut harness).document().design));
+    assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+    // (New is theirs, from the system's menus: the step is taken back
+    // first, and then it's done.)
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::New, &ctx);
+    for _ in 0..200 {
+        harness.step();
+        if app(&mut harness).document().design.objects.is_empty() {
+            break;
+        }
+    }
+    harness.run_steps(3);
+    let front = fingerprint(&drawn(&app(&mut harness).document().design));
+    assert_ne!(own, front);
+    assert!(app(&mut harness).lesson().is_some(), "the lesson waits behind its tab");
+    let away = answered(&mut harness, &call, 5.0).expect("told they went away");
+    assert!(away.contains("another design"), "{away}");
+    let stop = app(&mut harness).teach(json!({"stop": true}));
+    let said = answered(&mut harness, &stop, 5.0).expect("closed");
+    assert!(said.contains("closed"), "{said}");
+    assert!(app(&mut harness).lesson().is_none());
+    app(&mut harness).lessons_settled();
+    let kept: Vec<_> = (std::fs::read_dir(folder.join("lessons")).expect("kept").flatten()).collect();
+    assert_eq!(kept.len(), 1);
+    let written = std::fs::read_to_string(kept[0].path().join("lesson.json")).expect("the lesson");
+    let written: Value = serde_json::from_str(&written).expect("a lesson");
+    assert_eq!(written["end"], json!(own), "kept with the design in front: {front}");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 // --- the lesson's card, lessons kept, and the open lesson changed -----------------------
 
 /// The Agent panel brought out, where a lesson put it away.

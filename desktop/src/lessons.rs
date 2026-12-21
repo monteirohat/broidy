@@ -5,8 +5,10 @@
 //! They're kept in the app's own folder, beside the settings and the
 //! chats (`lessons`, a folder for each by the lesson's id: `lesson.json`
 //! and `start.svg`), never in a design's file or beside one. The fifty
-//! last changed are kept, in memory and there; with no folder of the
-//! app's own they're kept for as long as the app runs. What's written
+//! last changed are kept, in memory and there, and the others' folders
+//! taken away: only ever a lesson's own, named as its id is with its
+//! lesson in it, whatever else may lie in that folder. With no folder of
+//! the app's own they're kept for as long as the app runs. What's written
 //! is written off to the side, by one thread, each file whole.
 
 use crate::settings::Look;
@@ -106,10 +108,25 @@ impl Default for Lessons {
 const LESSON: &str = "lesson.json";
 const START: &str = "start.svg";
 
-/// Whether an id is one this module made: hexadecimal digits, so
-/// nothing that names another folder.
+/// Whether an id is one this module made: sixteen hexadecimal digits
+/// ([`new_id`]), so nothing that names another folder, nor anything
+/// someone put in the lessons' folder under a name of their own.
 fn ours(id: &str) -> bool {
-    !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit())
+    id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Whether a folder in the lessons' is a lesson's own, written here:
+/// named as a lesson's id is, with the lesson's file in it. Nothing
+/// else there is ever taken away.
+fn written_here(folder: &Path, id: &str) -> bool {
+    ours(id) && folder.join(id).join(LESSON).is_file()
+}
+
+/// Takes a lesson's own folder away, and nothing that isn't one.
+fn take_away(folder: &Path, id: &str) {
+    if written_here(folder, id) {
+        let _ = std::fs::remove_dir_all(folder.join(id));
+    }
 }
 
 fn read(folder: &Path, id: &str) -> Option<Kept> {
@@ -140,13 +157,16 @@ fn listed(folder: &Path) -> HashMap<String, u64> {
         return HashMap::new();
     };
     (folders.flatten())
-        .map(|each| {
-            let id = each.file_name().to_string_lossy().into_owned();
-            let text = std::fs::read_to_string(each.path().join(LESSON)).ok();
+        .map(|each| each.file_name().to_string_lossy().into_owned())
+        // (What isn't a lesson's own folder is none of these: it's
+        // neither counted nor, ever, taken away.)
+        .filter(|id| written_here(folder, id))
+        .map(|id| {
+            let text = std::fs::read_to_string(folder.join(&id).join(LESSON)).ok();
             let changed = text
                 .and_then(|text| serde_json::from_str::<Value>(&text).ok())
                 .and_then(|kept| kept["changed"].as_u64());
-            // (A folder with no lesson to read in it is the oldest there is.)
+            // (A lesson that can't be read any more is the oldest there is.)
             (id, changed.unwrap_or(0))
         })
         .collect()
@@ -168,12 +188,12 @@ fn worker(folder: PathBuf) -> Sender<Job> {
                     let mut all: Vec<(String, u64)> = there.iter().map(|(id, at)| (id.clone(), *at)).collect();
                     all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
                     for (id, _) in all.into_iter().skip(MOST) {
-                        let _ = std::fs::remove_dir_all(folder.join(&id));
+                        take_away(&folder, &id);
                         there.remove(&id);
                     }
                 }
                 Job::Forget(id) => {
-                    let _ = std::fs::remove_dir_all(folder.join(&id));
+                    take_away(&folder, &id);
                     if let Some(there) = &mut there {
                         there.remove(&id);
                     }

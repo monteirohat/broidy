@@ -155,3 +155,52 @@ fn an_id_that_names_another_folder_reaches_nothing() {
     assert!(lessons.get("../chats/lesson").is_none());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// Only a lesson's own folder is ever taken away: one named as a
+/// lesson's id is (sixteen hexadecimal digits) with the lesson written
+/// in it. Whatever else is in the lessons' folder (a folder of someone's
+/// own, a file, a folder with a shorter name in the same digits, one
+/// with a name like an id's and no lesson in it) is left where it is
+/// when the lessons over fifty are taken away, and when one is let go.
+#[test]
+fn what_isnt_a_lessons_own_folder_is_never_taken_away() {
+    let folder = folder("stray");
+    let strays = ["notes", "abc", "00000000000000ee"];
+    for stray in strays {
+        std::fs::create_dir_all(folder.join(stray)).unwrap();
+        std::fs::write(folder.join(stray).join("mine.txt"), "kept").unwrap();
+    }
+    std::fs::write(folder.join("readme.txt"), "kept").unwrap();
+    let mut lessons = Lessons::kept_in(Some(folder.clone()));
+    for n in 0..MOST + 3 {
+        lessons.keep(lesson(n));
+    }
+    // (Let go of by a name that's no lesson's, and by one that is with
+    // no lesson there.)
+    lessons.forget("abc");
+    lessons.forget("00000000000000ee");
+    lessons.settle();
+    for stray in strays {
+        let kept = std::fs::read_to_string(folder.join(stray).join("mine.txt"));
+        assert_eq!(kept.ok().as_deref(), Some("kept"), "{stray} was taken away");
+    }
+    assert_eq!(
+        std::fs::read_to_string(folder.join("readme.txt")).ok().as_deref(),
+        Some("kept")
+    );
+    // The lessons themselves: the fifty last changed, as before.
+    let kept: Vec<String> = (there(&folder).into_iter())
+        .filter(|name| !strays.contains(&name.as_str()) && name != "readme.txt")
+        .collect();
+    assert_eq!(kept.len(), MOST, "{kept:?}");
+    assert_eq!((kept[0].as_str(), kept[MOST - 1].as_str()), (&*id(3), &*id(MOST + 2)));
+    // A name of some other length in those digits is no lesson's: it's
+    // neither kept nor read.
+    let mut short = lesson(1);
+    short.id = "abc".into();
+    lessons.keep(short);
+    lessons.settle();
+    assert_eq!(there(&folder.join("abc")), ["mine.txt"]);
+    assert!(lessons.get("abc").is_none());
+    std::fs::remove_dir_all(folder).unwrap();
+}
