@@ -2199,7 +2199,7 @@ impl Canvas {
         if !matches!(self.work.gesture, Gesture::Figuring { .. }) {
             self.work.marks = None;
             self.work.in_line = match self.work.pointing {
-                Some(at) if free && !self.work.only_slides => {
+                Some(at) if free && !self.unlined() => {
                     let marks = Marks::of(document, self.ruled.in_force(document));
                     marks.take(self.place(at), self.mm(LINED_REACH)).1
                 }
@@ -2657,7 +2657,7 @@ impl Canvas {
             // in line with what it's level or upright with.
             Tool::Rectangle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Eye | Tool::Flower => {
                 let marks = Marks::of(document, self.ruled.in_force(document));
-                let (from, lines) = match self.work.only_slides {
+                let (from, lines) = match self.unlined() {
                     false => marks.take(p, self.mm(LINED_REACH)),
                     true => (p, Vec::new()),
                 };
@@ -2949,6 +2949,13 @@ impl Canvas {
         }
     }
 
+    /// Whether what's placed, moved or resized goes where it's taken,
+    /// lined up with nothing: with Command held, and for a lesson's
+    /// teacher, whose steps say where each thing goes.
+    fn unlined(&self) -> bool {
+        self.work.only_slides || crate::teacher::acting()
+    }
+
     /// The pen, the curvature tool or the satin column, pressed: on a
     /// point placed already, or to place another.
     fn press_point(&mut self, tool: Tool, p: Point, at: Pos2, document: &Document) -> Gesture {
@@ -3056,6 +3063,7 @@ impl Canvas {
         let p = self.place(at);
         let apart = self.mm(PAINT_STEP);
         let straight = self.work.straight;
+        let unlined = self.unlined();
         let reach = self.mm(LINED_REACH);
         let in_a_row = self.work.set.repeat_way == RepeatWay::Line;
         let on_the_point = self.mm(DRAGGED);
@@ -3083,7 +3091,7 @@ impl Canvas {
             Gesture::Moving { from, to } => {
                 *to = p;
                 self.work.lined.clear();
-                if let Some(lining) = self.work.lining.as_ref().filter(|_| !self.work.only_slides) {
+                if let Some(lining) = self.work.lining.as_ref().filter(|_| !unlined) {
                     let (by, lines) = lining.lined_up(p - *from, reach);
                     *to = *from + by;
                     self.work.lined = lines;
@@ -3116,7 +3124,7 @@ impl Canvas {
             // pointer is.)
             Gesture::Figuring { to, .. } => {
                 let even = straight && matches!(tool, Tool::Rectangle | Tool::Ellipse | Tool::Eye | Tool::Flower);
-                let marks = self.work.marks.as_ref().filter(|_| !self.work.only_slides && !even);
+                let marks = self.work.marks.as_ref().filter(|_| !unlined && !even);
                 let (taken, lines) = match marks {
                     Some(marks) => marks.take(p, reach),
                     None => (p, Vec::new()),
@@ -3129,7 +3137,7 @@ impl Canvas {
             Gesture::Shaping { handle, from, to, .. } => {
                 *to = p;
                 self.work.lined.clear();
-                if let Some(lining) = self.work.lining.as_ref().filter(|_| !self.work.only_slides) {
+                if let Some(lining) = self.work.lining.as_ref().filter(|_| !unlined) {
                     let (taken, lines) = lining.shaped(*handle, *from, p, reach);
                     *to = taken;
                     self.work.lined = lines;
@@ -4003,7 +4011,7 @@ impl Canvas {
             }
             Some(_) => return None,
         }
-        if self.work.only_slides {
+        if self.unlined() {
             return Some((p, Vec::new()));
         }
         let marks = Marks::of(document, self.ruled.in_force(document));

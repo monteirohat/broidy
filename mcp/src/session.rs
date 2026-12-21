@@ -388,6 +388,9 @@ pub struct Holds {
     pub arranged: bool,
     /// Objects picked on its screen ([`Host::picked`], [`Host::pick`]).
     pub picks: bool,
+    /// A window an agent can have a lesson shown in ([`Host::teach`])
+    /// and be told of ([`Host::guide`]).
+    pub window: bool,
 }
 
 /// A program that keeps designs of its own (an app, with one of them on
@@ -412,6 +415,21 @@ pub trait Host: Send {
     /// What its designs hold: the least, unless it says more.
     fn holds(&self) -> Holds {
         Holds::default()
+    }
+    /// Shows a lesson in its window, as `teach` was called: what the
+    /// agent is told of how it went.
+    fn teach(&self, _lesson: &Args) -> Said {
+        Err("There's no window here to show a lesson in.".into())
+    }
+    /// What its window has, as `gui_guide` was called.
+    fn guide(&self, _asked: &Args) -> Said {
+        Err("There's no window here to tell of.".into())
+    }
+    /// While a lesson has its window: how it stands, in a sentence
+    /// ("A lesson is playing (step 2 of 5)."). The design is the
+    /// lesson's then.
+    fn lesson(&self) -> Option<String> {
+        None
     }
     /// Makes the change last taken back again.
     fn redo(&self, _id: &str) -> Result<(), String> {
@@ -1280,6 +1298,19 @@ impl Session {
     /// What the host's designs hold. None: the designs are files.
     pub fn holds(&self) -> Option<Holds> {
         self.host.as_deref().map(Host::holds)
+    }
+
+    /// How the lesson that has the host's window stands, while one has.
+    pub(crate) fn lesson(&self) -> Option<String> {
+        self.host.as_deref().and_then(Host::lesson)
+    }
+
+    pub(crate) fn teach(&mut self, args: &Args) -> Said {
+        self.host()?.teach(args)
+    }
+
+    pub(crate) fn gui_guide(&mut self, args: &Args) -> Said {
+        self.host()?.guide(args)
     }
 
     fn host(&self) -> Result<&dyn Host, String> {

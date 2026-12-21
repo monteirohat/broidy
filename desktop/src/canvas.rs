@@ -442,6 +442,29 @@ impl Canvas {
         self.fit = false;
     }
 
+    /// The view as it is: how far it's zoomed, and the point of the
+    /// cloth in its middle.
+    pub(crate) fn look(&self) -> (f32, Vec2) {
+        (self.zoom, self.middle)
+    }
+
+    /// Has the view be as it was.
+    pub(crate) fn look_at(&mut self, zoom: f32, middle: Vec2) {
+        (self.zoom, self.middle, self.fit) = (zoom, middle, false);
+    }
+
+    /// Slides the cloth by so many points of the screen.
+    pub(crate) fn slide(&mut self, by: Vec2) {
+        self.middle -= by / self.scale();
+        self.fit = false;
+    }
+
+    /// Zooms until so many points go to a millimetre (as near it as the
+    /// zoom goes), the point of the cloth under `at` staying there.
+    pub(crate) fn scale_to(&mut self, at: Pos2, scale: f32) {
+        self.zoom_about(at, scale / REAL_SIZE);
+    }
+
     /// The point of the cloth, mm, under a point of the screen.
     pub(crate) fn on_cloth(&self, at: Pos2) -> Vec2 {
         self.middle + (at - self.view.center()) / self.scale()

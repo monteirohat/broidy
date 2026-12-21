@@ -582,7 +582,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     and makes again as the person does). A design an agent starts is a
     new tab beside the rest; the one showing stays showing.
     The app tells the server what its designs hold, and the server
-    offers its tools by that (75 of them since 0.3.17, 72 before): the whole of a design (its
+    offers its tools by that (77 of them since 0.3.17, 72 before): the whole of a design (its
     name, notes, cloth and machine; stitches set by hand; a picture
     laid to draw over and made shapes; a swatch; besides what any
     program's designs have: shapes made of shapes, cut with a knife
@@ -7850,6 +7850,130 @@ Not there yet, and set out part by part after this:
   100% within what the printer prints, nothing cut off. Not yet: the
   real window, the Mac's print panel, Windows' and Linux's printing,
   and a worksheet on paper.
+
+### Teaching Mode
+
+- **A lesson** (since 0.3.17, the user's Teaching Mode, its first part:
+  the lesson itself, shown in the window) is an agent showing how
+  something is done in Broidy where it could only do it before. An
+  agent on the app's MCP server gives one with `teach`: steps, each a
+  short sentence and what a hand does while it's read (a tool taken, a
+  menu's command chosen, a panel brought into view, a click, a drag,
+  words typed, a key, a place pointed at, the view drawn in). The app
+  plays it in its own window, on its own controls: the tool's button is
+  pressed, the menu opened along its path, the field clicked and typed
+  into, the slider dragged along its rail, the shape drawn out on the
+  cloth. Nothing is set behind the window: what a lesson does is what
+  those presses do, each step a change of the design's like any of the
+  person's, theirs to undo. `gui_guide` tells the agent what the window
+  has by the names a step uses, and what's on the screen now.
+- **The window is driven from inside.** The teacher's presses, moves,
+  keys and letters are put into the window's own input, each frame,
+  ahead of the window's drawing; the system's pointer and keyboard are
+  never touched, and nothing is asked of the system for it. A control is
+  found by the name it says of itself (what a screen reader is told),
+  its kind and where it is: a row of a list that's open first, then a
+  button, a field, words, a slider only where one is asked for; one
+  that can be pressed before one that's greyed or under something.
+  While the teacher has the window the person's own keys and presses go
+  nowhere, but on the lesson's bar and Escape, which closes the lesson;
+  between steps taken a step at a time the window is theirs.
+- **On the way, by itself**, the teacher opens a panel that's closed,
+  folded to its head or put away (from the View menu where the window
+  has its menus), scrolls a control that's out of sight in its panel
+  into view with the wheel, opens the list behind a tool's button for a
+  tool that's behind another (and Smart Objects' for a generator), goes
+  to an object's row in the Layers panel where the object can't be
+  clicked on the cloth, and slides the cloth from under the lesson's bar
+  or brings a spot that's out of view into it. What it places, moves and
+  resizes lands where the step says: nothing's taken into line for it,
+  as with Command held. The Agent panel is put away while the teacher
+  has the window and back after, where it was showing.
+- **The teacher's pointer** is an arrow as the system's is, 1.3 times
+  its size, in the teacher's blue (40, 140, 255) with a white edge and a
+  soft shadow, a glow behind it, and under it a tag, "Teacher", white on
+  the blue. Over the cloth with a tool that draws a pointer of its own,
+  it's a ring round that one, 12 across its half, a line 1 wide with
+  nothing behind it, as the lines over the cloth are. At full strength
+  while it works, half at rest, gone once the lesson is over. It crosses
+  to a place in 0.32 s and 0.21 more for each doubling of the way (never
+  over 2.2 s; half as long again and 0.2 s with the button held), off
+  slowly and slowing onto it, bowed a little to one side where it isn't
+  dragging; all by the lesson's own clock, which the bar's speed makes
+  faster or slower. Each press leaves a ring that grows and fades in
+  half a second (2 wide, 1 over the cloth). The control it's at is
+  outlined 3 outside it in the blue, brighter and fainter by turns while
+  it works, for as long as the control is there. A step's `tip` is a
+  note beside what it uses, white on a darker blue, with a stem to it;
+  the teacher writes one itself for a tool taken by its key and for a
+  zoom. A frame 2 wide in the blue runs round the window while the
+  teacher has it, and the person's own pointer carries a grey tag,
+  "You".
+- **The lesson's bar** sits over the cloth at the middle of its top
+  edge, 10 down, as wide as the cloth's room less 24 (240 to 600), on
+  the bars' ground with a line 1 wide round it. Its first row: the step
+  ("2/8", with + after it while more steps are on their way; said as
+  "Step 2 of 8"; amber where the step couldn't be shown), the tool in
+  hand by its icon and name, the step's sentence, the largest words on
+  the bar, **End**, and the arrow that folds the bar away. Under a rule,
+  in this order: the speed ("1×": each press the next of 0.5, 0.75, 1,
+  1.5, 2, 4 and 8 and round again, kept in the settings for the lessons
+  after), **Replay** (from the start again), **Previous Step** (what the
+  step did taken back, in the middle of one too), **Pause Lesson** and
+  **Play Lesson** (one button; paused in the middle of a step it stays
+  where it is, a click it had begun finished first), **Next Step** (one
+  step shown, then it waits; in the middle of a step the rest of it is
+  shown quickly). Each is there always, greyed where it has nothing to
+  do. A lesson shown to its end says "That's the whole lesson." with
+  **Play it again** after it and End in the accent; while more is on its
+  way, "That part is shown. The rest is on its way."; a step that
+  couldn't be shown, "The teacher couldn't show this step." in amber
+  with the reason's first sentence under it, the lesson left open at
+  that step for the agent to give it again. Folded, the bar is in the
+  cloth's top left corner: the step, its sentence on one line, End and
+  the arrow that opens it again; kept folded for the lessons after,
+  while the app is open. None of its buttons has a key. Escape closes
+  the lesson while the teacher has the window.
+- **End** closes the lesson whatever it's doing and gives the window
+  back as it was: the tool the person held, their panels as they had
+  them (the Agent panel too), menus and lists closed, the view where it
+  was if the teacher moved it. What the lesson did stays in the design.
+  The agent that waits is told the person ended it.
+- **A lesson never reaches outside the design.** No step may choose, by
+  its menu or its keys, anything that opens, saves, exports, prints or
+  sends a file, starts or closes a design, goes to the start screen or
+  the gallery, copies or pastes, opens the settings, the extensions, the
+  update or the agent's own panel and setup: such a step is refused
+  before anything is shown, and a press that would land on one of their
+  controls (Designs, Gallery, Save, Export and Send in the bar, the
+  Agent and MCP Server buttons, a window that's open) is refused where
+  it stands. Only File › Import… may be chosen, with the file its step
+  names taken in place of the system's dialog, which is never shown.
+- **It's its design's.** A lesson belongs to the tab it was given in:
+  with another tab in front it waits out of sight, bar and all, and is
+  there again on its own; its tab closed, it's over. A command of the
+  person's own from the system's menus that a lesson couldn't choose
+  itself (New, Open, Save, Copy, Settings…) takes the step back, gives
+  them the window and is then done; any other is passed over while the
+  teacher has the window. While a
+  lesson has the window an agent's other tools are told so: one that
+  only looks is answered with a note of it, one that changes the design
+  isn't run. A step that can't be shown (a control that isn't there, is
+  greyed, or under an open window; an object that's gone) stops the
+  lesson there, what the step had done taken back, and its agent is
+  told which step, why, and what the screen has instead.
+- Not yet, and not shown: the teacher as an agent of its own in the
+  Agent panel with its cap button, lessons kept and reopened, the lesson
+  beside the person's own design (Split), asking the teacher from the
+  bar, lessons that draw a picture, a lesson rehearsed out of sight
+  before it's shown, and a lesson's video. Their arguments (`practice`,
+  `draft`, `show_draft`, `from`, `reference_drawing`, `video_title`, a
+  step's `fixes`) are refused as not there yet.
+  Seen in the screens pictures, light and dark: the bar playing, paused,
+  folded and at its end, a step that couldn't be shown, the pointer on a
+  row of the tools behind a button with its note, a square drawn out on
+  the cloth. Not yet: the real window, a lesson given by a real agent,
+  Windows and Linux.
 
 ## 13. Open decisions
 

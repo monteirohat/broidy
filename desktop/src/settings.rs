@@ -112,6 +112,11 @@ pub struct Settings {
     /// (Those that float aren't.)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub panels_hidden: bool,
+    /// How fast a lesson is shown: one of [`crate::teacher::SPEEDS`],
+    /// 1 until another is chosen in the lesson's bar (since 0.3.17).
+    /// (0 where none was: 1.)
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub lesson_speed: f32,
     /// Where each panel is, by the panel's name: docked down a side
     /// of the work area, or floating over it. One that isn't here is
     /// docked at the right, and never was anywhere else.
@@ -1211,6 +1216,28 @@ impl Settings {
             self.gallery_folder = Some(folder.to_path_buf());
             self.save();
         }
+    }
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_nothing(speed: &f32) -> bool {
+    *speed == 0.0
+}
+
+impl Settings {
+    /// How fast lessons are shown: 1, until another speed is chosen.
+    pub fn lesson_speed(&self) -> f32 {
+        match self.lesson_speed {
+            speed if speed > 0.0 => crate::teacher::snapped(speed),
+            _ => 1.0,
+        }
+    }
+
+    /// Has lessons shown at this speed from now on: the nearest of the
+    /// speeds there are.
+    pub fn shows_lessons_at(&mut self, speed: f32) {
+        self.lesson_speed = crate::teacher::snapped(speed);
+        self.save();
     }
 }
 

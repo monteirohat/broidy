@@ -1246,6 +1246,8 @@ pub struct Words {
     pub lines: crate::lines_words::LinesWords,
     /// What's said of the Eye Generator.
     pub eye: crate::eye_words::EyeWords,
+    /// A lesson's bar, its pointers' tags and the teacher's own notes.
+    pub teach: crate::teach_words::TeachWords,
     /// What's said of the Flower Generator.
     pub flower: crate::flower_words::FlowerWords,
     /// The Settings window's.
@@ -2375,6 +2377,7 @@ const ENGLISH: Words = Words {
     subject: crate::subject_words::ENGLISH,
     lines: crate::lines_words::ENGLISH,
     eye: crate::eye_words::ENGLISH,
+    teach: crate::teach_words::ENGLISH,
     flower: crate::flower_words::ENGLISH,
     settings: crate::settings_words::ENGLISH,
     mcp_server: "MCP Server",
@@ -3501,6 +3504,7 @@ const PORTUGUESE: Words = Words {
     subject: crate::subject_words::PORTUGUESE,
     lines: crate::lines_words::PORTUGUESE,
     eye: crate::eye_words::PORTUGUESE,
+    teach: crate::teach_words::PORTUGUESE,
     flower: crate::flower_words::PORTUGUESE,
     settings: crate::settings_words::PORTUGUESE,
     mcp_server: "Servidor MCP",

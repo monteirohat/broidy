@@ -248,7 +248,11 @@ impl Tool {
 
     /// What it's called, in the language the app speaks.
     pub fn name(self) -> &'static str {
-        let said = words();
+        self.name_in(words())
+    }
+
+    /// What it's called in these words.
+    pub fn name_in(self, said: &crate::words::Words) -> &'static str {
         match self {
             Tool::Select => said.select,
             Tool::Nodes => said.nodes,
@@ -799,7 +803,7 @@ impl Tools {
     /// one, what's offered beside it. A button for each of its tools,
     /// and the generators' one, Smart Objects, standing for the one the
     /// place shows, else the first of them.
-    fn buttons(&self, place: usize) -> Vec<Tool> {
+    pub(crate) fn buttons(&self, place: usize) -> Vec<Tool> {
         let mut buttons: Vec<Tool> = Vec::new();
         for &tool in PLACES[place] {
             if !GENERATORS.contains(&tool) {
@@ -869,6 +873,7 @@ impl Tools {
             .frame(egui::Frame::new().fill(colors.bar))
             .show(ui, |ui| {
                 let room = ui.max_rect();
+                crate::teacher::mark(ui.ctx(), crate::teacher::Region::Tools, room);
                 let line = Stroke::new(1.0, colors.divider);
                 ui.painter().vline(room.right() - 0.5, room.y_range(), line);
                 ui.spacing_mut().item_spacing = vec2(0.0, 2.0);

@@ -4469,6 +4469,7 @@ fn a_host_that_holds_more_is_offered_more() {
         files: true,
         arranged: false,
         picks: true,
+        window: false,
     };
     app.0.lock().expect("the shelf").holds = holds;
     let mut agent = Agent::new("hosted-whole");
@@ -5513,6 +5514,7 @@ fn a_flower_is_made_in_an_apps_design_as_one_change_in_its_own_words_where_it_ho
         files: true,
         arranged: true,
         picks: true,
+        window: false,
     };
     app.0.lock().expect("the shelf").holds = holds;
     let mut agent = Agent::new("hosted-flower");
@@ -6736,6 +6738,7 @@ fn an_eye_is_made_in_an_apps_design_as_one_change_in_its_own_words_where_it_hold
         files: true,
         arranged: true,
         picks: true,
+        window: false,
     };
     app.0.lock().expect("the shelf").holds = holds;
     let mut agent = Agent::new("hosted-eye");
@@ -6803,4 +6806,138 @@ fn an_eye_is_made_in_an_apps_design_as_one_change_in_its_own_words_where_it_hold
         })),
         [false; 3]
     );
+}
+
+/// A host with a window, as the desktop app is: what it was asked to
+/// teach and to say of its window, and whether a lesson has the window.
+#[derive(Clone, Default)]
+struct Windowed {
+    app: App,
+    taught: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+    lesson: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl crate::Host for Windowed {
+    fn designs(&self) -> Vec<crate::Listed> {
+        self.app.designs()
+    }
+    fn revision(&self, id: &str) -> Option<u64> {
+        self.app.revision(id)
+    }
+    fn read(&self, id: &str) -> Result<(Design, u64), String> {
+        self.app.read(id)
+    }
+    fn write(&self, id: &str, design: &Design) -> Result<(), String> {
+        self.app.write(id, design)
+    }
+    fn create(&self, design: &Design) -> Result<String, String> {
+        self.app.create(design)
+    }
+    fn undo(&self, id: &str) -> Result<(), String> {
+        self.app.undo(id)
+    }
+    fn holds(&self) -> crate::Holds {
+        crate::Holds {
+            window: true,
+            ..crate::Holds::default()
+        }
+    }
+    fn teach(&self, lesson: &serde_json::Map<String, Value>) -> crate::session::Said {
+        self.taught.lock().expect("taught").push(Value::Object(lesson.clone()));
+        Ok(vec![json!({"type": "text", "text": "Shown: 1 step."})])
+    }
+    fn guide(&self, asked: &serde_json::Map<String, Value>) -> crate::session::Said {
+        let topic = asked.get("topic").and_then(Value::as_str).unwrap_or("overview");
+        Ok(vec![json!({"type": "text", "text": format!("The guide's {topic}.")})])
+    }
+    fn lesson(&self) -> Option<String> {
+        self.lesson.lock().expect("lesson").clone()
+    }
+}
+
+/// A lesson is shown in a window: `teach` and `gui_guide` are offered
+/// by a host that has one, and handed to it as they were called; with
+/// designs kept as files there's no window, which a call by name is
+/// told. While a lesson has the window, a tool that only looks is
+/// answered with a note that it's playing, and one that changes the
+/// design isn't run.
+#[test]
+fn a_lesson_is_taught_where_theres_a_window() {
+    // With files: neither is offered, and a call says why.
+    let mut alone = Agent::new("teach-alone");
+    let names: Vec<&str> = crate::offered(false).iter().map(|tool| tool.name).collect();
+    assert!(!names.contains(&"teach") && !names.contains(&"gui_guide"), "{names:?}");
+    assert_eq!(names.len(), 71);
+    for tool in ["teach", "gui_guide"] {
+        let why = alone
+            .call(tool, json!({"steps": [{"say": "Take the Fill tool."}]}))
+            .expect_err("no window");
+        assert!(why.contains("window") && why.contains("in words"), "{why}");
+    }
+
+    // With a window: both, and the least a host has.
+    let host = Windowed::default();
+    let mut agent = Agent::new("teach-window");
+    agent.session = Session::hosted(Box::new(host.clone()), broidy_engine::text::Fonts::new(), &[]);
+    let listed = agent.ask("tools/list", json!({}));
+    let tools = listed["result"]["tools"].as_array().expect("tools").clone();
+    let tool = |name: &str| (tools.iter().find(|tool| tool["name"] == name)).unwrap_or_else(|| panic!("no {name}"));
+    let teach = tool("teach");
+    let has: Vec<&str> = (teach["inputSchema"]["properties"]
+        .as_object()
+        .expect("arguments")
+        .keys())
+    .map(String::as_str)
+    .collect();
+    assert_eq!(has, ["more", "steps", "stop", "title"]);
+    assert_eq!(teach["annotations"]["readOnlyHint"], false);
+    let told = teach["description"].as_str().expect("told");
+    for word in ["gui_guide", "screen", "point", "`more`", "outside the design", "Layers"] {
+        assert!(told.contains(word), "the description doesn't say {word}");
+    }
+    let guide = tool("gui_guide");
+    assert_eq!(guide["annotations"]["readOnlyHint"], true);
+    assert_eq!(
+        crate::offered_with(Some(crate::Holds::default())).len() + 2,
+        tools.len()
+    );
+
+    // Handed over as it was called, and the host's answer given back.
+    let lesson = json!({"title": "A fill", "steps": [{"say": "Take the Fill tool.", "do": [{"tool": "Fill"}]}]});
+    let said = agent.call("teach", lesson.clone()).expect("taught");
+    assert_eq!(said[0]["text"], "Shown: 1 step.");
+    assert_eq!(*host.taught.lock().expect("taught"), vec![lesson]);
+    let said = agent.call("gui_guide", json!({"topic": "tools"})).expect("guided");
+    assert_eq!(said[0]["text"], "The guide's tools.");
+    // (What's for a later version isn't an argument yet.)
+    let why = agent
+        .call("teach", json!({"steps": [], "practice": true}))
+        .expect_err("not yet");
+    assert!(why.contains("no argument `practice`"), "{why}");
+
+    // While a lesson has the window.
+    agent.said("new_design", json!({"name": "Rose"}));
+    *host.lesson.lock().expect("lesson") = Some("A lesson is playing (step 2 of 5).".to_string());
+    let looked = agent
+        .call("get_design", json!({"design": "d1"}))
+        .expect("a look isn't an error");
+    assert!(
+        (looked.iter()).any(|block| block["text"].as_str().is_some_and(|text| text.contains("step 2 of 5"))),
+        "{looked:?}"
+    );
+    let why = agent
+        .call(
+            "add_shape",
+            json!({"design": "d1", "shape": {"kind": "circle", "radius": 5}, "stitch": {"kind": "fill"}, "thread": "#c8102e"}),
+        )
+        .expect_err("the design is the lesson's");
+    assert!(why.contains("step 2 of 5") && why.contains("wasn't done"), "{why}");
+    assert_eq!(crate::Host::read(&host.app, "d1").expect("there").0.objects.len(), 0);
+    // (The lesson's own are always taken.)
+    agent.call("teach", json!({"stop": true})).expect("taken");
+    agent.call("gui_guide", json!({})).expect("taken");
+    // Once it's over, as ever.
+    *host.lesson.lock().expect("lesson") = None;
+    let looked = agent.call("get_design", json!({"design": "d1"})).expect("a look");
+    assert_eq!(looked.len(), 1);
 }

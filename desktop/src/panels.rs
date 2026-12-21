@@ -872,6 +872,7 @@ impl Panels {
         let name = panel.name();
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let whole = ui.max_rect();
+        crate::teacher::mark_ui(ui, crate::teacher::Region::Panel(panel), whole);
         let line = Stroke::new(1.0, colors.divider);
 
         let (floats, docked) = (how == Shown::Floating, how == Shown::Docked);
@@ -1024,6 +1025,7 @@ impl Panels {
             .layout(Layout::top_down(Align::Min));
         let mut body = ui.new_child(under);
         body.set_clip_rect(room.intersect(ui.clip_rect()));
+        crate::teacher::mark_ui(&body, crate::teacher::Region::PanelBody(panel), body.clip_rect());
         body.spacing_mut().item_spacing = Vec2::ZERO;
         match panel {
             Panel::Layers => (self.layers).show(&mut body, document, settings, &self.pictures),
@@ -1134,6 +1136,7 @@ pub fn list(ui: &mut Ui, room: Rect) -> Ui {
     let mut list = ui.new_child(within);
     list.set_clip_rect(room.intersect(ui.clip_rect()));
     list.spacing_mut().item_spacing = Vec2::ZERO;
+    crate::teacher::mark_ui(&list, crate::teacher::Region::List, list.clip_rect());
     list
 }
 

@@ -28067,7 +28067,7 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
     let said: serde_json::Value = serde_json::from_str(&said).unwrap();
     let tools = said["result"]["tools"].as_array().expect("the tools");
     let names: Vec<&str> = tools.iter().filter_map(|tool| tool["name"].as_str()).collect();
-    assert_eq!(names.len(), 75, "{names:?}");
+    assert_eq!(names.len(), 77, "{names:?}");
     for there in [
         "list_art_styles",
         "get_art_style",
@@ -28094,12 +28094,14 @@ fn an_agent_has_the_whole_of_a_design_its_files_and_whats_picked_through_the_app
         "update_eye",
         "unlink_eye_pair",
         "convert_to_paths",
+        "teach",
+        "gui_guide",
     ] {
         assert!(names.contains(&there), "{there} isn't offered");
     }
     assert!(!names.contains(&"import_design"));
     // And the window says as many.
-    harness.get_by_label("Tools (75)");
+    harness.get_by_label("Tools (77)");
 
     // All that a design says is kept: its name, its notes, its machine.
     let designs = called(&mut harness, &address, "list_designs", json!({}));

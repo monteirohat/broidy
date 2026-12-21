@@ -352,6 +352,10 @@ Codex, Claude Code or Antigravity, which draws in Broidy while you watch.
   [Art drawn by an AI assistant](docs/drawing-art.md).
 - It makes and sets eyes, pairs of eyes and flowers as the Eye and
   Flower Generators do.
+- An assistant connected to the MCP server can show you how something
+  is done. A pointer of its own takes the tools and presses the
+  controls in Broidy's window, a step at a time. A bar over the cloth
+  pauses the lesson, steps through it, goes back and ends it.
 - The assistant draws through Broidy's [MCP server](mcp/README.md),
   which the app runs itself.
 

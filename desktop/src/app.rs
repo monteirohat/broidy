@@ -588,6 +588,8 @@ pub struct App {
     pub notes_source: update::Source,
     /// The MCP server, an agent's way to the designs that are open.
     pub agents: Agents,
+    /// What plays a lesson in the window, and the lesson that's open.
+    pub(crate) teacher: crate::teacher::Teacher,
     pub settings: Settings,
     /// What takes a design's file away when it's deleted from the
     /// start screen: into the system's Trash.
@@ -763,6 +765,7 @@ impl App {
             help: Help::default(),
             notes_source: update::Source::default(),
             agents,
+            teacher: crate::teacher::Teacher::new(ctx),
             settings,
             discards: to_trash,
             export: None,
@@ -2075,6 +2078,9 @@ impl App {
                     let downloaded = &self.settings.downloaded_shapes;
                     let _ = answer.send(downloaded.iter().map(shapes::DownloadedShape::catalog).collect());
                 }
+                // A lesson, and what the window has: the teacher's.
+                What::Teach(lesson, answer) => self.taught(lesson, answer),
+                What::Guide(topic, answer) => self.guided(topic, answer),
                 What::Pick(id, ids, answer) => {
                     let document = found(&self.tabs, &id).map(|place| &mut self.tabs[place].document);
                     let _ = answer.send(document.map(|document| document.select(&ids)).is_some());
@@ -2219,6 +2225,11 @@ impl App {
 
     /// Does what a command asks.
     pub fn run(&mut self, command: Command, ctx: &egui::Context) {
+        // (While the window is a lesson's teacher's, a lesson's own
+        // commands alone: see the app's teaching.)
+        if self.lesson_takes(&command) {
+            return;
+        }
         match command {
             // (The design that's only there for there to be one is the
             // new one asked for.)
@@ -2689,6 +2700,10 @@ impl App {
     /// Asks for a file, and saves the design that's showing to it. False
     /// if none was given, or it wasn't saved.
     fn save_as(&mut self) -> bool {
+        // (Never a dialog of the system's by a lesson's hand.)
+        if crate::teacher::acting() {
+            return false;
+        }
         let mut dialog = rfd::FileDialog::new()
             .add_filter(words().designs, &[DESIGN_EXTENSION])
             .set_file_name(self.document().file_name());
@@ -2847,6 +2862,9 @@ impl App {
     /// Asks for a picture's file, and lays it on the cloth of the
     /// design that's showing, to draw over.
     fn ask_for_reference_image(&mut self) {
+        if crate::teacher::acting() {
+            return;
+        }
         let mut dialog = rfd::FileDialog::new().add_filter(words().pictures, &REFERENCE_EXTENSIONS);
         if let Some(folder) = &self.document().folder {
             dialog = dialog.set_directory(folder);
@@ -2961,6 +2979,7 @@ impl App {
     fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.answer_agents();
+        self.teach_on(&ctx);
         self.tend_assistant(&ctx);
         let mut commands = Vec::new();
         let mut adding = None;
@@ -3007,6 +3026,10 @@ impl App {
                 commands.extend(copied.then_some(Command::Copy));
                 commands.extend(cut.then_some(Command::Cut));
             }
+            self.menu(ui, &mut commands);
+        } else if (self.teacher.lesson.as_ref()).is_some_and(|lesson| lesson.menus && !lesson.away) {
+            // (Where the menus are the system's, a lesson that chooses
+            // from them has the window's own drawn while it's open.)
             self.menu(ui, &mut commands);
         }
         // The bar is the work area's: the start screen and the gallery
@@ -3541,10 +3564,12 @@ impl App {
             }
             self.list_issues(&ctx);
         }
+        self.teach_over(&ctx);
         for command in commands {
             self.run(command, &ctx);
         }
         match adding {
+            Some(Addition::ReferenceImage) if self.lesson_refuses("A picture asked for as a file") => {}
             Some(Addition::ReferenceImage) => self.ask_for_reference_image(),
             None => {}
         }
@@ -3682,6 +3707,19 @@ impl App {
     /// Does what was asked for in the tools' bar, in the design that's
     /// showing.
     pub fn give(&mut self, asked: Asked) {
+        // (A lesson stays within the design.)
+        let leaves = matches!(
+            asked,
+            Asked::Agents
+                | Asked::Assistant
+                | Asked::ColorTable
+                | Asked::ColorTables
+                | Asked::MoreShapes
+                | Asked::Extension(_)
+        );
+        if leaves && self.lesson_refuses("That button") {
+            return;
+        }
         let document = &mut self.tabs[self.current].document;
         match asked {
             // The thread of what's drawn from now on, and of what's picked.
@@ -3862,6 +3900,7 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(6, 2)),
             )
             .show(ui, |ui| {
+                crate::teacher::mark(ui.ctx(), crate::teacher::Region::Menus, ui.max_rect());
                 egui::MenuBar::new().ui(ui, |ui| {
                     ui.menu_button(words().file, |ui| {
                         ui.set_min_width(220.0);
@@ -4250,6 +4289,7 @@ impl App {
             )
             .show(ui, |ui| {
                 let room = ui.max_rect().expand2(vec2(10.0, 0.0));
+                crate::teacher::mark(ui.ctx(), crate::teacher::Region::Bar, room);
                 ui.painter()
                     .hline(room.x_range(), room.bottom() - 0.5, Stroke::new(1.0, colors.divider));
                 ui.horizontal_centered(|ui| {
@@ -4544,6 +4584,7 @@ impl App {
             )
             .show(ui, |ui| {
                 let room = ui.max_rect().expand2(vec2(12.0, 0.0));
+                crate::teacher::mark(ui.ctx(), crate::teacher::Region::Foot, room);
                 ui.painter()
                     .hline(room.x_range(), room.top() + 0.5, Stroke::new(1.0, colors.divider));
                 let whole = ui.max_rect();
@@ -5474,6 +5515,177 @@ impl App {
     }
 }
 
+/// A row of the menus, as a lesson and the agents' guide name it: what
+/// it's called on the screen, the command it runs (none: it opens a
+/// menu of its own, or its rows aren't the app's to list), the keys
+/// that run it too, and the rows of the menu it opens.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuRow {
+    pub name: String,
+    pub command: Option<Command>,
+    pub keys: Option<KeyboardShortcut>,
+    pub rows: Vec<MenuRow>,
+}
+
+/// The menus there are, in the words given: each a row whose rows are
+/// its commands, in the order the menu bar has them. (Open Recent and
+/// the extensions' own rows are as the person's computer has them, and
+/// aren't listed.)
+pub fn menus_in(said: &crate::words::Words) -> Vec<MenuRow> {
+    let row = |name: &str, command: Command, keys: Option<KeyboardShortcut>| MenuRow {
+        name: name.to_string(),
+        command: Some(command),
+        keys,
+        rows: Vec::new(),
+    };
+    let dots = |name: &str| format!("{name}…");
+    let menu = |name: &str, rows: Vec<MenuRow>| MenuRow {
+        name: name.to_string(),
+        command: None,
+        keys: None,
+        rows,
+    };
+    let print = &said.template;
+    let look = [
+        (said.grid, Command::Grid, None),
+        (said.rulers, Command::Rulers, None),
+        (said.guides, Command::Guides, Some(GUIDES)),
+        (said.view_needle_points, Command::NeedlePoints, None),
+        (said.view_jump_stitches, Command::JumpStitches, None),
+        (said.view_realistic_thread, Command::RealisticThread, None),
+        (said.view_sewing_order, Command::SewingOrder, None),
+        (said.view_sewing_area, Command::SewingArea, None),
+        (said.view_density_heatmap, Command::DensityHeatmap, None),
+        (said.clear_ruled, Command::ClearGuides, None),
+        (said.gantt_chart, Command::Gantt, None),
+    ];
+    let mut view = vec![
+        row(said.view_zoom_in, Command::ZoomIn, Some(ZOOM_IN)),
+        row(said.view_zoom_out, Command::ZoomOut, Some(ZOOM_OUT)),
+        row(said.zoom_to_fit, Command::ZoomToFit, Some(FIT)),
+        row(said.actual_size, Command::ActualSize, Some(ACTUAL_SIZE)),
+    ];
+    view.extend(look.into_iter().map(|(name, command, keys)| row(name, command, keys)));
+    view.extend(Panel::ALL.map(|panel| {
+        // (Each by its title in these words, not the ones spoken.)
+        let title = match panel {
+            Panel::Layers => said.layers,
+            Panel::Sequence => said.sequence,
+            Panel::Stitch => said.stitch_panel,
+            Panel::Lettering => said.lettering_panel,
+            Panel::Transform => said.transform_panel,
+            Panel::Path => said.path_panel,
+            Panel::Document => said.document_panel,
+            Panel::Assistant => said.assistant.panel,
+        };
+        row(title, Command::Panel(panel), None)
+    }));
+    view.push(row(said.assistant.ask_agent, Command::AskAgent, Some(ASK_AGENT)));
+    vec![
+        menu(
+            said.file,
+            vec![
+                row(said.new, Command::New, Some(NEW)),
+                row(&dots(said.open), Command::Open, Some(OPEN)),
+                menu(said.open_recent, Vec::new()),
+                row(&dots(said.import), Command::Import, Some(IMPORT)),
+                row(said.gallery, Command::Gallery, None),
+                row(said.save, Command::Save, Some(SAVE)),
+                row(&dots(said.save_as), Command::SaveAs, Some(SAVE_AS)),
+                row(&dots(said.export), Command::Export, Some(EXPORT)),
+                row(&dots(said.send.title), Command::Send, None),
+                menu(
+                    print.print_it,
+                    vec![
+                        row(&dots(print.worksheet_item), Command::PrintWorksheet, Some(PRINT)),
+                        row(&dots(print.template_item), Command::PrintTemplate, None),
+                    ],
+                ),
+            ],
+        ),
+        menu(
+            said.edit,
+            vec![
+                row(said.cut, Command::Cut, Some(CUT)),
+                row(said.copy, Command::Copy, Some(COPY)),
+                row(said.paste, Command::Paste, Some(PASTE)),
+                row(said.group, Command::Group, Some(selection_bar::GROUP)),
+                row(said.ungroup, Command::Ungroup, Some(selection_bar::UNGROUP)),
+                row(said.create_outlines, Command::CreateOutlines, Some(CREATE_OUTLINES)),
+                row(said.restore_lettering, Command::RestoreLettering, None),
+                row(&dots(said.settings.title), Command::Settings, Some(SETTINGS)),
+            ],
+        ),
+        menu(said.view, view),
+        menu(
+            said.extensions.menu,
+            vec![
+                row(said.extensions.get, Command::GetExtensions, None),
+                row(said.extensions.add, Command::AddExtension, None),
+                row(said.extensions.manage, Command::ManageExtensions, None),
+                row(said.extensions.open_folder, Command::ExtensionsFolder, None),
+            ],
+        ),
+        menu(
+            said.window,
+            vec![row(said.enter_full_screen, Command::FullScreen, Some(FULL_SCREEN))],
+        ),
+        menu(
+            said.help,
+            vec![
+                row(said.about, Command::About, None),
+                row(said.check_for_updates, Command::CheckForUpdates, None),
+                row(said.whats_new, Command::WhatsNew, None),
+                row(said.contact_support, Command::ContactSupport, None),
+            ],
+        ),
+    ]
+}
+
+/// The keys that go back over a change and make it again, which the
+/// menus don't list (they're the bar's buttons): for a lesson's keys.
+pub fn undo_keys() -> [(KeyboardShortcut, Command); 2] {
+    [(UNDO, Command::Undo), (REDO, Command::Redo)]
+}
+
+impl Command {
+    /// Whether a lesson's step may run it: only what stays within the
+    /// design that's showing and how its cloth is looked at. Nothing
+    /// that asks for a file or writes one, prints, sends to a machine,
+    /// goes to another design, the gallery or the start screen, reaches
+    /// the clipboard, the app's settings, its update, its extensions or
+    /// the agent's own panel, or leaves the app.
+    pub fn in_a_lesson(&self) -> bool {
+        match self {
+            Command::Undo
+            | Command::Redo
+            | Command::Group
+            | Command::Ungroup
+            | Command::CreateOutlines
+            | Command::RestoreLettering
+            | Command::ZoomIn
+            | Command::ZoomOut
+            | Command::ZoomToFit
+            | Command::ActualSize
+            | Command::Grid
+            | Command::Rulers
+            | Command::Guides
+            | Command::ClearGuides
+            | Command::NeedlePoints
+            | Command::JumpStitches
+            | Command::RealisticThread
+            | Command::SewingOrder
+            | Command::SewingArea
+            | Command::DensityHeatmap
+            | Command::Gantt => true,
+            Command::Panel(panel) => *panel != Panel::Assistant,
+            _ => false,
+        }
+    }
+}
+
+mod teaching;
+
 /// A file's name, without the folders it's in.
 /// What's said of a design whose lettering names fonts the computer
 /// hasn't: a line for each font.
@@ -5520,6 +5732,9 @@ impl eframe::App for App {
             self.yarn = true;
         }
         self.show(ui);
+        // (What's asked for from here to the next drawing isn't asked
+        // for in the window.)
+        self.teacher.showing = false;
     }
 
     /// As the app closes, what was changed and isn't written down yet

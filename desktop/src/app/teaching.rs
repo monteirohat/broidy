@@ -1,0 +1,2367 @@
+//! A lesson carried out on the app: what the teacher does with the
+//! tools, the menus, the panels and the cloth, a step at a time.
+//!
+//! Each frame, before the window is drawn, [`App::teach_on`] has the
+//! open lesson go on by as long as the frame took by the lesson's
+//! clock (the window's own time, times the lesson's speed): it looks
+//! the next control up among those last drawn, moves the teacher's
+//! pointer, and hands the window the presses and keys to take in with
+//! its next input. After the window is drawn, [`App::teach_over`]
+//! draws the lesson's bar and the pointer over it.
+//!
+//! A lesson stays within the design: see [`App::lesson_takes`], which
+//! every command passes while the window is the teacher's, and
+//! [`App::may_press`], which every press does.
+
+use super::{App, Command, MenuBar, MenuRow, menus_in};
+use crate::lesson::{self, Action, Call, Does, Given, Held, Kind, Place, Which, ZoomTo};
+use crate::panels::Panel;
+use crate::smart_picker::GENERATORS;
+use crate::teacher::{
+    self, Aim, Answer, Asked, Bar, Before, Check, Glide, Kept, Lesson, Missing, Node, Note, Op, Region, Sought,
+    Standing, State, Then,
+};
+use crate::tools::{PLACES, Tool};
+use crate::words::words;
+use broidy_engine::geom::pt;
+use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
+use serde_json::Value;
+use std::collections::VecDeque;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+/// How a lesson is closed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Closed {
+    /// End, in its bar: the window as the person had it.
+    Ended,
+    /// Escape, while the window was the teacher's.
+    Escaped,
+    /// Its agent stopped it.
+    Stopped,
+    /// Its design's tab was closed.
+    Gone,
+    /// Another lesson takes its place.
+    Replaced,
+}
+
+fn outside(what: &str) -> String {
+    format!(
+        "{what} reaches outside the design, and a lesson never does: it opens, saves, prints and sends nothing, and leaves \
+         the designs, the settings, the extensions, the update and the Agent panel alone. Use `point` to show where it is \
+         and say what it does, or tell the person to press it themselves."
+    )
+}
+
+fn click(button: PointerButton) -> [Op; 6] {
+    [
+        Op::Wait(0.22),
+        Op::Clicking(true),
+        Op::Press(button),
+        Op::Wait(0.13),
+        Op::Release(button),
+        Op::Clicking(false),
+    ]
+}
+
+impl App {
+    // --- what an agent's calls come through -----------------------------------------
+
+    /// Hands the app a lesson, as the `teach` tool was called: answered
+    /// at once where the call is refused or more steps follow, and
+    /// otherwise once the lesson is over or the person has taken it
+    /// over.
+    pub fn teach(&mut self, lesson: Value) -> Receiver<Answer> {
+        let (answer, answered) = channel();
+        self.taught(lesson, answer);
+        answered
+    }
+
+    /// Asks the app what its window has, as `gui_guide` was called.
+    pub fn guide(&mut self, topic: Option<&str>) -> Receiver<Answer> {
+        let (answer, answered) = channel();
+        self.guided(topic.map(str::to_string), answer);
+        answered
+    }
+
+    /// How the open lesson stands.
+    pub fn lesson(&self) -> Option<Standing> {
+        let lesson = self.teacher.lesson.as_ref()?;
+        Some(Standing {
+            step: lesson.at(),
+            steps: lesson.steps.len(),
+            state: lesson.state,
+            more: lesson.more.is_some(),
+            pointer: lesson.pointer,
+            pressing: lesson.down.is_some(),
+            acting: lesson.acting(),
+            collapsed: self.teacher.collapsed,
+            outlined: lesson.outline,
+            note: lesson.note.as_ref().map(|note| note.text.clone()),
+            stopped: lesson.failed.as_ref().map(|(told, _)| told.clone()),
+        })
+    }
+
+    /// What an agent's other tools are told while a lesson has the
+    /// window: that one is playing, and where it is.
+    pub fn lesson_playing(&self) -> Option<String> {
+        let lesson = self.teacher.lesson.as_ref().filter(|lesson| lesson.acting())?;
+        Some(format!("A lesson is playing in Broidy's window ({}).", lesson.place()))
+    }
+
+    fn now(&self) -> f64 {
+        self.teacher.last
+    }
+
+    pub(crate) fn taught(&mut self, given: Value, answer: Sender<Answer>) {
+        let said = |answer: Sender<Answer>, what: Answer| {
+            let _ = answer.send(what);
+        };
+        if !self.at_work() {
+            return said(
+                answer,
+                Err(
+                    "Broidy is showing its start screen, not a design: a lesson is shown on a design. \
+                     Ask the person to open one, or start one with new_design."
+                        .into(),
+                ),
+            );
+        }
+        let here = self.tabs[self.current].id;
+        let open = (self.teacher.lesson.as_ref()).filter(|lesson| lesson.tab == here);
+        // More of the open lesson: its steps go on where they end. Or
+        // the steps from one that couldn't be shown, given again.
+        let joining = open.is_some_and(|lesson| lesson.more.is_some() && lesson.state != State::Stopped);
+        let going_on = open.is_some_and(|lesson| lesson.state == State::Stopped);
+        let window = lesson::Window {
+            design: &self.tabs[self.current].document.design,
+            joining: joining || going_on,
+        };
+        let given = match lesson::read(&given, &window) {
+            Ok(Call::Stop) => {
+                let what = match self.teacher.lesson.take() {
+                    Some(lesson) => {
+                        let at = lesson.place();
+                        self.close(lesson, Closed::Stopped);
+                        format!("The lesson was closed at {at}. The design is as it left it.")
+                    }
+                    None => "There's no lesson open: nothing to close.".to_string(),
+                };
+                return said(answer, Ok(what));
+            }
+            Ok(Call::Steps(given)) => given,
+            Err(why) => return said(answer, Err(why)),
+        };
+        // A step that failed once its call was answered is told now.
+        if let Some(why) = self.teacher.untold.take() {
+            let from = self.teacher.lesson.as_ref().map_or(1, |lesson| lesson.shown + 1);
+            return said(
+                answer,
+                Err(format!(
+                    "{why} That was after the last call was answered: the steps just given weren't taken. \
+                     Call teach again with the steps from step {from} on."
+                )),
+            );
+        }
+        let now = self.now();
+        let more = given.more.then_some(now);
+        if joining || going_on {
+            let Some(mut lesson) = self.teacher.lesson.take() else {
+                return;
+            };
+            let kept = if going_on { lesson.shown } else { lesson.steps.len() };
+            let room = lesson::MOST_STEPS.saturating_sub(kept);
+            if given.steps.len() > room {
+                let why = if room == 0 {
+                    lesson.more = None;
+                    format!(
+                        "The lesson is done: it has the {} steps a lesson holds, and nothing was added. Call no more for it, and sum up.",
+                        lesson::MOST_STEPS
+                    )
+                } else {
+                    format!(
+                        "A lesson holds {} steps and this one has {kept}: {room} more fit, and none of these {} was taken. \
+                         Give only what finishes it, without `more`.",
+                        lesson::MOST_STEPS,
+                        given.steps.len()
+                    )
+                };
+                self.teacher.lesson = Some(lesson);
+                return said(answer, Err(why));
+            }
+            lesson.steps.truncate(kept);
+            lesson.steps.extend(given.steps);
+            lesson.title = lesson.title.or(given.title);
+            lesson.menus |= self.menu_bar == MenuBar::Systems && menus_wanted(&lesson.steps);
+            lesson.more = more;
+            lesson.failed = None;
+            // (Whoever waited for the part before is told it goes on.)
+            lesson.answer(Ok("The lesson goes on with more steps, given in another call.".into()));
+            if matches!(lesson.state, State::Stopped | State::Done) {
+                lesson.playing = true;
+                lesson.done_at = None;
+                self.begin_step(&mut lesson);
+            }
+            let (from, to) = (kept + 1, lesson.steps.len());
+            self.hold_or_answer(&mut lesson, answer, from, to);
+            self.teacher.lesson = Some(lesson);
+            return;
+        }
+        // A lesson of its own.
+        if let Some(open) = self.teacher.lesson.take() {
+            if open.acting() {
+                let why = format!(
+                    "A lesson is being shown ({}): this one wasn't taken. Call again once it's over, \
+                     or close it first with {{\"stop\": true}}.",
+                    open.place()
+                );
+                self.teacher.lesson = Some(open);
+                return said(answer, Err(why));
+            }
+            self.close(open, Closed::Replaced);
+        }
+        let mut lesson = self.open_lesson(given, here);
+        lesson.more = more;
+        self.begin_step(&mut lesson);
+        let to = lesson.steps.len();
+        self.hold_or_answer(&mut lesson, answer, 1, to);
+        self.teacher.lesson = Some(lesson);
+    }
+
+    /// With more steps to come the call is answered at once; else it
+    /// waits for the lesson.
+    fn hold_or_answer(&mut self, lesson: &mut Lesson, answer: Sender<Answer>, from: usize, to: usize) {
+        if lesson.more.is_none() {
+            lesson.call = Some(answer);
+            return;
+        }
+        let steps = if from == to {
+            format!("step {from}")
+        } else {
+            format!("steps {from} to {to}")
+        };
+        let _ = answer.send(Ok(format!(
+            "Taken: {steps}, shown from now (the lesson is at {}). Don't wait for them: write the steps that follow and \
+             send only those, with `more` again while there are more still to come; they join where these end. \
+             If one of these can't be shown, the next call is told.",
+            lesson.place()
+        )));
+    }
+
+    fn open_lesson(&mut self, given: Given, tab: u64) -> Lesson {
+        // As the person has things, for End: kept from the first of
+        // the lessons given one after another.
+        let assistant = self.panel_shown(Panel::Assistant);
+        match &mut self.teacher.kept {
+            Some(kept) => kept.assistant |= assistant,
+            None => {
+                self.teacher.kept = Some(Kept {
+                    tool: self.tools.in_hand(),
+                    settings: self.settings.clone(),
+                    assistant,
+                });
+            }
+        }
+        // The Agent panel is put away for as long.
+        if assistant {
+            self.settings.closes_panel(Panel::Assistant.name(), true);
+        }
+        let view = self.tabs[self.current].canvas.view;
+        let pointer = (self.teacher.left_at)
+            .filter(|at| view.contains(*at))
+            .unwrap_or(view.center());
+        let menus = self.menu_bar == MenuBar::Systems && menus_wanted(&given.steps);
+        Lesson {
+            tab,
+            title: given.title,
+            steps: given.steps,
+            shown: 0,
+            state: State::Showing,
+            playing: true,
+            more: None,
+            ops: VecDeque::new(),
+            action: 0,
+            glide: None,
+            waited: 0.0,
+            befores: Vec::new(),
+            call: None,
+            failed: None,
+            pointer,
+            down: None,
+            held: Held::default(),
+            note: None,
+            outline: None,
+            rings: Vec::new(),
+            hurry: false,
+            one_more: false,
+            by_hand: false,
+            clicking: false,
+            pausing: false,
+            hops: 0,
+            gap: 0.0,
+            done_at: None,
+            away: false,
+            view_was: None,
+            view_set: false,
+            menus,
+        }
+    }
+
+    fn before(&self) -> Before {
+        let tab = &self.tabs[self.current];
+        Before {
+            design: tab.document.design.clone(),
+            picked: tab.document.selection().to_vec(),
+            tool: self.tools.in_hand(),
+        }
+    }
+
+    /// Begins the step after the ones shown.
+    fn begin_step(&mut self, lesson: &mut Lesson) {
+        let Some(step) = lesson.steps.get(lesson.shown) else {
+            return;
+        };
+        lesson.befores.truncate(lesson.shown);
+        lesson.befores.push(self.before());
+        let letters = step.say.chars().count() as f32;
+        lesson.ops.clear();
+        if step.actions.is_empty() {
+            lesson.ops.push_back(Op::Wait((1.2 + 0.045 * letters).min(9.0)));
+        } else {
+            lesson.ops.push_back(Op::Wait((0.35 + 0.02 * letters).min(2.0)));
+            lesson.ops.extend((0..step.actions.len()).map(Op::Act));
+        }
+        (lesson.state, lesson.failed, lesson.done_at) = (State::Showing, None, None);
+        (lesson.action, lesson.waited, lesson.hops, lesson.gap) = (0, 0.0, 0, 0.0);
+        (lesson.glide, lesson.note, lesson.outline) = (None, None, None);
+    }
+
+    // --- each frame, before the window is drawn -----------------------------------------
+
+    /// Has the open lesson go on by a frame.
+    pub(crate) fn teach_on(&mut self, ctx: &egui::Context) {
+        self.teacher.frame += 1;
+        self.teacher.showing = true;
+        self.teacher.regions = teacher::marks_taken(ctx);
+        let now = ctx.input(|input| input.time);
+        let passed = ((now - self.teacher.last) as f32).clamp(0.0, 0.5);
+        self.teacher.last = now;
+        self.read_screens(ctx);
+        // (The server's told how it stands, for calls that wait and for
+        // an agent's other tools.)
+        let open = self.teacher.lesson.as_ref().map(Lesson::place);
+        self.agents.glance(self.lesson_playing(), open);
+        self.break_in(ctx);
+        let Some(mut lesson) = self.teacher.lesson.take() else {
+            self.hand_back(ctx);
+            return;
+        };
+        // Its design's tab closed: it's over.
+        let Some(place) = self.tabs.iter().position(|tab| tab.id == lesson.tab) else {
+            self.close(lesson, Closed::Gone);
+            self.hand_back(ctx);
+            return;
+        };
+        // The person went to another design, or away from the work
+        // area: it waits there out of sight.
+        let away = place != self.current || !self.at_work();
+        if away != lesson.away {
+            lesson.away = away;
+            if away {
+                if lesson.state == State::Showing || lesson.state == State::Paused {
+                    // (The step under way is let go of where it is: it
+                    // is shown again from what's there, once asked.)
+                    self.let_go(&mut lesson);
+                    lesson.ops.clear();
+                    lesson.state = State::Waiting;
+                }
+                lesson.playing = false;
+                let at = lesson.place();
+                lesson.answer(Ok(format!(
+                    "The person went to another design at {at}. The lesson is kept on its own design, paused, \
+                     and goes on when they come back and ask it to. Don't call again unless asked."
+                )));
+            }
+        }
+        if away {
+            self.teacher.lesson = Some(lesson);
+            self.hand_back(ctx);
+            return;
+        }
+        // Escape, while the window was the teacher's, closes it.
+        let escaped = std::mem::take(&mut self.teacher.wire().escaped);
+        if escaped && lesson.acting() {
+            self.close(lesson, Closed::Escaped);
+            self.hand_back(ctx);
+            return;
+        }
+        // More steps that never come: it's what was given.
+        if lesson.more.is_some_and(|since| now - since > 240.0) {
+            lesson.more = None;
+        }
+        // The window says what's in it for as long as a lesson is open.
+        if !std::mem::replace(&mut self.teacher.reads, true) {
+            let unasked = {
+                let mut wire = self.teacher.wire();
+                wire.asked = !wire.said_unasked;
+                wire.said_unasked
+            };
+            if !unasked {
+                ctx.enable_accesskit();
+            }
+        }
+        if let Some(why) = self.teacher.refused.take() {
+            self.fail(&mut lesson, why);
+        }
+        // The Agent panel is put away for as long as the window is the
+        // teacher's (and brought back as the lesson closes).
+        if lesson.acting() && self.panel_shown(Panel::Assistant) {
+            if let Some(kept) = &mut self.teacher.kept {
+                kept.assistant = true;
+            }
+            self.settings.closes_panel(Panel::Assistant.name(), true);
+        }
+        if lesson.state == State::Showing {
+            let speed = self.settings.lesson_speed() * if lesson.hurry { teacher::HURRY } else { 1.0 };
+            self.advance(ctx, &mut lesson, passed * speed);
+        }
+        lesson.rings.retain(|(_, since)| now - since < 0.5);
+        {
+            let mut wire = self.teacher.wire();
+            wire.taken = lesson.acting();
+            wire.at = lesson.pointer;
+            wire.down = lesson.down.is_some();
+            wire.held = lesson.held.modifiers();
+        }
+        teacher::set_acting(lesson.acting());
+        self.teacher.lesson = Some(lesson);
+        ctx.request_repaint();
+    }
+
+    /// A command of the person's own, on their files or designs, chosen
+    /// from the system's menus while the window was the teacher's: the
+    /// step under way is taken back to its start and the lesson waits
+    /// there; then the command is theirs, on their design.
+    fn break_in(&mut self, ctx: &egui::Context) {
+        let Some((command, begun)) = self.teacher.theirs.take() else {
+            return;
+        };
+        if self.teacher.acting() {
+            if !begun && let Some(mut lesson) = self.teacher.lesson.take() {
+                (lesson.playing, lesson.one_more) = (false, false);
+                if lesson.befores.len() > lesson.shown {
+                    self.back_to_before(&mut lesson, Then::Wait);
+                } else {
+                    // (Between two steps: there's none to take back.)
+                    self.let_go(&mut lesson);
+                    lesson.ops.clear();
+                    (lesson.state, lesson.gap) = (State::Waiting, 0.0);
+                }
+                self.teacher.lesson = Some(lesson);
+            }
+            self.teacher.theirs = Some((command, true));
+            return;
+        }
+        teacher::set_acting(false);
+        self.teacher.wire().taken = false;
+        self.teacher.showing = false;
+        self.run(command, ctx);
+        self.teacher.showing = true;
+        // (Gone to another design with it, its agent is told that.)
+        let here = self.tabs.get(self.current).map(|tab| tab.id).filter(|_| self.at_work());
+        if let Some(lesson) = &mut self.teacher.lesson
+            && here == Some(lesson.tab)
+        {
+            let at = lesson.place();
+            lesson.answer(Ok(format!(
+                "The person broke in with a command of their own at {at}: the step was taken back to its start and the \
+                 lesson waits there, paused, for them to go on. Don't call again unless they ask."
+            )));
+        }
+    }
+
+    /// The window is the person's: nothing is set aside.
+    fn hand_back(&mut self, ctx: &egui::Context) {
+        teacher::set_acting(false);
+        let open = self.teacher.lesson.is_some() || !self.teacher.readings.is_empty();
+        let closed = self.teacher.lesson.is_none();
+        let read = !open && std::mem::take(&mut self.teacher.reads);
+        let asked = {
+            let mut wire = self.teacher.wire();
+            wire.taken = false;
+            if closed {
+                wire.bar = None;
+            }
+            read && std::mem::take(&mut wire.asked)
+        };
+        // (Said for the teacher alone: no more.)
+        if asked {
+            ctx.disable_accesskit();
+        }
+    }
+
+    fn send(&mut self, event: Event) {
+        if !matches!(event, Event::PointerMoved(_)) {
+            self.teacher.sent = self.teacher.frame;
+        }
+        self.teacher.wire().events.push(event);
+    }
+
+    fn tap(&mut self, key: Key, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            self.send(Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            });
+        }
+    }
+
+    fn button(&mut self, lesson: &mut Lesson, button: PointerButton, pressed: bool) {
+        let modifiers = lesson.held.modifiers();
+        self.send(Event::PointerMoved(lesson.pointer));
+        self.send(Event::PointerButton {
+            pos: lesson.pointer,
+            button,
+            pressed,
+            modifiers,
+        });
+        lesson.down = pressed.then_some(button);
+        if pressed {
+            lesson.rings.push((lesson.pointer, self.now()));
+        }
+    }
+
+    /// Lets go of whatever the teacher holds.
+    fn let_go(&mut self, lesson: &mut Lesson) {
+        if let Some(button) = lesson.down {
+            self.button(lesson, button, false);
+        }
+        (lesson.held, lesson.glide, lesson.note, lesson.outline) = (Held::default(), None, None, None);
+        (lesson.hurry, lesson.clicking, lesson.pausing) = (false, false, false);
+    }
+
+    /// The step couldn't be shown: everything is let go of, what it
+    /// had done is taken back, and the lesson stops there.
+    fn fail(&mut self, lesson: &mut Lesson, why: String) {
+        let step = lesson.shown + 1;
+        let told = format!("Step {step}, action {}: {why}", lesson.action + 1);
+        let line: String = why
+            .split_inclusive(['.', ':'])
+            .next()
+            .unwrap_or(&why)
+            .chars()
+            .take(200)
+            .collect();
+        lesson.failed = Some((told, line.trim_end_matches(':').trim().to_string()));
+        lesson.playing = false;
+        lesson.one_more = false;
+        self.back_to_before(lesson, Then::Stop);
+    }
+
+    /// Has things be as they were before the step under way (or, with
+    /// none, the last one shown), once what's half done is let go.
+    fn back_to_before(&mut self, lesson: &mut Lesson, then: Then) {
+        self.let_go(lesson);
+        lesson.ops.clear();
+        // (Escape puts away a menu or a list that's open and gives up
+        // what's half drawn, as it does for a hand.)
+        if lesson.befores.len() > lesson.shown || then != Then::Stop {
+            lesson.ops.push_back(Op::Tap(Key::Escape, Modifiers::NONE));
+        }
+        lesson.ops.push_back(Op::Wait(0.0));
+        lesson.ops.push_back(Op::Restore(then));
+        lesson.state = State::Showing;
+    }
+
+    fn restore(&mut self, before: &Before) {
+        let tab = &mut self.tabs[self.current];
+        if tab.document.design != before.design {
+            let was = before.design.clone();
+            tab.document.change(|design| {
+                *design = was;
+                Some(())
+            });
+        }
+        tab.document.select(&before.picked);
+        self.tools.take(before.tool);
+    }
+
+    /// A step was shown through.
+    fn step_shown(&mut self, lesson: &mut Lesson) {
+        lesson.shown += 1;
+        lesson.hurry = false;
+        lesson.held = Held::default();
+        lesson.outline = None;
+        if !lesson.by_hand || lesson.playing {
+            lesson.note = None;
+        }
+        if lesson.shown < lesson.steps.len() {
+            if lesson.playing {
+                lesson.gap = 0.7;
+            } else if std::mem::take(&mut lesson.one_more) {
+                self.begin_step(lesson);
+            } else {
+                lesson.state = State::Waiting;
+            }
+            return;
+        }
+        // The last it has.
+        lesson.state = State::Done;
+        lesson.one_more = false;
+        lesson.done_at = Some(self.now());
+        if let Some((zoom, middle)) = lesson.view_was.take().filter(|_| !lesson.view_set) {
+            self.tabs[self.current].canvas.look_at(zoom, middle);
+        }
+        let count = lesson.steps.len();
+        let steps = if count == 1 {
+            "1 step".to_string()
+        } else {
+            format!("{count} steps")
+        };
+        lesson.answer(Ok(format!(
+            "The lesson was shown: {steps}, carried out in Broidy's window as the person watched. The design is as the \
+             lesson left it. Say in a line what they saw: don't go through the steps again."
+        )));
+    }
+
+    fn advance(&mut self, ctx: &egui::Context, lesson: &mut Lesson, mut passed: f32) {
+        // What was handed to the window at the last frame is the
+        // window's to answer in this one: nothing more until it has.
+        // (The time isn't lost: it counts toward what's waited for next.)
+        if self.teacher.sent != 0 && self.teacher.frame <= self.teacher.sent + 1 {
+            self.teacher.owed += passed;
+            return;
+        }
+        passed += std::mem::take(&mut self.teacher.owed);
+        if lesson.gap > 0.0 {
+            lesson.gap -= passed;
+            if lesson.gap > 0.0 {
+                return;
+            }
+            self.begin_step(lesson);
+            return;
+        }
+        // (One thing that reaches the window a frame: it answers it
+        // before the next.)
+        for _ in 0..64 {
+            let Some(op) = lesson.ops.pop_front() else {
+                self.step_shown(lesson);
+                return;
+            };
+            let over = match self.carry_out(ctx, lesson, op, &mut passed) {
+                Ok(over) => over,
+                Err(why) => {
+                    self.fail(lesson, why);
+                    return;
+                }
+            };
+            if over {
+                return;
+            }
+        }
+    }
+
+    /// Carries one thing out. True: the frame is over (it waits, or
+    /// something was handed to the window).
+    fn carry_out(
+        &mut self,
+        ctx: &egui::Context,
+        lesson: &mut Lesson,
+        op: Op,
+        passed: &mut f32,
+    ) -> Result<bool, String> {
+        match op {
+            Op::Wait(left) => {
+                if left > *passed {
+                    lesson.ops.push_front(Op::Wait(left - *passed));
+                    return Ok(true);
+                }
+                *passed -= left;
+                Ok(false)
+            }
+            Op::Act(which) => {
+                lesson.action = which;
+                (lesson.waited, lesson.hops) = (0.0, 0);
+                let action = lesson.steps[lesson.shown].actions[which].clone();
+                let last = which + 1 == lesson.steps[lesson.shown].actions.len();
+                let mut ops = self.plan(ctx, lesson, &action)?;
+                if let Some(tip) = &action.tip {
+                    // (Beside what the action uses: up once it's there.)
+                    let at = ops
+                        .iter()
+                        .rposition(|op| matches!(op, Op::Go { .. }))
+                        .map_or(0, |at| at + 1);
+                    ops.insert(
+                        at,
+                        Op::Note {
+                            title: None,
+                            text: tip.clone(),
+                        },
+                    );
+                }
+                ops.push(Op::Wait(0.25));
+                ops.push(Op::Read { last });
+                for op in ops.into_iter().rev() {
+                    lesson.ops.push_front(op);
+                }
+                Ok(false)
+            }
+            Op::Read { last } => {
+                let Some(note) = &lesson.note else {
+                    return Ok(false);
+                };
+                if last && !lesson.playing && !lesson.hurry {
+                    // Taken by hand, the step's last note stays up.
+                    lesson.by_hand = true;
+                    return Ok(false);
+                }
+                let takes = teacher::reading(&note.text, note.title.is_some());
+                lesson.ops.push_front(Op::Unnote);
+                lesson.ops.push_front(Op::Wait(takes));
+                Ok(false)
+            }
+            Op::Note { title, text } => {
+                let about = lesson
+                    .outline
+                    .unwrap_or(Rect::from_center_size(lesson.pointer, Vec2::splat(28.0)));
+                lesson.note = Some(Note { title, text, about });
+                Ok(false)
+            }
+            Op::Unnote => {
+                lesson.note = None;
+                Ok(false)
+            }
+            Op::Hold(held) => {
+                lesson.held = held;
+                Ok(false)
+            }
+            Op::LetGo => {
+                lesson.held = Held::default();
+                Ok(false)
+            }
+            Op::File(file) => {
+                self.teacher.file = file;
+                Ok(false)
+            }
+            Op::Take(tool) => {
+                self.tools.take(tool);
+                lesson.rings.push((lesson.pointer, self.now()));
+                Ok(true)
+            }
+            Op::Check(Check::InHand(tool)) => match self.tools.in_hand() == tool {
+                true => Ok(false),
+                false => Err(format!(
+                    "The {} tool wasn't taken: its button didn't answer the press.",
+                    tool.name()
+                )),
+            },
+            Op::Press(button) => {
+                self.may_press(ctx, lesson)?;
+                self.button(lesson, button, true);
+                Ok(true)
+            }
+            Op::Release(button) => {
+                self.button(lesson, button, false);
+                // (A click that ends here is over with it.)
+                if matches!(lesson.ops.front(), Some(Op::Clicking(false))) {
+                    lesson.ops.pop_front();
+                    lesson.clicking = false;
+                    if std::mem::take(&mut lesson.pausing) && !lesson.playing {
+                        lesson.state = State::Paused;
+                    }
+                }
+                Ok(true)
+            }
+            Op::Clicking(clicking) => {
+                lesson.clicking = clicking;
+                if !clicking && std::mem::take(&mut lesson.pausing) && !lesson.playing {
+                    lesson.state = State::Paused;
+                    return Ok(true);
+                }
+                Ok(false)
+            }
+            Op::Tap(key, modifiers) => {
+                self.may_type(ctx, key == Key::Escape)?;
+                self.tap(key, modifiers);
+                Ok(true)
+            }
+            Op::SelectAll => {
+                if ctx.memory(|memory| memory.focused().is_some()) {
+                    self.tap(Key::A, Modifiers::COMMAND);
+                    return Ok(true);
+                }
+                Ok(false)
+            }
+            Op::Text(text) => {
+                self.may_type(ctx, false)?;
+                self.send(Event::Text(text));
+                Ok(true)
+            }
+            Op::Run(command, file) => {
+                self.teacher.file = file;
+                lesson.rings.push((lesson.pointer, self.now()));
+                lesson.view_set |= sets_view(&command);
+                self.run(command, ctx);
+                Ok(true)
+            }
+            Op::Restore(then) => {
+                // (As it was before the step under way; or, with none
+                // under way, before the last one shown.)
+                if lesson.befores.len() <= lesson.shown && lesson.shown > 0 && then == Then::Wait {
+                    lesson.shown -= 1;
+                }
+                let to = if then == Then::Begin { 0 } else { lesson.shown };
+                if let Some(before) = lesson.befores.get(to).cloned() {
+                    self.restore(&before);
+                }
+                lesson.befores.truncate(to);
+                lesson.shown = to;
+                lesson.done_at = None;
+                match then {
+                    Then::Wait => lesson.state = State::Waiting,
+                    Then::Begin => self.begin_step(lesson),
+                    Then::Stop => {
+                        lesson.state = State::Stopped;
+                        if let Some((told, _)) = lesson.failed.clone() {
+                            let step = lesson.shown + 1;
+                            let done = match lesson.shown {
+                                0 => "None of the steps is done".to_string(),
+                                1 => "Step 1 is done".to_string(),
+                                shown => format!("Steps 1 to {shown} are done"),
+                            };
+                            let told = format!(
+                                "{told} {done}, and what step {step} had done was taken back; the lesson waits there, \
+                                 with whatever is open left open. Put the step right and call teach again with the steps \
+                                 from step {step} on only (they go on from here, counted on), or tell the person in words."
+                            );
+                            match lesson.call.take() {
+                                Some(call) => {
+                                    let _ = call.send(Err(told));
+                                }
+                                None => self.teacher.untold = Some(told),
+                            }
+                        }
+                    }
+                }
+                Ok(true)
+            }
+            Op::Go { to, dragging } => self.go(ctx, lesson, to, dragging, *passed),
+            Op::Reach(aim, hops) => self.reach(ctx, lesson, aim, hops),
+            Op::Clear(aims) => self.clear(ctx, lesson, aims),
+            Op::Slide { by, left } => {
+                let share = if left <= *passed { 1.0 } else { *passed / left };
+                self.tabs[self.current].canvas.slide(by * share);
+                if share < 1.0 {
+                    lesson.ops.push_front(Op::Slide {
+                        by: by * (1.0 - share),
+                        left: left - *passed,
+                    });
+                }
+                Ok(true)
+            }
+            Op::Scroll { to, since } => {
+                let room = match &to {
+                    Aim::Control { panel: Some(panel), .. } => self.teacher.region(Region::PanelBody(*panel)),
+                    _ => None,
+                };
+                match (self.control_of(ctx, &to), room) {
+                    (Some(Ok((node, _, true))), Some(room)) if since < 7.5 => {
+                        let turn = if node.rect.center().y > room.center().y {
+                            -40.0
+                        } else {
+                            40.0
+                        };
+                        self.send(Event::PointerMoved(lesson.pointer));
+                        self.send(Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: vec2(0.0, turn),
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Unknown,
+                            modifiers: Modifiers::NONE,
+                        });
+                        lesson.ops.push_front(Op::Scroll {
+                            to,
+                            since: since + *passed,
+                        });
+                        Ok(true)
+                    }
+                    _ => Ok(false),
+                }
+            }
+            Op::Zoom { scale, since } => {
+                let canvas = &mut self.tabs[self.current].canvas;
+                let now = canvas.scale();
+                let near = (now / scale - 1.0).abs() < 0.04;
+                if near || since > 6.0 {
+                    return Ok(false);
+                }
+                let by = (2.4 * *passed).exp();
+                let next = if scale > now {
+                    (now * by).min(scale)
+                } else {
+                    (now / by).max(scale)
+                };
+                canvas.scale_to(lesson.pointer, next);
+                if (canvas.scale() - now).abs() < 1e-6 {
+                    // (As far as the view goes.)
+                    return Ok(false);
+                }
+                lesson.ops.push_front(Op::Zoom {
+                    scale,
+                    since: since + *passed,
+                });
+                Ok(true)
+            }
+        }
+    }
+
+    // --- what an action is made of ------------------------------------------------------
+
+    fn aim_of(place: &Place) -> Aim {
+        match place {
+            Place::Control { label, panel, kind, at } => Aim::Control {
+                name: label.clone(),
+                panel: *panel,
+                kind: *kind,
+                offered: false,
+                region: None,
+                at: *at,
+            },
+            Place::Object { which, at } => Aim::Object {
+                which: which.clone(),
+                at: *at,
+            },
+            Place::Mm(x, y) => Aim::Mm(*x, *y),
+            Place::Layer(name) => Aim::Control {
+                name: name.clone(),
+                panel: Some(Panel::Layers),
+                kind: None,
+                offered: false,
+                region: None,
+                at: None,
+            },
+        }
+    }
+
+    fn on_cloth(aim: &Aim) -> bool {
+        matches!(aim, Aim::Mm(..) | Aim::Object { .. })
+    }
+
+    /// The window's own menus are there to press.
+    fn menus_drawn(&self) -> bool {
+        self.teacher.region(Region::Menus).is_some()
+    }
+
+    fn menu_ops(&self, path: &[String], note: Option<String>, file: Option<std::path::PathBuf>) -> Vec<Op> {
+        let mut ops = Vec::new();
+        let row = |name: &String, offered: bool| Aim::Control {
+            name: name.clone(),
+            panel: None,
+            kind: None,
+            offered,
+            region: (!offered).then_some(Region::Menus),
+            at: None,
+        };
+        for (level, name) in path.iter().enumerate() {
+            let last = level + 1 == path.len();
+            if level > 1 {
+                // (Straight across into the menu beside, then to its row.)
+                ops.push(Op::Go {
+                    to: Aim::Across(name.clone()),
+                    dragging: true,
+                });
+            }
+            ops.push(Op::Go {
+                to: row(name, level > 0),
+                dragging: false,
+            });
+            if last && level > 0 {
+                if let Some(title) = &note {
+                    ops.push(Op::Note {
+                        title: Some(title.clone()),
+                        text: String::new(),
+                    });
+                }
+                ops.push(Op::Wait(0.55 - 0.22));
+                ops.push(Op::File(file.clone()));
+            }
+            ops.extend(click(PointerButton::Primary));
+            ops.push(Op::Wait(if level == 0 { 0.35 } else { 0.3 }));
+            if last && note.is_some() {
+                ops.push(Op::Unnote);
+            }
+        }
+        ops
+    }
+
+    /// What an action is made of, as the window is now.
+    fn plan(&mut self, ctx: &egui::Context, lesson: &mut Lesson, action: &Action) -> Result<Vec<Op>, String> {
+        let said = words();
+        let primary = PointerButton::Primary;
+        let mut ops = Vec::new();
+        match &action.does {
+            Does::Tool(tool) => {
+                let tool = *tool;
+                let button = |name: &str| Aim::Control {
+                    name: name.to_string(),
+                    panel: None,
+                    kind: None,
+                    offered: false,
+                    region: Some(Region::Tools),
+                    at: None,
+                };
+                let nodes = self.teacher.wire().nodes.clone();
+                let bar = self.teacher.region(Region::Tools);
+                let there = |name: &str| {
+                    bar.is_some_and(|bar| {
+                        (nodes.iter()).any(|node| {
+                            bar.contains(node.rect.center()) && teacher::goes_by(&node.name, name) == Some(true)
+                        })
+                    })
+                };
+                let place = PLACES.iter().position(|place| place.contains(&tool));
+                let front = place.map(|place| self.tools.shown()[place]);
+                let behind = place.is_some_and(|place| self.tools.buttons(place).contains(&tool));
+                let offered = |name: &str| Aim::Control {
+                    name: name.to_string(),
+                    panel: None,
+                    kind: None,
+                    offered: true,
+                    region: None,
+                    at: None,
+                };
+                // A generator is in Smart Objects' list: its button's
+                // where there is one, and behind Shapes' where not.
+                let smart = said.eye.smart_objects;
+                let listed = self.control(ctx, tool.name(), None, None, true, None).is_ok();
+                let shapes = front.filter(|front| !GENERATORS.contains(front) && there(front.name()));
+                if GENERATORS.contains(&tool) && (listed || there(smart) || shapes.is_some()) {
+                    if listed {
+                        // (Its list is open already.)
+                    } else if there(smart) {
+                        ops.push(Op::Go {
+                            to: button(smart),
+                            dragging: false,
+                        });
+                        ops.extend(click(primary));
+                        ops.push(Op::Wait(0.3));
+                    } else if let Some(front) = shapes {
+                        ops.push(Op::Go {
+                            to: button(front.name()),
+                            dragging: false,
+                        });
+                        ops.extend(click(PointerButton::Secondary));
+                        ops.push(Op::Wait(0.3));
+                        ops.push(Op::Go {
+                            to: offered(smart),
+                            dragging: false,
+                        });
+                        ops.extend(click(primary));
+                        ops.push(Op::Wait(0.3));
+                    }
+                    ops.push(Op::Go {
+                        to: offered(tool.name()),
+                        dragging: false,
+                    });
+                    ops.extend(click(primary));
+                } else if there(tool.name()) {
+                    ops.push(Op::Go {
+                        to: button(tool.name()),
+                        dragging: false,
+                    });
+                    ops.extend(click(primary));
+                } else if let Some(front) = front.filter(|front| behind && there(front.name())) {
+                    // Behind another's button: that one pressed with the
+                    // other button offers it.
+                    ops.push(Op::Go {
+                        to: button(front.name()),
+                        dragging: false,
+                    });
+                    ops.extend(click(PointerButton::Secondary));
+                    ops.push(Op::Wait(0.3));
+                    ops.push(Op::Go {
+                        to: offered(tool.name()),
+                        dragging: false,
+                    });
+                    ops.extend(click(primary));
+                } else {
+                    // No button of its own to press now (the tools'
+                    // bar isn't drawn): taken as its key takes it,
+                    // which the note says.
+                    if let Some(front) = front.filter(|front| there(front.name())) {
+                        ops.push(Op::Go {
+                            to: button(front.name()),
+                            dragging: false,
+                        });
+                    }
+                    ops.push(Op::Note {
+                        title: Some(tool.name().to_string()),
+                        text: said.teach.by_key.replacen("{}", tool.key().name(), 1),
+                    });
+                    ops.push(Op::Wait(0.9));
+                    ops.push(Op::Take(tool));
+                }
+                ops.push(Op::Wait(0.1));
+                ops.push(Op::Check(Check::InHand(tool)));
+            }
+            Does::Menu { path, command, file } => {
+                let keys = command.as_ref().and_then(|command| keys_of(command, &menus_in(said)));
+                let title = match keys {
+                    Some(keys) => format!("{}   {keys}", path.join(" › ")),
+                    None => path.join(" › "),
+                };
+                if self.menus_drawn() {
+                    let note = command.as_ref().map(|_| title);
+                    ops = self.menu_ops(path, note, file.clone());
+                } else if let Some(command) = command {
+                    // (Where the menus are the system's and the window
+                    // hasn't drawn its own yet: said, and run.)
+                    ops.push(Op::Note {
+                        title: Some(title),
+                        text: String::new(),
+                    });
+                    ops.push(Op::Wait(1.1));
+                    ops.push(Op::Run(command.clone(), file.clone()));
+                    ops.push(Op::Unnote);
+                }
+                lesson.view_set |= command.as_ref().is_some_and(sets_view);
+            }
+            Does::Panel(panel) => {
+                ops.push(Op::Reach(Aim::PanelHead(*panel), 0));
+                ops.push(Op::Go {
+                    to: Aim::PanelHead(*panel),
+                    dragging: false,
+                });
+                ops.push(Op::Wait(0.6));
+            }
+            Does::Click { at, double, right } => {
+                let aim = Self::aim_of(at);
+                let button = if *right { PointerButton::Secondary } else { primary };
+                ops.push(Op::Hold(action.held));
+                ops.push(Op::Reach(aim.clone(), 0));
+                ops.push(Op::Go {
+                    to: aim,
+                    dragging: false,
+                });
+                if *double {
+                    ops.extend([Op::Wait(0.22), Op::Clicking(true)]);
+                    for _ in 0..2 {
+                        ops.extend([Op::Press(button), Op::Wait(0.06), Op::Release(button), Op::Wait(0.06)]);
+                    }
+                    ops.push(Op::Clicking(false));
+                } else {
+                    ops.extend(click(button));
+                }
+                ops.push(Op::LetGo);
+            }
+            Does::Point(at) => {
+                let aim = Self::aim_of(at);
+                ops.push(Op::Reach(aim.clone(), 0));
+                ops.push(Op::Go {
+                    to: aim,
+                    dragging: false,
+                });
+                ops.push(Op::Wait(0.6));
+            }
+            Does::Drag { from, via, to } => {
+                let aims: Vec<Aim> = (std::iter::once(from).chain(via).chain(std::iter::once(to)))
+                    .map(Self::aim_of)
+                    .collect();
+                ops.push(Op::Hold(action.held));
+                // (Every place of it in view before the button goes
+                // down: the view can't change while it's held.)
+                let cloth: Vec<Aim> = aims.iter().filter(|aim| Self::on_cloth(aim)).cloned().collect();
+                if cloth.is_empty() {
+                    ops.push(Op::Reach(aims[0].clone(), 0));
+                } else {
+                    ops.push(Op::Clear(cloth));
+                }
+                ops.push(Op::Go {
+                    to: aims[0].clone(),
+                    dragging: false,
+                });
+                ops.extend([Op::Wait(0.22), Op::Press(primary), Op::Wait(0.25)]);
+                for aim in &aims[1..] {
+                    ops.push(Op::Go {
+                        to: aim.clone(),
+                        dragging: true,
+                    });
+                }
+                ops.extend([Op::Wait(0.3), Op::Release(primary), Op::LetGo]);
+            }
+            Does::Type { text, enter } => {
+                ops.push(Op::SelectAll);
+                let beat = 0.085 + 0.05 * ((text.len() * 37 % 100) as f32 / 100.0);
+                for letter in text.chars() {
+                    ops.push(Op::Text(letter.to_string()));
+                    ops.push(Op::Wait(beat));
+                }
+                if *enter {
+                    ops.push(Op::Wait(0.25));
+                    ops.push(Op::Tap(Key::Enter, Modifiers::NONE));
+                }
+            }
+            Does::Key { key } => {
+                ops.push(Op::Wait(0.3));
+                ops.push(Op::Tap(*key, action.held.modifiers()));
+            }
+            Does::Shortcut { command, keys, file } => {
+                let named = name_of(command, &menus_in(said)).unwrap_or_default();
+                ops.push(Op::Note {
+                    title: Some(keys.clone()),
+                    text: named,
+                });
+                ops.push(Op::Wait(0.9));
+                ops.push(Op::Run(command.clone(), file.clone()));
+                ops.push(Op::Unnote);
+            }
+            Does::Zoom(to) => {
+                let view = self.tabs[self.current].canvas.view;
+                let side = view.width().min(view.height());
+                let (aim, scale) = match to {
+                    ZoomTo::Spot { mm, across } => (Aim::Mm(mm.0, mm.1), side / *across as f32),
+                    ZoomTo::Object(which) => {
+                        let design = &self.tabs[self.current].document.design;
+                        lesson::object_named(design, which)?;
+                        let bounds = self.object(which).map(|object| object.bounds());
+                        let larger = bounds.map_or(10.0, |bounds| bounds.width().max(bounds.height()).max(0.5));
+                        (
+                            Aim::Object {
+                                which: which.clone(),
+                                at: Some((0.5, 0.5)),
+                            },
+                            0.5 * side / larger as f32,
+                        )
+                    }
+                };
+                ops.push(Op::Clear(vec![aim.clone()]));
+                ops.push(Op::Go {
+                    to: aim,
+                    dragging: false,
+                });
+                ops.push(Op::Note {
+                    title: None,
+                    text: said.teach.zoom_note.to_string(),
+                });
+                ops.push(Op::Wait(0.3));
+                ops.push(Op::Zoom { scale, since: 0.0 });
+                ops.push(Op::Wait(0.4));
+                lesson.view_set = true;
+            }
+        }
+        Ok(ops)
+    }
+
+    fn object(&self, which: &Which) -> Option<&broidy_engine::model::Object> {
+        let objects = &self.tabs[self.current].document.design.objects;
+        match which {
+            Which::Name(name) => objects.iter().find(|object| object.name == *name),
+            Which::Index(index) => objects.get(*index),
+        }
+    }
+
+    // --- finding what a step means ---------------------------------------------------------
+
+    /// The control an aim is at, as [`App::control`] finds it. None:
+    /// the aim isn't at a control.
+    fn control_of(&self, ctx: &egui::Context, aim: &Aim) -> Option<Result<(Node, bool, bool), Missing>> {
+        let Aim::Control {
+            name,
+            panel,
+            kind,
+            offered,
+            region,
+            ..
+        } = aim
+        else {
+            return None;
+        };
+        Some(self.control(ctx, name, *kind, *region, *offered, *panel))
+    }
+
+    /// Whether something is over a place of the cloth: a bar, a panel
+    /// that floats, a window.
+    fn cloth_covered(&self, ctx: &egui::Context, at: Pos2) -> bool {
+        let bar = self.teacher.wire().bar;
+        bar.is_some_and(|bar| bar.expand(6.0).contains(at))
+            || ctx
+                .layer_id_at(at)
+                .is_some_and(|layer| layer.order != egui::Order::Background)
+    }
+
+    /// Where an aim is on the screen now, with what's outlined there.
+    /// None: it isn't there (yet).
+    fn aim(&self, ctx: &egui::Context, lesson: &Lesson, aim: &Aim) -> Result<Option<(Pos2, Option<Rect>)>, String> {
+        let tab = &self.tabs[self.current];
+        let view = tab.canvas.view;
+        match aim {
+            Aim::Mm(x, y) => Ok(Some((tab.canvas.on_screen(vec2(*x as f32, *y as f32)), None))),
+            Aim::PanelHead(panel) => Ok((self.teacher.region(Region::Panel(*panel)))
+                .map(|room| (room.left_top() + vec2((room.width() / 2.0).min(90.0), 16.0), None))),
+            Aim::PanelMiddle(panel) => {
+                Ok((self.teacher.region(Region::PanelBody(*panel))).map(|room| (room.center(), None)))
+            }
+            Aim::Across(name) => {
+                let found = self.control(ctx, name, None, None, true, None);
+                Ok(found
+                    .ok()
+                    .map(|(node, ..)| (egui::pos2(node.rect.left() + 14.0, lesson.pointer.y), None)))
+            }
+            Aim::Object { which, at } => {
+                lesson::object_named(&tab.document.design, which)?;
+                let Some(object) = self.object(which) else {
+                    return Ok(None);
+                };
+                let bounds = object.bounds();
+                if bounds.is_empty() {
+                    return Ok(None);
+                }
+                let spot = |across: f64, down: f64| {
+                    pt(
+                        bounds.min.x + bounds.width() * across,
+                        bounds.min.y + bounds.height() * down,
+                    )
+                };
+                let screen = |at: broidy_engine::geom::Point| tab.canvas.on_screen(vec2(at.x as f32, at.y as f32));
+                if let Some((across, down)) = at {
+                    return Ok(Some((screen(spot(*across, *down)), None)));
+                }
+                // A spot where a click takes it and no other: its
+                // middle, then outward over a grid of nine by nine.
+                let reach = f64::from(3.0 / tab.canvas.scale());
+                let mut shares: Vec<(f64, f64)> = (0..9)
+                    .flat_map(|row| (0..9).map(move |column| ((column as f64 + 0.5) / 9.0, (row as f64 + 0.5) / 9.0)))
+                    .collect();
+                let off = |share: &(f64, f64)| (share.0 - 0.5).hypot(share.1 - 0.5);
+                shares.sort_by(|a, b| off(a).total_cmp(&off(b)));
+                let id = object.id;
+                let found = shares.into_iter().map(|(across, down)| spot(across, down)).find(|at| {
+                    let on = screen(*at);
+                    tab.document.object_at(*at, reach) == Some(id)
+                        && view.shrink(4.0).contains(on)
+                        && !self.cloth_covered(ctx, on)
+                });
+                Ok(found.map(|at| (screen(at), None)))
+            }
+            Aim::Control { at, .. } => match self.control_of(ctx, aim) {
+                Some(Ok((node, covered, clipped))) => {
+                    if covered && !clipped && ctx.memory(|memory| memory.top_modal_layer().is_some()) {
+                        return Err(window_open());
+                    }
+                    // (A point of it that's asked for, a hair inside
+                    // its edges: the far end of a slider is still on it.)
+                    let spot = match at {
+                        Some((across, down)) => {
+                            let inside = node.rect.shrink(0.5);
+                            inside.lerp_inside(egui::vec2(*across as f32, *down as f32))
+                        }
+                        None => node.rect.center(),
+                    };
+                    Ok((!covered && !clipped).then_some((spot, Some(node.rect))))
+                }
+                _ => Ok(None),
+            },
+        }
+    }
+
+    /// A control among those last drawn, whether something is over it,
+    /// and whether it's out of sight where it is (scrolled away in its
+    /// panel).
+    fn control(
+        &self,
+        ctx: &egui::Context,
+        name: &str,
+        kind: Option<Kind>,
+        region: Option<Region>,
+        offered: bool,
+        panel: Option<Panel>,
+    ) -> Result<(Node, bool, bool), Missing> {
+        // (A part of the window that isn't drawn has nothing in it.)
+        let room = match region {
+            Some(region) => Some(self.teacher.region(region).ok_or_else(Missing::default)?),
+            None => None,
+        };
+        let owner = match panel {
+            Some(panel) => Some(self.teacher.owner(Region::Panel(panel)).ok_or_else(Missing::default)?),
+            None => None,
+        };
+        // A menu's row is called by its name and its keys.
+        let mut also = Vec::new();
+        let mut rows: Vec<&MenuRow> = Vec::new();
+        let menus = menus_in(words());
+        rows.extend(&menus);
+        while let Some(row) = rows.pop() {
+            rows.extend(&row.rows);
+            if let Some(keys) = row.keys.filter(|_| lesson::plain(&row.name) == lesson::plain(name)) {
+                also.push(format!("{} {}", row.name, ctx.format_shortcut(&keys)));
+            }
+        }
+        let nodes = self.teacher.wire().nodes.clone();
+        let layers: std::collections::HashMap<u64, egui::LayerId> = ctx.memory(|memory| {
+            (memory.areas().visible_layer_ids().into_iter())
+                .map(|layer| (layer.id.value(), layer))
+                .collect()
+        });
+        let own = |node: &Node| node.within.iter().find_map(|id| layers.get(id).copied());
+        let under = |node: &Node| match (ctx.layer_id_at(node.rect.center()), own(node)) {
+            (None, _) => false,
+            (Some(over), None) => over.order != egui::Order::Background,
+            (Some(over), Some(own)) => over != own,
+        };
+        let clipped = |node: &Node| self.teacher.clipped(node);
+        let covered = |node: &Node| under(node) || clipped(node);
+        let popup = |node: &Node| own(node).is_some_and(|layer| layer.order == egui::Order::Foreground);
+        // (Never the lesson's own bar, nor anything of the Agent panel.)
+        let mut outside = vec![teacher::bar_id().value()];
+        outside.extend(self.teacher.owner(Region::Panel(Panel::Assistant)));
+        let sought = Sought {
+            name,
+            kind,
+            also: &also,
+            within: room,
+            owner,
+            outside: &outside,
+        };
+        let offered_only: Vec<Node>;
+        let among = if offered {
+            offered_only = nodes.iter().filter(|node| popup(node)).cloned().collect();
+            &offered_only
+        } else {
+            &nodes
+        };
+        teacher::find(among, &sought, &covered, &popup).map(|node| (node.clone(), under(node), clipped(node)))
+    }
+
+    /// Why a control wasn't found, as the agent is told.
+    fn not_found(&self, ctx: &egui::Context, aim: &Aim) -> String {
+        let Aim::Control {
+            name,
+            panel,
+            kind,
+            offered,
+            ..
+        } = aim
+        else {
+            return match aim {
+                Aim::Object { which, .. } => {
+                    let named = match which {
+                        Which::Name(name) => format!("\"{name}\""),
+                        Which::Index(index) => format!("at {index}"),
+                    };
+                    format!(
+                        "No spot of the object {named} could be clicked on the cloth: it's under others, locked, hidden \
+                         or out of sight. Click its row in the Layers panel instead ({{\"layer\": its name}}), or zoom to it first."
+                    )
+                }
+                Aim::PanelHead(panel) => format!("The {} panel couldn't be brought into view.", panel.title()),
+                _ => "That place isn't on the screen.".to_string(),
+            };
+        };
+        let within = match panel {
+            Some(panel) => format!(" in the {} panel", panel.title()),
+            None if *offered => " in the menu or list that's open".to_string(),
+            None => String::new(),
+        };
+        let missing = match self.control_of(ctx, aim).unwrap_or_else(|| Err(Missing::default())) {
+            Ok((.., true)) => {
+                return format!(
+                    "\"{name}\" is there{within}, but out of sight where it is, and scrolling didn't bring it into \
+                     view: the panel is too short for it now. Fold another panel in a step first ({{\"click\": \
+                     \"Collapse ...\"}} with that panel's title), or tell the person in words."
+                );
+            }
+            Ok(_) => {
+                return format!(
+                    "\"{name}\" is there{within}, but something that's open is over it. Close that in a step first \
+                     (its own button, or {{\"key\": \"Escape\"}})."
+                );
+            }
+            Err(missing) => missing,
+        };
+        if let (Some(asked), Some(found)) = (kind, missing.as_kind) {
+            return format!(
+                "\"{name}\" is there{within}, but as a {}, not a {}: leave `kind` out.",
+                found.name(),
+                asked.name()
+            );
+        }
+        let mut told = format!("Nothing called \"{name}\" is on the screen{within}.");
+        if !missing.near.is_empty() {
+            told += &format!(" Nearest: {}.", missing.near.join(", "));
+        }
+        if missing.there.is_empty() {
+            told += " Nothing there can be pressed now.";
+        } else {
+            told += &format!(" What's there: {}", missing.there.join(", "));
+            told += &match missing.more {
+                0 => ".".to_string(),
+                more => format!(", and {more} more."),
+            };
+        }
+        if panel.is_some() {
+            told += " A panel's settings are those of what's picked: pick the object in a step before this one. \
+                     gui_guide's `screen` topic says what's there now.";
+        }
+        told
+    }
+
+    fn go(
+        &mut self,
+        ctx: &egui::Context,
+        lesson: &mut Lesson,
+        to: Aim,
+        dragging: bool,
+        passed: f32,
+    ) -> Result<bool, String> {
+        let found = self.aim(ctx, lesson, &to)?;
+        // (A control may be on the move, its list being scrolled: the
+        // pointer is there once it's been seen twice in a place.)
+        let settles = matches!(to, Aim::Control { .. });
+        if let Some((target, _)) = found {
+            match &mut lesson.glide {
+                // (What it's going to is followed, where it moves.)
+                Some(glide) => {
+                    glide.still = glide.to.distance(target) <= 0.5;
+                    glide.to = target;
+                }
+                None => {
+                    let far = lesson.pointer.distance(target);
+                    let takes = if dragging {
+                        teacher::travel_dragging(far)
+                    } else {
+                        teacher::travel(far)
+                    };
+                    lesson.glide = Some(Glide {
+                        from: lesson.pointer,
+                        to: target,
+                        takes,
+                        gone: 0.0,
+                        still: !settles,
+                    });
+                    lesson.outline = None;
+                }
+            }
+        }
+        let Some(glide) = &mut lesson.glide else {
+            // Not there: looked for again, for as long as there's patience.
+            lesson.waited += passed;
+            if lesson.waited > teacher::PATIENCE {
+                // An object no spot of which can be clicked has its
+                // row in the Layers panel.
+                if let Aim::Object { which, at: None } = &to
+                    && let Some(name) = self.object(which).map(|object| object.name.clone())
+                    && lesson.hops < 9
+                {
+                    lesson.hops = 9;
+                    lesson.waited = 0.0;
+                    let row = Aim::Control {
+                        name,
+                        panel: Some(Panel::Layers),
+                        kind: None,
+                        offered: false,
+                        region: None,
+                        at: None,
+                    };
+                    lesson.ops.push_front(Op::Go {
+                        to: row.clone(),
+                        dragging: false,
+                    });
+                    lesson.ops.push_front(Op::Reach(row, 0));
+                    return Ok(false);
+                }
+                return Err(self.not_found(ctx, &to));
+            }
+            lesson.ops.push_front(Op::Go { to, dragging });
+            return Ok(true);
+        };
+        glide.gone += passed;
+        let share = (glide.gone / glide.takes.max(0.001)).min(1.0);
+        lesson.pointer = teacher::along(glide.from, glide.to, teacher::eased(share), dragging);
+        self.send(Event::PointerMoved(lesson.pointer));
+        // (On its way; or there, with what it went to still on the move:
+        // it stays on it until that's still.)
+        if share < 1.0 || (found.is_some() && !glide.still) {
+            lesson.ops.push_front(Op::Go { to, dragging });
+            return Ok(true);
+        }
+        lesson.glide = None;
+        if found.is_none() {
+            // (It went where the control was: looked for again there.)
+            lesson.ops.push_front(Op::Go { to, dragging });
+            return Ok(true);
+        }
+        lesson.waited = 0.0;
+        lesson.outline = found.and_then(|(_, rect)| rect);
+        Ok(true)
+    }
+
+    /// What a place needs before the pointer sets off for it.
+    fn reach(&mut self, ctx: &egui::Context, lesson: &mut Lesson, aim: Aim, hops: u8) -> Result<bool, String> {
+        let said = words();
+        if Self::on_cloth(&aim) {
+            lesson.ops.push_front(Op::Clear(vec![aim]));
+            return Ok(false);
+        }
+        let panel = match &aim {
+            Aim::Control { panel: Some(panel), .. } | Aim::PanelHead(panel) => *panel,
+            _ => return Ok(false),
+        };
+        let again = |lesson: &mut Lesson, mut ops: Vec<Op>| {
+            ops.push(Op::Wait(0.5));
+            ops.push(Op::Reach(aim.clone(), hops + 1));
+            for op in ops.into_iter().rev() {
+                lesson.ops.push_front(op);
+            }
+        };
+        let name = panel.name();
+        let drawn = self.teacher.region(Region::Panel(panel)).is_some();
+        if !self.panel_shown(panel) || (!drawn && hops > 0) {
+            // Closed: its item in the View menu; or, where the window
+            // has no menus of its own to press, shown outright.
+            let path = path_of(&Command::Panel(panel), &menus_in(said));
+            match path.filter(|_| self.menus_drawn() && hops < 2 && !self.panel_shown(panel)) {
+                Some(path) => {
+                    let ops = self.menu_ops(&path, None, None);
+                    again(lesson, ops);
+                }
+                None => {
+                    self.panels.bring(panel, &mut self.settings);
+                    if hops > 3 {
+                        // (Put away with the rest: they're shown again.)
+                        self.settings.hides_panels(false);
+                    }
+                    if hops > 6 {
+                        return Err(self.not_found(ctx, &Aim::PanelHead(panel)));
+                    }
+                    again(lesson, Vec::new());
+                }
+            }
+            return Ok(true);
+        }
+        if !drawn {
+            // (Shown, and not drawn yet; or put away with the rest.)
+            again(lesson, Vec::new());
+            return Ok(true);
+        }
+        if self.settings.is_collapsed(name) {
+            if hops > 6 {
+                return Err(self.not_found(ctx, &Aim::PanelHead(panel)));
+            }
+            // Folded to its head: its arrow.
+            let arrow = Aim::Control {
+                name: format!("{} {}", said.expand, panel.title()),
+                panel: Some(panel),
+                kind: None,
+                offered: false,
+                region: None,
+                at: None,
+            };
+            let mut ops = vec![Op::Go {
+                to: arrow,
+                dragging: false,
+            }];
+            ops.extend(click(PointerButton::Primary));
+            again(lesson, ops);
+            return Ok(false);
+        }
+        // Scrolled out of sight in its panel: wheeled into view, with
+        // the pointer over what the panel shows.
+        if let Some(Ok((.., true))) = self.control_of(ctx, &aim) {
+            lesson.ops.push_front(Op::Scroll {
+                to: aim.clone(),
+                since: 0.0,
+            });
+            lesson.ops.push_front(Op::Go {
+                to: Aim::PanelMiddle(panel),
+                dragging: false,
+            });
+        }
+        Ok(false)
+    }
+
+    /// Has the cloth's places all be in view and clear of what's over
+    /// it, sliding the cloth, or drawing the view out, as it takes.
+    fn clear(&mut self, ctx: &egui::Context, lesson: &mut Lesson, aims: Vec<Aim>) -> Result<bool, String> {
+        let mut spots = Vec::new();
+        for aim in &aims {
+            match self.aim(ctx, lesson, aim)? {
+                Some((at, _)) => spots.push(at),
+                // (An object with no spot to click is looked for by
+                // the pointer, which says what's wrong.)
+                None if matches!(aim, Aim::Object { at: None, .. }) => return Ok(false),
+                None => {}
+            }
+        }
+        let Some(first) = spots.first().copied() else {
+            return Ok(false);
+        };
+        let canvas = &self.tabs[self.current].canvas;
+        let view = canvas.view;
+        let around = spots.iter().fold(Rect::from_min_max(first, first), |around, at| {
+            around.union(Rect::from_min_max(*at, *at))
+        });
+        // Where a spot is clear: in the view, under the lesson's bar's
+        // foot where they'd meet, and off what floats along its foot.
+        let mut free = view.shrink(14.0);
+        let bar = self.teacher.wire().bar;
+        if let Some(bar) = bar.filter(|bar| bar.x_range().intersects(around.x_range().expand(18.0))) {
+            free.min.y = free.min.y.max(bar.bottom() + 18.0);
+        }
+        let under = spots.iter().any(|at| {
+            at.y > view.center().y
+                && ctx
+                    .layer_id_at(*at)
+                    .is_some_and(|layer| layer.order != egui::Order::Background)
+        });
+        if under {
+            free.max.y -= 70.0;
+        }
+        if free.contains_rect(around) && !spots.iter().any(|at| self.cloth_covered(ctx, *at)) || lesson.hops >= 4 {
+            return Ok(false);
+        }
+        lesson.hops += 1;
+        if lesson.view_was.is_none() {
+            lesson.view_was = Some(canvas.look());
+        }
+        if around.width() <= free.width() && around.height() <= free.height() {
+            // Slid until they're in, the zoom kept.
+            let by = vec2(
+                (free.left() - around.left()).max(0.0) + (free.right() - around.right()).min(0.0),
+                (free.top() - around.top()).max(0.0) + (free.bottom() - around.bottom()).min(0.0),
+            );
+            if by.length() < view.width().max(view.height()) {
+                lesson.ops.push_front(Op::Clear(aims));
+                lesson.ops.push_front(Op::Slide { by, left: 0.35 });
+                return Ok(false);
+            }
+        }
+        // Too far, or too far apart: the view drawn out until they fit.
+        let fits = (free.width() / around.width().max(1.0)).min(free.height() / around.height().max(1.0));
+        let canvas = &mut self.tabs[self.current].canvas;
+        if fits < 1.0 {
+            let scale = canvas.scale() * fits * 0.92;
+            canvas.scale_to(around.center(), scale);
+        }
+        let by = free.center() - around.center();
+        lesson.ops.push_front(Op::Clear(aims));
+        lesson.ops.push_front(Op::Slide { by, left: 0.35 });
+        lesson.ops.push_front(Op::Wait(0.05));
+        Ok(true)
+    }
+
+    // --- what a lesson may do --------------------------------------------------------------
+
+    /// Whether the teacher may press where its pointer is.
+    fn may_press(&self, ctx: &egui::Context, lesson: &Lesson) -> Result<(), String> {
+        let at = lesson.pointer;
+        if ctx.memory(|memory| memory.top_modal_layer().is_some()) {
+            return Err(window_open());
+        }
+        let said = words();
+        // (A copy: the lock isn't held while the rest is asked.)
+        let nodes = self.teacher.wire().nodes.clone();
+        let named = |name: &str| {
+            (nodes.iter()).any(|node| node.rect.contains(at) && teacher::goes_by(&node.name, name).is_some())
+        };
+        let over = || {
+            (nodes.iter())
+                .filter(|node| node.rect.contains(at) && !node.name.is_empty())
+                .min_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
+                .map_or("That control".to_string(), |node| format!("\"{}\"", node.name))
+        };
+        // (A menu or a list that's open is over the rest: what's pressed
+        // is its row, whatever's under it.)
+        let top = ctx.layer_id_at(at);
+        if top.is_some_and(|layer| layer.order == egui::Order::Foreground) {
+            return Ok(());
+        }
+        if self.teacher.region(Region::Bar).is_some_and(|bar| bar.contains(at))
+            && !named(said.undo)
+            && !named(said.redo)
+        {
+            return Err(outside(&format!(
+                "{} is in the window's top bar, with what goes to the designs, the files, the machine and the update: it",
+                over()
+            )));
+        }
+        if (self.teacher.region(Region::Panel(Panel::Assistant))).is_some_and(|panel| panel.contains(at)) {
+            return Err(outside("The Agent panel is the agent's own: pressing in it"));
+        }
+        if nodes.iter().any(|node| node.rect.contains(at) && self.agents_own(node)) {
+            return Err(outside(&format!(
+                "{} is the agent's own (its panel, its server and its setup): pressing it",
+                over()
+            )));
+        }
+        if top.is_some_and(|layer| layer.id == teacher::bar_id()) {
+            return Err("That's the lesson's own bar, which is the person's to press.".into());
+        }
+        if let Some(rect) = lesson.outline {
+            let greyed = (nodes.iter()).any(|node| node.rect == rect && node.disabled);
+            if greyed {
+                return Err(format!(
+                    "{} is greyed: what it works on isn't picked, or isn't of the kind it's for.",
+                    over()
+                ));
+            }
+        } else if self.tabs[self.current].canvas.view.contains(at)
+            && ctx
+                .layer_id_at(at)
+                .is_some_and(|layer| layer.order != egui::Order::Background)
+            && lesson.down.is_none()
+            && !nodes
+                .iter()
+                .any(|node| node.rect.contains(at) && node.kind.is_some_and(|kind| kind != Kind::Text))
+        {
+            return Err(
+                "That spot of the cloth is under something that floats over it (a bar, a panel or a list): \
+                 close it or move the view in a step first."
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Whether a control is the agent's own: its panel's button and its
+    /// server's, at the foot of the tools' bar.
+    fn agents_own(&self, node: &Node) -> bool {
+        let said = words();
+        (self.teacher.region(Region::Tools)).is_some_and(|tools| tools.contains(node.rect.center()))
+            && (teacher::goes_by(&node.name, said.assistant.panel) == Some(true)
+                || teacher::goes_by(&node.name, said.mcp_server).is_some())
+    }
+
+    /// Whether the teacher may press a key, or type: with a window open
+    /// over Broidy's, Escape alone.
+    fn may_type(&self, ctx: &egui::Context, escape: bool) -> Result<(), String> {
+        if !escape && ctx.memory(|memory| memory.top_modal_layer().is_some()) {
+            return Err(window_open());
+        }
+        Ok(())
+    }
+
+    /// A command asked for while the window is the teacher's: whether
+    /// the lesson has it (true: nothing more is to be done with it).
+    /// What's asked for in the window is the teacher's own hand's (the
+    /// person's is set aside): run where a lesson may, and refused
+    /// where it would reach outside the design. What's asked for
+    /// between two drawings of the window is the person's, from the
+    /// system's menus: on their files or designs it breaks into the
+    /// step, which is taken back first (see [`App::teach_on`]); any
+    /// other is let drop.
+    pub(crate) fn lesson_takes(&mut self, command: &Command) -> bool {
+        if !teacher::acting() {
+            return false;
+        }
+        if !self.teacher.showing {
+            if !command.in_a_lesson() && self.teacher.theirs.is_none() {
+                self.teacher.theirs = Some((command.clone(), false));
+            }
+            return true;
+        }
+        if *command == Command::Import
+            && let Some(file) = self.teacher.file.take()
+        {
+            self.import(&file);
+            return true;
+        }
+        if command.in_a_lesson() {
+            if let Some(lesson) = &mut self.teacher.lesson {
+                lesson.view_set |= sets_view(command);
+            }
+            return false;
+        }
+        self.teacher.refused = Some(outside("That command"));
+        true
+    }
+
+    /// Something asked for outside a command while the window is the
+    /// teacher's, which reaches outside the design: refused. True:
+    /// nothing more is to be done with it.
+    pub(crate) fn lesson_refuses(&mut self, what: &str) -> bool {
+        if !teacher::acting() {
+            return false;
+        }
+        self.teacher.refused = Some(outside(what));
+        true
+    }
+
+    // --- closing ----------------------------------------------------------------------
+
+    fn close(&mut self, mut lesson: Lesson, how: Closed) {
+        let at = lesson.place();
+        // Whatever the teacher holds is let go, for the person.
+        if let Some(button) = lesson.down {
+            self.button(&mut lesson, button, false);
+        }
+        if lesson.acting() && lesson.state != State::Done {
+            self.tap(Key::Escape, Modifiers::NONE);
+        }
+        let here = self.tabs.iter().any(|tab| tab.id == lesson.tab) && !lesson.away;
+        if here && let Some((zoom, middle)) = lesson.view_was.take().filter(|_| !lesson.view_set) {
+            self.tabs[self.current].canvas.look_at(zoom, middle);
+        }
+        self.teacher.left_at = Some(lesson.pointer);
+        self.teacher.untold = None;
+        self.teacher.refused = None;
+        let kept = match how {
+            Closed::Replaced => None,
+            _ => self.teacher.kept.take(),
+        };
+        if let Some(kept) = kept {
+            if how == Closed::Ended {
+                // The window as the person had it: their tool, and
+                // their panels where they were, as they were.
+                self.tools.take(kept.tool);
+                for panel in Panel::ALL {
+                    let name = panel.name();
+                    self.settings.closes_panel(name, kept.settings.is_closed(name));
+                    self.settings.collapses(name, kept.settings.is_collapsed(name));
+                }
+                self.settings.hides_panels(kept.settings.panels_hidden);
+                if kept.assistant {
+                    self.settings.closes_panel(Panel::Assistant.name(), false);
+                }
+            } else if kept.assistant && !self.panel_shown(Panel::Assistant) {
+                // (The Agent panel, put away for the lesson, is back.)
+                self.settings.closes_panel(Panel::Assistant.name(), false);
+            }
+        }
+        let told = match how {
+            Closed::Ended => format!(
+                "The person ended the lesson at {at}. The window is theirs again, with their tool and their panels; \
+                 the design is as the lesson left it. Don't call again or go on with it unless they ask."
+            ),
+            Closed::Escaped => format!(
+                "The person closed the lesson at {at}, with Escape. The design is as the lesson left it. \
+                 Don't call again unless they ask."
+            ),
+            Closed::Stopped => format!("The lesson was closed at {at} by its agent."),
+            Closed::Gone => format!("The lesson is over: its design was closed at {at}."),
+            Closed::Replaced => format!("Another lesson was given in this one's place, at {at}."),
+        };
+        lesson.answer(Ok(told));
+    }
+
+    // --- each frame, after the window is drawn ---------------------------------------------
+
+    /// The lesson's bar over the cloth, and the teacher's pointer over
+    /// the window.
+    pub(crate) fn teach_over(&mut self, ctx: &egui::Context) {
+        let Some(mut lesson) = self.teacher.lesson.take() else {
+            return;
+        };
+        if lesson.away || !self.at_work() {
+            self.teacher.lesson = Some(lesson);
+            return;
+        }
+        let said = words();
+        let view = self.tabs[self.current].canvas.view;
+        let now = ctx.input(|input| input.time);
+        let whole = lesson.state == State::Done && lesson.more.is_none();
+        let step = lesson.on_bar();
+        let (says, under) = match (lesson.state, &lesson.failed) {
+            (State::Stopped, Some(_)) if lesson.more.is_some() => (said.teach.another_way.to_string(), None),
+            (State::Stopped, Some((_, line))) => (said.teach.couldnt.to_string(), Some(line.clone())),
+            (State::Done, _) if whole => (said.teach.whole.to_string(), None),
+            (State::Done, _) => (said.teach.part.to_string(), None),
+            _ => (
+                lesson
+                    .steps
+                    .get(step - 1)
+                    .map(|step| step.say.clone())
+                    .unwrap_or_default(),
+                None,
+            ),
+        };
+        let bar = Bar {
+            step,
+            steps: lesson.steps.len(),
+            more: lesson.more.is_some(),
+            tool: (lesson.state != State::Done).then(|| self.tools.in_hand()),
+            says,
+            under,
+            amber: lesson.state == State::Stopped,
+            whole,
+            playing: lesson.playing && lesson.state == State::Showing,
+            finished: lesson.state == State::Done,
+            can_go_back: !lesson.befores.is_empty(),
+            speed: self.settings.lesson_speed(),
+            collapsed: self.teacher.collapsed,
+        };
+        let (asked, drawn) = teacher::bar(ctx, view, &bar);
+        self.teacher.wire().bar = Some(drawn);
+
+        // Over the window: what the teacher is at, and its pointer.
+        let acting = lesson.acting();
+        if acting {
+            teacher::frame(ctx);
+        }
+        // (The outline goes with what it was round: a row of a list
+        // that has closed has none where it was.)
+        let still_there = |rect: Rect| {
+            let nodes = &self.teacher.wire().nodes;
+            nodes
+                .iter()
+                .any(|node| node.rect.expand(0.5).contains_rect(rect) && rect.expand(0.5).contains_rect(node.rect))
+        };
+        lesson.outline = lesson.outline.filter(|rect| still_there(*rect));
+        if let Some(rect) = lesson.outline {
+            teacher::outline(ctx, rect, lesson.state == State::Showing, now);
+        }
+        for (at, since) in &lesson.rings {
+            let on_cloth = view.contains(*at) && !drawn.contains(*at);
+            teacher::ring(ctx, *at, (now - since) as f32, on_cloth);
+        }
+        let person = self.teacher.wire().person;
+        if let Some(note) = &lesson.note {
+            let titled = Note {
+                // (A note that's only a command's name is its title.)
+                title: note.title.clone().filter(|_| !note.text.is_empty()),
+                text: if note.text.is_empty() {
+                    note.title.clone().unwrap_or_default()
+                } else {
+                    note.text.clone()
+                },
+                about: note.about,
+            };
+            teacher::note(ctx, &titled, Some(drawn), person);
+        }
+        let strength = match (lesson.state, lesson.done_at) {
+            (State::Done, Some(since)) => 0.5 * (1.0 - ((now - since) as f32 / 0.35)).max(0.0),
+            (State::Showing, _) => 1.0,
+            _ => 0.5,
+        };
+        let tool = self.tools.in_hand();
+        let ring = view.contains(lesson.pointer)
+            && !tool.picks()
+            && tool != Tool::Hand
+            && !self.cloth_covered(ctx, lesson.pointer);
+        teacher::pointer(ctx, lesson.pointer, strength, ring);
+        if acting && let Some(person) = person.filter(|at| !drawn.contains(*at)) {
+            teacher::you(ctx, person);
+        }
+
+        match asked {
+            Some(Asked::Speed) => {
+                let next = teacher::next_speed(self.settings.lesson_speed());
+                self.settings.shows_lessons_at(next);
+            }
+            Some(Asked::Collapse(collapsed)) => self.teacher.collapsed = collapsed,
+            Some(Asked::End) => {
+                self.close(lesson, Closed::Ended);
+                teacher::set_acting(false);
+                let mut wire = self.teacher.wire();
+                (wire.taken, wire.bar) = (false, None);
+                return;
+            }
+            Some(by_hand) => {
+                let at = lesson.place();
+                match by_hand {
+                    Asked::Toggle if lesson.playing && lesson.state == State::Showing => {
+                        // Pause: where it is, in the middle of a step;
+                        // between two, it waits.
+                        lesson.playing = false;
+                        if lesson.ops.is_empty() {
+                            (lesson.state, lesson.gap) = (State::Waiting, 0.0);
+                        } else if lesson.clicking {
+                            // (In the middle of a click: once it's over.)
+                            lesson.pausing = true;
+                        } else {
+                            lesson.state = State::Paused;
+                        }
+                    }
+                    Asked::Toggle => {
+                        (lesson.playing, lesson.pausing) = (true, false);
+                        match lesson.state {
+                            State::Paused => lesson.state = State::Showing,
+                            State::Waiting | State::Stopped => self.begin_step(&mut lesson),
+                            State::Showing | State::Done => {}
+                        }
+                    }
+                    Asked::Next => {
+                        lesson.playing = false;
+                        lesson.by_hand = true;
+                        match lesson.state {
+                            State::Showing | State::Paused if !lesson.ops.is_empty() => {
+                                // The step is finished at once, and the
+                                // one after it shown.
+                                (lesson.state, lesson.hurry, lesson.one_more) = (State::Showing, true, true);
+                            }
+                            State::Done => {}
+                            _ => self.begin_step(&mut lesson),
+                        }
+                    }
+                    Asked::Previous | Asked::Replay => {
+                        lesson.playing = by_hand == Asked::Replay;
+                        lesson.by_hand = true;
+                        lesson.one_more = false;
+                        let then = if by_hand == Asked::Replay {
+                            Then::Begin
+                        } else {
+                            Then::Wait
+                        };
+                        if lesson.state == State::Stopped {
+                            // (What the step had done is taken back already.)
+                            lesson.failed = None;
+                            lesson.state = State::Waiting;
+                        }
+                        if !lesson.befores.is_empty() {
+                            self.back_to_before(&mut lesson, then);
+                        }
+                    }
+                    _ => {}
+                }
+                if matches!(by_hand, Asked::Next | Asked::Previous | Asked::Replay) {
+                    lesson.answer(Ok(format!(
+                        "The person is taking the lesson a step at a time (it was at {at}) and will finish it themselves. \
+                         The design is as the steps shown so far left it. Don't call again unless they ask."
+                    )));
+                }
+            }
+            None => {}
+        }
+        self.teacher.lesson = Some(lesson);
+    }
+
+    // --- the guide ----------------------------------------------------------------------
+
+    pub(crate) fn guided(&mut self, topic: Option<String>, answer: Sender<Answer>) {
+        match topic.as_deref() {
+            Some("screen") => {
+                // (Read once the window has been drawn saying what's in it.)
+                if !std::mem::replace(&mut self.teacher.reads, true) {
+                    let mut wire = self.teacher.wire();
+                    wire.asked = !wire.said_unasked;
+                }
+                self.teacher.readings.push((answer, 0));
+            }
+            topic => {
+                let _ = answer.send(crate::guide::topic(topic, self.menu_bar == MenuBar::InWindow));
+            }
+        }
+    }
+
+    fn read_screens(&mut self, ctx: &egui::Context) {
+        if self.teacher.readings.is_empty() {
+            return;
+        }
+        let asked = self.teacher.wire().asked;
+        if asked {
+            ctx.enable_accesskit();
+        }
+        ctx.request_repaint();
+        for reading in &mut self.teacher.readings {
+            reading.1 += 1;
+        }
+        if self.teacher.readings.iter().all(|(_, frames)| *frames < 3) {
+            return;
+        }
+        let screen = self.screen(ctx);
+        for (answer, _) in self.teacher.readings.drain(..) {
+            let _ = answer.send(Ok(screen.clone()));
+        }
+    }
+
+    /// What's on the screen now, by the names a step uses.
+    fn screen(&self, ctx: &egui::Context) -> String {
+        let mut told = String::new();
+        if !self.at_work() {
+            return "Broidy is showing its start screen: no design is in front. A lesson is shown on a design.".into();
+        }
+        let tab = &self.tabs[self.current];
+        let design = &tab.document.design;
+        told += &format!(
+            "The design in front: {} ({} objects). The tool in hand: {}. Zoom: {}%.\n",
+            tab.document.title(),
+            design.objects.len(),
+            self.tools.in_hand().name(),
+            tab.canvas.percent()
+        );
+        let picked: Vec<&str> = (tab.document.selection().iter())
+            .filter_map(|id| design.object(*id))
+            .map(|object| object.name.as_str())
+            .collect();
+        told += &match picked.len() {
+            0 => "Nothing is picked.\n".to_string(),
+            _ => format!("Picked: {}.\n", picked.join(", ")),
+        };
+        if !design.objects.is_empty() {
+            let names: Vec<&str> = (design.objects.iter().rev().take(40).rev())
+                .map(|object| object.name.as_str())
+                .collect();
+            told += &format!("Objects, in sewing order (the last 40): {}.\n", names.join(", "));
+        }
+        if ctx.memory(|memory| memory.top_modal_layer().is_some()) {
+            told += "A window is open over Broidy's: a lesson presses nothing in it or under it until it's closed (Escape).\n";
+        }
+        let nodes = self.teacher.wire().nodes.clone();
+        let line = |node: &Node| {
+            let kind = node.kind.map_or("", Kind::name);
+            let mut said = format!("{} ({kind}", node.name);
+            if !node.value.is_empty() && node.kind != Some(Kind::Text) {
+                said += &format!(": {}", node.value);
+            }
+            if node.on == Some(true) {
+                said += ", on";
+            }
+            if node.disabled {
+                said += ", greyed";
+            }
+            said + ")"
+        };
+        let listed = |room: Rect, owner: Option<u64>| -> String {
+            let mut had: Vec<String> = Vec::new();
+            for node in nodes.iter().filter(|node| room.contains(node.rect.center())) {
+                if node.name.trim().is_empty()
+                    || node.kind.is_none()
+                    || node.kind == Some(Kind::Text) && node.name.len() > 60
+                {
+                    continue;
+                }
+                if owner.is_some_and(|owner| !node.within.contains(&owner)) || self.agents_own(node) {
+                    continue;
+                }
+                // (What's scrolled out of sight is there, and said so.)
+                let away = self.teacher.clipped(node);
+                let mut said = line(node);
+                if away {
+                    said.insert_str(said.len() - 1, ", scrolled out of sight");
+                }
+                if !had.contains(&said) {
+                    had.push(said);
+                }
+            }
+            let more = had.len().saturating_sub(80);
+            had.truncate(80);
+            let mut said = had.join("; ");
+            if more > 0 {
+                said += &format!("; and {more} more");
+            }
+            said
+        };
+        if let Some(tools) = self.teacher.region(Region::Tools) {
+            told += &format!("\nThe tools' bar: {}.\n", listed(tools, None));
+        }
+        for panel in Panel::ALL {
+            if panel == Panel::Assistant {
+                continue;
+            }
+            let title = panel.title();
+            match self.teacher.region(Region::Panel(panel)) {
+                _ if !self.panel_shown(panel) => told += &format!("\nThe {title} panel is closed.\n"),
+                Some(_) if self.settings.is_collapsed(panel.name()) => {
+                    told += &format!("\nThe {title} panel is folded to its head.\n");
+                }
+                Some(_) => {
+                    let owner = self.teacher.owner(Region::Panel(panel));
+                    told += &format!("\nThe {title} panel: {}.\n", listed(ctx.content_rect(), owner));
+                }
+                None => told += &format!("\nThe {title} panel is put away.\n"),
+            }
+        }
+        // What's open over the rest: a menu, a list.
+        let layers: std::collections::HashMap<u64, egui::LayerId> = ctx.memory(|memory| {
+            (memory.areas().visible_layer_ids().into_iter())
+                .map(|layer| (layer.id.value(), layer))
+                .collect()
+        });
+        let offered: Vec<String> = (nodes.iter())
+            .filter(|node| {
+                (node.within.iter().find_map(|id| layers.get(id)))
+                    .is_some_and(|layer| layer.order == egui::Order::Foreground)
+            })
+            .filter(|node| !node.name.trim().is_empty() && node.kind.is_some())
+            .map(line)
+            .take(40)
+            .collect();
+        if !offered.is_empty() {
+            told += &format!("\nOpen over the rest (a menu or a list): {}.\n", offered.join("; "));
+        }
+        told += &match &self.teacher.lesson {
+            None => "\nNo lesson is open.".to_string(),
+            Some(lesson) => {
+                let how = match (lesson.state, &lesson.failed) {
+                    (State::Showing, _) => "being shown".to_string(),
+                    (State::Paused, _) => "paused in the middle of a step".to_string(),
+                    (State::Waiting, _) if lesson.away => "waiting on another design's tab".to_string(),
+                    (State::Waiting, _) => "waiting for the person to go on".to_string(),
+                    (State::Stopped, Some((why, _))) => format!("stopped at a step that couldn't be shown: {why}"),
+                    (State::Stopped, None) => "stopped".to_string(),
+                    (State::Done, _) if lesson.more.is_some() => {
+                        "shown as far as it was given, with more expected".to_string()
+                    }
+                    (State::Done, _) => "shown through".to_string(),
+                };
+                format!("\nThe lesson: {}, {how}.", lesson.place())
+            }
+        };
+        told
+    }
+}
+
+fn window_open() -> String {
+    "A window is open over Broidy's, and a lesson presses nothing in it or under it. Close it in a step first \
+     ({\"key\": \"Escape\"}), or ask the person to."
+        .to_string()
+}
+
+/// Whether a command sets the view: one the teacher changed by itself
+/// isn't put back after it.
+fn sets_view(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::ZoomIn | Command::ZoomOut | Command::ZoomToFit | Command::ActualSize
+    )
+}
+
+fn menus_wanted(steps: &[lesson::Step]) -> bool {
+    (steps.iter().flat_map(|step| &step.actions)).any(|action| matches!(action.does, Does::Menu { .. }))
+}
+
+fn rows<'a>(
+    menus: &'a [MenuRow],
+    path: &mut Vec<String>,
+    found: &mut Option<(Vec<String>, &'a MenuRow)>,
+    command: &Command,
+) {
+    for row in menus {
+        if found.is_some() {
+            return;
+        }
+        path.push(row.name.clone());
+        if row.command.as_ref() == Some(command) {
+            *found = Some((path.clone(), row));
+        } else {
+            rows(&row.rows, path, found, command);
+        }
+        path.pop();
+    }
+}
+
+/// The path of the menus a command is at.
+fn path_of(command: &Command, menus: &[MenuRow]) -> Option<Vec<String>> {
+    let mut found = None;
+    rows(menus, &mut Vec::new(), &mut found, command);
+    found.map(|(path, _)| path)
+}
+
+fn name_of(command: &Command, menus: &[MenuRow]) -> Option<String> {
+    if let Some((_, named)) = super::undo_keys().into_iter().find(|(_, undo)| undo == command) {
+        return Some(match named {
+            Command::Undo => words().undo.to_string(),
+            _ => words().redo.to_string(),
+        });
+    }
+    path_of(command, menus).map(|path| path.join(" › "))
+}
+
+/// A command's keys, as the screen writes them.
+fn keys_of(command: &Command, menus: &[MenuRow]) -> Option<String> {
+    let mut found = None;
+    rows(menus, &mut Vec::new(), &mut found, command);
+    let keys = found?.1.keys?;
+    Some(crate::guide::keys_said(&keys))
+}

@@ -32,7 +32,7 @@ use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -272,6 +272,56 @@ pub enum What {
     Save(String, Option<PathBuf>, Sender<Option<Result<PathBuf, String>>>),
     /// The shapes downloaded from the catalog, as the catalog has them.
     Shapes(Sender<Vec<CatalogShape>>),
+    /// A lesson to show in the window, as `teach` was called: answered
+    /// once it's over or the person has taken it over (or at once,
+    /// where it's refused or more steps follow).
+    Teach(Value, Sender<Result<String, String>>),
+    /// What the window has, as `gui_guide` was called: a topic of it.
+    Guide(Option<String>, Sender<Result<String, String>>),
+}
+
+/// How the open lesson stands, for the server to say while it waits
+/// for one and while other tools are called: kept by the app, a frame
+/// at a time.
+#[derive(Clone, Debug, Default)]
+pub struct Glance {
+    /// The lesson has the window: said to an agent's other tools.
+    pub playing: Option<String>,
+    /// A lesson is open: where it is ("step 2 of 5").
+    pub open: Option<String>,
+    /// When the window was last drawn.
+    pub drawn: Option<Instant>,
+}
+
+/// How long a call that waits for a lesson is held: an agent's program
+/// gives a tool two minutes, and the call is answered a quarter of a
+/// minute before that.
+pub const HELD: Duration = Duration::from_secs(105);
+
+/// How long the window may go undrawn before a lesson is taken to be
+/// out of sight.
+pub const UNSEEN: Duration = Duration::from_secs(5);
+
+/// What a call that waits for a lesson is answered with before the
+/// lesson is over, if anything is yet: that it's held as long as its
+/// caller waits, or that the window isn't in sight to play it in.
+pub fn released(glance: &Glance, waited: Duration, now: Instant) -> Option<String> {
+    let at = glance.open.as_deref()?;
+    if glance
+        .drawn
+        .is_some_and(|drawn| now.saturating_duration_since(drawn) >= UNSEEN)
+    {
+        return Some(format!(
+            "The lesson is open at {at}, but it isn't playing: Broidy's window isn't in sight (covered, minimised or on \
+             another desktop). Tell the person it's waiting for them there. Don't call again unless they ask."
+        ));
+    }
+    (waited >= HELD).then(|| {
+        format!(
+            "The lesson is still playing, at {at}, and nothing has gone wrong. Don't call teach again: \
+             how it went can be read later from gui_guide's `screen` topic."
+        )
+    })
 }
 
 /// What the app's designs hold, for the server to offer its tools by:
@@ -283,6 +333,7 @@ pub const HOLDS: Holds = Holds {
     files: true,
     arranged: true,
     picks: true,
+    window: true,
 };
 
 impl What {
@@ -305,6 +356,8 @@ pub struct Ask {
 
 /// The app's designs, as the server has them: asked for, and waited for.
 struct Shelf {
+    /// How the open lesson stands.
+    lesson: Arc<Mutex<Glance>>,
     asking: Sender<Ask>,
     /// What each design is called, by what it goes by: as last listed.
     names: Arc<Mutex<HashMap<String, String>>>,
@@ -371,6 +424,52 @@ impl Host for Shelf {
 
     fn holds(&self) -> Holds {
         HOLDS
+    }
+
+    /// Held until the lesson is over or the person has taken it over;
+    /// or until its caller would stop waiting, or the window has gone
+    /// out of sight.
+    fn teach(&self, lesson: &serde_json::Map<String, Value>) -> Result<Vec<Value>, String> {
+        let busy = || "Broidy didn't answer: it's busy just now. Try again in a moment.".to_string();
+        let (answer, answered) = channel();
+        let ask = Ask {
+            at: Instant::now(),
+            what: What::Teach(Value::Object(lesson.clone()), answer),
+            run: self.run,
+        };
+        self.asking.send(ask).map_err(|_| busy())?;
+        self.ctx.request_repaint();
+        let since = Instant::now();
+        loop {
+            match answered.recv_timeout(Duration::from_millis(200)) {
+                Ok(said) => return said.map(|said| vec![json!({"type": "text", "text": said})]),
+                Err(RecvTimeoutError::Disconnected) => return Err(busy()),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            let glance = held(&self.lesson).clone();
+            if glance.open.is_none() && since.elapsed() >= PATIENCE {
+                return Err(busy());
+            }
+            if let Some(said) = released(&glance, since.elapsed(), Instant::now()) {
+                if since.elapsed() < HELD {
+                    // (Out of sight: the app's icon asks to be looked at.)
+                    let ask = egui::UserAttentionType::Informational;
+                    self.ctx
+                        .send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(ask));
+                }
+                return Ok(vec![json!({"type": "text", "text": said})]);
+            }
+        }
+    }
+
+    fn guide(&self, asked: &serde_json::Map<String, Value>) -> Result<Vec<Value>, String> {
+        let topic = asked.get("topic").and_then(Value::as_str).map(str::to_string);
+        let said = self.asked(|answer| What::Guide(topic, answer))??;
+        Ok(vec![json!({"type": "text", "text": said})])
+    }
+
+    fn lesson(&self) -> Option<String> {
+        held(&self.lesson).playing.clone()
     }
 
     fn redo(&self, id: &str) -> Result<(), String> {
@@ -494,7 +593,8 @@ impl Host for Visitor {
     }
 
     fn holds(&self) -> Holds {
-        HOLDS
+        // (The window isn't an extension's to show a lesson in.)
+        Holds { window: false, ..HOLDS }
     }
 
     fn redo(&self, id: &str) -> Result<(), String> {
@@ -578,6 +678,17 @@ struct Shared {
     names: Arc<Mutex<HashMap<String, String>>>,
     told: Mutex<Told>,
     ctx: egui::Context,
+    /// How the open lesson stands, as the app last said.
+    lesson: Arc<Mutex<Glance>>,
+}
+
+/// Whether a message is one call of a tool that's about the window:
+/// a lesson, or the guide.
+fn windows(message: &str) -> bool {
+    let Ok(asked) = serde_json::from_str::<Value>(message) else {
+        return false;
+    };
+    asked["method"] == "tools/call" && matches!(asked["params"]["name"].as_str(), Some("teach" | "gui_guide"))
 }
 
 /// Who an agent says it is, where a message says.
@@ -594,6 +705,7 @@ impl Shared {
     /// says which it is.
     fn shelf(&self, run: Option<u64>) -> Shelf {
         Shelf {
+            lesson: self.lesson.clone(),
             asking: self.asking.clone(),
             names: self.names.clone(),
             ctx: self.ctx.clone(),
@@ -672,6 +784,14 @@ impl Shared {
             Some((name, session)) => {
                 let (body, _, calls) = self.reply(&message, &mut held(&session));
                 (body, None, calls, Some(name))
+            }
+            // The window's own tools wait on the window, a lesson's for
+            // as long as the lesson: answered by a server of their own,
+            // so that the others are answered meanwhile.
+            None if windows(&message) => {
+                let mut session = Session::hosted(Box::new(self.shelf(None)), broidy_engine::text::Fonts::new(), &[]);
+                let (body, said, calls) = self.reply(&message, &mut session);
+                (body, said, calls, None)
             }
             None => {
                 let mut session = held(&self.session);
@@ -922,6 +1042,7 @@ impl Agents {
             names: Arc::default(),
             told: Mutex::default(),
             ctx: ctx.clone(),
+            lesson: Arc::default(),
         });
         let mut agents = Agents {
             shared,
@@ -1065,6 +1186,16 @@ impl Agents {
     pub fn counts(&self) -> (usize, usize) {
         let told = held(&self.shared.told);
         (told.call_count, told.request_count)
+    }
+
+    /// Says how the open lesson stands, for the server to tell agents
+    /// by: each frame.
+    pub fn glance(&self, playing: Option<String>, open: Option<String>) {
+        *held(&self.shared.lesson) = Glance {
+            playing,
+            open,
+            drawn: Some(Instant::now()),
+        };
     }
 
     /// What's next asked of the app, if anything is. (What was asked
@@ -1455,6 +1586,7 @@ mod tests {
             names: Default::default(),
             ctx: egui::Context::default(),
             run: None,
+            lesson: Arc::default(),
         };
         let design = Design::new("Eyes");
         let eye = shelf.smart_names(&design, "eye");
@@ -1471,6 +1603,37 @@ mod tests {
             Some((flower_panel::flower_name(&design), flower_panel::part_names()))
         );
         assert_eq!(shelf.smart_names(&design, "tree"), None);
+    }
+
+    #[test]
+    fn a_call_that_waits_for_a_lesson_is_let_go_before_its_caller_gives_up() {
+        let now = Instant::now();
+        let seen = |ago: u64| Glance {
+            playing: Some("A lesson is playing in Broidy's window (step 2 of 5).".into()),
+            open: Some("step 2 of 5".into()),
+            drawn: now.checked_sub(Duration::from_secs(ago)),
+        };
+        // While it plays and its caller still waits, nothing is said.
+        assert_eq!(released(&seen(0), Duration::from_secs(60), now), None);
+        assert_eq!(released(&seen(4), HELD - Duration::from_secs(1), now), None);
+        // A quarter of a minute short of the two an agent's program
+        // gives a tool, it's told the lesson is still playing.
+        assert!(HELD < Duration::from_secs(120));
+        let still = released(&seen(0), HELD, now).expect("let go");
+        assert!(
+            still.contains("still playing") && still.contains("step 2 of 5"),
+            "{still}"
+        );
+        assert!(still.contains("Don't call teach again"), "{still}");
+        // A window that hasn't been drawn for a while isn't in sight.
+        let unseen = released(&seen(UNSEEN.as_secs()), Duration::from_secs(1), now).expect("let go");
+        assert!(
+            unseen.contains("isn't in sight") && unseen.contains("step 2 of 5"),
+            "{unseen}"
+        );
+        // With no lesson open there's nothing to say: its own answer is
+        // on its way.
+        assert_eq!(released(&Glance::default(), HELD, now), None);
     }
 
     #[test]

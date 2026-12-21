@@ -9,6 +9,7 @@ mod art;
 mod more;
 mod reshape;
 mod smart;
+mod window;
 
 /// How a thread is asked for, wherever one is.
 const THREAD: &str = "The thread: a color (\"#c8102e\"), or a spool of a maker's chart, by its number \
@@ -95,6 +96,8 @@ enum At {
     /// Where a design is held whole and has groups: smart objects, each
     /// a group that keeps what it's made from.
     Smart,
+    /// With a host that has a window to show a lesson in.
+    Window,
 }
 
 impl At {
@@ -102,7 +105,7 @@ impl At {
         match (self, host) {
             (At::All, _) => true,
             (At::OwnFiles | At::Files | At::Whole | At::WholeFiles | At::Arranged | At::Smart, None) => true,
-            (At::Hosts | At::HostsFiles | At::Picks, None) => false,
+            (At::Hosts | At::HostsFiles | At::Picks | At::Window, None) => false,
             (At::OwnFiles, Some(_)) => false,
             (At::Hosts, Some(_)) => true,
             (At::Files | At::HostsFiles, Some(holds)) => holds.files,
@@ -111,6 +114,7 @@ impl At {
             (At::Arranged, Some(holds)) => holds.arranged,
             (At::Picks, Some(holds)) => holds.picks,
             (At::Smart, Some(holds)) => holds.whole && holds.arranged,
+            (At::Window, Some(holds)) => holds.window,
         }
     }
 }
@@ -145,6 +149,7 @@ fn every() -> Vec<Tool> {
     every.extend(more::tools(&fabric, &replace));
     every.extend(art::tools());
     every.extend(smart::tools());
+    every.extend(window::tools());
     every
 }
 
@@ -953,7 +958,15 @@ pub fn list(host: Option<Holds>) -> Vec<Value> {
 /// Runs a tool. None: there's no tool by that name.
 pub fn call(session: &mut Session, name: &str, args: &Args) -> Option<Said> {
     let hosted = session.is_hosted();
-    let tool = tools(session.holds()).into_iter().find(|tool| tool.name == name)?;
+    let Some(tool) = tools(session.holds()).into_iter().find(|tool| tool.name == name) else {
+        // A lesson is asked for by name where there's no window to
+        // show it in: said, so the agent tells it in words.
+        return matches!(name, "teach" | "gui_guide").then(|| {
+            Err(format!(
+                "{name} is for Broidy's own window, and there's none here: this server keeps designs as files. Tell the person the steps in words, or have them start the MCP server in the Broidy app and connect to that."
+            ))
+        });
+    };
     // An argument the tool doesn't have is a slip of the agent's: said,
     // so it isn't taken as done.
     let known = tool.arguments(hosted);
@@ -975,5 +988,21 @@ pub fn call(session: &mut Session, name: &str, args: &Args) -> Option<Said> {
     {
         return Some(Err(format!("{name} needs `{missing}`.")));
     }
-    Some((tool.run)(session, args))
+    // While a lesson has the window, the design is the lesson's: a
+    // tool that only looks is answered, and told so; one that changes
+    // it isn't run.
+    let lesson = (tool.at != At::Window).then(|| session.lesson()).flatten();
+    match lesson {
+        Some(playing) if !tool.looks => Some(Err(format!(
+            "{playing} The design is the lesson's until it's been shown: {name} wasn't done. Call it again once the lesson is over."
+        ))),
+        Some(playing) => Some((tool.run)(session, args).map(|mut said| {
+            let note = format!(
+                "{playing} Nothing needs to be waited for or checked meanwhile: how it went is in gui_guide's `screen` topic."
+            );
+            said.push(json!({"type": "text", "text": note}));
+            said
+        })),
+        None => Some((tool.run)(session, args)),
+    }
 }

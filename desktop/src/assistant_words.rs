@@ -35,6 +35,7 @@ pub enum Doing {
     SettingUp,
     Selecting,
     Saving,
+    Teaching,
     Undoing,
     Redoing,
 }
@@ -44,7 +45,7 @@ impl Doing {
     pub fn with(tool: &str) -> Doing {
         match tool {
             "list_designs" | "get_design" | "get_object" | "get_stitches" | "list_fonts" | "list_shapes"
-            | "list_machines" | "get_selection" | "list_art_styles" | "get_art_style" => Doing::Reading,
+            | "list_machines" | "get_selection" | "list_art_styles" | "get_art_style" | "gui_guide" => Doing::Reading,
             "add_shape" | "new_swatch" | "add_photo" | "repeat_objects" | "use_as_motif" | "add_drawing"
             | "add_flower" | "add_eye" => Doing::Drawing,
             "add_text" | "adjust_text" | "text_to_shapes" => Doing::Lettering,
@@ -71,6 +72,7 @@ impl Doing {
             "set_design" => Doing::SettingUp,
             "select_objects" => Doing::Selecting,
             "save_design" | "export" => Doing::Saving,
+            "teach" => Doing::Teaching,
             "undo" => Doing::Undoing,
             "redo" => Doing::Redoing,
             _ => Doing::Working,
@@ -150,7 +152,7 @@ pub struct AssistantWords {
     pub show_steps: &'static str,
     pub hide_steps: &'static str,
     /// What an agent is doing, by [`Doing`].
-    pub doing: [&'static str; 23],
+    pub doing: [&'static str; 24],
     pub wrapping_up: &'static str,
     pub sign_in_title: &'static str,
     pub sign_in_about: &'static str,
@@ -447,6 +449,7 @@ pub const ENGLISH: AssistantWords = AssistantWords {
         "Setting up",
         "Selecting",
         "Saving",
+        "Teaching",
         "Undoing",
         "Redoing",
     ],
@@ -646,6 +649,7 @@ pub const PORTUGUESE: AssistantWords = AssistantWords {
         "Configurando",
         "Selecionando",
         "Salvando",
+        "Ensinando",
         "Desfazendo",
         "Refazendo",
     ],
