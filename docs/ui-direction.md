@@ -7876,6 +7876,16 @@ Not there yet, and set out part by part after this:
   its kind and where it is: a row of a list that's open first, then a
   button, a field, words, a slider only where one is asked for; one
   that can be pressed before one that's greyed or under something.
+  The window says what's in it (the tree of its controls) only while
+  something asks: the app asks at each drawing for as long as a lesson
+  is open or `gui_guide`'s `screen` is being read, by what that drawing
+  itself says, and stops once neither is, leaving it on where something
+  else, a screen reader, had it on already. On a Mac, where the menus
+  are the system's and no pointer in the window reaches them, a lesson
+  with a step that chooses from a menu has the window's own menus drawn
+  along its top for as long as it's open, and the teacher's pointer
+  opens them there; a command a step gives by its keys is said in a
+  note and run.
   While the teacher has the window the person's own keys and presses go
   nowhere, but on the lesson's bar and Escape, which closes the lesson;
   between steps taken a step at a time the window is theirs.

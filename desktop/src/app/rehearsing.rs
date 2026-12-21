@@ -164,8 +164,9 @@ impl App {
         app
     }
 
-    /// Draws the app, with no window to draw it in.
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui) {
+    /// Draws the app, with no window to draw it in: a rehearsing copy,
+    /// or a test's own frames.
+    pub fn draw(&mut self, ui: &mut egui::Ui) {
         self.show(ui);
         self.teacher.showing = false;
     }

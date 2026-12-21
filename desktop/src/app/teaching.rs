@@ -20,7 +20,7 @@ use crate::rehearsal::{Rehearsed, Staged};
 use crate::smart_picker::GENERATORS;
 use crate::teacher::{
     self, Aim, Answer, AskBar, Asked, Asking, Bar, Before, Caller, Check, Glide, Kept, Lesson, Missing, Node, Note, Op,
-    Pictured, Purpose, Region, Sought, Standing, State, Then,
+    Pictured, Purpose, Region, Sought, Standing, State, Then, Tree,
 };
 use crate::tools::{PLACES, Tool};
 use crate::words::words;
@@ -867,17 +867,18 @@ impl App {
         let passed = ((now - self.teacher.last) as f32).clamp(0.0, 0.5);
         self.teacher.last = now;
         self.read_screens(ctx);
+        self.hear(ctx);
         self.tend_rehearsal(ctx);
         self.glance(true);
         self.break_in(ctx);
         let Some(mut lesson) = self.teacher.lesson.take() else {
-            self.hand_back(ctx);
+            self.hand_back();
             return;
         };
         // Its design's tab closed: it's over.
         let Some(place) = self.tabs.iter().position(|tab| tab.id == lesson.tab) else {
             self.close(lesson, Closed::Gone);
-            self.hand_back(ctx);
+            self.hand_back();
             return;
         };
         // The person went to another design, or away from the work
@@ -905,31 +906,20 @@ impl App {
             // (In Split, its design has the person's own in front.)
             self.turn(&lesson);
             self.teacher.lesson = Some(lesson);
-            self.hand_back(ctx);
+            self.hand_back();
             return;
         }
         // Escape, while the window was the teacher's, closes it.
         let escaped = std::mem::take(&mut self.teacher.wire().escaped);
         if escaped && lesson.acting() {
             self.close(lesson, Closed::Escaped);
-            self.hand_back(ctx);
+            self.hand_back();
             return;
         }
         // More steps that never come: it's what was given.
         let left = lesson.panels.is_some() && !self.panels.assistant.teachers_turn();
         if lesson.more.is_some_and(|since| left || now - since > 240.0) {
             lesson.more = None;
-        }
-        // The window says what's in it for as long as a lesson is open.
-        if !std::mem::replace(&mut self.teacher.reads, true) {
-            let unasked = {
-                let mut wire = self.teacher.wire();
-                wire.asked = !wire.said_unasked;
-                wire.said_unasked
-            };
-            if !unasked {
-                ctx.enable_accesskit();
-            }
         }
         if let Some(why) = self.teacher.refused.take() {
             self.fail(&mut lesson, why);
@@ -1017,23 +1007,42 @@ impl App {
         }
     }
 
-    /// The window is the person's: nothing is set aside.
-    fn hand_back(&mut self, ctx: &egui::Context) {
-        teacher::set_acting(false);
-        let open = self.teacher.lesson.is_some() || !self.teacher.readings.is_empty();
-        let closed = self.teacher.lesson.is_none();
-        let read = !open && std::mem::take(&mut self.teacher.reads);
-        let asked = {
-            let mut wire = self.teacher.wire();
-            wire.taken = false;
-            if closed {
-                (wire.bar, wire.typing) = (None, false);
+    /// Has the window say what's in it for as long as a lesson is open
+    /// or its screen is to be read, and no longer: at each drawing, by
+    /// what that drawing itself says (see [`Tree`]). Where it says so
+    /// already as the teacher comes to want it, something else reads the
+    /// window, and it's left on once the teacher is done; where that
+    /// stops reading in the middle of a lesson, the teacher asks itself
+    /// from then on.
+    fn hear(&mut self, ctx: &egui::Context) {
+        let wanted = self.teacher.lesson.is_some() || !self.teacher.readings.is_empty();
+        let said = teacher::said(ctx);
+        self.teacher.tree = match (wanted, self.teacher.tree) {
+            (true, Tree::Unasked | Tree::Theirs) if said => Tree::Theirs,
+            (true, _) => {
+                // (Asked again at every drawing: whatever turns it off
+                // meanwhile, a reader of the screen that goes, doesn't
+                // leave the lesson with nothing to find.)
+                ctx.enable_accesskit();
+                ctx.request_repaint();
+                Tree::Ours
             }
-            read && std::mem::take(&mut wire.asked)
+            (false, Tree::Ours) => {
+                ctx.disable_accesskit();
+                Tree::Unasked
+            }
+            (false, _) => Tree::Unasked,
         };
-        // (Said for the teacher alone: no more.)
-        if asked {
-            ctx.disable_accesskit();
+    }
+
+    /// The window is the person's: nothing is set aside.
+    fn hand_back(&mut self) {
+        teacher::set_acting(false);
+        let closed = self.teacher.lesson.is_none();
+        let mut wire = self.teacher.wire();
+        wire.taken = false;
+        if closed {
+            (wire.bar, wire.typing) = (None, false);
         }
     }
 
@@ -2890,11 +2899,8 @@ impl App {
     pub(crate) fn guided(&mut self, topic: Option<String>, answer: Sender<Answer>) {
         match topic.as_deref() {
             Some("screen") => {
-                // (Read once the window has been drawn saying what's in it.)
-                if !std::mem::replace(&mut self.teacher.reads, true) {
-                    let mut wire = self.teacher.wire();
-                    wire.asked = !wire.said_unasked;
-                }
+                // (Read once the window has been drawn saying what's in
+                // it: see `hear`.)
                 self.teacher.readings.push((answer, 0));
             }
             topic => {
@@ -2906,10 +2912,6 @@ impl App {
     fn read_screens(&mut self, ctx: &egui::Context) {
         if self.teacher.readings.is_empty() {
             return;
-        }
-        let asked = self.teacher.wire().asked;
-        if asked {
-            ctx.enable_accesskit();
         }
         ctx.request_repaint();
         for reading in &mut self.teacher.readings {

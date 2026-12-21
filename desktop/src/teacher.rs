@@ -257,13 +257,9 @@ pub struct Wire {
     pub typing: bool,
     /// Where the person's own pointer is.
     pub person: Option<Pos2>,
-    /// The controls as they were last drawn.
+    /// The controls as they were last drawn: none, where the window
+    /// didn't say what's in it.
     pub nodes: Vec<Node>,
-    /// The window said what's in it without being asked to: something
-    /// else reads it too, and it's left saying so.
-    pub said_unasked: bool,
-    /// It's asked to say what's in it, for the teacher.
-    pub asked: bool,
     /// How many times the window has been drawn.
     pub drawn: u64,
 }
@@ -381,10 +377,7 @@ impl egui::Plugin for Hooks {
         let mut wire = held(&self.0);
         wire.drawn += 1;
         match &output.platform_output.accesskit_update {
-            Some(update) => {
-                wire.said_unasked |= !wire.asked;
-                wire.nodes = read(update);
-            }
+            Some(update) => wire.nodes = read(update),
             None => wire.nodes.clear(),
         }
         if wire.taken {
@@ -1170,8 +1163,9 @@ pub struct Teacher {
     pub(crate) refused: Option<String>,
     /// The file Import is to take.
     pub(crate) file: Option<std::path::PathBuf>,
-    /// The window was asked to say what's in it, by the teacher alone.
-    pub(crate) reads: bool,
+    /// Who has the window say what's in it, as far as the teacher
+    /// knows.
+    pub(crate) tree: Tree,
     /// The readings of the screen that wait for it to be drawn.
     pub(crate) readings: Vec<(Sender<Answer>, u8)>,
     /// The parts of the window, as last drawn.
@@ -1205,6 +1199,34 @@ pub struct Teacher {
     pub(crate) room: Rect,
 }
 
+/// Who has the window say what's in it: the tree of its controls, which
+/// a lesson finds them in, and which is made at each drawing only while
+/// something asks for it (it isn't free).
+///
+/// Whether a drawing says it is asked of that drawing, each time
+/// ([`said`]). It was once reckoned from the drawings before, and a
+/// real window, whose tree is off until it's asked for, was taken to be
+/// read by something else from the first time the teacher stopped
+/// asking: the drawing it's turned off in still says it. After that the
+/// teacher never asked again, and no lesson found a control.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Tree {
+    /// The teacher doesn't ask for it.
+    #[default]
+    Unasked,
+    /// The teacher turned it on, and turns it off.
+    Ours,
+    /// It was on already when the teacher came to want it: something
+    /// else reads the window (a screen reader, through eframe), and
+    /// it's left as it is.
+    Theirs,
+}
+
+/// Whether the drawing under way says what's in the window.
+pub(crate) fn said(ctx: &egui::Context) -> bool {
+    ctx.has_accesskit_node(egui::accesskit_root_id())
+}
+
 /// As the person had things before a lesson.
 #[derive(Clone)]
 pub(crate) struct Kept {
@@ -1231,7 +1253,7 @@ impl Teacher {
             owed: 0.0,
             refused: None,
             file: None,
-            reads: false,
+            tree: Tree::Unasked,
             readings: Vec::new(),
             regions: Vec::new(),
             theirs: None,
