@@ -82,6 +82,12 @@ fn outside(what: &str) -> String {
 /// whatever it was.)
 const APART: (f32, f64) = (8.0, 0.1);
 
+/// What a field holds, or what's typed, as the two are compared: in
+/// small letters, the spaces out.
+fn bare(words: &str) -> String {
+    words.to_lowercase().split_whitespace().collect()
+}
+
 fn click(button: PointerButton) -> [Op; 7] {
     [
         Op::Apart,
@@ -563,6 +569,7 @@ impl App {
             clicking: false,
             pausing: false,
             hops: 0,
+            tile: None,
             gap: 0.0,
             done_at: None,
             away: false,
@@ -1413,22 +1420,7 @@ impl App {
                 lesson.rings.push((lesson.pointer, self.now()));
                 Ok(true)
             }
-            Op::Check(Check::InHand(tool)) => match self.tools.in_hand() == tool {
-                true => Ok(false),
-                false => Err(format!(
-                    "The {} tool wasn't taken: its button didn't answer the press.",
-                    tool.name()
-                )),
-            },
-            Op::Check(Check::Threaded(thread)) => {
-                match !self.tools.choosing_thread() && self.tools.thread() == thread.color {
-                    true => Ok(false),
-                    false => Err(format!(
-                        "The thread {} wasn't taken: the click on it among the threads didn't answer.",
-                        thread.title()
-                    )),
-                }
-            }
+            Op::Check(check) => self.took(ctx, lesson, check),
             Op::Thread(seek) => self.seek(ctx, lesson, *seek),
             Op::Press(button) => {
                 self.may_press(ctx, lesson)?;
@@ -1640,6 +1632,183 @@ impl App {
                     since: since + *passed,
                 });
                 Ok(true)
+            }
+        }
+    }
+
+    // --- whether what was done took ------------------------------------------------------
+
+    /// The field that has the keys, as the window last said it.
+    fn keyed(&self, ctx: &egui::Context) -> Option<Node> {
+        let keys = ctx.memory(|memory| memory.focused())?.value();
+        let wire = self.teacher.wire();
+        wire.nodes.iter().find(|node| node.id == keys && node.field).cloned()
+    }
+
+    /// Looks at what a step has just done, before it's said to be shown:
+    /// an error where it didn't take, which stops the lesson there as a
+    /// control that isn't found does. True: the frame is over (it's
+    /// looked at again at the next).
+    fn took(&mut self, ctx: &egui::Context, lesson: &mut Lesson, check: Check) -> Result<bool, String> {
+        let document = &self.tabs[self.current].document;
+        let objects_now = document.design.objects.len();
+        let named = |id: &broidy_engine::model::ObjectId| {
+            (document.design.object(*id)).map_or("an object".to_string(), |object| format!("\"{}\"", object.name))
+        };
+        match check {
+            Check::InHand(tool) => match self.tools.in_hand() == tool {
+                true => Ok(false),
+                false => Err(format!(
+                    "The {} tool wasn't taken: its button didn't answer the press.",
+                    tool.name()
+                )),
+            },
+            Check::Threaded(thread) => match !self.tools.choosing_thread() && self.tools.thread() == thread.color {
+                true => Ok(false),
+                false => Err(format!(
+                    "The thread {} wasn't taken: the click on it among the threads didn't answer.",
+                    thread.title()
+                )),
+            },
+            Check::Typed(text) => {
+                if ctx.memory(|memory| memory.focused()).is_none() {
+                    return Err(format!(
+                        "No field has the keys, so \"{text}\" was typed nowhere: nothing took it. Click the field in the \
+                         action before ({{\"click\": {{\"label\": its name, \"kind\": \"field\"}}}}, with `panel` where \
+                         more than one goes by that name), then type."
+                    ));
+                }
+                // (What has the keys and isn't a field the window tells
+                // of, the words being typed on the cloth for one, can't
+                // be read: it's left at that.)
+                let Some(field) = self.keyed(ctx) else {
+                    return Ok(false);
+                };
+                let (holds, typed) = (bare(&field.value), bare(&text));
+                if holds.contains(&typed) || (!holds.is_empty() && typed.contains(&holds)) {
+                    return Ok(false);
+                }
+                let which = match field.name.is_empty() {
+                    true => "The field".to_string(),
+                    false => format!("\"{}\"", field.name),
+                };
+                Err(format!(
+                    "{which} holds \"{}\" after \"{text}\" was typed into it: it didn't take what was typed. Type what \
+                     the field takes (a number alone where it's a measure), or tell the person in words.",
+                    field.value
+                ))
+            }
+            Check::Entered {
+                field,
+                held,
+                typed,
+                changes,
+                frames,
+            } => {
+                if frames > 0 {
+                    lesson.ops.push_front(Op::Check(Check::Entered {
+                        field,
+                        held,
+                        typed,
+                        changes,
+                        frames: frames - 1,
+                    }));
+                    return Ok(true);
+                }
+                let wire = self.teacher.wire();
+                let back = (wire.nodes.iter()).find(|node| node.id == field && node.value == held);
+                match back.filter(|_| document.changes() == changes) {
+                    None => Ok(false),
+                    Some(node) => Err(format!(
+                        "\"{}\" went back to \"{held}\" once Enter was pressed, and the design is as it was: \"{typed}\" \
+                         wasn't taken as its value. Type what the field takes (a number alone where it's a measure, within \
+                         what it goes from and to), or tell the person in words.",
+                        node.name
+                    )),
+                }
+            }
+            Check::Drew { tool, objects, changes } => {
+                // (The Blob Brush adds to what's there as well as making
+                // something new: the design is another, at least.)
+                let drew = match tool {
+                    Tool::BlobBrush => document.changes() != changes,
+                    _ => objects_now > objects,
+                };
+                match drew {
+                    true => Ok(false),
+                    false => Err(format!(
+                        "The drag with the {} tool drew nothing: nothing new is in the design. Drag from one clear place \
+                         of the cloth to another some millimetres from it.",
+                        tool.name()
+                    )),
+                }
+            }
+            Check::Placed { tool, objects } => {
+                match self.tabs[self.current].canvas.placing_points() > 0 || objects_now > objects {
+                    true => Ok(false),
+                    false => Err(format!(
+                        "The line being placed with the {} tool ended with nothing drawn: it had too few points to be \
+                         one. A point clicked twice at once (`double`) and Enter both end it; place two points or more \
+                         first, a click each, and click a point just placed once more only to make a corner there.",
+                        tool.name()
+                    )),
+                }
+            }
+            Check::Bordered { objects } => match objects_now > objects {
+                true => Ok(false),
+                false => Err(
+                    "The click with the Border tool made no border: nothing new is in the design. Click on \
+                              the object itself ({\"click\": {\"object\": its name}}), not beside it; one that has its \
+                              border already isn't given another."
+                        .to_string(),
+                ),
+            },
+            Check::Picked(id) => {
+                let picked = document.selection();
+                if picked.contains(&id) {
+                    return Ok(false);
+                }
+                let instead = match picked {
+                    [] => "nothing is picked".to_string(),
+                    [other] => format!("it picked {}, which is what's there to click", named(other)),
+                    others => format!("{} other objects are picked", others.len()),
+                };
+                Err(format!(
+                    "The click didn't pick {}: {instead}. Leave `at` out for a spot of it that picks it, or click its \
+                     row in the Layers panel ({{\"click\": {{\"layer\": its name}}}}).",
+                    named(&id)
+                ))
+            }
+            Check::Tile(aim) => {
+                let stitches = self.teacher.region(Region::Panel(Panel::Stitch));
+                let pressed = self.control_of(ctx, &aim).and_then(Result::ok);
+                lesson.tile = pressed.and_then(|(node, ..)| {
+                    if node.on != Some(false) || !stitches?.contains(node.rect.center()) {
+                        return None;
+                    }
+                    (crate::stitch::kinds_shown(document).into_iter())
+                        .find(|(_, name, _)| *name == node.name)
+                        .map(|(kind, name, _)| (kind, name))
+                });
+                Ok(false)
+            }
+            Check::Sewn => {
+                let Some((kind, name)) = lesson.tile.take() else {
+                    return Ok(false);
+                };
+                let shown = crate::stitch::kinds_shown(document);
+                if shown.iter().any(|(other, _, lit)| *other == kind && *lit) {
+                    return Ok(false);
+                }
+                let now = match document.selection_kind() {
+                    Some(now) => format!("it's sewn as \"{}\" still", words().kind_name(now)),
+                    None => "not all of it is".to_string(),
+                };
+                Err(format!(
+                    "What's picked isn't sewn as \"{name}\" after the click on that stitch: {now}. It can't be given \
+                     that stitch as it is (a line that encloses nothing has nothing to fill, for one), or some of \
+                     what's picked can't. Pick what can be sewn so, or choose another stitch."
+                ))
             }
         }
     }
@@ -1877,9 +2046,35 @@ impl App {
                 }
                 ops.push(Op::Reach(aim.clone(), 0));
                 ops.push(Op::Go {
-                    to: aim,
+                    to: aim.clone(),
                     dragging: false,
                 });
+                // What the click is looked at for, once it's made: only
+                // what a plain click with the tool in hand always does.
+                let tool = self.tools.in_hand();
+                let design = &self.tabs[self.current].document.design;
+                let objects = design.objects.len();
+                let plain = !*right && !*double && action.held == lesson::Held::default();
+                let cloth = Self::on_cloth(&aim);
+                let after = match at {
+                    _ if cloth && !*right && tool.places_points() => Some(Check::Placed { tool, objects }),
+                    _ if cloth && plain && tool == Tool::Border => Some(Check::Bordered { objects }),
+                    Place::Object { which, .. } if plain && tool.picks() => {
+                        self.object(which).map(|object| Check::Picked(object.id))
+                    }
+                    Place::Layer(name) if plain => {
+                        let mut called = design.objects.iter().filter(|object| object.name == *name);
+                        match (called.next(), called.next()) {
+                            (Some(object), None) => Some(Check::Picked(object.id)),
+                            _ => None,
+                        }
+                    }
+                    Place::Control { .. } if plain => {
+                        ops.push(Op::Check(Check::Tile(aim)));
+                        Some(Check::Sewn)
+                    }
+                    _ => None,
+                };
                 if *double {
                     ops.extend([Op::Wait(0.22), Op::Clicking(true)]);
                     for _ in 0..2 {
@@ -1890,6 +2085,7 @@ impl App {
                     ops.extend(click(button));
                 }
                 ops.push(Op::LetGo);
+                ops.extend(after.map(Op::Check));
             }
             Does::Point(at) => {
                 let aim = Self::aim_of(at);
@@ -1925,6 +2121,27 @@ impl App {
                     });
                 }
                 ops.extend([Op::Wait(0.3), Op::Release(primary), Op::LetGo]);
+                // Pressed on the cloth with a tool that draws: something
+                // is drawn once it's let go.
+                let tool = self.tools.in_hand();
+                let document = &self.tabs[self.current].document;
+                let objects = document.design.objects.len();
+                let draws = tool.shapes()
+                    || GENERATORS.contains(&tool)
+                    || matches!(
+                        tool,
+                        Tool::Run | Tool::Line | Tool::Satin | Tool::Fill | Tool::Brush | Tool::BlobBrush
+                    );
+                let after = match Self::on_cloth(&aims[0]) {
+                    true if tool.places_points() => Some(Check::Placed { tool, objects }),
+                    true if draws => Some(Check::Drew {
+                        tool,
+                        objects,
+                        changes: document.changes(),
+                    }),
+                    _ => None,
+                };
+                ops.extend(after.map(Op::Check));
             }
             Does::Type { text, enter } => {
                 ops.push(Op::SelectAll);
@@ -1933,14 +2150,40 @@ impl App {
                     ops.push(Op::Text(letter.to_string()));
                     ops.push(Op::Wait(beat));
                 }
+                ops.push(Op::Check(Check::Typed(text.clone())));
                 if *enter {
                     ops.push(Op::Wait(0.25));
                     ops.push(Op::Tap(Key::Enter, Modifiers::NONE));
+                    // A field that held something else, which what's
+                    // typed isn't a part of, nor it of what's typed: it
+                    // going back to that says the typing wasn't taken.
+                    let field = self.keyed(ctx).filter(|field| {
+                        let (held, typed) = (bare(&field.value), bare(text));
+                        !held.is_empty() && !held.contains(&typed) && !typed.contains(&held)
+                    });
+                    if let Some(field) = field {
+                        ops.push(Op::Check(Check::Entered {
+                            field: field.id,
+                            held: field.value,
+                            typed: text.clone(),
+                            changes: self.tabs[self.current].document.changes(),
+                            frames: 2,
+                        }));
+                    }
                 }
             }
             Does::Key { key } => {
                 ops.push(Op::Wait(0.3));
                 ops.push(Op::Tap(*key, action.held.modifiers()));
+                // Enter ends a line that's being placed point by point.
+                let tool = self.tools.in_hand();
+                let canvas = &self.tabs[self.current].canvas;
+                if *key == Key::Enter && tool.places_points() && canvas.placing_points() > 0 {
+                    ops.push(Op::Check(Check::Placed {
+                        tool,
+                        objects: self.tabs[self.current].document.design.objects.len(),
+                    }));
+                }
             }
             Does::Shortcut { command, keys, file } => {
                 let named = name_of(command, &menus_in(said)).unwrap_or_default();
@@ -2294,7 +2537,10 @@ impl App {
                 }
                 // A spot where a click takes it and no other: its
                 // middle, then outward over a grid of nine by nine.
-                let reach = f64::from(3.0 / tab.canvas.scale());
+                // (As near as a click takes an object for the one under
+                // it: the cloth's own reach, where this once looked half
+                // as far and chose spots whose click took a neighbour.)
+                let reach = tab.canvas.pick_reach();
                 let mut shares: Vec<(f64, f64)> = (0..9)
                     .flat_map(|row| (0..9).map(move |column| ((column as f64 + 0.5) / 9.0, (row as f64 + 0.5) / 9.0)))
                     .collect();

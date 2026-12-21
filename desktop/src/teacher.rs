@@ -885,11 +885,54 @@ pub(crate) enum Then {
     Split,
 }
 
+/// What a step looks at once it has done something, before it's said to
+/// be shown: whether what it did took. Only what can be known cheaply,
+/// from the design and from what the window says is in it; where it
+/// can't be known, nothing is looked at.
 #[derive(Clone, Debug)]
 pub(crate) enum Check {
     InHand(Tool),
     /// The thread is the one sewn with now, and the threads are closed.
     Threaded(crate::threads::Thread),
+    /// What was typed is what the field that has the keys holds.
+    Typed(String),
+    /// A field typed into, with Enter pressed after, hasn't gone back to
+    /// what it held with the design as it was: which field, what it
+    /// held, what was typed, how many changes the design had had, and
+    /// how many drawings of the window it's looked at after.
+    Entered {
+        field: u64,
+        held: String,
+        typed: String,
+        changes: u64,
+        frames: u8,
+    },
+    /// A drag over the cloth with a tool that draws left something
+    /// drawn: how many objects there were, and how many changes the
+    /// design had had.
+    Drew {
+        tool: Tool,
+        objects: usize,
+        changes: u64,
+    },
+    /// A click, a drag or Enter with a tool that places points: a line
+    /// is being placed still, or there's one more object than there was.
+    Placed {
+        tool: Tool,
+        objects: usize,
+    },
+    /// A click with the Border tool made a border: one more object.
+    Bordered {
+        objects: usize,
+    },
+    /// A click on an object, or on its row among the layers, picked it.
+    Picked(broidy_engine::model::ObjectId),
+    /// Whether the control about to be pressed is a kind's tile of the
+    /// Stitch panel that isn't lit, noted for [`Check::Sewn`]. (Never
+    /// fails.)
+    Tile(Aim),
+    /// What's picked is sewn as the tile pressed says.
+    Sewn,
 }
 
 /// Where the pointer is to go.
@@ -1004,6 +1047,9 @@ pub(crate) struct Lesson {
     pub pausing: bool,
     /// What a panel's being brought into view has taken so far.
     pub hops: u8,
+    /// The kind's tile of the Stitch panel being pressed: the kind, as
+    /// the engine names it and as the tile does.
+    pub tile: Option<(&'static str, &'static str)>,
     /// The gap before the next step, left to wait.
     pub gap: f32,
     /// When it was done, to fade the pointer.

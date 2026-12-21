@@ -8346,6 +8346,45 @@ Not there yet, and set out part by part after this:
   width at each end), so [(7 − 3) / 27, 0.5] on a star's Points, 3 to
   30, makes them seven. (Taken across the whole slider, as it was, 0.1
   made four points, 0.16 six and 0.13 five in a real teacher's lesson.)
+- **A step checks that it took** (since 0.3.17). Before a step is said
+  to be shown, the lesson looks at what it has just done, where that
+  can be known from the design and from what the window says is in it;
+  where it didn't take, the lesson stops there as it does for a control
+  that isn't found, what the step had done taken back, and its agent is
+  told what was found instead. The rehearsal looks at the same, so most
+  of it is caught before anything is shown.
+  - **A tool taken** is the tool in hand, and **a thread chosen** the
+    thread in hand with the threads closed (as before).
+  - **Typing**: a field has the keys, and holds what was typed once the
+    last letter is in ("No field has the keys, so "50" was typed
+    nowhere"; "holds "…" after "…" was typed into it"). With `enter`, a
+    field that held something else and went back to exactly that, the
+    design as it was, didn't take it ("went back to "30 mm" once Enter
+    was pressed"). Words typed on the cloth aren't a field the window
+    tells of, and aren't looked at.
+  - **A drag over the cloth** with a tool that draws (Rectangle,
+    Ellipse, Polygon, Star, Line, the generators, Running stitch, Satin
+    stitch, Fill stitch, Brush) left at least one new object, and with
+    the Blob Brush a design that's another ("drew nothing").
+  - **A click, a drag or Enter with a tool that places points** (Pen,
+    Curvature, Satin Column): a line is being placed still, or there's
+    one more object ("ended with nothing drawn: it had too few points to
+    be one").
+  - **A click with the Border tool** made one more object ("made no
+    border").
+  - **A plain click on an object** with Select or Nodes in hand, or on
+    its row among the layers where one object alone goes by that name,
+    picked it ("didn't pick "Fill 1": it picked "Fill 2""). The spot a
+    lesson is given on an object, where it names none, is now one the
+    cloth's own reach takes for that object (6 points; the lesson once
+    looked 3 points about, and a spot that near a neighbour's edge
+    picked the neighbour).
+  - **A stitch's tile pressed in the Stitch panel** that wasn't lit is
+    lit after: what's picked is sewn so ("isn't sewn as "Fill"").
+  - Not looked at, since it can't be known: a click held with Shift, Alt
+    or Cmd, a double or a right click on an object, a drag with Select
+    or Nodes, a menu's command, a slider, a checkbox, and any field
+    whose Enter leaves it holding something new.
 - **A lesson that draws a picture** (since 0.3.17, Teaching Mode's
   fourth part, its first half) is drawn over the picture, part by part,
   as someone who digitizes would: the picture laid on the cloth, then

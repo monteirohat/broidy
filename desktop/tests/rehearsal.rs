@@ -1188,3 +1188,54 @@ fn what_goes_straight_to_the_window_isnt_rehearsed() {
     answered(&mut harness, &call).expect("shown");
     assert_eq!(app(&mut harness).rehearsals(), 3);
 }
+
+// --- a step that didn't take is found out of sight too ----------------------------------------
+
+/// What a step did is looked at in the rehearsal as it is in the window:
+/// one that didn't take (typing that no field took; a stitch what's
+/// picked can't be sewn as; a border clicked on nothing) is told to the
+/// agent before any of the lesson is shown, where the step is the
+/// lesson's first, and with the steps before it shown where it isn't.
+#[test]
+fn a_step_that_didnt_take_is_caught_in_the_rehearsal() {
+    let mut harness = harness();
+    let call = app(&mut harness).teach(json!({"title": "Typed nowhere", "steps": [
+        {"say": "Typed with no field clicked.", "do": [{"type": "50"}]},
+        square(),
+    ]}));
+    let mut opened = false;
+    let why = loop {
+        harness.step();
+        opened |= app(&mut harness).lesson().is_some();
+        if let Ok(answer) = call.try_recv() {
+            break answer.expect_err("nothing took the typing");
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert!(!opened, "the lesson was open in the window");
+    assert!(why.starts_with("Step 1, action 1:"), "{why}");
+    assert!(why.contains("No field has the keys"), "{why}");
+    assert!(why.contains("None of the lesson has been shown"), "{why}");
+    assert_eq!(objects(&mut harness), 0);
+    // A later step: the one before it is shown, and the agent is asked
+    // for the steps from the one that didn't take.
+    let mut harness = self::harness();
+    let call = app(&mut harness).teach(json!({"title": "No border", "steps": [
+        square(),
+        {"say": "A border, clicked beside it.", "do": [{"tool": "Border"}, {"click": {"mm": [40, 40]}}]},
+    ]}));
+    let why = answered(&mut harness, &call).expect_err("no border was made");
+    assert!(why.starts_with("Step 2, action 2:"), "{why}");
+    assert!(why.contains("made no border"), "{why}");
+    assert!(why.contains("from step 2 on"), "{why}");
+    assert_eq!(app(&mut harness).rehearsals(), 1);
+    // And one that takes is rehearsed through and shown.
+    let mut harness = self::harness();
+    let call = app(&mut harness).teach(json!({"title": "A border", "steps": [
+        square(),
+        {"say": "A border round it.", "do": [{"tool": "Border"}, {"click": {"object": "Fill 1"}}]},
+    ]}));
+    let said = answered(&mut harness, &call).expect("shown");
+    assert!(said.contains("2 steps"), "{said}");
+    assert_eq!(objects(&mut harness), 2);
+}

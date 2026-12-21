@@ -781,3 +781,194 @@ fn a_slider_is_set_to_the_number_its_share_of_the_range_says() {
         .collect();
     assert_eq!(points, wanted, "{told}");
 }
+
+// --- a step checks that what it did took --------------------------------------------
+
+/// What a lesson that can't go on is told: it was stopped, and why.
+fn stopped(window: &mut Window, lesson: Value) -> String {
+    match window.taught(lesson) {
+        Ok(told) => {
+            let design = window.app.persons_design();
+            let there: Vec<String> = (design.objects.iter())
+                .map(|object| format!("{} ({})", object.name, object.stitch.kind()))
+                .collect();
+            panic!("every step was said to be shown: {told}\nwith: {there:?}")
+        }
+        Err(why) => why,
+    }
+}
+
+/// Typing with no field clicked first goes nowhere: the step stops
+/// there, where it once went on and the lesson said it was shown. (As
+/// the real trials' lesson did, 2026-12-21: a width typed that no field
+/// took, "every step was shown", and the circle as wide as before.)
+#[test]
+fn typing_that_no_field_takes_stops_the_step() {
+    let mut window = Window::new(MenuBar::InWindow);
+    let why = stopped(
+        &mut window,
+        json!({"title": "Typed nowhere", "steps": [
+            {"say": "A square.", "do": [
+                {"tool": "Rectangle"},
+                {"drag": {"from": {"mm": [-15, -15]}, "to": {"mm": [15, 15]}}},
+            ]},
+            {"say": "Its width, typed with no field clicked.", "do": [{"key": "Escape"}, {"type": "50"}]},
+        ]}),
+    );
+    assert!(why.starts_with("Step 2, action 2:"), "{why}");
+    assert!(why.contains("No field has the keys"), "{why}");
+    assert!(why.contains("Step 1 is done"), "{why}");
+}
+
+/// A field that goes back to what it held once Enter is pressed didn't
+/// take what was typed: the step stops there and says what the field
+/// holds.
+#[test]
+fn a_field_that_goes_back_to_what_it_held_stops_the_step() {
+    let mut window = Window::new(MenuBar::InWindow);
+    let mut lesson = widened();
+    lesson["steps"][2]["do"][1] = json!({"type": "wide", "enter": true});
+    let why = stopped(&mut window, lesson);
+    assert!(why.starts_with("Step 3, action 2:"), "{why}");
+    assert!(why.contains("\"Width\"") && why.contains("went back to"), "{why}");
+    assert!((width(&window) - 30.0).abs() < 0.6, "{} mm wide", width(&window));
+    // And a number typed and entered is taken, and the lesson goes on.
+    let mut window = Window::new(MenuBar::InWindow);
+    let mut lesson = widened();
+    lesson["steps"][2]["do"][1] = json!({"type": "50", "enter": true});
+    let told = window.taught(lesson).unwrap_or_else(|why| panic!("{why}"));
+    assert!(told.starts_with("The lesson was shown: 3 steps"), "{told}");
+    assert!((width(&window) - 50.0).abs() < 0.6, "{} mm wide", width(&window));
+}
+
+/// A drag with a tool that draws, which left nothing drawn, stops the
+/// step: a rectangle dragged no way at all.
+#[test]
+fn a_drag_that_draws_nothing_stops_the_step() {
+    let mut window = Window::new(MenuBar::InWindow);
+    let why = stopped(
+        &mut window,
+        json!({"title": "Nothing drawn", "steps": [
+            {"say": "A rectangle of no size.", "do": [
+                {"tool": "Rectangle"},
+                {"drag": {"from": {"mm": [5, 5]}, "to": {"mm": [5.02, 5.02]}}},
+            ]},
+        ]}),
+    );
+    assert!(why.starts_with("Step 1, action 2:"), "{why}");
+    assert!(why.contains("drew nothing"), "{why}");
+}
+
+/// An outline placed point by point that's ended with too few points to
+/// be one leaves nothing: the step stops there. (A corner's two clicks
+/// taken for a double click ended a real lesson's outline so, and the
+/// lesson went on to draw the rest of it as another.)
+#[test]
+fn an_outline_ended_with_nothing_drawn_stops_the_step() {
+    let mut window = Window::new(MenuBar::InWindow);
+    let why = stopped(
+        &mut window,
+        json!({"title": "One point", "steps": [
+            {"say": "One point, and Enter.", "do": [
+                {"tool": "Curvature"},
+                {"click": {"mm": [0, 0]}},
+                {"key": "Enter"},
+            ]},
+        ]}),
+    );
+    assert!(why.starts_with("Step 1, action 3:"), "{why}");
+    assert!(why.contains("ended with nothing drawn"), "{why}");
+    let mut window = Window::new(MenuBar::InWindow);
+    let why = stopped(
+        &mut window,
+        json!({"title": "Clicked twice", "steps": [
+            {"say": "A point clicked twice at once.", "do": [
+                {"tool": "Pen"},
+                {"click": {"mm": [0, 0]}, "double": true},
+            ]},
+        ]}),
+    );
+    assert!(why.starts_with("Step 1, action 2:"), "{why}");
+    assert!(why.contains("ended with nothing drawn"), "{why}");
+}
+
+/// A click on an object that picks another, which lies over it there,
+/// stops the step and says which was picked.
+#[test]
+fn a_click_that_picks_another_object_stops_the_step() {
+    let squares = || {
+        json!({"say": "A square, and a smaller one on it.", "do": [
+            {"tool": "Rectangle"},
+            {"drag": {"from": {"mm": [-20, -20]}, "to": {"mm": [20, 20]}}},
+            {"drag": {"from": {"mm": [-8, -8]}, "to": {"mm": [8, 8]}}},
+        ]})
+    };
+    let mut window = Window::new(MenuBar::InWindow);
+    let why = stopped(
+        &mut window,
+        json!({"title": "Under another", "steps": [
+            squares(),
+            {"say": "The larger one, clicked in its middle.", "do": [
+                {"tool": "Select"},
+                {"click": {"object": "Fill 1", "at": [0.5, 0.5]}},
+            ]},
+        ]}),
+    );
+    assert!(why.starts_with("Step 2, action 2:"), "{why}");
+    assert!(
+        why.contains("didn't pick \"Fill 1\"") && why.contains("\"Fill 2\""),
+        "{why}"
+    );
+    // (Where the lesson leaves the spot to the app, it's one that picks it.)
+    let mut window = Window::new(MenuBar::InWindow);
+    let told = window.taught(json!({"title": "Under another", "steps": [
+        squares(),
+        {"say": "The larger one.", "do": [{"tool": "Select"}, {"click": {"object": "Fill 1"}}]},
+    ]}));
+    let told = told.unwrap_or_else(|why| panic!("{why}"));
+    assert!(told.starts_with("The lesson was shown: 2 steps"), "{told}");
+}
+
+/// A stitch chosen in the Stitch panel that what's picked can't be sewn
+/// as stops the step: a straight line has nothing to fill.
+#[test]
+fn a_stitch_that_doesnt_take_stops_the_step() {
+    let line = |kind: &str| {
+        json!({"title": "A line", "steps": [
+            {"say": "A straight line.", "do": [
+                {"tool": "Line"},
+                {"drag": {"from": {"mm": [-20, 0]}, "to": {"mm": [20, 0]}}},
+            ]},
+            {"say": "Pick it.", "do": [{"tool": "Select"}, {"click": {"object": 0}}]},
+            {"say": "Its stitch.", "do": [{"click": {"label": kind, "panel": "Stitch"}}]},
+        ]})
+    };
+    let mut window = Window::new(MenuBar::InWindow);
+    let why = stopped(&mut window, line("Fill"));
+    assert!(why.starts_with("Step 3, action 1:"), "{why}");
+    assert!(why.contains("isn't sewn as \"Fill\""), "{why}");
+    // And one it can be sewn as is taken, and the lesson goes on.
+    let mut window = Window::new(MenuBar::InWindow);
+    let told = window.taught(line("Satin")).unwrap_or_else(|why| panic!("{why}"));
+    assert!(told.starts_with("The lesson was shown: 3 steps"), "{told}");
+    assert_eq!(window.app.persons_design().objects[0].stitch.kind(), "satin");
+}
+
+/// The Border tool clicked where there's nothing to sew a border round
+/// makes nothing: the step stops there.
+#[test]
+fn a_border_clicked_on_nothing_stops_the_step() {
+    let mut window = Window::new(MenuBar::InWindow);
+    let why = stopped(
+        &mut window,
+        json!({"title": "No border", "steps": [
+            {"say": "A square.", "do": [
+                {"tool": "Rectangle"},
+                {"drag": {"from": {"mm": [-15, -15]}, "to": {"mm": [15, 15]}}},
+            ]},
+            {"say": "A border, clicked beside it.", "do": [{"tool": "Border"}, {"click": {"mm": [40, 40]}}]},
+        ]}),
+    );
+    assert!(why.starts_with("Step 2, action 2:"), "{why}");
+    assert!(why.contains("made no border"), "{why}");
+}
