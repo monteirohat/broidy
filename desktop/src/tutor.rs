@@ -286,7 +286,8 @@ pub fn handoff(turns: &[Past], to: Role) -> Option<String> {
         }
     }
     told += match to {
-        Role::Teacher => "\nThe design may have changed: read it again before a lesson.]",
+        // (The design comes with the message: nothing to call for.)
+        Role::Teacher => "\nThe design may have changed: it's as the note of it below says.]",
         Role::Work => "\nA lesson's steps are carried out in the window, on the design: it may have changed.]",
     };
     Some(told)
@@ -325,6 +326,29 @@ const SENTENCE: usize = 300;
 
 fn sentence(step: &Value) -> &str {
     step.get("say").and_then(Value::as_str).unwrap_or("")
+}
+
+/// What the teacher is told of the design in front with every message,
+/// so that it needn't call for it before its first step: what the
+/// design goes by, its hoop, and its objects in the order they're sewn,
+/// each by name, stitch, thread and place.
+pub fn design_note(title: &str, goes_by: &str, design: &broidy_engine::model::Design) -> String {
+    let whole = |mm: f64| match mm.fract() == 0.0 {
+        true => format!("{mm:.0}"),
+        false => format!("{mm:.1}"),
+    };
+    let objects = crate::rehearsal::seen(design);
+    let count = match objects.len() {
+        0 => String::new(),
+        1 => "1 object: ".to_string(),
+        count => format!("{count} objects, in the order they're sewn: "),
+    };
+    format!(
+        "[The design in front: \"{title}\" ({goes_by}), hoop {} × {} mm, {count}{}.]",
+        whole(design.hoop.width),
+        whole(design.hoop.height),
+        crate::rehearsal::listed(&objects)
+    )
 }
 
 /// What the teacher is told with a message sent while a lesson is

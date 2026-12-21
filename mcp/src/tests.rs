@@ -6983,6 +6983,56 @@ fn a_lesson_is_taught_where_theres_a_window() {
     assert_eq!(looked.len(), 1);
 }
 
+/// What the two tools say of themselves has an agent reach the first
+/// step in few calls: the guide is one answer, with topics only for
+/// what's rarely needed; a lesson isn't drafted by default nor watched
+/// as it plays; and a thread is one action.
+#[test]
+fn the_lessons_tools_ask_for_few_calls_before_the_first_step() {
+    let host = Windowed::default();
+    let mut agent = Agent::new("teach-quick");
+    agent.session = Session::hosted(Box::new(host.clone()), broidy_engine::text::Fonts::new(), &[]);
+    let listed = agent.ask("tools/list", json!({}));
+    let tools = listed["result"]["tools"].as_array().expect("tools").clone();
+    let tool = |name: &str| (tools.iter().find(|tool| tool["name"] == name)).unwrap_or_else(|| panic!("no {name}"));
+    let guide = tool("gui_guide");
+    // (The topics that are offered: the two that aren't in the one
+    // answer. The others are still answered, for whoever asks.)
+    assert_eq!(
+        guide["inputSchema"]["properties"]["topic"]["enum"],
+        json!(["menus", "screen"])
+    );
+    let told = guide["description"].as_str().expect("told");
+    for word in ["one answer", "once", "`menus`", "`screen`"] {
+        assert!(told.contains(word), "the guide's description doesn't say {word}");
+    }
+    for word in ["`by_hand`", "`places`", "`tools`", "`panels`"] {
+        assert!(!told.contains(word), "the guide's description still says {word}");
+    }
+    let teach = tool("teach");
+    let told = teach["description"].as_str().expect("told");
+    for word in [
+        "{\"thread\": \"#",
+        "nearest",
+        "with no topic, once",
+        "Don't read `screen` to watch a lesson",
+        "rarely",
+        "the first two or three steps",
+    ] {
+        assert!(told.contains(word), "the description doesn't say {word}");
+    }
+    for word in [
+        "Use it where what gets drawn matters",
+        "gui_guide for the tools, menus, panels",
+    ] {
+        assert!(!told.contains(word), "the description still says {word}");
+    }
+    let does = teach["inputSchema"]["properties"]["steps"]["items"]["properties"]["do"]["description"]
+        .as_str()
+        .expect("told");
+    assert!(does.contains("point, zoom, thread"), "{does}");
+}
+
 /// The Agent panel has two agents behind its one conversation, and the
 /// server is told which is calling: the teacher has the tools that look
 /// and `teach`, and none that changes a design by itself; the one that

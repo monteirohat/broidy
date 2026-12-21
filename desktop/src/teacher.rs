@@ -171,6 +171,11 @@ pub enum Region {
     /// it is seen than is here.
     List,
     Foot,
+    /// The threads to choose from, while they're open: what's seen of
+    /// their list, which scrolls; and the field a maker's chart is
+    /// searched in.
+    Threads,
+    ThreadSearch,
 }
 
 /// A part of the window as it was drawn: where, and the Ui it's drawn
@@ -511,11 +516,13 @@ pub struct Missing {
     pub as_kind: Option<Kind>,
     /// It's there, and can't be pressed now.
     pub greyed: bool,
-    /// The names nearest it.
+    /// The names nearest it, the nearest first: [`NEAR`] at most.
     pub near: Vec<String>,
-    /// What there is.
+    /// What there is, [`THERE`] names at most, and how many more; with
+    /// a menu or a list open, what's in that (`open`).
     pub there: Vec<String>,
     pub more: usize,
+    pub open: bool,
 }
 
 /// What's drawn in the lesson's own bar has this among what it's in.
@@ -604,22 +611,68 @@ pub fn find<'a>(
         ..Missing::default()
     };
     let asked = plain(sought.name);
-    let mut names: Vec<String> = Vec::new();
-    for node in &there {
-        let name = node.name.trim();
-        if !name.is_empty() && node.kind != Some(Kind::Text) && !names.iter().any(|had| had == name) {
-            names.push(name.to_string());
+    let named_there = |only_open: bool| {
+        let mut names: Vec<String> = Vec::new();
+        for node in (there.iter()).filter(|node| !only_open || popup(node)) {
+            let name = node.name.trim();
+            if !name.is_empty() && node.kind != Some(Kind::Text) && !names.iter().any(|had| had == name) {
+                names.push(name.to_string());
+            }
         }
-    }
-    missing.near = (names.iter())
-        .filter(|name| plain(name).contains(&asked))
-        .take(12)
-        .cloned()
+        names
+    };
+    // The names nearest what was asked for, the nearest first: among
+    // everything there, whatever is open.
+    let everything = named_there(false);
+    let mut near: Vec<(usize, &String)> = (everything.iter())
+        .map(|name| (nearness(&plain(name), &asked), name))
+        .filter(|(near, _)| *near > 0)
         .collect();
-    missing.more = names.len().saturating_sub(60);
-    names.truncate(60);
+    near.sort_by_key(|(near, _)| std::cmp::Reverse(*near));
+    missing.near = near.into_iter().take(NEAR).map(|(_, name)| name.clone()).collect();
+    // What's there, in few names: with a menu or a list open, what's
+    // open, which is all that can be pressed.
+    let mut names = match there.iter().any(|node| popup(node)) {
+        true => {
+            missing.open = true;
+            named_there(true)
+        }
+        false => everything,
+    };
+    missing.more = names.len().saturating_sub(THERE);
+    names.truncate(THERE);
     missing.there = names;
     Err(missing)
+}
+
+/// How many of the nearest names, and of the names there are, an agent
+/// is told where a control isn't found: few, for the answer to cost
+/// little to read. (The `screen` topic of the guide has them all.)
+pub const NEAR: usize = 8;
+pub const THERE: usize = 24;
+/// And how many letters of the names there are, past the first four.
+pub const LETTERS: usize = 400;
+
+/// How near a name is to the one asked for, both plain: 0 where it has
+/// nothing of it. One that has the other whole in it comes first, then
+/// by the words they share, then by how they begin.
+fn nearness(name: &str, asked: &str) -> usize {
+    if name.is_empty() || asked.is_empty() {
+        return 0;
+    }
+    let words = |text: &str| -> Vec<String> {
+        text.split(|letter: char| !letter.is_alphanumeric())
+            .filter(|word| word.chars().count() >= 3)
+            .map(str::to_string)
+            .collect()
+    };
+    let whole = name.contains(asked) || (name.chars().count() >= 3 && asked.contains(name));
+    let (ours, theirs) = (words(name), words(asked));
+    let shared = ours.iter().filter(|word| theirs.contains(word)).count();
+    let begun = (name.chars().zip(asked.chars()))
+        .take_while(|(one, other)| one == other)
+        .count();
+    usize::from(whole) * 1000 + shared * 10 + if begun >= 4 { begun.min(9) } else { 0 }
 }
 
 // --- a lesson, as it stands ----------------------------------------------------------------
@@ -734,8 +787,32 @@ pub(crate) enum Op {
     Check(Check),
     /// A tool taken as its key takes it.
     Take(Tool),
+    /// A thread chosen among the threads, as a hand does it: see
+    /// [`Seek`].
+    Thread(Box<Seek>),
     /// Things put back as they were before the step, and then.
     Restore(Then),
+}
+
+/// A thread being chosen: the threads are opened from their button,
+/// the thread brought into sight where it isn't (a maker's chart
+/// searched for its number, the list wheeled), and clicked where it is.
+#[derive(Clone, Debug)]
+pub(crate) struct Seek {
+    pub thread: crate::threads::Thread,
+    /// The note the step gives it, under the thread's name.
+    pub tip: Option<String>,
+    /// How many times the threads were opened for it.
+    pub opened: u8,
+    /// Its number was typed in the chart's search.
+    pub searched: bool,
+    /// How many times the wheel was turned for it.
+    pub turns: u16,
+    /// How many drawings running it wasn't in sight.
+    pub missed: u8,
+    /// Where it was seen at the last drawing: it's gone to once it's
+    /// still (a list just wheeled is on the move for a moment).
+    pub seen: Option<Pos2>,
 }
 
 /// What becomes of the lesson once things are as they were before a
@@ -759,6 +836,8 @@ pub(crate) enum Then {
 #[derive(Clone, Debug)]
 pub(crate) enum Check {
     InHand(Tool),
+    /// The thread is the one sewn with now, and the threads are closed.
+    Threaded(crate::threads::Thread),
 }
 
 /// Where the pointer is to go.
@@ -783,6 +862,8 @@ pub(crate) enum Aim {
     PanelHead(crate::panels::Panel),
     /// The middle of what a panel shows: where the wheel scrolls it.
     PanelMiddle(crate::panels::Panel),
+    /// The middle of a part of the window.
+    Middle(Region),
     /// Just inside a menu that's open beside the pointer, at the
     /// pointer's own height: the way into it.
     Across(String),
@@ -1147,6 +1228,11 @@ pub struct Teacher {
     /// A step that failed after its call was answered: told to the
     /// next call.
     pub(crate) untold: Option<String>,
+    /// What was on the screen the last time an agent was told what's
+    /// there, a control it named not being: the same isn't listed a
+    /// second time. (A rehearsing copy is given this, and gives its
+    /// own back.)
+    pub(crate) listed: Option<u64>,
     /// The window is being drawn: a command asked for now is asked for
     /// in it (while the window is the teacher's, by the teacher's own
     /// hand); one asked for between drawings is the system's menus'.
@@ -1247,6 +1333,7 @@ impl Teacher {
             left_at: None,
             last: 0.0,
             untold: None,
+            listed: None,
             showing: false,
             frame: 0,
             sent: 0,

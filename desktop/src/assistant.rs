@@ -657,6 +657,13 @@ pub struct AssistantPanel {
     /// picked there, by their names. The app says, at each drawing.
     lesson: Option<tutor::Open>,
     picked: Vec<String>,
+    /// The design in front, as the teacher is told of it with a
+    /// message: the note, and what it was written of (the design's tab,
+    /// how many changes it had had, its name).
+    design: Option<((u64, u64, String), String)>,
+    /// Whether the menus are the window's own, drawn along its top, as
+    /// the teacher's brief says where they are. The app says.
+    pub menus_in_window: bool,
     /// A card's button was pressed: the card, by its line, and whether
     /// it was Teach me.
     chosen: Option<(usize, bool)>,
@@ -1255,6 +1262,18 @@ impl AssistantPanel {
         (self.lesson, self.picked) = (lesson, picked);
     }
 
+    /// And the design in front itself, for the teacher's note of it:
+    /// which it is and how many changes it has had (`key`, none where
+    /// no design is in front), and the note, written only where that's
+    /// another than it was at the drawing before.
+    pub fn sees_design(&mut self, key: Option<(u64, u64, String)>, note: impl FnOnce() -> String) {
+        match key {
+            None => self.design = None,
+            Some(key) if self.design.as_ref().is_some_and(|(had, _)| *had == key) => {}
+            Some(key) => self.design = Some((key, note())),
+        }
+    }
+
     /// Which of the two a message is for: the teacher while teaching
     /// mode is on, while a lesson is open on the design in front, and
     /// where the message asks to be taught; the one that works
@@ -1377,8 +1396,9 @@ impl AssistantPanel {
     }
 
     /// What an agent is told before a message: what the other of the
-    /// two did since it last answered, what's picked on the cloth, and,
-    /// the teacher, the lesson that's open.
+    /// two did since it last answered, and, the teacher, what's picked
+    /// on the cloth, the design in front (so that it needn't read it
+    /// before its first step) and the lesson that's open.
     fn told_first(&self, role: Whose) -> String {
         let mut told = String::new();
         if let Some(news) = tutor::handoff(&self.pasts, role) {
@@ -1389,6 +1409,12 @@ impl AssistantPanel {
         // it was.)
         if role == Whose::Teacher && !self.picked.is_empty() {
             told += &format!("[Picked on the cloth now: {}.]\n\n", self.picked.join(", "));
+        }
+        if role == Whose::Teacher
+            && let Some((_, note)) = &self.design
+        {
+            told += note;
+            told += "\n\n";
         }
         if role == Whose::Teacher
             && let Some(open) = &self.lesson
@@ -1568,9 +1594,13 @@ impl AssistantPanel {
         let home = std::env::var("HOME").or(std::env::var("USERPROFILE")).ok();
         let model = settings.assistant_models.get(agent.key()).map(String::as_str);
         let effort = settings.assistant_efforts.get(agent.key()).map(String::as_str);
+        // (The teacher's brief ends with what the window has and how
+        // each thing is done by hand, whole: what it would otherwise
+        // call for, a topic at a time, before its first step.)
+        let teachers = crate::guide::teachers_brief(self.menus_in_window);
         let (brief, (model, effort)) = match role {
             Whose::Work => (ask::BRIEF, (model, effort)),
-            Whose::Teacher => (ask::TEACHER, ask::teachers(agent, model, effort)),
+            Whose::Teacher => (teachers.as_str(), ask::teachers(agent, model, effort)),
         };
         let prompt = self.told_first(role) + &text;
         let run = ask::run(&ask::Ask {

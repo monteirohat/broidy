@@ -139,8 +139,13 @@ fn the_other_agents_turns_are_summed_up_in_a_few_lines() {
     assert!(told.contains("the next message is their answer"), "{told}");
     // Eight tools at most.
     assert!(told.contains("tool_1, tool_2") && told.contains("tool_8") && !told.contains("tool_9"));
-    // The teacher is to read the design again.
-    assert!(told.contains("read it again"), "{told}");
+    // The teacher is told the design may have changed, and that it comes
+    // with the message: not to call for it.
+    assert!(
+        told.contains("may have changed") && !told.contains("read it again"),
+        "{told}"
+    );
+    assert!(told.contains("the note of it below"), "{told}");
 
     // To the one that works: a lesson was given, in the window.
     let mut taught = past(Role::Teacher, "Teach me a leaf", "That's how a leaf is drawn.");

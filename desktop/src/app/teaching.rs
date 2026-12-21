@@ -20,7 +20,7 @@ use crate::rehearsal::{Rehearsed, Staged};
 use crate::smart_picker::GENERATORS;
 use crate::teacher::{
     self, Aim, Answer, AskBar, Asked, Asking, Bar, Before, Caller, Check, Glide, Kept, Lesson, Missing, Node, Note, Op,
-    Pictured, Purpose, Region, Sought, Standing, State, Then, Tree,
+    Pictured, Purpose, Region, Seek, Sought, Standing, State, Then, Tree,
 };
 use crate::tools::{PLACES, Tool};
 use crate::words::words;
@@ -465,9 +465,9 @@ impl App {
             false => "",
         };
         let _ = answer.send(Ok(format!(
-            "Taken: {steps}, shown from now (the lesson is at {}).{beside} Don't wait for them: write the steps that \
-             follow and send only those, with `more` again while there are more still to come; they join where these end. \
-             If one of these can't be shown, the next call is told.{left}",
+            "Taken: {steps}, shown from now (the lesson is at {}).{beside} Don't watch them or wait for them, and read \
+             nothing meanwhile: write the steps that follow now and send only those, with `more` again while there are \
+             more still to come; they join where these end. If one of these can't be shown, the next call is told.{left}",
             lesson.place()
         )));
     }
@@ -1261,7 +1261,9 @@ impl App {
                 let action = lesson.steps[lesson.shown].actions[which].clone();
                 let last = which + 1 == lesson.steps[lesson.shown].actions.len();
                 let mut ops = self.plan(ctx, lesson, &action)?;
-                if let Some(tip) = &action.tip {
+                // (A thread's note goes up with its name, once the
+                // pointer is on it: see [`App::seek`].)
+                if let Some(tip) = (action.tip.as_ref()).filter(|_| !matches!(action.does, Does::Thread(_))) {
                     // (Beside what the action uses: up once it's there.)
                     let at = ops
                         .iter()
@@ -1331,6 +1333,16 @@ impl App {
                     tool.name()
                 )),
             },
+            Op::Check(Check::Threaded(thread)) => {
+                match !self.tools.choosing_thread() && self.tools.thread() == thread.color {
+                    true => Ok(false),
+                    false => Err(format!(
+                        "The thread {} wasn't taken: the click on it among the threads didn't answer.",
+                        thread.title()
+                    )),
+                }
+            }
+            Op::Thread(seek) => self.seek(ctx, lesson, *seek),
             Op::Press(button) => {
                 self.may_press(ctx, lesson)?;
                 self.button(lesson, button, true);
@@ -1839,8 +1851,236 @@ impl App {
                 ops.push(Op::Wait(0.4));
                 lesson.view_set = true;
             }
+            Does::Thread(asked) => {
+                // Which thread that is, in the chart the person has
+                // now: found as the step comes.
+                let listed = self.threads_listed();
+                let Some(thread) = crate::threads::meant(asked, &listed).cloned() else {
+                    let chart = crate::threads::chart_title(self.settings.thread_chart());
+                    let own: Vec<String> = crate::threads::basic().iter().map(|thread| thread.title()).collect();
+                    return Err(format!(
+                        "No thread of the chart in use ({chart}) goes by \"{asked}\". Say its color instead, as \
+                         {{\"thread\": \"#1f7a2e\"}}: the thread of that chart nearest it is taken. Or one of {}; or a \
+                         thread's number or name as that chart has it.",
+                        own.join(", ")
+                    ));
+                };
+                ops.push(Op::Thread(Box::new(Seek {
+                    thread,
+                    tip: action.tip.clone(),
+                    opened: 0,
+                    searched: false,
+                    turns: 0,
+                    missed: 0,
+                    seen: None,
+                })));
+            }
         }
         Ok(ops)
+    }
+
+    /// The threads the person chooses from now, as their list has them:
+    /// the app's own colors with the person's before them, a maker's
+    /// chart, or a color table of theirs.
+    fn threads_listed(&self) -> Vec<crate::threads::Thread> {
+        let chart = self.settings.thread_chart();
+        if chart == crate::threads::BASIC {
+            return (self.settings.own_threads.iter())
+                .chain(crate::threads::basic())
+                .cloned()
+                .collect();
+        }
+        match self.settings.own_chart(chart) {
+            Some(own) => own.threads.to_vec(),
+            None => crate::threads::threads_of(chart).to_vec(),
+        }
+    }
+
+    /// A thread chosen among the threads, as a hand does it, one thing
+    /// at a time: the threads opened from their button under the tools;
+    /// the thread clicked where it's in sight; where it isn't, a maker's
+    /// chart searched for its number, and the list wheeled toward it.
+    fn seek(&mut self, ctx: &egui::Context, lesson: &mut Lesson, mut seek: Seek) -> Result<bool, String> {
+        let said = words();
+        let primary = PointerButton::Primary;
+        let title = seek.thread.title();
+        let again = |lesson: &mut Lesson, mut ops: Vec<Op>, seek: Seek| {
+            ops.push(Op::Thread(Box::new(seek)));
+            for op in ops.into_iter().rev() {
+                lesson.ops.push_front(op);
+            }
+        };
+        if !self.tools.choosing_thread() {
+            if seek.opened >= 3 {
+                return Err(format!(
+                    "The threads didn't open from \"{}\", their button under the tools.",
+                    said.thread_color
+                ));
+            }
+            let button = Aim::Control {
+                name: said.thread_color.to_string(),
+                panel: None,
+                kind: None,
+                offered: false,
+                region: Some(Region::Tools),
+                at: None,
+            };
+            let mut ops = Vec::new();
+            if matches!(self.control_of(ctx, &button), Some(Ok(_))) {
+                ops.push(Op::Go {
+                    to: button,
+                    dragging: false,
+                });
+                ops.extend(click(primary));
+            } else {
+                // (The tools' bar isn't drawn: opened as the menu over
+                // the cloth opens them.)
+                self.tools.choose_thread(&mut self.settings);
+            }
+            ops.push(Op::Wait(0.35));
+            let seek = Seek {
+                opened: seek.opened + 1,
+                missed: 0,
+                seen: None,
+                ..seek
+            };
+            again(lesson, ops, seek);
+            return Ok(false);
+        }
+        let target = Aim::Control {
+            name: title.clone(),
+            panel: None,
+            kind: Some(Kind::Button),
+            offered: true,
+            region: None,
+            at: None,
+        };
+        let found = self.control_of(ctx, &target).and_then(Result::ok);
+        if let Some((node, false, false)) = &found {
+            // In sight: gone to once it's still, and clicked.
+            let at = node.rect.center();
+            if seek.seen.is_some_and(|seen| seen.distance(at) < 0.5) {
+                let mut ops = vec![
+                    Op::Go {
+                        to: target,
+                        dragging: false,
+                    },
+                    Op::Note {
+                        title: Some(title),
+                        text: seek.tip.clone().unwrap_or_default(),
+                    },
+                    Op::Wait(0.5),
+                ];
+                ops.extend(click(primary));
+                ops.extend([Op::Wait(0.3), Op::Check(Check::Threaded(seek.thread))]);
+                for op in ops.into_iter().rev() {
+                    lesson.ops.push_front(op);
+                }
+                return Ok(false);
+            }
+            (seek.seen, seek.missed) = (Some(at), 0);
+            again(lesson, Vec::new(), seek);
+            return Ok(true);
+        }
+        seek.seen = None;
+        // (For a drawing or two the threads are still being laid out.)
+        if seek.missed < 3 {
+            seek.missed += 1;
+            again(lesson, Vec::new(), seek);
+            return Ok(true);
+        }
+        let lost = || {
+            format!(
+                "The thread {title} couldn't be brought into sight among the threads. Say it by its color \
+                 ({{\"thread\": \"#1f7a2e\"}}), or tell the person in words."
+            )
+        };
+        // A maker's chart is searched: the thread's number typed in
+        // its field, or its name where it has no number.
+        let sought = match seek.thread.code.is_empty() {
+            true => seek.thread.name.clone(),
+            false => seek.thread.code.clone(),
+        };
+        if !seek.searched && !sought.is_empty() && self.teacher.region(Region::ThreadSearch).is_some() {
+            let mut ops = vec![Op::Go {
+                to: Aim::Middle(Region::ThreadSearch),
+                dragging: false,
+            }];
+            ops.extend(click(primary));
+            ops.extend([Op::Wait(0.25), Op::SelectAll]);
+            for letter in sought.chars() {
+                ops.extend([Op::Text(letter.to_string()), Op::Wait(0.11)]);
+            }
+            ops.push(Op::Wait(0.4));
+            let seek = Seek {
+                searched: true,
+                missed: 0,
+                ..seek
+            };
+            again(lesson, ops, seek);
+            return Ok(false);
+        }
+        // The list wheeled toward it, with the pointer over the list:
+        // by as much as it's away, where that's known, and never more
+        // than most of what the list shows at a time.
+        let Some(list) = self.teacher.region(Region::Threads) else {
+            return Err(lost());
+        };
+        if seek.turns >= 400 {
+            return Err(lost());
+        }
+        if !list.shrink(2.0).contains(lesson.pointer) {
+            let over = Op::Go {
+                to: Aim::Middle(Region::Threads),
+                dragging: false,
+            };
+            again(lesson, vec![over], seek);
+            return Ok(false);
+        }
+        let by = match &found {
+            // (Drawn, at the list's edge: a row's worth.)
+            Some((node, ..)) => (list.center().y - node.rect.center().y).clamp(-60.0, 60.0),
+            // Further down the chart than what's in sight, or further
+            // up: by the rows between.
+            None => {
+                let listed = self.threads_listed();
+                let place = |name: &str| listed.iter().position(|thread| thread.title() == name);
+                let nodes = self.teacher.wire().nodes.clone();
+                let in_sight: Vec<(usize, f32)> = (nodes.iter())
+                    .filter(|node| list.contains(node.rect.center()))
+                    .filter_map(|node| Some((place(&node.name)?, node.rect.center().y)))
+                    .collect();
+                let first = in_sight.iter().min_by_key(|(place, _)| *place);
+                let last = in_sight.iter().max_by_key(|(place, _)| *place);
+                let (Some(at), Some((first, top)), Some((last, bottom))) = (place(&title), first, last) else {
+                    return Err(lost());
+                };
+                // (Four across, as the list has them.)
+                let rows = |from: usize, to: usize| (to / 4) as f32 - (from / 4) as f32;
+                let pitch = match rows(*first, *last) {
+                    between if between >= 1.0 => (bottom - top) / between,
+                    _ => 60.0,
+                };
+                let most = 0.8 * list.height();
+                if at > *last {
+                    -(rows(*last, at) * pitch).clamp(40.0, most)
+                } else {
+                    (rows(at, *first) * pitch).clamp(40.0, most)
+                }
+            }
+        };
+        self.send(Event::PointerMoved(lesson.pointer));
+        self.send(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, by),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        });
+        // (And a few drawings for the list to come to rest.)
+        (seek.turns, seek.missed) = (seek.turns + 1, 0);
+        again(lesson, Vec::new(), seek);
+        Ok(true)
     }
 
     fn object(&self, which: &Which) -> Option<&broidy_engine::model::Object> {
@@ -1892,6 +2132,7 @@ impl App {
             Aim::PanelMiddle(panel) => {
                 Ok((self.teacher.region(Region::PanelBody(*panel))).map(|room| (room.center(), None)))
             }
+            Aim::Middle(region) => Ok(self.teacher.region(*region).map(|room| (room.center(), None))),
             Aim::Across(name) => {
                 let found = self.control(ctx, name, None, None, true, None);
                 Ok(found
@@ -2024,7 +2265,7 @@ impl App {
     }
 
     /// Why a control wasn't found, as the agent is told.
-    fn not_found(&self, ctx: &egui::Context, aim: &Aim) -> String {
+    fn not_found(&mut self, ctx: &egui::Context, aim: &Aim) -> String {
         let Aim::Control {
             name,
             panel,
@@ -2076,6 +2317,9 @@ impl App {
                 asked.name()
             );
         }
+        // In few words: the names nearest what was asked for first,
+        // then a few of those there are (what's open, where a menu or
+        // a list is), and never the same few a second time.
         let mut told = format!("Nothing called \"{name}\" is on the screen{within}.");
         if !missing.near.is_empty() {
             told += &format!(" Nearest: {}.", missing.near.join(", "));
@@ -2083,15 +2327,41 @@ impl App {
         if missing.there.is_empty() {
             told += " Nothing there can be pressed now.";
         } else {
-            told += &format!(" What's there: {}", missing.there.join(", "));
-            told += &match missing.more {
-                0 => ".".to_string(),
-                more => format!(", and {more} more."),
-            };
+            use std::hash::{Hash as _, Hasher as _};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            (&missing.there, missing.more, &within).hash(&mut hasher);
+            let these = Some(hasher.finish());
+            if self.teacher.listed == these {
+                told += " What's there is as the answer before this one listed it (gui_guide's `screen` topic \
+                         has all of it).";
+            } else {
+                self.teacher.listed = these;
+                let place = match missing.open && panel.is_none() && !*offered {
+                    true => "What's open there",
+                    false => "What's there",
+                };
+                // (Few names, and few letters too: a maker's threads
+                // have long names.)
+                let mut letters = 0;
+                let few = (missing.there.iter().enumerate())
+                    .take_while(|(place, name)| {
+                        letters += name.chars().count() + 2;
+                        *place < 4 || letters <= teacher::LETTERS
+                    })
+                    .count();
+                told += &format!(" {place}: {}", missing.there[..few].join(", "));
+                told += &match missing.more + missing.there.len() - few {
+                    0 => ".".to_string(),
+                    more => format!(", and {more} more (gui_guide's `screen` topic has them all)."),
+                };
+            }
         }
         if panel.is_some() {
-            told += " A panel's settings are those of what's picked: pick the object in a step before this one. \
-                     gui_guide's `screen` topic says what's there now.";
+            told += " A panel's settings are those of what's picked: pick the object in a step before this one.";
+        }
+        if self.tools.choosing_thread() {
+            told += " The threads are open, and only those in sight are on the screen: a thread is chosen with \
+                     {\"thread\": its color, name or number}, which finds it in the chart.";
         }
         told
     }

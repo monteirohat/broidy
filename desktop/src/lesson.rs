@@ -4,7 +4,7 @@
 //!
 //! A lesson is steps, each a sentence and the things a hand does while
 //! it's read: take a tool, choose a menu's command, show a panel, click,
-//! drag, type, press a key, point, zoom. Everything is named as the
+//! drag, type, press a key, point, zoom, choose a thread. Everything is named as the
 //! window names it (a tool by its name in the tools' bar, a control by
 //! what it's called on the screen, an object by its name in the Layers
 //! panel), and what's wrong with a lesson is said before any of it is
@@ -34,8 +34,10 @@ pub const MOST_VIA: usize = 60;
 /// How wide a zoom on a spot shows, mm, where it isn't said.
 const ZOOM_ACROSS: f64 = 10.0;
 
-/// The nine things an action is one of.
-const VERBS: [&str; 9] = ["tool", "menu", "panel", "click", "drag", "type", "key", "point", "zoom"];
+/// The ten things an action is one of.
+const VERBS: [&str; 10] = [
+    "tool", "menu", "panel", "click", "drag", "type", "key", "point", "zoom", "thread",
+];
 
 /// What's for the versions to come, and what each will be.
 const LATER: [(&str, &str); 2] = [
@@ -169,6 +171,12 @@ pub enum Does {
     /// The pointer moved there to rest, pressing nothing.
     Point(Place),
     Zoom(ZoomTo),
+    /// A thread chosen from the threads' own button, as a hand does it:
+    /// by a color ("#1f7a2e": the nearest the chart in use has), or by
+    /// what the thread goes by there, its name or its number. Which
+    /// thread that is is found when its step comes, in the chart the
+    /// person then has (see [`crate::threads::meant`]).
+    Thread(String),
 }
 
 /// Where on the screen a step means.
@@ -825,7 +833,18 @@ or {\"mm\": [x, y], \"across_mm\": how many mm are to show across the cloth (10 
                     Does::Key { key }
                 }
             }
-            _ => Does::Zoom(self.zoom(given)?),
+            "zoom" => Does::Zoom(self.zoom(given)?),
+            _ => {
+                let said = text("a color (\"#1f7a2e\"), or a thread's name or number")?.trim();
+                if said.is_empty() {
+                    return Err(
+                        "`thread` says which thread: a color (\"#1f7a2e\", which takes the nearest the person's chart \
+                         has), or a thread's name or its number in that chart."
+                            .into(),
+                    );
+                }
+                Does::Thread(said.to_string())
+            }
         };
         if !matches!(does, Does::Menu { .. } | Does::Shortcut { .. }) {
             self.file(action, None)?;
@@ -899,7 +918,7 @@ fn may_make(action: &Action) -> bool {
         ),
         Does::Click { double, right, .. } => *double || *right || action.held.alt,
         Does::Drag { .. } => action.held.alt,
-        Does::Panel(_) | Does::Point(_) | Does::Zoom(_) => false,
+        Does::Panel(_) | Does::Point(_) | Does::Zoom(_) | Does::Thread(_) => false,
     }
 }
 

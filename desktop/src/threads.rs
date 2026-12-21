@@ -302,6 +302,53 @@ pub fn threads_of(chart: &str) -> &'static [Thread] {
         .map_or(basic(), |(_, threads)| threads)
 }
 
+/// The thread of `among` (a chart's, as it lists them) that a lesson's
+/// step means by what it says, whatever its case:
+/// - a color, "#1f7a2e": the nearest to it there is, as the eye sees it;
+/// - what a thread there goes by: its whole name ("Brother 800 Red"),
+///   its number and name, its number, or its name;
+/// - one of the app's own colors by its name, in English or as the app
+///   says it ("Green"): that one where it's among them, and in a
+///   maker's chart the nearest to it;
+/// - else the first whose name has what's said in it ("gold").
+///
+/// None: nothing there is meant by it.
+pub fn meant<'a>(said: &str, among: &'a [Thread]) -> Option<&'a Thread> {
+    let nearest = |color: Color| {
+        let far = |thread: &Thread| broidy_engine::threads::difference(color, thread.color);
+        among.iter().min_by(|a, b| far(a).total_cmp(&far(b)))
+    };
+    let said = said.trim();
+    if said.starts_with('#') {
+        return Color::from_hex(said).and_then(nearest);
+    }
+    let plain = |text: &str| text.trim().to_lowercase();
+    let asked = plain(said);
+    if asked.is_empty() {
+        return None;
+    }
+    let goes_by = |thread: &&Thread| {
+        let names = [
+            thread.title(),
+            thread.known(),
+            thread.code.clone(),
+            thread.name.clone(),
+            thread.said().to_string(),
+        ];
+        names.iter().any(|name| !name.is_empty() && plain(name) == asked)
+    };
+    if let Some(found) = among.iter().find(goes_by) {
+        return Some(found);
+    }
+    let own = (basic().iter()).find(|thread| {
+        plain(&thread.name) == asked || plain(thread.said()) == asked || (asked == "grey" && thread.name == "Gray")
+    });
+    if let Some(own) = own {
+        return nearest(own.color);
+    }
+    among.iter().find(|thread| plain(&thread.name).contains(&asked))
+}
+
 /// A chart's name to show: a maker's is its own in any language.
 pub fn chart_title(chart: &str) -> &str {
     if chart == BASIC { words().basic } else { chart }
@@ -322,6 +369,46 @@ mod tests {
         assert_eq!(Thread::of(red.color), *red);
         assert_eq!(Thread::of(own.color), own);
         assert_eq!(Thread::first().name, "Navy");
+    }
+
+    /// What a lesson's step says of a thread: a color takes the nearest
+    /// the chart has; a name or a number, the thread that goes by it.
+    #[test]
+    fn a_thread_is_meant_by_a_color_or_by_what_it_goes_by() {
+        let own = basic();
+        let named = |name: &str| own.iter().find(|thread| thread.name == name).expect("one of them");
+        // A color: the nearest, whatever it is; with its `#`.
+        assert_eq!(meant("#2e8b57", own), Some(named("Green")));
+        assert_eq!(meant(" #1F7A2E ", own), Some(named("Green")));
+        assert_eq!(meant("#6b3e1f", own), Some(named("Brown")));
+        assert_eq!(meant("#zzz", own), None);
+        // A name, whatever its case; "grey" too.
+        assert_eq!(meant("red", own), Some(named("Red")));
+        assert_eq!(meant("GREY", own), Some(named("Gray")));
+        assert_eq!(meant("Moss Green", own), None);
+        assert_eq!(meant("", own), None);
+        // In a maker's chart: by its number, its whole name, its number
+        // and name; a number is never read as a color.
+        let brother = threads_of("Brother");
+        let red = brother.iter().find(|thread| thread.name == "Red").expect("red");
+        assert_eq!(red.code, "800");
+        for said in ["800", "Brother 800 Red", "800 red", "Red"] {
+            assert_eq!(meant(said, brother), Some(red), "{said}");
+        }
+        // One of the app's own colors by name, where the chart has no
+        // thread called that: the nearest to it there.
+        let marathon = threads_of("Marathon Polyester");
+        assert!(!marathon.iter().any(|thread| thread.name == "Navy"));
+        let navy = meant("Navy", marathon).expect("the nearest");
+        let far = |thread: &Thread| broidy_engine::threads::difference(named("Navy").color, thread.color);
+        assert!(marathon.iter().all(|other| far(navy) <= far(other)));
+        // A color: the nearest of that chart, never one of another's.
+        let brown = meant("#6b3e1f", marathon).expect("the nearest");
+        assert_eq!(brown.chart, "Marathon Polyester");
+        // Else what has it in its name.
+        let gold = meant("gold", marathon).expect("one called so");
+        assert!(gold.name.to_lowercase().contains("gold"), "{}", gold.title());
+        assert_eq!(meant("no such thread at all", marathon), None);
     }
 
     #[test]

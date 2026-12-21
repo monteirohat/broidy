@@ -304,10 +304,16 @@ pub struct Glance {
     pub drawn: Option<Instant>,
 }
 
-/// How long a call that waits for a lesson is held: an agent's program
-/// gives a tool two minutes, and the call is answered a quarter of a
-/// minute before that.
-pub const HELD: Duration = Duration::from_secs(105);
+/// How long a call that waits for a lesson is held. An agent's program
+/// gives up on a call that isn't answered, and sooner than the two
+/// minutes this was first set by: a `teach` held for a lesson that was
+/// still playing came back to a real agent as "The operation timed
+/// out.", its own words and not Broidy's, with the lesson going on
+/// behind it. Such programs give a request to a server like this one,
+/// which answers with the one body once the tool is done, about a
+/// minute (not measured against each of them): the call is answered a
+/// quarter of a minute short of that.
+pub const HELD: Duration = Duration::from_secs(45);
 
 /// How long the window may go undrawn before a lesson is taken to be
 /// out of sight.
@@ -329,8 +335,10 @@ pub fn released(glance: &Glance, waited: Duration, now: Instant) -> Option<Strin
     }
     (waited >= HELD).then(|| {
         format!(
-            "The lesson is still playing, at {at}, and nothing has gone wrong. Don't call teach again: \
-             how it went can be read later from gui_guide's `screen` topic."
+            "The lesson is still playing, at {at}, and nothing has gone wrong: a call is only held so long, and the \
+             lesson goes on by itself. Your turn ends here: say in one sentence what the lesson is showing, and call \
+             nothing more, neither teach nor any tool to see how it goes. If a step can't be shown the person sees why \
+             on the lesson's bar, and can ask you to put it right."
         )
     })
 }
@@ -1675,17 +1683,20 @@ mod tests {
             drawn: now.checked_sub(Duration::from_secs(ago)),
         };
         // While it plays and its caller still waits, nothing is said.
-        assert_eq!(released(&seen(0), Duration::from_secs(60), now), None);
+        assert_eq!(released(&seen(0), Duration::from_secs(30), now), None);
         assert_eq!(released(&seen(4), HELD - Duration::from_secs(1), now), None);
-        // A quarter of a minute short of the two an agent's program
-        // gives a tool, it's told the lesson is still playing.
-        assert!(HELD < Duration::from_secs(120));
+        // A quarter of a minute short of the one an agent's program
+        // gives a call to be answered in, it's told the lesson is
+        // still playing: that its turn ends there, and nothing of
+        // looking at the screen to see how it goes.
+        assert!(HELD <= Duration::from_secs(45), "{HELD:?}");
         let still = released(&seen(0), HELD, now).expect("let go");
         assert!(
             still.contains("still playing") && still.contains("step 2 of 5"),
             "{still}"
         );
-        assert!(still.contains("Don't call teach again"), "{still}");
+        assert!(still.contains("Your turn ends here"), "{still}");
+        assert!(!still.contains("`screen`") && !still.contains("gui_guide's"), "{still}");
         // A window that hasn't been drawn for a while isn't in sight.
         let unseen = released(&seen(UNSEEN.as_secs()), Duration::from_secs(1), now).expect("let go");
         assert!(

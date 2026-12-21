@@ -239,6 +239,9 @@ impl ThreadPicker {
         let basic = chart == threads::BASIC;
         if !basic {
             let hint = said.search_code_or_name;
+            // (Where it is, for a lesson's own hand to click it.)
+            let field = Rect::from_min_size(ui.cursor().min, vec2(ACROSS, 38.0));
+            crate::teacher::mark(ui.ctx(), crate::teacher::Region::ThreadSearch, field);
             widgets::search_field(ui, "thread-search", &mut self.search, hint, ACROSS, colors.popover);
         }
 
@@ -303,6 +306,10 @@ impl ThreadPicker {
                 let pitch = row_tall + GAP;
                 ui.set_width(ACROSS);
                 ui.set_height(rows as f32 * pitch - GAP + 4.0);
+                // (What's seen of them, for a lesson's own hand: a
+                // thread drawn outside it is out of sight.)
+                let in_sight = Rect::from_x_y_ranges(ui.max_rect().x_range(), ui.clip_rect().y_range());
+                crate::teacher::mark_ui(ui, crate::teacher::Region::Threads, in_sight);
                 let corner = ui.max_rect().min + vec2(2.0, 2.0);
                 let first = ((seen.min.y - 2.0) / pitch).floor().max(0.0) as usize;
                 let last = (((seen.max.y - 2.0) / pitch).ceil().max(0.0) as usize).min(rows);

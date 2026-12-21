@@ -7860,14 +7860,16 @@ Not there yet, and set out part by part after this:
   agent on the app's MCP server gives one with `teach`: steps, each a
   short sentence and what a hand does while it's read (a tool taken, a
   menu's command chosen, a panel brought into view, a click, a drag,
-  words typed, a key, a place pointed at, the view drawn in). The app
+  words typed, a key, a place pointed at, the view drawn in, a thread
+  chosen). The app
   plays it in its own window, on its own controls: the tool's button is
   pressed, the menu opened along its path, the field clicked and typed
   into, the slider dragged along its rail, the shape drawn out on the
   cloth. Nothing is set behind the window: what a lesson does is what
   those presses do, each step a change of the design's like any of the
   person's, theirs to undo. `gui_guide` tells the agent what the window
-  has by the names a step uses, and what's on the screen now.
+  has by the names a step uses, in one answer, and, by its `screen`
+  topic, what's on the screen now.
 - **The window is driven from inside.** The teacher's presses, moves,
   keys and letters are put into the window's own input, each frame,
   ahead of the window's drawing; the system's pointer and keyboard are
@@ -7972,7 +7974,8 @@ Not there yet, and set out part by part after this:
   isn't run. A step that can't be shown (a control that isn't there, is
   greyed, or under an open window; an object that's gone) stops the
   lesson there, what the step had done taken back, and its agent is
-  told which step, why, and what the screen has instead.
+  told which step, why, and what the screen has instead, in few words
+  (see Quick to its first step).
 - **The teacher** (since 0.3.17, Teaching Mode's second part) is a
   second agent behind the Agent panel's one chat. The agent that works
   has every tool but `teach`, and one more, `ask_teach_or_do`; the
@@ -7993,9 +7996,10 @@ Not there yet, and set out part by part after this:
   anew in a New Chat and in a chat opened again). Before a message each
   is told, in a few lines, what the other did since it last answered
   (the last three turns: what was asked, which tools changed the design,
-  that a lesson was given, what was said, a card's choice) and to read
-  the design again; the teacher is told, too, what's picked on the cloth
-  and of the lesson that's open. An agent from outside the panel has
+  that a lesson was given, what was said, a card's choice) and that the
+  design may have changed; the teacher is told, too, what's picked on
+  the cloth, the design in front and of the lesson that's open. An agent
+  from outside the panel has
   `teach` as before, and never the card.
 - **Which of the two answers.** The teacher: while the cap is on;
   while a lesson is open on the design in front; and where the message
@@ -8227,6 +8231,67 @@ Not there yet, and set out part by part after this:
     back first, so the copy begins with nothing half-drawn; the bars
     under the cloth stay with the side in front; the wheel pans, as it
     does on the cloth.
+- **Quick to its first step** (since 0.3.17). The person waits, at a
+  window where nothing moves, until a lesson's first step is on the
+  screen, so the teacher is given what it would otherwise call for:
+  - **The window, in its brief.** What the panel's teacher is told first
+    ends with "Broidy's window": how the window is laid out, every tool
+    with its key and the button it's behind, the panels and what each
+    sets, how a step names a
+    place, and how the usual things are done by hand, as steps, in the
+    window's own language. `gui_guide` with no topic answers the same,
+    whole, for an agent from outside. Two topics are left, for what's
+    rarely needed: `menus` (every command, its keys, whether a lesson
+    may choose it) and `screen` (what's on the screen now). The topics
+    it had before (`tools`, `panels`, `places`, `by_hand`) are still
+    answered and no longer offered.
+  - **The design, with each message.** The teacher is told the design
+    in front before the person's words: what it goes by, its hoop, and
+    its objects in the order they're sewn, each by name, stitch, thread
+    and place (fourteen at most, then how many more), written anew only
+    when the design has changed.
+  - **A thread is one action.** `{"thread": "#1f7a2e"}` chooses the
+    thread nearest that color in the chart the person uses;
+    `{"thread": "Red"}` or `{"thread": "1624"}` one by its name or its
+    number there (a name of the app's own colors is understood in a
+    maker's chart too, as the nearest to it). The teacher's pointer
+    presses the thread's button under the tools, and goes to the thread
+    in the list: where it's out of sight, in a maker's chart it clicks
+    the search field and types the thread's number, and among the app's
+    own colors and the person's it turns the wheel over the list, as
+    many rows as lie between, until the thread is there. Its note is
+    the thread's name. Chosen, it's the thread in hand, of what's drawn
+    next, and of whatever is picked, as a thread chosen by the person
+    is. A thread the chart hasn't is refused before anything is shown,
+    with the chart's name and what a step may say instead. No thread is
+    looked up with `find_thread` for it.
+  - **Refusals in few words.** A control that isn't there is answered
+    with the names nearest what was asked for first (eight at most: one
+    that holds the other, then those sharing a word, then a beginning),
+    then with a few of the names there are (twenty-four and four
+    hundred letters at most, then how many more; only what's open where
+    a list or a menu is), and where the same few were said in the
+    answer before, they aren't said again: the `screen` topic has them.
+    A rehearsing copy carries what was last listed, and hands it back.
+  - **Nothing to watch.** Steps given with `more` are answered at once
+    with what they leave in the design and to send the next ones, not
+    to wait or look. A call that waits for a lesson is let go after 45
+    seconds (105 before), told that the lesson is still playing, that
+    nothing is wrong and that its turn ends there: an agent's program
+    gives a call about a minute, and one that gave up before Broidy
+    answered saw only "The operation timed out." while the lesson
+    played on. The brief has a lesson of more than four steps given in
+    parts, the first two or three at once; a first lesson short; a
+    draft rarely, since every lesson is tried out of sight in any case;
+    nothing read to watch a lesson; and what's written between two
+    calls in the person's language.
+  - Measured in a real window on a Mac (an eleven-step lesson that
+    draws a tree, with four threads chosen): on screen 0.19 s after
+    `teach` is called, its rehearsal included, and 0.75 s in the app as
+    it's built for development.
+  - Seen in the screens pictures, light and dark: the teacher's pointer
+    on a thread of the app's own colors with its note, and on a thread
+    of a maker's chart found by its number typed in the search field.
 - Not yet, and not shown: lessons that draw a picture, a lesson's
   video, and the picture on a lesson's card. Their arguments
   (`reference_drawing`, `video_title`, a step's `fixes`) are refused as

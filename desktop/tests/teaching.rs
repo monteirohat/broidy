@@ -972,9 +972,18 @@ fn guided(harness: &mut Harness<'_, App>, topic: Option<&str>) -> String {
 #[test]
 fn the_guide_names_what_the_window_has() {
     let mut harness = quick();
-    let overview = guided(&mut harness, None);
-    for topic in ["tools", "menus", "panels", "places", "by_hand", "screen"] {
-        assert!(overview.contains(topic), "no {topic} in the overview");
+    // (With no topic: the whole of it in one answer, but for every
+    // command and what's on the screen now, which are asked for.)
+    let whole = guided(&mut harness, None);
+    for part in [
+        "The tools",
+        "The panels",
+        "How a step names a place",
+        "by hand",
+        "`menus`",
+        "`screen`",
+    ] {
+        assert!(whole.contains(part), "no {part} in the guide");
     }
     let tools = guided(&mut harness, Some("tools"));
     assert!(
@@ -1091,7 +1100,7 @@ fn teaching_pictures() {
 const AGENT: &str = r##"#!/bin/sh
 if [ "$1" = "auth" ]; then echo '{"loggedIn": true}'; exit 0; fi
 dir=$(dirname "$0")
-url=""; again=""; model=""; effort=""; allowed=""; brief=""
+url=""; again=""; model=""; effort=""; allowed=""; brief=""; whole=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --mcp-config) url=$(printf '%s' "$2" | sed 's/.*"url":"\([^"]*\)".*/\1/'); shift;;
@@ -1099,7 +1108,7 @@ while [ $# -gt 0 ]; do
     --model) model="$2"; shift;;
     --effort) effort="$2"; shift;;
     --allowedTools) allowed="$2"; shift;;
-    --append-system-prompt) brief=$(printf '%s' "$2" | head -c 40); shift;;
+    --append-system-prompt) whole="$2"; brief=$(printf '%s' "$2" | head -c 40); shift;;
   esac
   shift
 done
@@ -1108,6 +1117,7 @@ role=outside
 case "$url" in *role=teacher*) role=teacher;; *role=work*) role=work;; esac
 n=$(ls "$dir" | grep -c '^asked-')
 printf '%s' "$asked" > "$dir/asked-$n"
+printf '%s' "$whole" > "$dir/brief-$n"
 echo "role=$role resume=$again model=$model effort=$effort allowed=$allowed brief=$brief" >> "$dir/log"
 last=$(printf '%s' "$asked" | tail -n 1)
 call() { curl -s -m 110 -X POST -H 'Content-Type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$url"; }
@@ -1517,9 +1527,45 @@ fn a_message_is_answered_by_the_teacher_or_by_the_agent_that_works() {
     let asked = asked_of(&programs, 1);
     assert!(asked.ends_with("\n\nTeach me to draw a square"), "{asked}");
     assert!(asked.starts_with("[Since you last answered"), "{asked}");
-    for told in ["\"A circle\"", "add_shape", "\"A circle, as asked.\"", "read it again"] {
+    for told in [
+        "\"A circle\"",
+        "add_shape",
+        "\"A circle, as asked.\"",
+        "may have changed",
+    ] {
         assert!(asked.contains(told), "{told}: {asked}");
     }
+    // (It isn't sent to read the design again: the design's note is
+    // with the message.)
+    assert!(!asked.contains("read it again"), "{asked}");
+    // With its message it's told the design in front, as it is then:
+    // what it would have had to call for before its first step. And
+    // its brief has the window whole, by the names a step uses.
+    for told in [
+        "[The design in front: \"Untitled\" (design-",
+        "hoop 100 × 100 mm",
+        "1 object: ",
+        "#1d4ed8",
+        "x -12 to 12, y -12 to 12",
+    ] {
+        assert!(asked.contains(told), "{told}: {asked}");
+    }
+    let brief = std::fs::read_to_string(programs.join("brief-1")).expect("its brief");
+    assert!(brief.starts_with(broidy_mcp::ask::TEACHER), "{brief}");
+    for has in [
+        "Broidy's window",
+        "Satin Column",
+        "Thread color",
+        "{\"thread\": \"#",
+        "{\"layer\": its name}",
+        "View › Zoom to Fit",
+    ] {
+        assert!(brief.contains(has), "the teacher's brief doesn't say {has}");
+    }
+    // (The agent that works is told and asked as it was.)
+    let works = std::fs::read_to_string(programs.join("brief-0")).expect("its brief");
+    assert_eq!(works, broidy_mcp::ask::BRIEF);
+    assert!(!asked_of(&programs, 0).contains("The design in front"));
     // (It tried to draw outright, and was refused; then taught.)
     let refused = std::fs::read_to_string(programs.join("refused-1")).expect("its call");
     assert!(

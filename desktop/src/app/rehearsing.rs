@@ -82,6 +82,13 @@ fn told(objects: &[Seen], picture: Option<Vec<u8>>, caller: &Caller, lead: &str)
     }
 }
 
+/// What a failure is, apart from what's listed with it: a control that
+/// isn't there is told with what's there once, and is the same failure
+/// the second time, told without.
+fn gist(why: &str) -> &str {
+    why.split(" What's ").next().unwrap_or(why)
+}
+
 impl App {
     // --- for a copy -------------------------------------------------------------------
 
@@ -104,6 +111,7 @@ impl App {
             pixels_per_point: ctx.native_pixels_per_point().unwrap_or(ctx.pixels_per_point()),
             theme: ctx.theme(),
             os: ctx.os(),
+            listed: self.teacher.listed,
         }
     }
 
@@ -116,6 +124,9 @@ impl App {
         // (A copy rehearses nothing itself; and has no update to see to.)
         app.rehearsal.on = false;
         app.update_settled = true;
+        // (What its agent was last told is on the screen isn't listed
+        // by the copy a second time.)
+        app.teacher.listed = staged.listed;
         app.discards = |_| Err(never("the Trash"));
         app.reveals = |_| Err(never("the file manager"));
         app.export_folder = |_| {
@@ -370,6 +381,10 @@ impl App {
         let said = |what: Answer| {
             let _ = caller.send(what);
         };
+        // (What the copy listed of its screen, the agent has been told.)
+        if let Some(listed) = result.as_ref().and_then(|result| result.listed) {
+            self.teacher.listed = Some(listed);
+        }
         // What it found: a step that can't be shown, after so many that
         // can; or every step carried out. (Anything else is no
         // rehearsal.)
@@ -381,8 +396,7 @@ impl App {
         }
         // The very same failure as the last rehearsal's: the lesson is
         // shown, and the window judges.
-        let again =
-            (failed.as_ref()).is_some_and(|(_, why)| self.teacher.refused_last.as_deref() == Some(why.as_str()));
+        let again = (failed.as_ref()).is_some_and(|(_, why)| self.teacher.refused_last.as_deref() == Some(gist(why)));
         let found = "That was found out of sight, trying the lesson before showing it";
         if let Purpose::Join(before) = purpose {
             // A step that failed in the window since, after its call
@@ -393,7 +407,7 @@ impl App {
             return match failed.filter(|(shown, _)| *shown >= before && !again) {
                 // A step of these can't be shown.
                 Some((shown, why)) => {
-                    self.teacher.refused_last = Some(why.clone());
+                    self.teacher.refused_last = Some(gist(&why).to_string());
                     let step = shown + 1;
                     if shown == before {
                         // (More is still expected of its agent.)
@@ -483,7 +497,7 @@ impl App {
         }
         match failed.filter(|_| !again) {
             Some((shown, why)) => {
-                self.teacher.refused_last = Some(why.clone());
+                self.teacher.refused_last = Some(gist(&why).to_string());
                 if shown == 0 {
                     return said(Err(format!(
                         "{why} {found}. None of the lesson has been shown, and the design is as it was. Put the step \

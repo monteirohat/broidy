@@ -363,6 +363,8 @@ Codex, Claude Code or Antigravity, which draws in Broidy while you watch.
   me, or Do it.
 - A lesson is tried out of sight first, on a copy of your design.
   A step that can't be done is put right before you see it.
+- The teacher picks each thread from the thread chart you use, the
+  nearest to the color it wants, and shows where it found it.
 - Split, on the lesson's bar, shows the lesson on a copy beside your
   own design. Yours stays as it is, to try each step on.
 - Update makes your design the teacher's. Undo takes it back.

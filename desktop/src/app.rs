@@ -1291,6 +1291,14 @@ impl App {
             false => Vec::new(),
         };
         self.panels.assistant.sees(self.lesson_seen(), picked);
+        self.panels.assistant.menus_in_window = self.menu_bar == MenuBar::InWindow;
+        // And the design itself, as the teacher is told of it.
+        let tab = self.at_work().then(|| &self.tabs[self.current]);
+        let key = tab.map(|tab| (tab.id, tab.document.changes(), tab.document.title()));
+        self.panels.assistant.sees_design(key, || match tab {
+            Some(tab) => crate::tutor::design_note(&tab.document.title(), &tab.goes_by(), &tab.document.design),
+            None => String::new(),
+        });
         // How each lesson's card in the chat stands.
         let showing = self.teacher.lesson.as_ref().and_then(|lesson| lesson.id.clone());
         let cards = (self.panels.assistant.carded().into_iter())

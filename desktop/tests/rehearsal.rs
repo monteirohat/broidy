@@ -989,6 +989,33 @@ fn a_draft_that_is_stale_or_cant_be_made_is_refused() {
     assert!(app(&mut harness).lesson().is_none());
 }
 
+/// A lesson that fails out of sight twice on a control that isn't
+/// there is told what's there once: each copy is a window of its own,
+/// and the second is told what the first already said.
+#[test]
+fn what_a_copy_found_on_the_screen_isnt_listed_a_second_time() {
+    let mut harness = harness();
+    let lesson = |name: &str| json!({"steps": [{"say": "Press it.", "do": [{"click": name}]}]});
+    let call = app(&mut harness).teach(lesson("No Such Control Anywhere"));
+    let first = answered(&mut harness, &call).expect_err("nothing goes by that name");
+    assert!(first.contains("What's there: "), "{first}");
+    assert!(first.contains("Undo"), "{first}");
+    // (Few names, in any case.)
+    assert!(
+        first.chars().count() < 1100,
+        "{} letters: {first}",
+        first.chars().count()
+    );
+    // (Another name, so that it isn't the same failure twice running,
+    // which is shown in the window for the window to judge.)
+    let call = app(&mut harness).teach(lesson("Nor This One"));
+    let second = answered(&mut harness, &call).expect_err("nor by that one");
+    assert!(second.contains("Nothing called \"Nor This One\""), "{second}");
+    assert!(!second.contains("What's there: "), "{second}");
+    assert!(second.contains("`screen`"), "where it can be read again: {second}");
+    assert!(app(&mut harness).lesson().is_none());
+}
+
 // --- the picture with an answer -------------------------------------------------------------
 
 /// A lesson that was shown is answered with a picture of the design

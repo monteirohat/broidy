@@ -183,6 +183,9 @@ pub struct Staged {
     pub(crate) pixels_per_point: f32,
     pub(crate) theme: egui::Theme,
     pub(crate) os: egui::os::OperatingSystem,
+    /// What an agent was last told is on the screen, a control it
+    /// named not being there (see [`crate::teacher::Teacher`]).
+    pub(crate) listed: Option<u64>,
 }
 
 /// A lesson to rehearse.
@@ -273,6 +276,9 @@ pub struct Rehearsed {
     pub objects: Vec<Seen>,
     /// The design then, where every step was carried out: a PNG.
     pub picture: Option<Vec<u8>>,
+    /// What the copy last listed of its screen, where it did, for the
+    /// same not to be listed again.
+    pub listed: Option<u64>,
 }
 
 /// Plays a lesson through on a copy, on this thread, which is the
@@ -329,6 +335,7 @@ pub fn run(asked: &Asked, means: &Means, stop: &AtomicBool) -> Option<Rehearsed>
                 reached: Some(reached),
                 objects: seen(&app.document().design),
                 picture: None,
+                listed: app.teacher.listed,
             });
         }
         if frame <= WARM {
@@ -345,6 +352,7 @@ pub fn run(asked: &Asked, means: &Means, stop: &AtomicBool) -> Option<Rehearsed>
                     reached: None,
                     objects: seen(&app.document().design),
                     picture: None,
+                    listed: app.teacher.listed,
                 });
             }
             crate::teacher::State::Done if lesson.steps == steps => {
@@ -355,6 +363,7 @@ pub fn run(asked: &Asked, means: &Means, stop: &AtomicBool) -> Option<Rehearsed>
                     reached: None,
                     objects: seen(&document.design),
                     picture: picture(&document.design, &document.plan),
+                    listed: app.teacher.listed,
                 });
             }
             _ if refused => return None,
