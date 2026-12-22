@@ -181,6 +181,8 @@ What's been learnt making them:
 - A figure or texture in a dark thread doesn't show: use a light one
   (GOLD, CORAL) where the stitches themselves are the point.
 - Keep words short enough for their line (Type on a Path).
+- A row of choices more than the panel holds side by side is a box,
+  found by "Title: chosen" ("Style: Solid"), not by its choices' names.
 - Take a still of a popover before anything is drawn under it.
 - GIFs: one movement, 2 to 6 seconds, ending held still a couple of
   seconds; crop to what moves and the bar under it. Stills: crop to what

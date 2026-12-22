@@ -43,6 +43,17 @@ in. Lettering picked is set there too.
 ## Good to know
 
 - It has no bar under the cloth: the Lettering panel is where it's set.
+- **In satin** (the Lettering panel's Stitch, as it starts), letters of
+  outlines are sewn **Divided** at their corners, since 0.4.0: every
+  stroke a straight piece (or one that bends only as a curve does), one
+  run through where two meet and the other ended on its side, none
+  fanned round a corner, so no thread piles up in a letter's points.
+  It's the Stitch panel's **Corners**, now a list of five (Round,
+  Pointed, Square, Overlap, Divided); under Density, **Fractional
+  spacing** says where across a bend the density is measured (33% is a
+  usual choice for letters), so the inside of a bend isn't piled up.
+  Lettering in a design saved before sews as it did; choose Divided in
+  its Corners to have it sewn so.
 - A design keeps the shape of its lettering, so it opens and sews on a
   computer that hasn't the font.
 - **Create Outlines** (Edit menu, or the Path panel) makes lettering its

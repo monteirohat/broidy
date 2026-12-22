@@ -35,8 +35,8 @@ use broidy_engine::geom::{Path as Outline, Transform, pt};
 use broidy_engine::io;
 use broidy_engine::model::smart::SmartKind;
 use broidy_engine::model::{
-    BrushStyle, Color, Design, EyeStyle, FillStitch, Flower, FlowerHandle, FlowerStyle, Object, RunStitch,
-    SatinPattern, SatinStitch, Stitch,
+    BrushStyle, Color, Design, Expression, Eye, EyePair, EyeStyle, FillStitch, Flower, FlowerHandle, FlowerStyle,
+    IrisPattern, Object, RunStitch, SatinPattern, SatinStitch, Stitch,
 };
 use eframe::egui::{self, Color32, CursorIcon, Key, Modifiers, Pos2, Rect, Stroke, pos2, vec2};
 use egui_kittest::Harness;
@@ -1826,6 +1826,94 @@ fn eye_generator() {
     scene.glide_mm((22.0, -2.0), 8);
     scene.hold(20);
     out.gif("eye-generator-look", scene.cut());
+
+    // A pair of eyes (since 0.4.0): a cartoon's, happy, with eyebrows,
+    // natural fibres and an inner ring, 20 mm the smaller way, as the eye
+    // sampler has it; picked whole with Select, a sight on each eye, the
+    // left one's dragged and both look where it's dragged.
+    let cartoon = Eye::of(EyeStyle::Cartoon).with_iris_pattern(IrisPattern::NaturalFibres);
+    let times = 20.0 / cartoon.width.min(cartoon.height);
+    let mut eye = cartoon.transformed(Transform::scale(times, times).about(cartoon.at));
+    eye.at = pt(0.0, -12.0);
+    eye.inner_ring = true;
+    (eye.expression, eye.expression_intensity) = (Some(Expression::Happy), Some(1.0));
+    let mut brow = eye.eyebrow_sewn();
+    brow.on = true;
+    eye.eyebrow = Some(brow);
+    let mut design = Design::new("Pair");
+    design.add_smart(SmartKind::EyePair(EyePair::of(&eye)), "Eyes", Default::default());
+    let mut scene = Scene::opened(design, Tool::Select);
+    let parts = scene.objects();
+    assert!(parts.len() > 10, "both eyes' parts: {}", parts.len());
+    let (mut left, mut top, mut right, mut bottom) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for part in &parts {
+        let bounds = part.bounds();
+        (left, top) = (left.min(bounds.min.x), top.min(bounds.min.y));
+        (right, bottom) = (right.max(bounds.max.x), bottom.max(bounds.max.y));
+    }
+    // (On one of the eyes, the pair's middle being bare cloth.)
+    scene.click(scene.at((eye.at.x + eye.width, eye.at.y)));
+    let sights = scene.app().gaze_handles();
+    assert_eq!(sights.len(), 2, "a sight on each eye of the pair picked whole");
+    let crop = Rect::from_min_max(scene.at((left, top)), scene.at((right, bottom))).expand2(vec2(32.0, 44.0));
+    let resting = (right - 4.0, bottom + 3.0);
+    scene.hover(scene.at(resting));
+    scene.film(crop);
+    scene.hold(6);
+    let sight = (sights[0].x, sights[0].y);
+    scene.glide_mm(sight, 10);
+    scene.hold(4);
+    let (aside, back) = ((sight.0 - 2.5, sight.1 - 1.0), (sight.0 + 2.0, sight.1 + 0.4));
+    let mut places = line_mm(sight, aside, 12);
+    places.extend(line_mm(aside, back, 16).into_iter().skip(1));
+    let places: Vec<Pos2> = places.iter().map(|at| scene.at(*at)).collect();
+    scene.hover(places[0]);
+    scene.down(places[0]);
+    scene.frame(1);
+    for (step, at) in places.iter().enumerate().skip(1) {
+        scene.hover(*at);
+        scene.frame(1);
+        if step == 12 {
+            scene.hold(10);
+        }
+    }
+    scene.hold(8);
+    scene.up(places[places.len() - 1]);
+    scene.h.run_steps(1);
+    scene.frame(2);
+    scene.glide_mm(resting, 8);
+    scene.hold(20);
+    out.gif("eye-generator-pair", scene.cut());
+    let design = &scene.h.state().document().design;
+    let group = (design.objects.iter())
+        .find_map(|object| design.smart_of(object.id))
+        .expect("the pair, a smart object still");
+    let look = (design.smart(group).and_then(|smart| smart.of.eye_pair()))
+        .map(|pair| pair.eye.look)
+        .expect("the pair");
+    assert!(look.x != 0.0 || look.y != 0.0, "the pair looks aside: {look:?}");
+
+    // The Stitch panel's Eye Pair section, the pair picked: the Layers
+    // and the Sequence put away for the panel's room.
+    scene.run(Command::Panel(Panel::Layers));
+    scene.run(Command::Panel(Panel::Sequence));
+    scene.settle();
+    scene.away();
+    let panels = scene.panels();
+    let heading = (scene.h.query_all_by_label("Eye Pair"))
+        .map(|node| node.rect())
+        .find(|rect| panels.contains_rect(*rect))
+        .expect("the Eye Pair section's heading");
+    let noted = "Its two eyes become eyes of their own";
+    let note = (scene.h.query_all_by_label_contains(noted))
+        .map(|node| node.rect())
+        .find(|rect| panels.contains_rect(*rect))
+        .expect("Unlink Pair's note");
+    let crop = Rect::from_min_max(
+        pos2(panels.left(), heading.top() - 5.0),
+        pos2(panels.right(), note.bottom() + 14.0),
+    );
+    scene.still(&out, "eye-generator-pair-panel", crop);
 }
 
 #[test]
@@ -1836,7 +1924,16 @@ fn flower_generator() {
     };
     let mut scene = Scene::new(Tool::Flower);
     scene.away();
-    let styles = ["Daisy", "Wildflower", "Forget-me-not", "Cherry Blossom", "Sunflower"];
+    let styles = [
+        "Daisy",
+        "Wildflower",
+        "Forget-me-not",
+        "Cherry Blossom",
+        "Sunflower",
+        "Rose",
+        "Peony",
+        "Tulip",
+    ];
     scene.pictures_in(&styles, scene.bar_alone());
     scene.still(&out, "flower-generator-bar", scene.bar_alone());
     let preset = scene.rect_of("Preset: None").center();
@@ -1851,6 +1948,10 @@ fn flower_generator() {
         "Forget-me-not",
         "Cherry Blossom",
         "Sunflower",
+        "Botanical Cosmos",
+        "Soft Poppy",
+        "Garden Rose",
+        "Minimalist Tulip",
     ];
     scene.pictures_in(&presets, scene.popup());
     let grid = scene.bar_alone().union(scene.popup());
@@ -1904,7 +2005,8 @@ fn flower_generator() {
 
     // Its center's place, in the Stitch panel's Center: the center dragged
     // by its sight off the head's middle, and Offset X and Y saying how
-    // far. (The Layers and the Sequence put away for the panel's room.)
+    // far; and under them, since 0.4.0, the center's Style. (The Layers
+    // and the Sequence put away for the panel's room.)
     let center = (scene.app().flower_handles().into_iter())
         .find_map(|(which, at)| (which == FlowerHandle::CenterAt).then_some(at))
         .expect("the center's sight");
@@ -1917,23 +2019,35 @@ fn flower_generator() {
             .max_by(|a, b| a.bottom().total_cmp(&b.bottom()))
             .expect("Offset Y in the Stitch panel")
     };
-    let offset = lowest(&scene);
-    (scene.h.query_all_by_label_contains("Offset Y"))
-        .find(|node| node.rect() == offset)
-        .expect("Offset Y")
+    // (The center's Style, a box that says the one chosen: the first box
+    // called Style under the offsets, the General section's being over
+    // them.)
+    let style_under = |scene: &Scene, offset: Rect| {
+        (scene.h.query_all_by_label_contains("Style: "))
+            .map(|node| node.rect())
+            .filter(|rect| rect.top() > offset.bottom())
+            .min_by(|a, b| a.top().total_cmp(&b.top()))
+            .expect("the center's Style under its offsets")
+    };
+    let style = style_under(&scene, lowest(&scene));
+    (scene.h.query_all_by_label_contains("Style: "))
+        .find(|node| node.rect() == style)
+        .expect("the center's Style")
         .scroll_to_me();
     scene.settle();
     scene.away();
     let offset = lowest(&scene);
+    let style = style_under(&scene, offset);
     let heading = (scene.h.query_all_by_label("Center"))
         .map(|node| node.rect())
         .filter(|rect| rect.top() < offset.top() && scene.panels().contains_rect(*rect))
         .max_by(|a, b| a.top().total_cmp(&b.top()))
         .expect("the Center section's heading");
     let panels = scene.panels();
+    assert!(panels.contains_rect(style), "the center's Style shown");
     let crop = Rect::from_min_max(
         pos2(panels.left(), heading.top() - 10.0),
-        pos2(panels.right(), offset.bottom() + 14.0),
+        pos2(panels.right(), style.bottom() + 14.0),
     );
     scene.still(&out, "flower-generator-center", crop);
 }

@@ -37,8 +37,9 @@ A satin drawn takes what the bar is set to, its figure included.
 ## Good to know
 
 - Everything the bar sets, and much more (underlay, pull compensation,
-  short stitches, corners), is in the Stitch panel for a satin that's
-  picked.
+  short stitches, corners, and since 0.4.0 Fractional spacing, where
+  across a bend its density is measured), is in the Stitch panel for a
+  satin that's picked.
 - The Issues list says where a satin is too narrow to sew well.
 - For a satin with two sides of your own, a column whose width changes
   along it, use [Satin Column](satin-column.md).

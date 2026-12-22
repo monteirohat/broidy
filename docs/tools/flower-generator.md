@@ -27,12 +27,16 @@ again whenever it's set otherwise or resized.
 - Let go, it's a new group of the flower's parts, each petal an object of
   its own: Leaf 1, Leaf 2…, Stem, Petal 1, Petal 2…, Center, Border,
   sewn in that order, the group named "Flower 1", "Flower 2"…, all of it
-  picked. A flower comes with no stem: its stem and leaves are switched
-  on in the Stitch panel. One change; the tool stays in hand.
+  picked. Since 0.4.0, where it has them, Veins 1, Veins 2… over the
+  leaves after the stem, Inner Petal 1… and Innermost Petal 1… for its
+  inner rings, Fibers over the petals, and Center Detail (its seeds,
+  stamens or texture) with the center. A flower comes with no stem: its
+  stem and leaves are switched on in the Stitch panel. One change; the
+  tool stays in hand.
 
 ## The bar under the cloth
 
-![The Flower Generator's bar: its five styles, each drawn, and Preset](images/flower-generator-bar.png)
+![The Flower Generator's bar: its eight styles, each drawn, and Preset](images/flower-generator-bar.png)
 
 - **The styles**, each a tile with the flower drawn as it will be sewn:
   **Daisy** (a dozen white petals round a yellow center; to begin with),
@@ -104,7 +108,7 @@ Since 0.4.0:
 
 <img src="images/flower-generator-panel.png" width="300" alt="A flower picked, set in the Stitch panel">
 
-<img src="images/flower-generator-center.png" width="300" alt="The Center section: its thread, its size, and Offset X and Offset Y, the center dragged off the head's middle by its sight">
+<img src="images/flower-generator-center.png" width="300" alt="The Center section: its thread, its size, Offset X and Offset Y, the center dragged off the head's middle by its sight, and its Style">
 
 ## Its handles on the cloth
 

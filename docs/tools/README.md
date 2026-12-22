@@ -1,6 +1,6 @@
 # Broidy's tools
 
-Up to date with Broidy 0.3.16.
+Up to date with Broidy 0.4.0.
 
 The tools are in the bar down the left of the window, each its icon
 alone; hover over one for its name and its key. A place with a small
@@ -43,8 +43,8 @@ the selection's bar there once something is picked.
 | <img src="images/icons/scissors.png" width="32" alt=""> | [Scissors](scissors.md) | X | Cuts a line in two at a click, a satin column right across. *Behind Eraser.* |
 | <img src="images/icons/shapes.png" width="32" alt=""> | [Shapes](shapes.md) | A | Adds a ready-made shape, from over a hundred and more to download. |
 | <img src="images/icons/smart-objects.png" width="32" alt=""> | Smart Objects | | Opens the list of generators: shapes made from what they're set as, and made again to suit their size. *Behind Shapes* since 0.3.16. |
-| <img src="images/icons/eye-generator.png" width="32" alt=""> | [Eye Generator](eye-generator.md) | 1 | Makes an eye in one of seven styles or sixteen presets. *In Smart Objects.* Since 0.3.15. |
-| <img src="images/icons/flower-generator.png" width="32" alt=""> | [Flower Generator](flower-generator.md) | 2 | Makes a flower in one of five styles or seven presets, each petal a layer. *In Smart Objects.* Since 0.3.15. |
+| <img src="images/icons/eye-generator.png" width="32" alt=""> | [Eye Generator](eye-generator.md) | 1 | Makes an eye in one of seven styles or sixteen presets, or since 0.4.0 a pair of eyes. *In Smart Objects.* Since 0.3.15. |
+| <img src="images/icons/flower-generator.png" width="32" alt=""> | [Flower Generator](flower-generator.md) | 2 | Makes a flower in one of eight styles or eleven presets, each petal a layer. *In Smart Objects.* Since 0.3.15. |
 | <img src="images/icons/repeat.png" width="32" alt=""> | [Repeat](repeat.md) | W | Copies what's picked in a row, round a circle, as a kaleidoscope or reflected; the copies follow it. |
 | <img src="images/icons/rotate.png" width="32" alt=""> | [Rotate](rotate.md) | G | Turns what's picked about a point put with a click. |
 | <img src="images/icons/type.png" width="32" alt=""> | [Type](type.md) | T | Types words onto the cloth, sewn as lettering. |

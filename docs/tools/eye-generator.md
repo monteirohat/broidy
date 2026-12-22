@@ -5,9 +5,10 @@
 (since 0.3.16; under Shapes in 0.3.15) · since 0.3.15
 
 Makes an eye for a toy, an animal, a person or a character, in one of
-seven styles or sixteen presets, made to sew cleanly at its size. It's
-the first of the **Smart Objects**: an eye stays an eye, made again
-whenever it's set otherwise or resized.
+seven styles or sixteen presets, made to sew cleanly at its size; and
+since 0.4.0 a pair of eyes, made and set together. It's the first of
+the **Smart Objects**: an eye stays an eye, made again whenever it's set
+otherwise or resized.
 
 ![Smart Objects' list beside its button: the Eye Generator and the Flower Generator](images/smart-objects.png)
 
@@ -33,11 +34,10 @@ after Shapes.
   14 × 16), or the preset's own size.
 - Let go, it's a new group of the eye's parts, each an object: Sclera,
   Iris (and Iris 2, Iris 3… where it's shaded), Iris Rim, Iris Fibers,
-  Inner Ring, Pupil, Lower Lid, Lower Lashes, Lid Crease, Outline, Highlight,
-  Highlight 2 (a
-  closed eye's Lashes and Lid), those it has, named "Eye 1", "Eye 2"…,
-  all of it picked so the Stitch panel shows how it's set. One change;
-  the tool stays in hand.
+  Inner Ring, Pupil, Lid Shading, Lower Lid, Lower Lashes, Lid Crease,
+  Outline, Eyebrow, Highlight, Highlight 2 (a closed eye's Lashes and
+  Lid), those it has, named "Eye 1", "Eye 2"…, all of it picked so the
+  Stitch panel shows how it's set. One change; the tool stays in hand.
 
 ## The bar under the cloth
 
@@ -72,11 +72,13 @@ after Shapes.
 
 ## In the Stitch panel
 
-An eye picked is set in the Stitch panel, in sections that fold: General
+An eye picked is set in the Stitch panel, in sections that fold: Eye
+Pair (since 0.4.0; see [A pair of eyes](#a-pair-of-eyes)), General
 (style, preset, width, height, rotation, flips), Shape (roundness, where
 it looks), Expression and Eyebrow (since 0.4.0), Sclera, Iris, Pupil,
-Highlights, Outline, Lower Lashes, or Lid and Lashes. A slider is one change when it's let go. **Convert to
-Editable Paths** leaves the eye as its parts, an ordinary group.
+Highlights, Outline, Lower Lashes, or Lid and Lashes. A slider is one
+change when it's let go. **Convert to Editable Paths** leaves the eye as
+its parts, an ordinary group.
 
 <img src="images/eye-generator-panel.png" width="300" alt="An eye picked, set in the Stitch panel">
 
@@ -213,6 +215,10 @@ many threads as one eye. Its parts are named by their side: Left Sclera,
 Right Iris, and so on. Generate Pair turned off makes it one eye again,
 where the pair's middle was.
 
+![A pair of cartoon eyes with eyebrows, picked whole, a sight on each: the left eye's sight dragged, and both eyes look where it's dragged](images/eye-generator-pair.gif)
+
+<img src="images/eye-generator-pair-panel.png" width="300" alt="The Stitch panel's Eye Pair section, a pair picked: Generate Pair on, Eye Separation, Pair Rotation, the four switches and Unlink Pair">
+
 - **Eye Separation**: the room between the eyes, from one's inner corner
   to the other's, 1 to 150 mm.
 - **Pair Rotation**: the pair turned as a whole. General's Rotation
@@ -259,7 +265,7 @@ says where it looks as the panel does: "Look across 25% · Look down
 -7%". Let go, it's one change, undone at once. The panel's Across and
 Down say where it looks.
 
-![A person's eye picked whole, its iris shaded and the crease over its lid; the sight on its pupil dragged right, then left, where it looks said beside the pointer as it goes](images/eye-generator-look.gif)
+![A person's eye picked whole, its iris shaded, the crease over its lid and the shading under it; the sight on its pupil dragged right, then left, where it looks said beside the pointer as it goes](images/eye-generator-look.gif)
 
 ## It's a smart object
 
