@@ -377,8 +377,8 @@ Codex, Claude Code or Antigravity, which draws in Broidy while you watch.
   a Mac, a GIF anywhere. It's made out of sight while you go on working.
 - The video is as wide as the window, or shaped for a phone: square,
   portrait or vertical. Each step's words are over it.
-- The video is paced to about a minute. Its camera comes in on the
-  tool or the field in use, and waiting is left out.
+- The video is paced to about a minute. Its camera comes in where
+  the teacher stays at a panel or a menu, and waiting is left out.
 - Ask the Teacher, on the lesson's bar, stops the lesson for a
   question. The answer shows on the bar, or the lesson is put right.
 - Give the teacher a picture, and it shows how to draw it. The picture

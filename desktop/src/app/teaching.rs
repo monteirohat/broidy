@@ -182,6 +182,26 @@ impl App {
         Some(lesson.glide.as_ref().map_or(lesson.pointer, |glide| glide.to))
     }
 
+    /// Whether where the teacher is headed is off the cloth: a tool, a
+    /// panel's control, or anything while a menu or a list is open or a
+    /// command is being chosen from the menus; whether it's the menus
+    /// or a list that make it so; and whether the lesson
+    /// is in its last action. (For a video's camera.)
+    pub(crate) fn lesson_off_cloth(&self, ctx: &egui::Context) -> (bool, bool, bool) {
+        let Some(lesson) = (self.teacher.lesson.as_ref()).filter(|lesson| lesson.state == State::Showing) else {
+            return (false, false, false);
+        };
+        let headed = lesson.glide.as_ref().map_or(lesson.pointer, |glide| glide.to);
+        let step = lesson.steps.get(lesson.shown);
+        let action = step.and_then(|step| step.actions.get(lesson.action));
+        let in_menus = action.is_some_and(|action| matches!(action.does, Does::Menu { .. }));
+        let menu = in_menus;
+        let off = menu || ctx.any_popup_open() || !self.teacher.room.contains(headed);
+        let last =
+            lesson.shown + 1 == lesson.steps.len() && step.is_some_and(|step| lesson.action + 1 >= step.actions.len());
+        (off, menu, last)
+    }
+
     /// Whether the teacher is looking for something that isn't there
     /// yet: what a video leaves out.
     pub(crate) fn lesson_waits(&self) -> bool {
@@ -1545,10 +1565,6 @@ impl App {
                 }
                 Ok(false)
             }
-            Op::Keyed(keys) => {
-                self.teacher.keyed = Some((keys, self.now()));
-                Ok(true)
-            }
             Op::Tap(key, modifiers) => {
                 self.may_type(ctx, key == Key::Escape)?;
                 self.tap(key, modifiers);
@@ -2278,10 +2294,6 @@ impl App {
                 }
             }
             Does::Key { key } => {
-                if self.teacher.filmed {
-                    let keys = egui::KeyboardShortcut::new(action.held.modifiers(), *key);
-                    ops.push(Op::Keyed(ctx.format_shortcut(&keys)));
-                }
                 ops.push(Op::Wait(0.3));
                 ops.push(Op::Tap(*key, action.held.modifiers()));
                 // Enter ends a line that's being placed point by point.
@@ -2295,10 +2307,6 @@ impl App {
                 }
             }
             Does::Shortcut { command, keys, file } => {
-                // (In a video the keys are shown as they're pressed.)
-                if self.teacher.filmed {
-                    ops.push(Op::Keyed(keys.clone()));
-                }
                 let named = name_of(command, &menus_in(said)).unwrap_or_default();
                 ops.push(Op::Note {
                     title: Some(keys.clone()),

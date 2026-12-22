@@ -243,7 +243,10 @@ impl Window {
                 }
                 over => {
                     let took = since.elapsed().as_secs_f64();
-                    self.tell(&format!("the video is over after {took:.2} s: {over:?}"));
+                    let (stays, moves) = self.app.video_camera();
+                    self.tell(&format!(
+                        "the video is over after {took:.2} s: {over:?}; its camera came in for {stays} stays and set off {moves} times"
+                    ));
                 }
             },
             Doing::Wait(since, seconds) => {

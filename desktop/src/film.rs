@@ -254,6 +254,10 @@ struct Shared {
     stop: AtomicBool,
     /// How far the video has come, 0 to 1: the bits of an f32.
     share: AtomicU32,
+    /// How many stays its camera has off the cloth, and how often it
+    /// has set off for somewhere else so far.
+    stays: AtomicU32,
+    moves: AtomicU32,
 }
 
 impl Shared {
@@ -397,7 +401,7 @@ pub fn guess(step: &Value) -> f64 {
 pub fn pace(left: f64, so_far: f64, bars: f32) -> f32 {
     let room = AIM - TAIL - MARGIN - so_far;
     let needed = if room > 0.0 { (left / room) as f32 } else { PACES.1 };
-    needed.clamp(PACES.0, PACES.1).max(bars)
+    needed.max(bars).clamp(PACES.0, PACES.1)
 }
 
 /// The lesson as a video shows it. Put right (`right`), a step that
@@ -451,11 +455,8 @@ pub fn shown_in_video(lesson: &Value, right: bool) -> Value {
     shown
 }
 
-/// How long the keys the teacher pressed stay up in a video, and how
-/// long its pointer takes to go at the end.
-const KEYS_STAY: f64 = 1.0;
+/// How long a video's pointer takes to go at the end.
 const POINTER_GOES: f64 = 0.35;
-
 /// Makes a video of a lesson on a copy of the app, on this thread,
 /// which is the copy's until it's over.
 fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
@@ -470,16 +471,41 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
             .any(|step| step.get("fixes").is_some_and(|fixes| !fixes.is_null()))
     });
     if fixed {
-        match run_once(asked, &shown_in_video(&asked.lesson, true), means, shared, began) {
+        match run_twice(asked, &shown_in_video(&asked.lesson, true), means, shared, began) {
             Err(Failed::Step(..) | Failed::Why(_)) => {}
             over => return over,
         }
     }
-    run_once(asked, &shown_in_video(&asked.lesson, false), means, shared, began)
+    run_twice(asked, &shown_in_video(&asked.lesson, false), means, shared, began)
 }
 
-/// Makes the video of a lesson as it's to be shown in one.
-fn run_once(asked: &Asked, lesson: &Value, means: &Means, shared: &Shared, began: Instant) -> Result<(), Failed> {
+/// Plays the lesson ahead on a copy, with no frame drawn, to know where
+/// the teacher will stay off the cloth; then makes the video on another
+/// copy, its camera coming in for those stays.
+fn run_twice(asked: &Asked, lesson: &Value, means: &Means, shared: &Shared, began: Instant) -> Result<(), Failed> {
+    let (track, layout, cloth) = run_once(asked, lesson, means, shared, began, None)?;
+    let stays = layout.stays(cloth, &track);
+    shared.stays.store(stays.len() as u32, Ordering::SeqCst);
+    shared.moves.store(0, Ordering::SeqCst);
+    run_once(asked, lesson, means, shared, began, Some(&stays)).map(|_| ())
+}
+
+/// What a lesson played ahead leaves: each of its moments, how the
+/// video is laid out, and where the cloth is in the copy's window.
+type Ahead = (Vec<look::Moment>, look::Layout, egui::Rect);
+
+/// Plays a lesson as it's to be shown in a video, on a copy: ahead,
+/// with no frame drawn (`stays` None), or making the video, with the
+/// camera's stays known.
+fn run_once(
+    asked: &Asked,
+    lesson: &Value,
+    means: &Means,
+    shared: &Shared,
+    began: Instant,
+    stays: Option<&[look::Stay]>,
+) -> Result<Ahead, Failed> {
+    let ahead = stays.is_none();
     let staged = &asked.staged;
     let mut screen = screen::Screen::new().map_err(Failed::NoScreen)?;
     // What the video says: each step's words, the card it opens on,
@@ -539,7 +565,14 @@ fn run_once(asked: &Asked, lesson: &Value, means: &Means, shared: &Shared, began
     ];
     let making = Making(making_beside(&asked.to));
     let _ = std::fs::remove_file(&making.0);
-    let mut sink = Sink::new(asked.kind, &means.way, frame, &making.0).map_err(Failed::Why)?;
+    let mut sink = match ahead {
+        true => None,
+        false => Some(Sink::new(asked.kind, &means.way, frame, &making.0).map_err(Failed::Why)?),
+    };
+    // The lesson's own time, which goes at its pace and not while the
+    // camera is waited for; and each moment of it, played ahead.
+    let mut taught = 0.0f64;
+    let mut track: Vec<look::Moment> = Vec::new();
     let its_steps = (lesson.get("steps").and_then(Value::as_array).cloned()).unwrap_or_default();
     let steps = its_steps.len();
     // The pace the steps from one on are shown at, the video being as
@@ -578,6 +611,9 @@ fn run_once(asked: &Asked, lesson: &Value, means: &Means, shared: &Shared, began
             return Err(Failed::TooLong);
         }
         let at = drawings as f64 * TICK;
+        if given && !app.teacher.stay {
+            taught += TICK * f64::from(app.teacher.pace.unwrap_or(1.0));
+        }
         let mut input_now = input(at, layout.window, dense, staged.theme);
         if tail.is_some() && !gone {
             // (The lesson's over: the pointer leaves the window, and
@@ -609,12 +645,34 @@ fn run_once(asked: &Asked, lesson: &Value, means: &Means, shared: &Shared, began
         // two and a half seconds at most).
         let room = app.teacher.room;
         let headed = app.lesson_headed().filter(|_| given && tail.is_none());
+        if ahead && given && tail.is_none() {
+            let (off, menu, last) = app.lesson_off_cloth(&ctx);
+            track.push(look::Moment {
+                at: taught,
+                lasts: if runs { TICK } else { 0.0 },
+                headed,
+                off,
+                menu,
+                last,
+            });
+        }
         let mut now = camera.unwrap_or_else(|| look::Camera::at(layout.aim(room, None, whole)));
         if camera.is_none() {
             aim = now.seen();
         }
-        aim = layout.aim(room, headed, aim);
-        if runs {
+        // (In a stay, on what the stay shows; out of one, at rest, or
+        // along with the teacher where it's headed out of the picture.)
+        let stay = (stays.unwrap_or_default().iter())
+            .find(|stay| headed.is_some() && (stay.from - 1e-6..=stay.to + 1e-6).contains(&taught));
+        let was = aim;
+        aim = match stay {
+            Some(stay) => stay.seen,
+            None => layout.aim(room, headed.filter(|_| !ahead), aim),
+        };
+        if aim != was && !ahead {
+            shared.moves.fetch_add(1, Ordering::SeqCst);
+        }
+        if runs && !ahead {
             now.goes(aim, whole, TICK as f32);
         }
         // (Within a point of where it's going, it's there.)
@@ -625,11 +683,12 @@ fn run_once(asked: &Asked, lesson: &Value, means: &Means, shared: &Shared, began
         }
         camera = Some(now);
         let seen_now = now.seen();
-        let stays = headed.is_some_and(|to| !seen_now.contains(to)) && !there && stayed < 2.5;
-        stayed = if stays { stayed + TICK } else { 0.0 };
-        app.teacher.stay = stays;
+        let out = headed.is_some_and(|to| !seen_now.contains(to));
+        let waits = (out || stay.is_some_and(|stay| stay.waits)) && !there && stayed < 2.5 && !ahead;
+        stayed = if waits { stayed + TICK } else { 0.0 };
+        app.teacher.stay = waits;
         let mut taken = Ok(());
-        if runs && ticks % 2 == 0 {
+        if runs && ticks % 2 == 0 && !ahead {
             let seen = screen.window(screen::Drawn {
                 ctx: &ctx,
                 shapes,
@@ -659,9 +718,6 @@ fn run_once(asked: &Asked, lesson: &Value, means: &Means, shared: &Shared, began
                     };
                     (standing.pointer, strength)
                 }),
-                keys: (app.teacher.keyed.as_ref())
-                    .filter(|(_, since)| at - since < KEYS_STAY && tail.is_none())
-                    .map(|(keys, _)| keys.as_str()),
             };
             let egui::FullOutput {
                 shapes,
@@ -690,7 +746,7 @@ fn run_once(asked: &Asked, lesson: &Value, means: &Means, shared: &Shared, began
                         pressing: standing.as_ref().is_some_and(|standing| standing.pressing),
                     });
                 }
-                sink.frame(&rgba, clock)
+                sink.as_mut().map_or(Ok(()), |sink| sink.frame(&rgba, clock))
             });
         }
         screen.lets_go(&textures_delta);
@@ -700,7 +756,7 @@ fn run_once(asked: &Asked, lesson: &Value, means: &Means, shared: &Shared, began
             ticks += 1;
             clock = ticks as f64 * TICK;
         }
-        if let Some(each) = &means.each {
+        if let Some(each) = means.each.as_ref().filter(|_| !ahead) {
             each(&mut app, &ctx, drawings);
         }
         // The lesson is given to the copy once its window has settled
@@ -738,21 +794,32 @@ fn run_once(asked: &Asked, lesson: &Value, means: &Means, shared: &Shared, began
             // (Over: the video stays on what it left once the camera
             // is back out.)
             crate::teacher::State::Done if lesson.steps == steps && !lesson.more => {
+                if ahead {
+                    break;
+                }
                 if there {
                     tail = Some(clock);
                 }
             }
             _ if refused.is_some() => return Err(Failed::Why(refused.unwrap_or_default())),
             _ => {
-                let through = lesson.step.saturating_sub(1) as f32 / steps.max(1) as f32;
-                shared.came(0.02 + 0.93 * through.clamp(0.0, 1.0));
+                // (A quarter of the way is the lesson played ahead.)
+                let through = (lesson.step.saturating_sub(1) as f32 / steps.max(1) as f32).clamp(0.0, 1.0);
+                shared.came(if ahead {
+                    0.02 + 0.23 * through
+                } else {
+                    0.25 + 0.70 * through
+                });
             }
         }
     }
-    shared.came(0.99);
-    sink.finish(clock).map_err(Failed::Why)?;
-    std::fs::rename(&making.0, &asked.to).map_err(|why| Failed::Why(why.to_string()))?;
-    Ok(())
+    if let Some(sink) = sink {
+        shared.came(0.99);
+        sink.finish(clock).map_err(Failed::Why)?;
+        std::fs::rename(&making.0, &asked.to).map_err(|why| Failed::Why(why.to_string()))?;
+    }
+    let cloth = app.teacher.room;
+    Ok((track, layout, cloth))
 }
 
 /// A video being made, on a thread of its own. Let go of, its copy is
@@ -771,6 +838,8 @@ impl Filming {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             share: AtomicU32::new(0f32.to_bits()),
+            stays: AtomicU32::new(0),
+            moves: AtomicU32::new(0),
         });
         let (send, result) = channel();
         let to = asked.to.clone();
@@ -815,6 +884,13 @@ impl Filming {
 
     /// Whether it's over, and how: the file where it was to go, whole;
     /// or why there's none.
+    /// How many stays its camera has off the cloth, and how often the
+    /// camera has set off for somewhere else so far.
+    pub fn camera(&self) -> (u32, u32) {
+        let count = |count: &AtomicU32| count.load(Ordering::SeqCst);
+        (count(&self.shared.stays), count(&self.shared.moves))
+    }
+
     pub fn over(&self) -> Option<Result<PathBuf, Failed>> {
         match self.result.try_recv() {
             Ok(Ok(())) => Some(Ok(self.to.clone())),
@@ -954,7 +1030,8 @@ mod tests {
         // The bar's speed is the least it's shown at.
         assert_eq!(pace(20.0, 2.0, 0.5), 1.25);
         assert_eq!(pace(20.0, 2.0, 2.0), 2.0);
-        assert_eq!(pace(400.0, 2.0, 4.0), 4.0);
+        assert_eq!(pace(400.0, 2.0, 4.0), 2.5);
+        assert_eq!(pace(20.0, 2.0, 8.0), 2.5);
     }
 
     #[test]

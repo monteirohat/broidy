@@ -306,14 +306,141 @@ impl Layout {
         within(Rect::from_center_size(about, size), whole)
     }
 
-    /// The part of the copy's window the camera is to be on: at rest
-    /// while the teacher is on the cloth (`cloth`, in the window; a
-    /// phone's part of it moved to hold where the teacher is headed,
-    /// where that's out of it), and in on a control off the cloth where
-    /// the teacher is headed for one, by 1.6 as the window, and on a
-    /// phone until 340 points fill the frame's width, by 1.3 at least
-    /// and 2 at most. `now` is where it was to be until now: it stays
-    /// while what it's headed for is still well within it.
+    /// The part of the window the camera is on for something off the
+    /// cloth that spans `about`: as close as it comes (on a phone until
+    /// 340 points fill the frame's width; as the window, by 2), or less
+    /// close where `about` with 40 points round it wouldn't go in; none
+    /// where that would be by less than 1.3.
+    fn near(&self, rest: Rect, about: Rect) -> Option<Rect> {
+        let whole = Rect::from_min_size(Pos2::ZERO, self.window);
+        let closest = match self.shape.phone() {
+            true => (rest.width() / NEAR).clamp(CLOSER.0, CLOSER.1),
+            false => CLOSER.1,
+        };
+        let room = about.size() + Vec2::splat(2.0 * ROUND);
+        let closer = closest.min(rest.width() / room.x).min(rest.height() / room.y);
+        (closer >= CLOSER.0).then(|| within(Rect::from_center_size(about.center(), rest.size() / closer), whole))
+    }
+
+    /// Where the camera comes in, for a lesson played ahead: see
+    /// [`Stay`].
+    pub fn stays(&self, cloth: Rect, track: &[Moment]) -> Vec<Stay> {
+        let whole = Rect::from_min_size(Pos2::ZERO, self.window);
+        let on_cloth = cloth.is_positive() && cloth.is_finite();
+        let rest = self.rest(if on_cloth { cloth.center() } else { whole.center() });
+        // Each visit off the cloth: from when to when, how long it
+        // lasts in the video, what it spans, whether it begins in the
+        // lesson's last action, and how long before it the teacher was
+        // on the cloth.
+        struct Visit {
+            from: f64,
+            to: f64,
+            lasts: f64,
+            about: Rect,
+            last: bool,
+            after: f64,
+            /// All of it with a menu or a list open.
+            menu: bool,
+            /// Where the teacher was on the cloth since the visit
+            /// before.
+            since: Option<Rect>,
+        }
+        let mut visits: Vec<Visit> = Vec::new();
+        let (mut open, mut after, mut since) = (None::<Visit>, f64::MAX, None::<Rect>);
+        for moment in track {
+            // (Somewhere else off the cloth, too far to show with
+            // where it was: another visit, with no time between.)
+            let point = moment.headed.filter(|_| moment.off);
+            if let (Some(at), Some(visit)) = (point, &open)
+                && self.near(rest, visit.about.union(Rect::from_min_max(at, at))).is_none()
+            {
+                visits.extend(open.take());
+                after = 0.0;
+            }
+            match (point, &mut open) {
+                (Some(at), Some(visit)) => {
+                    (visit.to, visit.lasts) = (moment.at, visit.lasts + moment.lasts);
+                    visit.about.extend_with(at);
+                    visit.menu &= moment.menu;
+                }
+                (Some(at), None) => {
+                    open = Some(Visit {
+                        from: moment.at,
+                        to: moment.at,
+                        lasts: moment.lasts,
+                        about: Rect::from_min_max(at, at),
+                        last: moment.last,
+                        after,
+                        menu: moment.menu,
+                        since: since.take(),
+                    });
+                }
+                (None, _) => {
+                    if let Some(visit) = open.take() {
+                        visits.push(visit);
+                        after = 0.0;
+                    }
+                    after = (after + moment.lasts).min(f64::MAX);
+                    if let Some(at) = moment.headed {
+                        since = Some(since.map_or(Rect::from_min_max(at, at), |since| {
+                            since.union(Rect::from_min_max(at, at))
+                        }));
+                    }
+                }
+            }
+        }
+        visits.extend(open);
+        // Two visits close together are one stay, where they show
+        // together with wherever the teacher was between them, as close
+        // as either would be shown by itself.
+        let mut stays: Vec<Visit> = Vec::new();
+        for visit in visits {
+            let with = |before: &Visit| {
+                let both = before.about.union(visit.about);
+                visit.since.map_or(both, |since| both.union(since))
+            };
+            let as_close = |before: &Visit| {
+                let alone = [before.about, visit.about].map(|about| self.near(rest, about).map(|seen| seen.width()));
+                let (Some(together), [Some(one), Some(other)]) = (self.near(rest, with(before)), alone) else {
+                    return false;
+                };
+                together.width() <= one.max(other) + 0.5
+            };
+            if let Some(before) = stays.last_mut()
+                && visit.after < STAY
+                && as_close(before)
+            {
+                before.to = visit.to;
+                before.lasts += visit.after + visit.lasts;
+                before.about = with(before);
+                before.menu &= visit.menu;
+            } else {
+                stays.push(visit);
+            }
+        }
+        // (A phone's picture comes in on an open menu too, short as
+        // that is, for its rows to be read: the lesson waits for it.)
+        let phone = self.shape.phone();
+        (stays.iter())
+            .filter(|stay| (stay.lasts >= STAY || (phone && stay.menu && stay.lasts >= MENU_STAY)) && !stay.last)
+            .filter_map(|stay| {
+                let seen = self.near(rest, stay.about)?;
+                Some(Stay {
+                    from: stay.from,
+                    to: stay.to,
+                    seen,
+                    waits: stay.menu && stay.lasts < STAY,
+                })
+            })
+            .collect()
+    }
+
+    /// The part of the copy's window the camera is to be on out of a
+    /// stay: at rest (`cloth` is the cloth, in the window), never
+    /// closer; and where the teacher is headed out of what shows there,
+    /// a part as large that holds it, which a phone's shapes have and
+    /// the window's hasn't. `now` is where it was to be until now: it
+    /// stays while what the teacher is headed for is in it.
     pub fn aim(&self, cloth: Rect, headed: Option<Pos2>, now: Rect) -> Rect {
         let whole = Rect::from_min_size(Pos2::ZERO, self.window);
         let on_cloth = cloth.is_positive() && cloth.is_finite();
@@ -321,31 +448,15 @@ impl Layout {
         let Some(headed) = headed else {
             return rest;
         };
-        let same = |size: Vec2| (now.size() - size).length() < 0.5;
-        if !on_cloth || cloth.contains(headed) {
-            if rest.contains(headed) {
-                return rest;
-            }
-            if same(rest.size()) && now.contains(headed) {
-                return now;
-            }
-            return within(
-                Rect::from_center_size(pos2(headed.x, rest.center().y), rest.size()),
-                whole,
-            );
-        }
-        let closer = match self.shape.phone() {
-            true => (rest.width() / NEAR).clamp(CLOSER.0, CLOSER.1),
-            false => WIDE_CLOSER,
-        };
-        let size = rest.size() / closer;
-        let there = within(Rect::from_center_size(headed, size), whole);
-        // (A move of under 12 % of what shows isn't made.)
-        let moved = (there.center() - now.center()).length();
-        if same(size) && moved < 0.12 * size.x && now.shrink(4.0).contains(headed) {
+        // (It moves only when there's reason: where it is holds what
+        // the teacher is headed for, it stays.)
+        if (now.size() - rest.size()).length() < 0.5 && now.contains(headed) {
             return now;
         }
-        there
+        if rest.contains(headed) {
+            return rest;
+        }
+        within(Rect::from_center_size(headed, rest.size()), whole)
     }
 
     /// Where a point of the copy's window is in the frame, the camera
@@ -363,6 +474,41 @@ pub fn within(part: Rect, whole: Rect) -> Rect {
         (whole.top() - part.top()).max(0.0) - (part.bottom() - whole.bottom()).max(0.0),
     );
     part.translate(by)
+}
+
+/// A moment of a lesson played ahead of its video, with no frame drawn:
+/// when it is, by the lesson's own time (which goes at the lesson's
+/// pace, and not while the camera is waited for); how long it lasts in
+/// the video; where the teacher's pointer is headed; whether that's off
+/// the cloth (a tool, a panel's control, a menu or a list that's open);
+/// and whether it's in the lesson's last action.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moment {
+    pub at: f64,
+    pub lasts: f64,
+    pub headed: Option<Pos2>,
+    pub off: bool,
+    /// A menu or a list is open, or a command is being chosen from the
+    /// menus.
+    pub menu: bool,
+    pub last: bool,
+}
+
+/// A stay of the camera off the cloth: from when to when, by the
+/// lesson's own time, and the part of the window it's on meanwhile.
+/// The camera comes in only where the teacher will be off the cloth
+/// for 1.6 s of the video or more, long enough for it to arrive and
+/// rest; two visits less than that apart, near enough to show
+/// together, are one stay; and it never comes in for the lesson's last
+/// action.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stay {
+    pub from: f64,
+    pub to: f64,
+    pub seen: Rect,
+    /// The lesson waits for the camera to be there: a menu's rows are
+    /// chosen from too soon to be read otherwise.
+    pub waits: bool,
 }
 
 /// A video's camera: the part of the copy's window it's on, and how
@@ -413,9 +559,16 @@ impl Camera {
             let going = moved.normalized() * most;
             (self.going[0], self.going[1]) = (going.x, going.y);
         }
-        // And never out of the window.
-        let seen = within(self.seen(), whole);
-        (self.at[0], self.at[1]) = (seen.center().x, seen.center().y);
+        // And never out of the window: no wider than goes in about
+        // where its middle is (its middle is never pushed along faster
+        // to make room).
+        let (x, y) = (self.at[0], self.at[1]);
+        let across = 2.0 * (x - whole.left()).min(whole.right() - x);
+        let down = 2.0 * (y - whole.top()).min(whole.bottom() - y) / self.tall;
+        let most_wide = across.min(down).max(1.0);
+        if self.at[2] > most_wide {
+            (self.at[2], self.going[2]) = (most_wide, 0.0);
+        }
     }
 }
 
@@ -427,7 +580,15 @@ const SPRING: f32 = 6.0;
 /// by so much at least and at most; as the window, by so much.
 const NEAR: f32 = 340.0;
 const CLOSER: (f32, f32) = (1.3, 2.0);
-const WIDE_CLOSER: f32 = 1.6;
+/// How much room is kept round what a stay shows; and how long the
+/// teacher is off the cloth for the camera to come in, seconds of the
+/// video: long enough for it to arrive and rest.
+const ROUND: f32 = 40.0;
+const STAY: f64 = 1.6;
+
+/// How long a menu or a list is open, at the least, for a phone's
+/// picture to come in on it: longer than a title pressed and left.
+const MENU_STAY: f64 = 0.5;
 
 /// What a frame shows over the window, at one moment.
 #[derive(Clone, Debug, Default)]
@@ -439,13 +600,11 @@ pub struct Told<'a> {
     pub card: Option<(&'a str, f32, f32)>,
     /// The teacher's pointer, in the copy's window, and how strong.
     pub pointer: Option<(Pos2, f32)>,
-    /// The keys just pressed.
-    pub keys: Option<&'a str>,
 }
 
 /// Draws a frame: the window as the camera has it (`seen`, of the
 /// copy's window, which is the picture `window`), the pointer and the
-/// keys over it, the band with its words, and the card.
+/// band with its words, and the card.
 pub fn paint(painter: &egui::Painter, layout: &Layout, window: egui::TextureId, seen: Rect, told: &Told<'_>) {
     let whole = Rect::from_min_size(Pos2::ZERO, layout.points);
     painter.rect_filled(whole, 0.0, GROUND);
@@ -457,14 +616,6 @@ pub fn paint(painter: &egui::Painter, layout: &Layout, window: egui::TextureId, 
     let staged = painter.with_clip_rect(layout.stage);
     if let Some((at, strength)) = told.pointer {
         crate::teacher::arrow(&staged, layout.placed(seen, at), 1.7, strength);
-    }
-    if let Some(keys) = told.keys {
-        let words = staged.layout_no_wrap(keys.to_string(), theme::font(17.0, SEMIBOLD), Color32::WHITE);
-        let size = words.size() + vec2(28.0, 16.0);
-        let at = pos2(layout.stage.center().x, layout.stage.bottom() - 26.0 - size.y / 2.0);
-        let chip = Rect::from_center_size(at, size);
-        staged.rect_filled(chip, 9.0, Color32::from_rgba_unmultiplied(12, 12, 14, 225));
-        staged.galley(chip.min + vec2(14.0, 8.0), words, Color32::WHITE);
     }
     // The band, and the ground under a phone's stage.
     painter.rect_filled(
@@ -721,54 +872,255 @@ mod tests {
         assert!((at - phone.stage.center()).length() < 0.01);
     }
 
+    /// A lesson played ahead: the teacher so long (seconds of the video)
+    /// at each place in turn, off the cloth or on it, at the pace of 1.25.
+    fn played(visits: &[(f64, Pos2, bool)], last_is_the_last: bool) -> Vec<Moment> {
+        let mut track = Vec::new();
+        let mut at = 0.0;
+        for (which, (seconds, place, off)) in visits.iter().enumerate() {
+            for _ in 0..(seconds * 60.0).round() as usize {
+                track.push(Moment {
+                    at,
+                    lasts: 1.0 / 60.0,
+                    headed: Some(*place),
+                    off: *off,
+                    menu: *off && place.y < 60.0,
+                    last: last_is_the_last && which + 1 == visits.len(),
+                });
+                at += 1.25 / 60.0;
+            }
+        }
+        track
+    }
+
     #[test]
-    fn the_camera_rests_on_the_cloth_and_comes_in_on_a_control_off_it() {
+    fn the_camera_comes_in_only_where_the_teacher_stays_off_the_cloth_and_once_for_two_visits_close_together() {
         let window = vec2(1180.0, 760.0);
         let words = [Words::of("Draw a square.", &[])];
         // The cloth: between the tools at the left and the panels at the right.
         let cloth = Rect::from_min_max(pos2(66.0, 120.0), pos2(880.0, 730.0));
-        let (tool, row) = (pos2(22.0, 312.0), pos2(1030.0, 230.0));
+        let (tool, width, height) = (pos2(22.0, 312.0), pos2(1010.0, 640.0), pos2(1100.0, 640.0));
+        let (menu, far) = (pos2(110.0, 20.0), pos2(cloth.right() - 10.0, 400.0));
+        let middle = cloth.center();
         let frame = Shape::Vertical.frame(window, 2.0);
         let phone = drawn(vec2(540.0, 960.0), 2.0, |painter| {
             Layout::of(painter, Shape::Vertical, window, frame, &words)
         });
         let whole = Rect::from_min_size(Pos2::ZERO, phone.window);
-        let rest = phone.rest(cloth.center());
-        // Nothing shown, or the teacher on the cloth: at rest.
-        assert_eq!(phone.aim(cloth, None, rest), rest);
-        assert_eq!(phone.aim(cloth, Some(cloth.center()), rest), rest);
-        // Off the cloth, on a control: in on it, by 1.3 at least and 2 at
-        // most, in the picture's own shape, within the window.
-        for control in [tool, row] {
-            let seen = phone.aim(cloth, Some(control), rest);
-            assert!(seen.contains(control) && whole.contains_rect(seen), "{seen:?}");
-            let closer = rest.width() / seen.width();
-            assert!((1.3..=2.0).contains(&closer), "{closer}");
-            assert!((seen.width() / seen.height() - rest.width() / rest.height()).abs() < 1e-3);
-            // A little further along the same bar: the camera stays.
-            assert_eq!(phone.aim(cloth, Some(control + vec2(0.0, 30.0)), seen), seen);
-            // Back on the cloth: out again.
-            assert_eq!(phone.aim(cloth, Some(cloth.center()), seen), rest);
-        }
-        // On the cloth but out of the part that shows: the part moves to
-        // hold it, no closer.
-        let far = pos2(cloth.right() - 10.0, 400.0);
-        let moved = phone.aim(cloth, Some(far), rest);
-        assert!(
-            moved.contains(far) && (moved.size() - rest.size()).length() < 0.01,
-            "{moved:?}"
+        let rest = phone.rest(middle);
+        // A tool taken on the way (half a second), a stay at the Width
+        // field, on the cloth beside the panel for half a second, the
+        // Height field beside it for a second, the cloth again, and a
+        // menu's title pressed and left.
+        let beside = pos2(cloth.right() - 10.0, 600.0);
+        let track = played(
+            &[
+                (1.0, middle, false),
+                (0.5, tool, true),
+                (2.0, middle, false),
+                (2.0, width, true),
+                (0.5, beside, false),
+                (1.0, height, true),
+                (2.0, middle, false),
+                (0.4, menu, true),
+                (1.0, middle, false),
+            ],
+            false,
         );
-        // As the window: all of it while on the cloth, and in by 1.6 on a
-        // control off it.
+        let stays = phone.stays(cloth, &track);
+        // One stay: from the Width field to the Height field, the two
+        // visits one; not the tool, and not the menu.
+        assert_eq!(stays.len(), 1, "{stays:?}");
+        let stay = &stays[0];
+        assert!(
+            (stay.from - 3.5 * 1.25).abs() < 0.05 && (stay.to - 7.0 * 1.25).abs() < 0.05,
+            "{stay:?}"
+        );
+        // In on both, by 1.3 at least and 2 at most, in the picture's own
+        // shape, within the window.
+        assert!(stay.seen.contains(width) && stay.seen.contains(height) && whole.contains_rect(stay.seen));
+        let closer = rest.width() / stay.seen.width();
+        assert!((1.3..=2.0).contains(&closer), "{closer}");
+        assert!((stay.seen.width() / stay.seen.height() - rest.width() / rest.height()).abs() < 1e-3);
+        // Two visits further apart than the camera takes to rest are two
+        // stays; a stay of under 1.6 s is none; and neither is one that's
+        // the lesson's last thing.
+        let apart = [
+            (2.0, width, true),
+            (2.0, middle, false),
+            (2.0, tool, true),
+            (1.0, middle, false),
+        ];
+        assert_eq!(phone.stays(cloth, &played(&apart, false)).len(), 2);
+        let brief = [(1.0, middle, false), (1.5, width, true), (1.0, middle, false)];
+        assert_eq!(phone.stays(cloth, &played(&brief, false)), []);
+        let ends = [(1.0, middle, false), (3.0, width, true)];
+        assert_eq!(phone.stays(cloth, &played(&ends, true)), []);
+        assert_eq!(phone.stays(cloth, &played(&ends, false)).len(), 1);
+        // Two visits with the teacher between them somewhere that
+        // doesn't show with them aren't one stay: a tool taken, the
+        // design clicked across the cloth, and a button above the tools
+        // pressed, each too short for a stay of its own, are none; and
+        // two fields with the middle of the cloth clicked between them
+        // are a stay each where each is long enough, and only the one
+        // that is where the other isn't.
+        let above = pos2(92.0, 80.0);
+        let on_the_way = [
+            (1.0, middle, false),
+            (0.9, tool, true),
+            (1.4, middle, false),
+            (0.9, above, true),
+            (1.0, middle, false),
+        ];
+        assert_eq!(phone.stays(cloth, &played(&on_the_way, false)), []);
+        let there_and_back = |second: f64| {
+            let track = [
+                (1.0, middle, false),
+                (2.0, width, true),
+                (0.5, middle, false),
+                (second, height, true),
+                (1.0, middle, false),
+            ];
+            phone.stays(cloth, &played(&track, false))
+        };
+        assert_eq!(there_and_back(2.0).len(), 2);
+        let one = there_and_back(1.0);
+        assert_eq!(one.len(), 1, "{one:?}");
+        assert!((one[0].to - 3.0 * 1.25).abs() < 0.05, "{one:?}");
+        // A command chosen from the menus on the way to a field far from
+        // it, with no time on the cloth between: the field's stay is its
+        // own, after the menu's (which a phone's picture comes in on).
+
+        let across = [
+            (1.0, middle, false),
+            (1.2, menu, true),
+            (2.0, width, true),
+            (1.0, middle, false),
+        ];
+        let stays = phone.stays(cloth, &played(&across, false));
+        assert_eq!(stays.len(), 2, "{stays:?}");
+        assert!(
+            (stays[1].from - 2.2 * 1.25).abs() < 0.05 && stays[1].seen.contains(width),
+            "{stays:?}"
+        );
+        assert!(stays[0].waits && !stays[1].waits);
+
+        // Out of a stay the picture is at rest, never closer: on the
+        // cloth, with nothing shown, and for a control off the cloth
+        // that's in what shows. Where the teacher is headed out of what
+        // shows, the part that shows goes along, as large.
+        assert_eq!(phone.aim(cloth, None, rest), rest);
+        assert_eq!(phone.aim(cloth, Some(middle), stay.seen), rest);
+        for out in [far, tool, width] {
+            let moved = phone.aim(cloth, Some(out), rest);
+            assert!(
+                moved.contains(out) && (moved.size() - rest.size()).length() < 0.01,
+                "{moved:?}"
+            );
+            assert_eq!(phone.aim(cloth, Some(out + vec2(0.0, 30.0)), moved), moved);
+        }
+        // And it stays where it went while what the teacher does next
+        // is in it: back on the cloth after the tool, no move.
+        {
+            let moved = phone.aim(cloth, Some(tool), rest);
+            assert_eq!(phone.aim(cloth, Some(middle), moved), moved);
+            assert_eq!(phone.aim(cloth, None, moved), rest);
+        }
+        // As the window: all of it out of a stay, wherever the teacher
+        // is; and in by no more than 2 for one.
         let frame = Shape::Window.frame(window, 2.0);
         let wide = drawn(window, 1.0, |painter| {
             Layout::of(painter, Shape::Window, window, frame, &words)
         });
         let all = Rect::from_min_size(Pos2::ZERO, wide.window);
-        assert_eq!(wide.aim(cloth, Some(cloth.center()), all), all);
-        let seen = wide.aim(cloth, Some(tool), all);
-        assert!((all.width() / seen.width() - 1.6).abs() < 1e-3, "{seen:?}");
-        assert!(seen.contains(tool) && all.contains_rect(seen));
+        for anywhere in [middle, tool, pos2(1010.0, 600.0)] {
+            assert_eq!(wide.aim(cloth, Some(anywhere), all), all);
+        }
+        let stays = wide.stays(
+            cloth,
+            &played(
+                &[
+                    (1.0, middle, false),
+                    (2.5, pos2(1010.0, 600.0), true),
+                    (1.0, middle, false),
+                ],
+                false,
+            ),
+        );
+        assert_eq!(stays.len(), 1);
+        let closer = all.width() / stays[0].seen.width();
+        assert!((1.3..=2.0).contains(&closer), "{closer}");
+        assert!(stays[0].seen.contains(pos2(1010.0, 600.0)) && all.contains_rect(stays[0].seen));
+        // A row of a list chosen on the way, well across the window from
+        // the field that's stayed at, isn't one stay with it: the field
+        // is shown as close as it would be by itself, and not from
+        // further off for the row to be in the picture too.
+        let (row, field) = (pos2(231.0, 552.0), pos2(1030.0, 610.0));
+        let stays = wide.stays(
+            cloth,
+            &played(
+                &[
+                    (1.0, middle, false),
+                    (0.8, row, true),
+                    (0.5, row, false),
+                    (2.5, field, true),
+                    (1.0, middle, false),
+                ],
+                false,
+            ),
+        );
+        assert_eq!(stays.len(), 1, "{stays:?}");
+        let closer = all.width() / stays[0].seen.width();
+        assert!(
+            (closer - 2.0).abs() < 0.01 && !stays[0].seen.contains(row),
+            "{closer} {stays:?}"
+        );
+        assert!((stays[0].from - 2.3 * 1.25).abs() < 0.05, "{stays:?}");
+    }
+
+    /// A phone's picture comes in on a menu that's open long enough for
+    /// a row to be chosen, however short that is against a stay, and
+    /// the lesson waits for it there; as the window, where a menu's rows
+    /// are read as they are, it doesn't.
+    #[test]
+    fn a_phones_camera_comes_in_on_an_open_menu_and_the_lesson_waits_for_it() {
+        let window = vec2(1180.0, 760.0);
+        let words = [Words::of("Draw a square.", &[])];
+        let cloth = Rect::from_min_max(pos2(66.0, 120.0), pos2(880.0, 730.0));
+        let (title, row, middle) = (pos2(110.0, 20.0), pos2(170.0, 58.0), cloth.center());
+        let track = played(
+            &[
+                (1.0, middle, false),
+                (0.4, title, true),
+                (0.5, row, true),
+                (2.0, middle, false),
+            ],
+            false,
+        );
+        let frame = Shape::Vertical.frame(window, 2.0);
+        let phone = drawn(vec2(540.0, 960.0), 2.0, |painter| {
+            Layout::of(painter, Shape::Vertical, window, frame, &words)
+        });
+        let stays = phone.stays(cloth, &track);
+        assert_eq!(stays.len(), 1, "{stays:?}");
+        assert!(stays[0].waits && stays[0].seen.contains(title) && stays[0].seen.contains(row));
+        assert!(phone.rest(middle).width() / stays[0].seen.width() >= 1.3);
+        // A stay in a panel isn't waited for: the camera gets there
+        // while the teacher is at work in it.
+        let panel = played(
+            &[
+                (1.0, middle, false),
+                (2.0, pos2(1010.0, 640.0), true),
+                (1.0, middle, false),
+            ],
+            false,
+        );
+        assert!(!phone.stays(cloth, &panel)[0].waits);
+        let frame = Shape::Window.frame(window, 2.0);
+        let wide = drawn(window, 1.0, |painter| {
+            Layout::of(painter, Shape::Window, window, frame, &words)
+        });
+        assert_eq!(wide.stays(cloth, &track), []);
     }
 
     #[test]

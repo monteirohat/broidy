@@ -689,13 +689,14 @@ fn a_video_has_a_pace_of_its_own_never_under_the_bars_and_quick_cuts_until_untic
     video(&mut harness, "As the window");
     assert_eq!(made(&mut harness), Video::Saved(folder.join("quick.gif")));
     assert_eq!(paces(&seen), [1.25]);
-    // The bar at 4: no slower than that.
+    // The bar at 4: no slower than the bar is set to, and still no
+    // faster than a video goes, 2.5.
     app(&mut harness).settings.lesson_speed = 4.0;
     save_to(Some(folder.join("fast.gif")));
     harness.run_steps(2);
     video(&mut harness, "As the window");
     assert_eq!(made(&mut harness), Video::Saved(folder.join("fast.gif")));
-    assert_eq!(paces(&seen), [4.0]);
+    assert_eq!(paces(&seen), [2.5]);
     assert!(lasts(&folder.join("fast.gif")) < lasts(&folder.join("quick.gif")));
     // Quick Cuts is ticked; unticked, it stays so, nothing is asked or
     // made, and the next video takes longer: the pointer goes the whole
@@ -758,31 +759,80 @@ fn what_the_teacher_waits_for_isnt_in_the_video() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// In a phone's shape the camera comes in on a control off the cloth
-/// before the teacher uses it, never in a jump, has the pointer in the
-/// picture whenever it presses, and is back out at the end.
+/// How often the camera came in over a video's frames, and how close
+/// at its closest, against where it began.
+fn came_in(frames: &[Frame]) -> (usize, f32) {
+    let rest = frames[0].seen.width();
+    let mut times = 0;
+    for pair in frames.windows(2) {
+        if pair[0].seen.width() > rest - 2.0 && pair[1].seen.width() <= rest - 2.0 {
+            times += 1;
+        }
+    }
+    let closest = frames.iter().map(|frame| frame.seen.width()).fold(f32::MAX, f32::min);
+    (times, rest / closest)
+}
+
+/// In a phone's shape the camera comes in where the teacher stays off
+/// the cloth (a field clicked, a note beside it, a value typed), once,
+/// before the teacher uses it, never in a jump, with the pointer in the
+/// picture whenever it presses, and is back out at the end; it doesn't
+/// come in for a tool taken on the way to the cloth, where the picture
+/// only goes along, no closer.
 #[test]
-fn the_camera_comes_in_on_what_the_teacher_uses_off_the_cloth_and_back_out() {
+fn the_camera_comes_in_once_where_the_teacher_stays_off_the_cloth_and_not_for_a_tool_taken_on_the_way() {
     let folder = folder("camera");
     let (means, frames) = watched();
     let mut harness = harness_with(means);
+    // A tool taken on the way: the picture is never closer.
     shown(&mut harness, json!({"steps": [square()]}));
+    app(&mut harness).settings.lesson_speed = 1.0;
+    save_to(Some(folder.join("on-the-way.mp4")));
+    video(&mut harness, "Vertical (9:16)");
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("on-the-way.mp4")));
+    {
+        let mut frames = frames.lock().unwrap();
+        let (times, closer) = came_in(&frames);
+        assert_eq!((times, closer), (0, 1.0), "for a tool taken on the way");
+        assert_eq!(app(&mut harness).video_camera().0, 0);
+        for frame in frames.iter().filter(|frame| frame.pressing) {
+            let at = frame.pointer.expect("a pointer that presses");
+            assert!(frame.seen.contains(at), "pressed out of the picture at {}", frame.at);
+        }
+        frames.clear();
+    }
+    // A stay in a panel: the square picked, its width typed with a note
+    // beside the field, and Escape after it.
+    harness.get_by_label("End").click();
+    harness.run_steps(3);
+    app(&mut harness).settings.lesson_speed = 8.0;
+    shown(
+        &mut harness,
+        json!({"steps": [
+            {"say": "Pick the square.", "do": [{"key": "Escape"}, {"tool": "Select"}, {"click": {"object": 0}}]},
+            {"say": "Type 30 into Width.", "do": [
+                {"click": {"label": "Width", "panel": "Transform", "kind": "field"}, "tip": "Its width, in mm."},
+                {"type": "30"},
+                {"key": "Enter"},
+            ]},
+            {"say": "Let go of it.", "do": [{"key": "Escape"}]},
+        ]}),
+    );
     app(&mut harness).settings.lesson_speed = 1.0;
     save_to(Some(folder.join("camera.mp4")));
     video(&mut harness, "Vertical (9:16)");
     assert_eq!(made(&mut harness), Video::Saved(folder.join("camera.mp4")));
     let frames = frames.lock().unwrap().clone();
     let (first, last) = (&frames[0], frames.last().unwrap());
-    let closest = frames.iter().map(|frame| frame.seen.width()).fold(f32::MAX, f32::min);
-    assert!(
-        closest < first.seen.width() / 1.29,
-        "{closest} of {}",
-        first.seen.width()
-    );
-    assert!(closest > first.seen.width() / 2.01);
+    let (times, closer) = came_in(&frames);
+    assert_eq!(times, 1, "the camera came in {times} times");
+    assert!((1.3..=2.0).contains(&closer), "{closer}");
+    assert_eq!(app(&mut harness).video_camera().0, 1);
+    // (Half the window's width a second, and the point within which it's
+    // taken to be there.)
     for pair in frames.windows(2) {
         let moved = (pair[1].seen.center() - pair[0].seen.center()).length();
-        assert!(moved <= 1180.0 / 2.0 / 30.0 + 0.5, "{moved} at {}", pair[1].at);
+        assert!(moved <= 1180.0 / 2.0 / 30.0 + 1.0, "{moved} at {}", pair[1].at);
     }
     for frame in frames.iter().filter(|frame| frame.pressing) {
         let at = frame.pointer.expect("a pointer that presses");

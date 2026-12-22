@@ -8809,34 +8809,47 @@ Not there yet, and set out part by part after this:
     after it, and no sound.
   - **The pointer** is the teacher's arrow with its glow, larger than
     in the window and without its tag; at the end it goes over 0.35 s,
-    and the tool's mark beside it with it. Keys the teacher presses
-    are said for a second at the foot of the picture, as the system
-    writes them ("⌘D" on a Mac).
+    and the tool's mark beside it with it.
   - **Its pace.** A video aims to be a minute long. Each step is
     begun at the pace that would bring it there: what's left of the
     lesson (each step taken for its sentence's pause, 1.8 s a thing
     done, 1.1 s a note and 0.7 s besides) over what's left of the
-    minute less the end's 1.9 s and 1.5 s more; never under 1.25
-    times nor over 2.5, and never under the speed the lesson's bar is
-    set to. In a video a step's sentence is waited on for 0.6 s at
+    minute less the end's 1.9 s and 1.5 s more, or the speed the
+    lesson's bar is set to where that's faster; never under 1.25
+    times nor over 2.5. In a video a step's sentence is waited on for 0.6 s at
     most where the step does something, steps are 0.35 s apart, and
     the pointer rests 1.1 s where a note would be read.
   - **What the teacher waits for isn't in it.** While the teacher
     looks for something that isn't there yet, the video's clock
     stops and no frame is made.
-  - **The camera.** While the teacher is on the cloth the picture is
-    at rest: the whole window, or a phone's part of it, moved along
-    where the teacher goes out of that part. Headed for a control
-    off the cloth (a tool, a panel's field, a menu's title), the
-    camera comes in on it: by 1.6 as the window, and on a phone until
-    340 points of the window fill the frame's width, by 1.3 at least
-    and 2 at most; a move of under 12 % of what shows isn't made. It
-    goes as something heavy on a spring that never swings past, there
-    in about 1.2 s, its middle no faster than half the window's width
-    a second, and the lesson stays where it is until what the teacher
-    is headed for is in the picture (2.5 s at most). Back on the
-    cloth, it goes out again; and the video's end is held only once
-    it's back out.
+  - **The camera.** The picture is at rest on the whole window, or
+    on a phone's part of it, and comes in only where the teacher
+    stays off the cloth: at a tool, a panel's control, a menu or a
+    list that's open, for 1.6 s of the video or more. Never for a tool
+    taken on the way to the design, a menu's title pressed and left,
+    the lesson's last action, or work on the design. Where the
+    teacher stays is known before the video is made: the copy plays
+    the lesson once ahead with no frame drawn, which is the first
+    quarter of "Making the video", and the video is made on a second
+    playing. Two visits less than 1.6 s apart are one stay where they
+    show together, with wherever the teacher was between them, as
+    close as either would be shown by itself; visits too far apart
+    for one picture are a stay each. A phone's picture comes in on a
+    command chosen from the menus too, from the title to the row,
+    where that takes half a second or more, and the lesson waits
+    there for it to arrive, so that the rows can be read. How close:
+    by 2 as the window; on a phone until 340 points of the window
+    fill the frame's width, by 1.3 at least and 2 at most; less close
+    where what's stayed at, with 40 points round it, wouldn't go in,
+    and not at all where that would be by under 1.3. Out of a stay a
+    phone's picture, as large as at rest and never closer, goes along
+    where the teacher is headed out of it, and stays where it went
+    while what the teacher does next is in it. The camera goes as
+    something heavy on a spring that never swings past, there in
+    about 1.2 s, its middle no faster than half the window's width a
+    second; the lesson stays where it is while what the teacher is
+    headed for is out of the picture (2.5 s at most); and the video's
+    end is held only once the picture is back at rest.
   - **Put right.** A step may carry `fixes`: the number of an
     earlier `step` it puts right, the `do` that step should have had
     (1 to 30 actions) and, where wanted, its `say`. In the window the
@@ -8848,11 +8861,12 @@ Not there yet, and set out part by part after this:
     unless nothing would be left.
   - **What isn't in it:** the lesson's bar and with it the lesson's
     name, the notes beside controls, the blue frame round the window,
-    the pointer's "Teacher" tag.
+    the pointer's "Teacher" tag, the keys the teacher presses.
   - **While it's made** the bar, opened out, has a row at its foot:
     "Making the video · 43 % · about 20 seconds left", a line that
-    fills, and Cancel. How far: nothing in the lead, 2 to 95 % across
-    the steps, 96 % at its end, 99 % while the file is finished; never
+    fills, and Cancel. How far: nothing in the lead, 2 to 25 % across
+    the steps played ahead and 25 to 95 % across them as the video is
+    made, 96 % at its end, 99 % while the file is finished; never
     back. How much longer is said after a second and a half and four
     points: "a few seconds left" under 8 s, "about N seconds left" to
     the nearest five and never under ten, "about a minute left" from

@@ -144,6 +144,13 @@ impl App {
         staged
     }
 
+    /// Of the lesson's video made last, or being made: how many stays
+    /// its camera has off the cloth, and how often the camera set off
+    /// for somewhere else.
+    pub fn video_camera(&self) -> (u32, u32) {
+        self.teacher.video_camera
+    }
+
     /// As choosing a shape under the bar's Video… does, for whoever
     /// drives a window from outside it (a trial of a lesson in a real
     /// window): where the video goes is asked as it is there. False
@@ -207,6 +214,7 @@ impl App {
         let Some(filming) = &self.teacher.filming else {
             return;
         };
+        self.teacher.video_camera = filming.camera();
         let Some(over) = filming.over() else {
             ctx.request_repaint_after(Duration::from_millis(100));
             return;

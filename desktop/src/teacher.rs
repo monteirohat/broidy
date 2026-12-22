@@ -842,9 +842,6 @@ pub(crate) enum Op {
     Hold(Held),
     LetGo,
     Tap(egui::Key, Modifiers),
-    /// The keys about to be pressed, as they're written: for a video
-    /// to show them.
-    Keyed(String),
     /// Chooses everything in the field that has the keys, if one has.
     SelectAll,
     Text(String),
@@ -1462,9 +1459,9 @@ pub struct Teacher {
     pub(crate) pace: Option<f32>,
     pub(crate) quick: bool,
     pub(crate) stay: bool,
-    /// The keys the teacher last pressed in such a copy, as they're
-    /// written, and when by the copy's clock: shown in the video.
-    pub(crate) keyed: Option<(String, f64)>,
+    /// Of the video made last, or being made: how many stays its camera
+    /// has off the cloth, and how often it set off for somewhere else.
+    pub(crate) video_camera: (u32, u32),
 }
 
 /// What the bar says of the last video.
@@ -1568,7 +1565,7 @@ impl Teacher {
             pace: None,
             quick: false,
             stay: false,
-            keyed: None,
+            video_camera: (0, 0),
         }
     }
 
