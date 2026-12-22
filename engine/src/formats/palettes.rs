@@ -8,7 +8,8 @@ const fn c(r: u8, g: u8, b: u8) -> Color {
 }
 
 /// Brother's chart, as PEC and PES files number it: entry 0 here is
-/// thread 1 in a file.
+/// thread 1 in a file. Its last three are no threads (see
+/// [`PEC_SEWN`]).
 pub const PEC_THREADS: [(&str, Color); 64] = [
     ("Prussian Blue", c(14, 31, 124)),
     ("Blue", c(10, 85, 163)),
@@ -75,6 +76,14 @@ pub const PEC_THREADS: [(&str, Color); 64] = [
     ("Cream Yellow", c(255, 240, 141)),
     ("Applique", c(255, 200, 200)),
 ];
+
+/// How many of [`PEC_THREADS`] are threads to sew in: the first 61. The
+/// three after them are marks a Brother machine names a step of an
+/// appliqué by (its material, its position, the appliqué itself), each
+/// with the color it's shown in: a file that has one opens in that
+/// color, and a thread is never written as one, however near its color
+/// is, nor offered in Brother's chart.
+pub const PEC_SEWN: usize = 61;
 
 /// Janome's chart, as JEF files number it: entry 0 here is thread 1 in a
 /// file.

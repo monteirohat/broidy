@@ -40,7 +40,7 @@ mod vp3;
 mod zhs;
 
 pub use kept::{read_plan, write_plan};
-pub use palettes::{JEF_NUMBERS, JEF_THREADS, PEC_THREADS};
+pub use palettes::{JEF_NUMBERS, JEF_THREADS, PEC_SEWN, PEC_THREADS};
 pub use stream::{Command, Op, STAND_INS, Stream, UNITS_PER_MM};
 pub use zhs::read as read_zhs;
 pub(crate) use zhs::stream as zhs_stream;

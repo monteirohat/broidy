@@ -11,7 +11,7 @@
 //! after it, in the pictures, has every stitch and is read as whole.
 //! One cut in its header is refused.
 
-use super::palettes::{PEC_THREADS, places};
+use super::palettes::{PEC_SEWN, PEC_THREADS, places};
 use super::stream::{Command, Op, Stream, moved};
 use super::{Bytes, ReadError, plain_name};
 use crate::model::Color;
@@ -124,7 +124,7 @@ fn icon(stream: &Stream, shown: impl Fn(usize) -> bool) -> [u8; ICON_BYTES] {
 
 /// The PEC block, as it sits inside a PES file or after a `.pec`'s magic.
 pub fn write_block(stream: &Stream) -> Vec<u8> {
-    let threads = places(&PEC_THREADS, &stream.colors);
+    let threads = places(&PEC_THREADS[..PEC_SEWN], &stream.colors);
     let mut out: Vec<u8> = Vec::new();
     out.extend(format!("LA:{:<16}\r", plain_name(&stream.name, 8)).bytes());
     out.extend([0x20; 12]);

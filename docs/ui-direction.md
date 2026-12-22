@@ -7399,7 +7399,22 @@ Not there yet, and set out part by part after this:
   same in Export All Formats…, Export Sizes…, Send to Machine and an
   agent's `export`. A PES is still written as version 1, which lists no
   threads, as Brother's machines have always been sent it: its threads
-  are the nearest of Brother's 64 there, and a spool isn't written.
+  are the nearest of Brother's chart there, and a spool isn't written.
+  The chart a PES or a PEC numbers has 64 entries, and the last three
+  are no threads: they're the marks a Brother machine names a step of
+  an appliqué by (its material, its position, the appliqué itself),
+  shown in an orange, a cream and a pale pink. A thread is written as
+  the nearest of the 61 that are threads, however near one of those
+  three its color is (since 0.3.17; before, a thread of that orange,
+  cream or pale pink, or near one, was written as the mark, and the
+  machine would name an appliqué's step where there was none), and
+  Brother's chart in the thread picker and on the worksheet has the 61
+  (before, the three were there as "Orange", "Cream Yellow" and
+  "Applique", with no number). A file that has one of the three opens
+  as before, the block in its mark's color; exported again it's a
+  thread like any other, so the mark isn't kept. Files written before
+  aren't changed: one exported earlier with such a color has the mark
+  until it's exported again.
 - The **production worksheet** is the engine's (`io::worksheet`,
   `io::worksheet_pdf`): the design's name, its size, hoop, stitches,
   threads, cuts, thread length and time, a picture of the stitches, and

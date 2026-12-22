@@ -29,7 +29,7 @@ mod palette;
 
 pub use palette::{Palette, PaletteThread, read_palette};
 
-use crate::formats::{JEF_NUMBERS, JEF_THREADS, PEC_THREADS};
+use crate::formats::{JEF_NUMBERS, JEF_THREADS, PEC_SEWN, PEC_THREADS};
 use crate::model::{Color, Spool};
 
 /// A maker's chart.
@@ -167,7 +167,9 @@ impl Chart {
                 .collect()
         };
         let (list, numbered): (&[(&'static str, Color)], bool) = match self {
-            Chart::Brother => (&PEC_THREADS, true),
+            // (Its threads: not the marks of an appliqué's steps a
+            // machine's file numbers after them.)
+            Chart::Brother => (&PEC_THREADS[..PEC_SEWN], true),
             Chart::Janome => (&JEF_THREADS, false),
             Chart::Isacord => return made(isacord()),
             Chart::Sulky => return made(&chart_data::SULKY_RAYON),
@@ -507,12 +509,43 @@ mod tests {
         let (janome, _) = Chart::Janome.nearest(Color::rgb(255, 0, 0));
         assert_eq!((janome.place, janome.number), (10, Some("225")));
         assert_eq!(janome.label(), "Janome 225 Red");
-        // Nearly every Brother thread has its catalog number.
+        // Nearly every Brother thread has its catalog number: all but
+        // two of the 61 (its Cream Yellow and its second Flesh Pink,
+        // whose colors in the chart aren't the catalog's).
         let numbered = Chart::Brother.threads().iter().filter(|t| t.number.is_some()).count();
-        assert!(numbered >= 60, "{numbered}");
+        assert_eq!(numbered, 59);
         // And every one of Janome's.
         assert!(Chart::Janome.threads().iter().all(|t| t.number.is_some()));
         assert_eq!(Chart::Janome.threads().len(), 78);
+    }
+
+    /// Brother's chart ends, in a machine's file, with three entries
+    /// that are the marks of an appliqué's steps and no threads: they
+    /// aren't offered to sew in, and no color is named by one.
+    #[test]
+    fn brothers_chart_offers_its_threads_and_none_of_the_applique_marks() {
+        let marks = [
+            Color::rgb(255, 153, 0),
+            Color::rgb(255, 240, 141),
+            Color::rgb(255, 200, 200),
+        ];
+        let threads = Chart::Brother.threads();
+        assert_eq!(threads.len(), 61, "the threads of Brother's chart");
+        let offered = Chart::Brother.to_choose();
+        assert_eq!(offered.len(), 61);
+        assert!(
+            offered
+                .iter()
+                .all(|t| t.name != "Applique" && !marks.contains(&t.color))
+        );
+        assert!(threads.iter().enumerate().all(|(i, t)| t.place == i + 1));
+        for mark in marks {
+            let (thread, far) = Chart::Brother.nearest(mark);
+            assert!(thread.place <= 61 && far > 0.0, "{} {far}", thread.label());
+        }
+        // A pale pink is said to be the pink there is.
+        let (pink, _) = Chart::Brother.nearest(marks[2]);
+        assert_eq!((pink.name, pink.color), ("Flesh Pink", Color::rgb(255, 204, 204)));
     }
 
     #[test]

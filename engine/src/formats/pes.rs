@@ -6,7 +6,7 @@
 //! by saying where the second begins, and that's nearly all a machine or
 //! this engine needs to read one. From version 5 on, the first part also
 //! lists the threads in the colors the design was made in, where the PEC
-//! block can only give the nearest of Brother's 64, and says what each
+//! block can only give the nearest of Brother's chart, and says what each
 //! is: its catalog number, its description, its maker and the maker's
 //! chart, each a text of a byte's length (read as its spool's number,
 //! name and chart). This engine writes version 1, which lists none, as
@@ -17,7 +17,7 @@
 //! engine reads only for its threads, or in the block's header) has
 //! nothing that can be placed, and is refused.
 
-use super::palettes::{PEC_THREADS, places};
+use super::palettes::{PEC_SEWN, PEC_THREADS, places};
 use super::pec;
 use super::stream::{Op, Stream};
 use super::{Bytes, ReadError, WriteError};
@@ -99,7 +99,7 @@ fn design(
 
     // The needle points in sections: a stretch of stitches, or a move
     // between two of them, each with its thread's place in the chart.
-    let threads = places(&PEC_THREADS, &stream.colors);
+    let threads = places(&PEC_THREADS[..PEC_SEWN], &stream.colors);
     let thread = |block: usize| threads.get(block).map_or(1, |&p| p as u16 + 1);
     // Each: whether it's a move, its thread, and its points.
     type Section = (bool, usize, Vec<(i32, i32)>);
@@ -683,6 +683,153 @@ mod tests {
         ] {
             let bytes = version_6_named(&sewn_in(&[red]), &[(red, said)]);
             assert_eq!(spools_read(&bytes), [Some(named)], "{said:?}");
+        }
+    }
+
+    /// Where the part a machine sews from starts, in a PES or a PEC
+    /// file.
+    fn block_at(bytes: &[u8]) -> usize {
+        match &bytes[..4] {
+            b"#PES" => u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize,
+            _ => 8,
+        }
+    }
+
+    /// The place in Brother's chart (from 1) each thread of a PES or PEC
+    /// file is said to be, in the header of the part a machine sews
+    /// from.
+    fn chart_places(bytes: &[u8]) -> Vec<u8> {
+        let block = block_at(bytes);
+        let count = bytes[block + 48] as usize + 1;
+        bytes[block + 49..block + 49 + count].to_vec()
+    }
+
+    /// The place in Brother's chart (from 1) each section of a PES
+    /// file's first part says it's sewn in.
+    fn section_places(bytes: &[u8]) -> Vec<u16> {
+        let find = |needle: &[u8]| bytes.windows(needle.len()).position(|w| w == needle).unwrap();
+        let mut at = find(b"CSewSeg") + 7;
+        let u16at = |i: usize| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
+        let mut places = Vec::new();
+        loop {
+            places.push(u16at(at + 2));
+            at += 6 + u16at(at + 4) as usize * 4;
+            if u16at(at) != 0x8003 {
+                return places;
+            }
+            at += 2;
+        }
+    }
+
+    fn written_as(stream: &Stream, format: Format) -> Vec<u8> {
+        match format {
+            Format::Pes => write(stream).unwrap(),
+            _ => pec::write_file(stream),
+        }
+    }
+
+    /// The colors Brother's chart shows its last three entries in: the
+    /// marks of an appliqué's material, its position and the appliqué
+    /// itself, which a machine names as steps and which are no threads.
+    const MARKS: [Color; 3] = [
+        Color::rgb(255, 153, 0),
+        Color::rgb(255, 240, 141),
+        Color::rgb(255, 200, 200),
+    ];
+
+    /// A thread that happens to be orange, cream or pale pink is a
+    /// thread: written as the nearest of the chart's 61, never as one of
+    /// the three marks after them, which would have the machine name a
+    /// step of an appliqué.
+    #[test]
+    fn an_ordinary_thread_is_never_written_as_one_of_brothers_applique_marks() {
+        let near = [
+            Color::rgb(253, 150, 4),
+            Color::rgb(255, 238, 145),
+            Color::rgb(252, 198, 203),
+        ];
+        for color in MARKS.into_iter().chain(near) {
+            let stream = sewn_in(&[Color::BLACK, color]);
+            for format in [Format::Pes, Format::Pec] {
+                let bytes = written_as(&stream, format);
+                let places = chart_places(&bytes);
+                assert_eq!(places[0], 20, "{format:?}");
+                assert!(
+                    (1..=61).contains(&places[1]),
+                    "{format:?}: a thread of ({}, {}, {}) is written as entry {} of Brother's chart, an appliqué mark",
+                    color.r,
+                    color.g,
+                    color.b,
+                    places[1]
+                );
+                // Read back, it's the thread it was written as: one of
+                // the 61, in that thread's color.
+                let read = crate::formats::read_stream(&bytes, format).unwrap().colors;
+                assert_eq!(
+                    read,
+                    [Color::BLACK, PEC_THREADS[places[1] as usize - 1].1],
+                    "{format:?}"
+                );
+                assert!(!MARKS.contains(&read[1]), "{format:?}");
+            }
+            // The first part of a PES says the same of each section.
+            let pes = write(&stream).unwrap();
+            let sections = section_places(&pes);
+            assert!(sections.iter().all(|place| (1..=61).contains(place)), "{sections:?}");
+            assert_eq!(*sections.last().unwrap() as u8, chart_places(&pes)[1]);
+        }
+        // And so every color there is, a step of five apart.
+        let steps = || (0..=255u8).step_by(5);
+        for r in steps() {
+            for g in steps() {
+                for b in steps() {
+                    let place = pec::write_block(&sewn_in(&[Color::rgb(r, g, b)]))[49];
+                    assert!((1..=61).contains(&place), "({r}, {g}, {b}) is written as entry {place}");
+                }
+            }
+        }
+    }
+
+    /// Each of the chart's 61 threads is written as itself, and read
+    /// back in its own color.
+    #[test]
+    fn every_thread_of_brothers_chart_is_written_as_itself_and_read_back_in_its_color() {
+        let colors: Vec<Color> = PEC_THREADS[..PEC_SEWN].iter().map(|(_, color)| *color).collect();
+        let stream = sewn_in(&colors);
+        let own: Vec<u8> = (1..=61).collect();
+        let pes = write(&stream).unwrap();
+        assert_eq!(chart_places(&pes), own);
+        assert_eq!(read(&pes).unwrap().colors, colors);
+        let mut sections = section_places(&pes);
+        sections.dedup();
+        assert_eq!(sections, (1..=61).collect::<Vec<u16>>());
+        let pec = pec::write_file(&stream);
+        assert_eq!(chart_places(&pec), own);
+        assert_eq!(pec::read_file(&pec).unwrap().colors, colors);
+    }
+
+    /// A file that does use the chart's last three entries (an appliqué
+    /// made by Brother's own software) opens as before: each of those
+    /// blocks in the color the chart shows its mark in.
+    #[test]
+    fn a_file_that_uses_brothers_applique_marks_opens_with_each_in_its_marks_color() {
+        let stream = sewn_in(&[
+            Color::BLACK,
+            Color::rgb(237, 23, 31),
+            Color::rgb(10, 85, 163),
+            Color::BLACK,
+        ]);
+        for format in [Format::Pes, Format::Pec] {
+            let plain = written_as(&stream, format);
+            assert_eq!(chart_places(&plain), [20, 5, 2, 20]);
+            let mut marked = plain.clone();
+            let block = block_at(&marked);
+            marked[block + 50..block + 53].copy_from_slice(&[62, 63, 64]);
+            let read = crate::formats::read_stream(&marked, format).unwrap();
+            assert_eq!(read.colors, [Color::BLACK, MARKS[0], MARKS[1], MARKS[2]], "{format:?}");
+            let plain = crate::formats::read_stream(&plain, format).unwrap();
+            assert_eq!(read.commands, plain.commands, "{format:?}");
+            assert!(!read.cut_short);
         }
     }
 
