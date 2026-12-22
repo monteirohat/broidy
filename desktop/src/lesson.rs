@@ -39,9 +39,6 @@ const VERBS: [&str; 10] = [
     "tool", "menu", "panel", "click", "drag", "type", "key", "point", "zoom", "thread",
 ];
 
-/// What's for the versions to come, and what each will be.
-const LATER: [(&str, &str); 1] = [("video_title", "a video of a lesson")];
-
 /// What a lesson is read against: the design in front, for the names
 /// its steps use; and whether its steps join a lesson that's playing,
 /// whose earlier steps may make what these name.
@@ -119,6 +116,9 @@ pub enum Call {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Given {
     pub title: Option<String>,
+    /// What a video of the lesson opens on, where that's another thing
+    /// than its title.
+    pub video_title: Option<String>,
     pub steps: Vec<Step>,
     /// More steps follow in another call.
     pub more: bool,
@@ -1041,14 +1041,13 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
     let Some(lesson) = given.as_object() else {
         return Err("`teach` is called with an object: its `steps`.".into());
     };
-    for (argument, what) in LATER {
-        if lesson.get(argument).is_some_and(|value| !value.is_null()) {
-            return Err(format!(
-                "`{argument}` ({what}) isn't available yet in this version of Broidy: leave it out. \
-                 A lesson is shown from its `steps`."
-            ));
-        }
-    }
+    let video_title = match lesson.get("video_title") {
+        None | Some(Value::Null) => None,
+        Some(title) => Some(title.as_str().map(str::trim).ok_or(
+            "`video_title` is what a video of the lesson opens on, in words: a string. (Left out, the video opens on \
+             the lesson's `title`.)",
+        )?),
+    };
     let stop = match lesson.get("stop") {
         None | Some(Value::Null) => false,
         Some(stop) => stop.as_bool().ok_or("`stop` is true or false.")?,
@@ -1208,6 +1207,7 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
     }
     Ok(Call::Steps(Given {
         title: title.filter(|title| !title.is_empty()).map(str::to_string),
+        video_title: video_title.filter(|title| !title.is_empty()).map(str::to_string),
         steps: read,
         more,
         from,

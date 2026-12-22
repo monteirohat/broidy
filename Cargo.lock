@@ -553,6 +553,7 @@ dependencies = [
 name = "broidy-desktop"
 version = "0.3.16"
 dependencies = [
+ "block2 0.6.2",
  "broidy-engine",
  "broidy-mcp",
  "clipboard-rs",

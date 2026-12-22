@@ -8733,9 +8733,61 @@ Not there yet, and set out part by part after this:
     before as long as the window takes two clicks for a double click
     (half a second) and a tenth more, so that the two aren't one, which
     would end the line.
-- Not yet, and not shown: a lesson's video, and the picture on a
-  lesson's card. Their arguments (`video_title`, a step's `fixes`) are
-  refused as not there yet. No tool makes a picture.
+- **A lesson saved as a video** (since 0.3.17). A lesson that's been
+  shown is saved as a video from its bar, and the window stays the
+  person's while it's made.
+  - **Video…**, a button of words at the right of the bar's controls,
+    before Split. Greyed while the teacher is moving, where the lesson
+    can't be taken back to its start, where it stopped on a step that
+    couldn't be shown, while more steps are on their way, and while a
+    video is being made.
+  - **Where it goes.** The system's dialog, in the folder of the open
+    design, offering the lesson's `video_title`, or else its title,
+    with what a file's name can't have made spaces ("Tutorial" where
+    nothing is left). MP4 then GIF where an MP4 can be made here, GIF
+    alone where not. A file named `.gif` is a GIF; any other is an MP4
+    where one can be made, its name put right to end so, and a GIF
+    where not. Nowhere chosen: nothing is made.
+  - **What writes it.** A GIF by the app itself. An MP4 on a Mac by the
+    system's own writer (H.264, four bits a dot a second between 2 and
+    20 Mbit/s, a whole picture at least every 90 frames, each frame
+    timed as it was taken); on Windows and Linux only where a program
+    named `ffmpeg` is found on the PATH, which is handed the frames
+    (thirty a second, H.264). Nothing is brought with the app for it,
+    downloaded or installed.
+  - **Out of sight.** A copy of the app, on a thread of its own, is
+    given the lesson and plays it from its first step: the design, what
+    was picked and the tool as they were before that step, the panels
+    as the person had them before the lesson, the bar's speed. It's
+    drawn by the graphics card with no window, thread as yarn too, at
+    two dots a point or more; its clock goes on a sixtieth of a second a
+    drawing, and every second drawing is a frame: thirty a second. The
+    copy reaches nothing outside the app, as a rehearsing one doesn't.
+  - **The frame** is as large as the window's own dots, or half as many
+    each way where the window is drawn at 1.75 dots a point or more or
+    is wider than 3840; each side even. A GIF wider than 1000 dots is
+    made half as large, has a frame every 80 ms at most, only what
+    changed of each with its own 256 colors, and plays round for ever.
+  - **What isn't in it:** the lesson's bar, the notes beside controls,
+    the blue frame round the window. It ends on what the lesson left,
+    for 1.9 s.
+  - **While it's made** the bar, opened out, has a row at its foot:
+    "Making the video · 43 % · about 20 seconds left", a line that
+    fills, and Cancel. How far: nothing in the lead, 2 to 95 % across
+    the steps, 96 % at its end, 99 % while the file is finished; never
+    back. How much longer is said after a second and a half and four
+    points: "a few seconds left" under 8 s, "about N seconds left" to
+    the nearest five and never under ten, "about a minute left" from
+    52 s, "about N minutes left" from 90 s.
+  - **Whole or not at all.** The file is written under a name of its
+    own beside where it's to go, begun with a dot, and renamed when it's
+    whole. Cancel, End and the lesson closing stop the copy and keep
+    nothing; Escape doesn't. A step the copy can't show saves no video:
+    "The video couldn't be saved: step 2 couldn't be shown". Given up
+    after fifteen minutes. Then the row says "Saved as a-square.mp4",
+    or why not, until the lesson closes or another is made.
+- Not yet, and not shown: the picture on a lesson's card. A step's
+  `fixes` is refused as not there yet. No tool makes a picture.
   Seen in the screens pictures, light and dark: the bar playing, paused,
   folded and at its end, a step that couldn't be shown, the pointer on a
   row of the tools behind a button with its note, a square drawn out on

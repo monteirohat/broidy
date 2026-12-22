@@ -373,6 +373,8 @@ Codex, Claude Code or Antigravity, which draws in Broidy while you watch.
 - Update makes your design the teacher's. Undo takes it back.
 - Ask to practise, and the lesson opens in Split by itself.
 - Each lesson leaves a card in the chat. Open plays it again later.
+- Video…, on the lesson's bar, saves the lesson as a video: an MP4 on
+  a Mac, a GIF anywhere. It's made out of sight while you go on working.
 - Ask the Teacher, on the lesson's bar, stops the lesson for a
   question. The answer shows on the bar, or the lesson is put right.
 - Give the teacher a picture, and it shows how to draw it. The picture

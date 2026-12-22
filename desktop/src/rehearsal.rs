@@ -100,10 +100,10 @@ pub fn reached() -> Vec<&'static str> {
 }
 
 /// Marks this thread a copy's, for as long as it's held.
-struct Marked;
+pub(crate) struct Marked;
 
 impl Marked {
-    fn new() -> Marked {
+    pub(crate) fn new() -> Marked {
         COPY.with(|copy| copy.set(true));
         REACHED.with(|reached| reached.borrow_mut().clear());
         Marked

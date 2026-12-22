@@ -16,6 +16,7 @@ fn id(n: usize) -> String {
 fn lesson(n: usize) -> Kept {
     Kept {
         id: id(n),
+        video_title: None,
         title: Some(format!("Lesson {n}")),
         steps: vec![json!({"say": "Draw a square.", "do": [{"tool": "Rectangle"}]})],
         start: format!("<svg><!-- {n} --></svg>"),

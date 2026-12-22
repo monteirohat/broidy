@@ -64,6 +64,9 @@ muda = { version = "0.21", default-features = false }
 # The files the Finder asks the app to open (desktop/src/opened.rs): the
 # versions the window's own library already brings.
 objc2 = "0.6"
+# What the Mac's video writer calls when a lesson's video is whole
+# (desktop/src/film/mp4.rs): the version objc2 already brings.
+block2 = "0.6"
 # And the system's print panel, a template's sheet and a worksheet's
 # pages are printed with (desktop/src/printing.rs; the worksheet's by the
 # Mac's own PDFKit, linked there, with nothing more to build).

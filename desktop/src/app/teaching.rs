@@ -544,6 +544,7 @@ impl App {
             .filter(|at| view.contains(*at))
             .unwrap_or(view.center());
         let menus = self.menu_bar == MenuBar::Systems && menus_wanted(&given.steps);
+        let given_video_title = given.video_title.clone();
         Lesson {
             tab,
             title: given.title,
@@ -587,6 +588,7 @@ impl App {
             keeping: None,
             look: None,
             staged: None,
+            video_title: given_video_title,
         }
     }
 
@@ -613,6 +615,7 @@ impl App {
             changed: 0,
             practice: false,
             pictures: Vec::new(),
+            video_title: None,
         }
     }
 
@@ -622,6 +625,7 @@ impl App {
             return;
         };
         kept.title = lesson.title.clone();
+        kept.video_title = lesson.video_title.clone();
         kept.steps = lesson.steps.iter().map(|step| step.given.clone()).collect();
         // The pictures its steps lay are kept with it.
         let laid = (lesson.steps.iter())
@@ -844,6 +848,7 @@ impl App {
         };
         self.settings.look = lessons;
         lesson.id = Some(id.to_string());
+        lesson.video_title = kept.video_title.clone();
         lesson.look = Some((persons, lessons));
         if as_left {
             // At its end, with where it began to go back to.
@@ -956,6 +961,7 @@ impl App {
         self.read_screens(ctx);
         self.hear(ctx);
         self.tend_rehearsal(ctx);
+        self.tend_video(ctx);
         self.tend_early_picture(self.panels.assistant.teachers_turn());
         self.show_early();
         self.glance(true);
@@ -3236,6 +3242,7 @@ impl App {
         }
         self.teacher.left_at = Some(lesson.pointer);
         self.teacher.untold = None;
+        self.video_over();
         self.teacher.refused = None;
         self.joins_no_more(lesson.tab);
         // Kept as it was given, with how it left the design; what was
@@ -3398,6 +3405,7 @@ impl App {
                 go_on: lesson.state != State::Done,
             }),
             split: split.is_some(),
+            video: self.video_bar(&lesson),
         };
         // What the teacher answered to a question from here.
         if self.teacher.asking.waiting.is_some() {
@@ -3417,7 +3425,13 @@ impl App {
                 ask.thinking = self.teacher.asking.waiting.is_some();
             }
         }
-        let (asked, drawn) = teacher::bar(ctx, view, &bar, &mut self.teacher.asking);
+        // (A copy a video is made on has no bar, nor anything else that
+        // is over the window for the person alone.)
+        let filmed = self.teacher.filmed;
+        let (asked, drawn) = match filmed {
+            true => (None, Rect::NOTHING),
+            false => teacher::bar(ctx, view, &bar, &mut self.teacher.asking),
+        };
         // (Asked for from the tools' bar, or with Ask Agent….)
         let asked = match std::mem::take(&mut self.teacher.asking.wanted) && bar.ask.is_some() {
             true => Some(Asked::Ask),
@@ -3425,7 +3439,7 @@ impl App {
         };
         {
             let mut wire = self.teacher.wire();
-            (wire.bar, wire.typing) = (Some(drawn), self.teacher.asking.typing);
+            (wire.bar, wire.typing) = ((!filmed).then_some(drawn), self.teacher.asking.typing);
         }
         // (Under the bar of the lesson still open, which it takes the
         // place of.)
@@ -3435,7 +3449,7 @@ impl App {
 
         // Over the window: what the teacher is at, and its pointer.
         let acting = lesson.acting();
-        if acting {
+        if acting && !filmed {
             // (In Split, round the teacher's half.)
             let half = split.map(|_| teacher::halves(self.teacher.room).0);
             teacher::frame(ctx, half, drawn);
@@ -3457,7 +3471,7 @@ impl App {
             teacher::ring(ctx, *at, (now - since) as f32, on_cloth);
         }
         let person = self.teacher.wire().person;
-        if let Some(note) = &lesson.note {
+        if let Some(note) = lesson.note.as_ref().filter(|_| !filmed) {
             let titled = Note {
                 // (A note that's only a command's name is its title.)
                 title: note.title.clone().filter(|_| !note.text.is_empty()),
@@ -3534,6 +3548,10 @@ impl App {
                     self.split_off(&mut lesson);
                 }
             }
+            // A video of the lesson, made out of sight; and the one being
+            // made given up, with nothing kept of it.
+            Some(Asked::Video) => self.video_wanted(ctx, &lesson),
+            Some(Asked::VideoCancel) => self.video_over(),
             Some(Asked::GoOn) => {
                 self.teacher.asking.showing = None;
                 (lesson.playing, lesson.pausing) = (true, false);

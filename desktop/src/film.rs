@@ -1,0 +1,608 @@
+//! A lesson saved as a video.
+//!
+//! The video is made out of sight: a copy of the app, on a thread of
+//! its own, is given the lesson and carries it out from its first step
+//! as the window would, drawn by the graphics card into a picture with
+//! no window, and each frame of it is read back and written to the
+//! file. The window stays the person's meanwhile.
+//!
+//! What a file is written by: a GIF by the app itself ([`gif`]); an MP4
+//! by the Mac's own writer, or elsewhere by a program named ffmpeg
+//! where one is on the PATH ([`mp4`]).
+
+pub mod gif;
+pub mod mp4;
+pub mod screen;
+
+use crate::app::App;
+use crate::rehearsal::{Each, Staged};
+use eframe::egui;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::{Duration, Instant};
+
+/// Which kind of file a video is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Mp4,
+    Gif,
+}
+
+/// What an MP4 is written by on this computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// The Mac's own writer.
+    Mac,
+    /// A program named ffmpeg, found on the PATH: where it is.
+    Ffmpeg(PathBuf),
+    /// Nothing: a video is a GIF here.
+    None,
+}
+
+impl Way {
+    /// As this computer has it.
+    pub fn here() -> Way {
+        if cfg!(target_os = "macos") {
+            return Way::Mac;
+        }
+        let found = std::env::var_os("PATH").and_then(|path| mp4::ffmpeg_on(&path));
+        found.map_or(Way::None, Way::Ffmpeg)
+    }
+
+    pub fn makes_mp4(&self) -> bool {
+        *self != Way::None
+    }
+}
+
+/// How the app makes a video.
+#[derive(Clone)]
+pub struct Means {
+    pub way: Way,
+    /// (For a test: to look into the copy, or to hold it where it is.)
+    pub each: Option<Each>,
+}
+
+impl Default for Means {
+    fn default() -> Means {
+        Means {
+            way: Way::here(),
+            each: None,
+        }
+    }
+}
+
+/// The name a lesson's video is offered under: the lesson's title, with
+/// what a file's name can't have made spaces; `generic` where nothing
+/// is left of it.
+pub fn name_for(title: Option<&str>, generic: &str) -> String {
+    let spaced: String = (title.unwrap_or_default().chars())
+        .map(|letter| match letter {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => ' ',
+            letter if letter.is_control() => ' ',
+            letter => letter,
+        })
+        .collect();
+    let name = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = name.trim_matches(|letter| letter == '.' || letter == ' ');
+    match name.is_empty() {
+        true => generic.to_string(),
+        false => name.to_string(),
+    }
+}
+
+/// What a file of another kind than a video's own ends in: an ending
+/// that gives way to the video's. (Any other is part of the name.)
+const OTHER_KINDS: [&str; 12] = [
+    "mp4", "gif", "mov", "m4v", "avi", "mkv", "webm", "wmv", "mpg", "mpeg", "png", "jpg",
+];
+
+/// A file's name ending as its kind does: put after a name with no
+/// ending of a kind, in place of one that has.
+fn ending(chosen: &Path, with: &str) -> PathBuf {
+    let ends = (chosen.extension())
+        .map(|ending| ending.to_string_lossy().to_lowercase())
+        .filter(|ending| OTHER_KINDS.contains(&ending.as_str()));
+    match ends {
+        Some(_) => chosen.with_extension(with),
+        None => {
+            let mut name = chosen.as_os_str().to_os_string();
+            name.push(format!(".{with}"));
+            PathBuf::from(name)
+        }
+    }
+}
+
+fn ends_in(chosen: &Path, with: &str) -> bool {
+    (chosen.extension()).is_some_and(|ending| ending.to_string_lossy().eq_ignore_ascii_case(with))
+}
+
+/// The file a video is written to and its kind, from the file chosen:
+/// one named `.gif` is a GIF; any other an MP4 where one can be made
+/// here, its name ending so, and a GIF where not.
+pub fn kind_for(chosen: &Path, way: &Way) -> (PathBuf, Kind) {
+    if ends_in(chosen, "gif") {
+        return (chosen.to_path_buf(), Kind::Gif);
+    }
+    match way.makes_mp4() {
+        true if ends_in(chosen, "mp4") => (chosen.to_path_buf(), Kind::Mp4),
+        true => (ending(chosen, "mp4"), Kind::Mp4),
+        false => (ending(chosen, "gif"), Kind::Gif),
+    }
+}
+
+/// The name a video is written under until it's whole: beside where
+/// it's to be, out of sight there, ending as it will.
+pub fn making_beside(to: &Path) -> PathBuf {
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    to.with_file_name(format!(".making-{}-{name}", std::process::id()))
+}
+
+/// How much longer a video takes, as it's said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Left {
+    Few,
+    Seconds(u32),
+    Minute,
+    Minutes(u32),
+}
+
+/// How much longer, from how long it has taken (seconds) to come how
+/// far (0 to 1): nothing until there's something to go by.
+pub fn left(taken: f64, share: f32) -> Option<Left> {
+    if taken < 1.5 || share <= 0.04 || share >= 1.0 {
+        return None;
+    }
+    let more = taken * f64::from(1.0 - share) / f64::from(share);
+    Some(match more {
+        more if more < 8.0 => Left::Few,
+        more if more < 52.0 => Left::Seconds((((more / 5.0).round() * 5.0) as u32).max(10)),
+        more if more < 90.0 => Left::Minute,
+        more => Left::Minutes(((more / 60.0).round() as u32).max(2)),
+    })
+}
+
+/// How many frames a second a video has, at most: every second drawing
+/// of the copy, whose clock goes on by a sixtieth of a second at each.
+pub const RATE: f64 = 30.0;
+const TICK: f64 = 1.0 / 60.0;
+
+/// The drawings a copy makes before its lesson begins and anything is
+/// kept of it: the window settles in them.
+const WARM: usize = 8;
+
+/// How long a video stays on what the lesson left, at its end.
+pub const TAIL: f64 = 1.9;
+
+/// How long a video is made for, before it's given up.
+const GIVES_UP: Duration = Duration::from_secs(15 * 60);
+
+/// How large a video's frame is, in dots, of a window so large in
+/// points and drawn at so many dots a point: the window's own dots,
+/// or half as many each way where it's drawn at 1.75 a point or more,
+/// or is wider than 3840; each side even, as a video has them.
+pub fn frame_of(size: egui::Vec2, pixels_per_point: f32) -> [u32; 2] {
+    let mut dots = size * pixels_per_point;
+    if pixels_per_point >= 1.75 || dots.x > 3840.0 {
+        dots *= 0.5;
+    }
+    let even = |dots: f32| ((dots.round() as u32) / 2 * 2).max(2);
+    [even(dots.x), even(dots.y)]
+}
+
+/// A video to make.
+pub struct Asked {
+    /// The window as it was when the lesson began.
+    pub staged: Arc<Staged>,
+    /// The lesson as `teach` takes it: its `steps`, all of them.
+    pub lesson: Value,
+    /// Where the video goes, and which kind of file it is.
+    pub to: PathBuf,
+    pub kind: Kind,
+}
+
+/// Why no video was made.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Failed {
+    /// A step couldn't be shown by the copy: which, and why, as the
+    /// window says it.
+    Step(usize, String),
+    /// The copy reached for this: something a copy never does.
+    Reached(&'static str),
+    /// Nothing here draws without a window: why.
+    NoScreen(String),
+    TooLong,
+    Why(String),
+    /// It was told to stop.
+    Stopped,
+}
+
+/// What the copy and the window have between them.
+struct Shared {
+    stop: AtomicBool,
+    /// How far the video has come, 0 to 1: the bits of an f32.
+    share: AtomicU32,
+}
+
+impl Shared {
+    fn came(&self, share: f32) {
+        self.share.store(share.to_bits(), Ordering::SeqCst);
+    }
+}
+
+/// What a video is written by.
+enum Sink {
+    Gif(Box<gif::Gif<std::io::BufWriter<std::fs::File>>>),
+    #[cfg(target_os = "macos")]
+    Mac(mp4::mac::Written),
+    Piped(mp4::Piped),
+}
+
+impl Sink {
+    fn new(kind: Kind, way: &Way, size: [u32; 2], to: &Path) -> Result<Sink, String> {
+        match (kind, way) {
+            (Kind::Gif, _) => {
+                let file = std::fs::File::create(to).map_err(|why| why.to_string())?;
+                let gif = gif::Gif::new(std::io::BufWriter::new(file), size[0], size[1]);
+                Ok(Sink::Gif(Box::new(gif.map_err(|why| why.to_string())?)))
+            }
+            #[cfg(target_os = "macos")]
+            (Kind::Mp4, Way::Mac) => Ok(Sink::Mac(mp4::mac::Written::new((size[0], size[1]), to)?)),
+            (Kind::Mp4, Way::Ffmpeg(ffmpeg)) => Ok(Sink::Piped(mp4::Piped::new(ffmpeg, (size[0], size[1]), to)?)),
+            (Kind::Mp4, _) => Err("Nothing here writes an MP4.".into()),
+        }
+    }
+
+    fn frame(&mut self, rgba: &[u8], at: f64) -> Result<(), String> {
+        match self {
+            Sink::Gif(gif) => gif.frame(rgba, at).map_err(|why| why.to_string()),
+            #[cfg(target_os = "macos")]
+            Sink::Mac(written) => written.frame(rgba, at),
+            Sink::Piped(piped) => piped.frame(rgba, at),
+        }
+    }
+
+    fn finish(self, end: f64) -> Result<(), String> {
+        match self {
+            Sink::Gif(gif) => {
+                let mut file = gif.finish(end).map_err(|why| why.to_string())?;
+                std::io::Write::flush(&mut file).map_err(|why| why.to_string())
+            }
+            #[cfg(target_os = "macos")]
+            Sink::Mac(written) => written.finish(end),
+            Sink::Piped(piped) => piped.finish(end),
+        }
+    }
+}
+
+/// The file a video is written as until it's whole: taken away when
+/// this is let go of, where it's still there.
+struct Making(PathBuf);
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// What a drawing of a copy is told: when it is, and how large and how
+/// finely it's drawn.
+fn input(at: f64, size: egui::Vec2, pixels_per_point: f32, theme: egui::Theme) -> egui::RawInput {
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+        time: Some(at),
+        predicted_dt: TICK as f32,
+        focused: true,
+        system_theme: Some(theme),
+        ..egui::RawInput::default()
+    };
+    if let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT) {
+        viewport.native_pixels_per_point = Some(pixels_per_point);
+        viewport.focused = Some(true);
+    }
+    input
+}
+
+/// Makes a video of a lesson on a copy of the app, on this thread,
+/// which is the copy's until it's over.
+fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
+    let _marked = crate::rehearsal::Marked::new();
+    let began = Instant::now();
+    let staged = &asked.staged;
+    let mut screen = screen::Screen::new().map_err(Failed::NoScreen)?;
+    let ctx = egui::Context::default();
+    ctx.set_os(staged.os);
+    let mut app = App::rehearsing(&ctx, staged);
+    app.filmed(screen.state());
+    // The copy's window is drawn at two dots a point at least (it's
+    // looked at more closely than a window is), as far as the graphics
+    // card draws a picture that large; and the frame over it, at the
+    // video's own size.
+    let most = screen.state().device.limits().max_texture_dimension_2d as f32;
+    let longest = staged.size.x.max(staged.size.y).max(1.0);
+    let dense = staged.pixels_per_point.max(2.0).min(most / longest).max(0.5);
+    let window = [
+        (staged.size.x * dense).round() as u32,
+        (staged.size.y * dense).round() as u32,
+    ];
+    let frame = frame_of(staged.size, staged.pixels_per_point);
+    let over = egui::Context::default();
+    let framed = egui::vec2(frame[0] as f32, frame[1] as f32);
+    let making = Making(making_beside(&asked.to));
+    let _ = std::fs::remove_file(&making.0);
+    let mut sink = Sink::new(asked.kind, &means.way, frame, &making.0).map_err(Failed::Why)?;
+    let steps = (asked.lesson.get("steps").and_then(Value::as_array)).map_or(0, Vec::len);
+    let mut calls = Vec::new();
+    // How many drawings of the copy there have been; the video's own
+    // clock; and since when it has stayed on what the lesson left.
+    let (mut drawings, mut clock) = (0usize, 0.0f64);
+    let mut tail: Option<f64> = None;
+    loop {
+        if shared.stop.load(Ordering::SeqCst) {
+            return Err(Failed::Stopped);
+        }
+        if began.elapsed() > GIVES_UP {
+            return Err(Failed::TooLong);
+        }
+        let at = drawings as f64 * TICK;
+        let egui::FullOutput {
+            shapes,
+            mut textures_delta,
+            pixels_per_point,
+            ..
+        } = ctx.run_ui(input(at, staged.size, dense, staged.theme), |ui| app.draw(ui));
+        screen.takes(&textures_delta);
+        drawings += 1;
+        let lead = drawings <= WARM;
+        let mut taken = Ok(());
+        if !lead && drawings % 2 == 0 {
+            let seen = screen.window(screen::Drawn {
+                ctx: &ctx,
+                shapes,
+                pixels_per_point,
+                size: window,
+            });
+            let whole = egui::Rect::from_min_size(egui::Pos2::ZERO, framed);
+            let egui::FullOutput {
+                shapes,
+                textures_delta: mut its,
+                pixels_per_point,
+                ..
+            } = over.run_ui(input(clock, framed, 1.0, staged.theme), |ui| {
+                let all = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                ui.painter().image(seen, whole, all, egui::Color32::WHITE);
+            });
+            let drawn = screen::Drawn {
+                ctx: &over,
+                shapes,
+                pixels_per_point,
+                size: frame,
+            };
+            let rgba = screen.frame(drawn, &its);
+            its.clear();
+            taken = rgba.and_then(|rgba| sink.frame(&rgba, clock));
+        }
+        screen.lets_go(&textures_delta);
+        textures_delta.clear();
+        taken.map_err(Failed::Why)?;
+        if !lead {
+            clock += TICK;
+        }
+        if let Some(each) = &means.each {
+            each(&mut app, &ctx, drawings);
+        }
+        if drawings == WARM {
+            calls = app.teach_whole(&asked.lesson);
+        }
+        if let Some(reached) = crate::rehearsal::reached().first().copied() {
+            return Err(Failed::Reached(reached));
+        }
+        if lead {
+            continue;
+        }
+        if let Some(since) = tail {
+            shared.came(0.96);
+            if clock - since >= TAIL {
+                break;
+            }
+            continue;
+        }
+        let refused = calls.iter().find_map(|call| match call.try_recv() {
+            Ok(Err(why)) => Some(why),
+            _ => None,
+        });
+        let Some(lesson) = app.lesson() else {
+            return Err(Failed::Why(
+                refused.unwrap_or_else(|| "The copy didn't take the lesson.".into()),
+            ));
+        };
+        match lesson.state {
+            crate::teacher::State::Stopped => {
+                return Err(Failed::Step(lesson.step, lesson.stopped.unwrap_or_default()));
+            }
+            crate::teacher::State::Done if lesson.steps == steps && !lesson.more => tail = Some(clock),
+            _ if refused.is_some() => return Err(Failed::Why(refused.unwrap_or_default())),
+            _ => {
+                let through = lesson.step.saturating_sub(1) as f32 / steps.max(1) as f32;
+                shared.came(0.02 + 0.93 * through.clamp(0.0, 1.0));
+            }
+        }
+    }
+    shared.came(0.99);
+    sink.finish(clock).map_err(Failed::Why)?;
+    std::fs::rename(&making.0, &asked.to).map_err(|why| Failed::Why(why.to_string()))?;
+    Ok(())
+}
+
+/// A video being made, on a thread of its own. Let go of, its copy is
+/// told to stop, and does at its next drawing, keeping nothing.
+pub struct Filming {
+    shared: Arc<Shared>,
+    result: Receiver<Result<(), Failed>>,
+    to: PathBuf,
+    since: Instant,
+    /// How far it was last said to have come: never less the next time.
+    came: AtomicU32,
+}
+
+impl Filming {
+    pub fn start(asked: Asked, means: &Means) -> Filming {
+        let shared = Arc::new(Shared {
+            stop: AtomicBool::new(false),
+            share: AtomicU32::new(0f32.to_bits()),
+        });
+        let (send, result) = channel();
+        let to = asked.to.clone();
+        let (theirs, means) = (shared.clone(), means.clone());
+        // (As deep as the window's own thread: the app is drawn on it.)
+        let _ = std::thread::Builder::new()
+            .name("video".into())
+            .stack_size(8 * 1024 * 1024)
+            .spawn(move || {
+                // (Whatever goes wrong in a copy is the copy's alone.)
+                let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&asked, &means, &theirs)));
+                drop((asked, means));
+                let _ =
+                    send.send(ran.unwrap_or_else(|_| Err(Failed::Why("The copy that was making it failed.".into()))));
+            });
+        Filming {
+            shared,
+            result,
+            to,
+            since: Instant::now(),
+            came: AtomicU32::new(0f32.to_bits()),
+        }
+    }
+
+    /// How far it has come, 0 to 1: never back.
+    pub fn share(&self) -> f32 {
+        let now = f32::from_bits(self.shared.share.load(Ordering::SeqCst));
+        let came = f32::from_bits(self.came.load(Ordering::SeqCst)).max(now);
+        self.came.store(came.to_bits(), Ordering::SeqCst);
+        came
+    }
+
+    /// How much longer it takes, where there's something to go by.
+    pub fn left(&self) -> Option<Left> {
+        left(self.since.elapsed().as_secs_f64(), self.share())
+    }
+
+    /// Where it goes.
+    pub fn to(&self) -> &Path {
+        &self.to
+    }
+
+    /// Whether it's over, and how: the file where it was to go, whole;
+    /// or why there's none.
+    pub fn over(&self) -> Option<Result<PathBuf, Failed>> {
+        match self.result.try_recv() {
+            Ok(Ok(())) => Some(Ok(self.to.clone())),
+            Ok(Err(failed)) => Some(Err(failed)),
+            Err(TryRecvError::Disconnected) => Some(Err(Failed::Why("The copy that was making it was lost.".into()))),
+            Err(TryRecvError::Empty) => None,
+        }
+    }
+}
+
+impl Drop for Filming {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_videos_frame_is_the_windows_dots_or_half_of_them_and_even() {
+        // One dot a point: as the window.
+        assert_eq!(frame_of(egui::vec2(1400.0, 900.0), 1.0), [1400, 900]);
+        // Two: half, which is the window's points.
+        assert_eq!(frame_of(egui::vec2(1180.0, 760.0), 2.0), [1180, 760]);
+        assert_eq!(frame_of(egui::vec2(1000.0, 700.0), 1.75), [874, 612]);
+        // Under 1.75, the window's own dots; unless that's wider than 3840.
+        assert_eq!(frame_of(egui::vec2(1000.0, 700.0), 1.5), [1500, 1050]);
+        assert_eq!(frame_of(egui::vec2(2600.0, 1400.0), 1.5), [1950, 1050]);
+        assert_eq!(frame_of(egui::vec2(4000.0, 1400.0), 1.0), [2000, 700]);
+        // Each side even.
+        assert_eq!(frame_of(egui::vec2(1181.0, 763.0), 1.0), [1180, 762]);
+        assert_eq!(frame_of(egui::vec2(1181.0, 763.0), 2.0), [1180, 762]);
+    }
+
+    #[test]
+    fn a_video_is_offered_under_the_lessons_title_as_a_file_can_be_named() {
+        assert_eq!(name_for(Some("A square"), "Tutorial"), "A square");
+        assert_eq!(
+            name_for(Some("Fill: angle / density?"), "Tutorial"),
+            "Fill angle density"
+        );
+        assert_eq!(name_for(Some("  a\\b|c*d\"e<f>g\n"), "Tutorial"), "a b c d e f g");
+        // (No name of dots alone, nor one that begins with one and is hidden.)
+        assert_eq!(name_for(Some("...notes."), "Tutorial"), "notes");
+        for nothing in [None, Some(""), Some("  "), Some("/?:"), Some("..")] {
+            assert_eq!(name_for(nothing, "Tutorial"), "Tutorial", "{nothing:?}");
+        }
+        assert_eq!(name_for(Some("Ponto cheio à mão"), "Tutorial"), "Ponto cheio à mão");
+    }
+
+    #[test]
+    fn a_file_named_gif_is_a_gif_and_any_other_an_mp4_where_one_can_be_made() {
+        let chosen = |name: &str, way: &Way| {
+            let (file, kind) = kind_for(Path::new(name), way);
+            (file.to_string_lossy().to_string(), kind)
+        };
+        for way in [Way::Mac, Way::Ffmpeg("/usr/bin/ffmpeg".into()), Way::None] {
+            assert_eq!(chosen("/a/square.gif", &way), ("/a/square.gif".into(), Kind::Gif));
+            assert_eq!(chosen("/a/square.GIF", &way), ("/a/square.GIF".into(), Kind::Gif));
+        }
+        for way in [Way::Mac, Way::Ffmpeg("/usr/bin/ffmpeg".into())] {
+            assert_eq!(chosen("/a/square.mp4", &way), ("/a/square.mp4".into(), Kind::Mp4));
+            assert_eq!(chosen("/a/square.MP4", &way), ("/a/square.MP4".into(), Kind::Mp4));
+            // The name is put right: another kind's ending gives way, and
+            // one that's none is kept.
+            assert_eq!(chosen("/a/square.mov", &way), ("/a/square.mp4".into(), Kind::Mp4));
+            assert_eq!(chosen("/a/square", &way), ("/a/square.mp4".into(), Kind::Mp4));
+            assert_eq!(chosen("/a/step 1.5 mm", &way), ("/a/step 1.5 mm.mp4".into(), Kind::Mp4));
+        }
+        // Where no MP4 can be made, it's a GIF, named so.
+        assert_eq!(chosen("/a/square.mp4", &Way::None), ("/a/square.gif".into(), Kind::Gif));
+        assert_eq!(chosen("/a/square", &Way::None), ("/a/square.gif".into(), Kind::Gif));
+    }
+
+    #[test]
+    fn a_video_being_made_is_out_of_sight_beside_where_its_to_be() {
+        let making = making_beside(Path::new("/somewhere/a square.mp4"));
+        assert_eq!(making.parent(), Some(Path::new("/somewhere")));
+        let name = making.file_name().unwrap().to_string_lossy().to_string();
+        assert!(name.starts_with('.') && name.ends_with(".mp4"), "{name}");
+        assert_ne!(name, ".mp4");
+        assert_ne!(making, making_beside(Path::new("/somewhere/another.mp4")));
+    }
+
+    #[test]
+    fn how_much_longer_is_said_roughly_and_not_before_theres_something_to_go_by() {
+        // Not in the first second and a half, nor before it's come 4 points.
+        assert_eq!(left(1.4, 0.5), None);
+        assert_eq!(left(30.0, 0.04), None);
+        assert_eq!(left(30.0, 0.0), None);
+        // 2 s for a half: 2 s more.
+        assert_eq!(left(2.0, 0.5), Some(Left::Few));
+        assert_eq!(left(7.9, 0.5), Some(Left::Few));
+        // To the nearest five, and never under ten.
+        assert_eq!(left(8.0, 0.5), Some(Left::Seconds(10)));
+        assert_eq!(left(12.0, 0.5), Some(Left::Seconds(10)));
+        assert_eq!(left(13.0, 0.5), Some(Left::Seconds(15)));
+        assert_eq!(left(10.0, 0.2), Some(Left::Seconds(40)));
+        assert_eq!(left(51.0, 0.5), Some(Left::Seconds(50)));
+        assert_eq!(left(52.0, 0.5), Some(Left::Minute));
+        assert_eq!(left(89.0, 0.5), Some(Left::Minute));
+        assert_eq!(left(90.0, 0.5), Some(Left::Minutes(2)));
+        assert_eq!(left(200.0, 0.5), Some(Left::Minutes(3)));
+        assert_eq!(left(60.0, 0.1), Some(Left::Minutes(9)));
+        // (Whole, nothing is left to say.)
+        assert_eq!(left(60.0, 1.0), None);
+    }
+}

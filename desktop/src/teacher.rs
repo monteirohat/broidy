@@ -1121,6 +1121,9 @@ pub(crate) struct Lesson {
     /// join it later to be rehearsed from its beginning. (None: they
     /// aren't rehearsed.)
     pub staged: Option<Arc<crate::rehearsal::Staged>>,
+    /// What a video of it opens on, where that's another thing than
+    /// its title.
+    pub video_title: Option<String>,
 }
 
 /// What a rehearsal is for.
@@ -1440,6 +1443,24 @@ pub struct Teacher {
     pub(crate) plan: Option<crate::drawing::Plan>,
     /// The picture shown early, before a lesson has laid it.
     pub(crate) early: Option<Early>,
+    /// The video of the open lesson being made out of sight, while one
+    /// is (see [`crate::film`]).
+    pub(crate) filming: Option<crate::film::Filming>,
+    /// What the bar says of the last one: that it was saved, and as
+    /// what, or why it couldn't be.
+    pub(crate) video_said: Option<VideoSaid>,
+    /// This is a copy of the app a video is made on: what's drawn over
+    /// the window for the person alone isn't drawn in it.
+    pub(crate) filmed: bool,
+}
+
+/// What the bar says of the last video.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum VideoSaid {
+    /// Where it is.
+    Saved(std::path::PathBuf),
+    /// Why there's none, as it's said.
+    Failed(String),
 }
 
 /// A picture the Agent panel's teacher has read, shown faintly where
@@ -1528,6 +1549,9 @@ impl Teacher {
             plan: None,
             early: None,
             room: Rect::NOTHING,
+            filming: None,
+            video_said: None,
+            filmed: false,
         }
     }
 
@@ -1792,6 +1816,19 @@ pub(crate) struct Bar {
     pub ask: Option<AskBar>,
     /// The lesson is in Split.
     pub split: bool,
+    pub video: VideoBar,
+}
+
+/// How the lesson's video stands, for the bar.
+#[derive(Default)]
+pub(crate) struct VideoBar {
+    /// One can be asked for now.
+    pub can: bool,
+    /// One is being made: how far it has come, 0 to 1, and how much
+    /// longer it takes, as it's said, where that's known.
+    pub making: Option<(f32, Option<String>)>,
+    /// What's said of the last one, and whether that's that it failed.
+    pub said: Option<(String, bool)>,
 }
 
 /// How asking the teacher stands, for the bar.
@@ -1825,6 +1862,10 @@ pub(crate) enum Asked {
     Answer(usize),
     /// Split, put on or off.
     Split,
+    /// A video of the lesson.
+    Video,
+    /// The one being made given up.
+    VideoCancel,
 }
 
 fn badge(ui: &mut egui::Ui, bar: &Bar) {
@@ -2050,8 +2091,23 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar, asking: &mut Askin
                         if button.on_hover_text(said.split_hint).clicked() {
                             asked = Some(Asked::Split);
                         }
+                        // A video of the lesson: where one can be made now.
+                        let words = egui::RichText::new(said.video.video)
+                            .font(theme::font(12.0, MEDIUM))
+                            .color(colors.text);
+                        let button = egui::Button::new(words)
+                            .min_size(vec2(0.0, 26.0))
+                            .corner_radius(CornerRadius::same(6));
+                        let can = bar.video.can && bar.video.making.is_none();
+                        let button = ui.add_enabled(can, button);
+                        if button.on_hover_text(said.video.video_hint).clicked() {
+                            asked = Some(Asked::Video);
+                        }
                     });
                 });
+                if videos(ui, &bar.video) {
+                    asked = Some(Asked::VideoCancel);
+                }
                 if let Some(ask) = &bar.ask
                     && let Some(wanted) = asks(ui, ask, asking)
                 {
@@ -2060,6 +2116,60 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar, asking: &mut Askin
             });
         });
     (asked, shown.response.rect)
+}
+
+/// The row at the bar's foot for the lesson's video: that one is being
+/// made, how far it has come and how much longer it takes, with Cancel;
+/// or what came of the last one. Whether Cancel was pressed.
+fn videos(ui: &mut egui::Ui, video: &VideoBar) -> bool {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    if video.making.is_none() && video.said.is_none() {
+        return false;
+    }
+    let mut cancelled = false;
+    egui::Frame::new()
+        .fill(colors.pressed_fill())
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(egui::Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+            let Some((share, left)) = &video.making else {
+                if let Some((text, failed)) = &video.said {
+                    let ink = if *failed { colors.warning } else { colors.text };
+                    let words = egui::RichText::new(text).font(theme::font(13.0, MEDIUM)).color(ink);
+                    ui.add(egui::Label::new(words).wrap().selectable(false));
+                }
+                return;
+            };
+            let mut told = format!("{} · {} %", said.teach.video.making, (share * 100.0).round() as u32);
+            if let Some(left) = left {
+                told = format!("{told} · {left}");
+            }
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(13.0).color(colors.text_secondary));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let words = egui::RichText::new(said.cancel)
+                        .font(theme::font(12.0, MEDIUM))
+                        .color(colors.text);
+                    let button = egui::Button::new(words).corner_radius(CornerRadius::same(6));
+                    cancelled = ui.add(button).on_hover_text(said.teach.video.cancel_hint).clicked();
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let words = egui::RichText::new(told)
+                            .font(theme::font(13.0, MEDIUM))
+                            .color(colors.text_secondary);
+                        ui.add(egui::Label::new(words).truncate().selectable(false));
+                    });
+                });
+            });
+            // How far, as a line that fills.
+            let (rail, _) = ui.allocate_exact_size(vec2(ui.available_width(), 3.0), Sense::hover());
+            let done = Rect::from_min_size(rail.min, vec2(rail.width() * share.clamp(0.0, 1.0), rail.height()));
+            ui.painter().rect_filled(rail, CornerRadius::same(2), colors.divider);
+            ui.painter().rect_filled(done, CornerRadius::same(2), colors.accent);
+        });
+    cancelled
 }
 
 /// The band at the bar's foot for talking with the teacher: its answer

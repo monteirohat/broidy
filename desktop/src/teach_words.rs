@@ -94,6 +94,8 @@ pub struct TeachWords {
     /// its outline.
     pub zoom_in_for_points: &'static str,
     pub click_round_outline: &'static str,
+    /// What's said of a lesson's video.
+    pub video: crate::video_words::VideoWords,
 }
 
 pub const ENGLISH: TeachWords = TeachWords {
@@ -158,6 +160,7 @@ pub const ENGLISH: TeachWords = TeachWords {
     your_turn: "Your turn: try it on your design, then go on with Next Step.",
     zoom_in_for_points: "Zoom in to place the points accurately.",
     click_round_outline: "Click round the outline, point by point.",
+    video: crate::video_words::ENGLISH,
 };
 
 pub const PORTUGUESE: TeachWords = TeachWords {
@@ -222,6 +225,7 @@ pub const PORTUGUESE: TeachWords = TeachWords {
     your_turn: "Sua vez: tente no seu desenho e depois siga com Próximo passo.",
     zoom_in_for_points: "Aproxime para colocar os pontos com precisão.",
     click_round_outline: "Clique ao redor do contorno, ponto por ponto.",
+    video: crate::video_words::PORTUGUESE,
 };
 
 pub const GERMAN: TeachWords = TeachWords {
@@ -286,6 +290,7 @@ pub const GERMAN: TeachWords = TeachWords {
     your_turn: "Du bist dran: Probier es an deinem Design aus und mach dann mit Nächster Schritt weiter.",
     zoom_in_for_points: "Zoome heran, um die Punkte genau zu setzen.",
     click_round_outline: "Klicke Punkt für Punkt um den Umriss.",
+    video: crate::video_words::GERMAN,
 };
 
 pub const SPANISH: TeachWords = TeachWords {
@@ -350,6 +355,7 @@ pub const SPANISH: TeachWords = TeachWords {
     your_turn: "Tu turno: pruébalo en tu diseño y luego sigue con Paso siguiente.",
     zoom_in_for_points: "Acerca la vista para colocar los puntos con precisión.",
     click_round_outline: "Haz clic alrededor del contorno, punto por punto.",
+    video: crate::video_words::SPANISH,
 };
 
 pub const FRENCH: TeachWords = TeachWords {
@@ -414,6 +420,7 @@ pub const FRENCH: TeachWords = TeachWords {
     your_turn: "À vous : essayez sur votre motif, puis continuez avec Étape suivante.",
     zoom_in_for_points: "Zoomez pour placer les points avec précision.",
     click_round_outline: "Cliquez tout autour du contour, point par point.",
+    video: crate::video_words::FRENCH,
 };
 
 pub const ITALIAN: TeachWords = TeachWords {
@@ -478,6 +485,7 @@ pub const ITALIAN: TeachWords = TeachWords {
     your_turn: "Tocca a te: prova sul tuo disegno, poi continua con Passo successivo.",
     zoom_in_for_points: "Ingrandisci per posizionare i punti con precisione.",
     click_round_outline: "Fai clic lungo il contorno, punto per punto.",
+    video: crate::video_words::ITALIAN,
 };
 
 pub const DUTCH: TeachWords = TeachWords {
@@ -542,6 +550,7 @@ pub const DUTCH: TeachWords = TeachWords {
     your_turn: "Jouw beurt: probeer het op je ontwerp en ga dan verder met Volgende stap.",
     zoom_in_for_points: "Zoom in om de punten nauwkeurig te plaatsen.",
     click_round_outline: "Klik punt voor punt langs de omtrek.",
+    video: crate::video_words::DUTCH,
 };
 
 pub const POLISH: TeachWords = TeachWords {
@@ -606,6 +615,7 @@ pub const POLISH: TeachWords = TeachWords {
     your_turn: "Twoja kolej: spróbuj na swoim projekcie, a potem przejdź dalej przyciskiem Następny krok.",
     zoom_in_for_points: "Przybliż widok, aby dokładnie postawić punkty.",
     click_round_outline: "Klikaj wzdłuż konturu, punkt po punkcie.",
+    video: crate::video_words::POLISH,
 };
 
 pub const TURKISH: TeachWords = TeachWords {
@@ -670,4 +680,5 @@ pub const TURKISH: TeachWords = TeachWords {
     your_turn: "Sıra sizde: tasarımınızda deneyin, sonra Sonraki Adım ile devam edin.",
     zoom_in_for_points: "Noktaları tam yerine koymak için yakınlaştırın.",
     click_round_outline: "Dış çizgi boyunca nokta nokta tıklayın.",
+    video: crate::video_words::TURKISH,
 };

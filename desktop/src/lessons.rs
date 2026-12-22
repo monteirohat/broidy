@@ -28,6 +28,10 @@ pub struct Kept {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// What a video of it opens on, where that's another thing than
+    /// its title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_title: Option<String>,
     /// Each step exactly as the agent gave it.
     pub steps: Vec<Value>,
     /// The design as it was before the first step, as Save writes one:

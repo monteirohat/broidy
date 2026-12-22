@@ -580,12 +580,26 @@ fn practice_is_read_with_a_lesson_of_its_own() {
 }
 
 #[test]
+fn a_video_title_is_taken_with_a_lesson_where_its_given_in_words() {
+    let titled = |lesson: Value| match given(lesson) {
+        Ok(Call::Steps(lesson)) => (lesson.title, lesson.video_title),
+        other => panic!("not a lesson: {other:?}"),
+    };
+    let both = titled(json!({"steps": [{"say": "One."}], "title": "Rows", "video_title": " How rows are sewn "}));
+    assert_eq!(both, (Some("Rows".to_string()), Some("How rows are sewn".to_string())));
+    // (Left out, or with nothing in it, there's none: the video opens
+    // on the title.)
+    for none in [json!(null), json!(""), json!("  ")] {
+        let lesson = json!({"steps": [{"say": "One."}], "title": "Rows", "video_title": none});
+        assert_eq!(titled(lesson), (Some("Rows".to_string()), None));
+    }
+    assert_eq!(titled(json!({"steps": [{"say": "One."}]})), (None, None));
+    let why = refused(json!({"steps": [{"say": "One."}], "video_title": 3}));
+    assert!(why.contains("`video_title`") && why.contains("a string"), "{why}");
+}
+
+#[test]
 fn whats_for_a_later_version_is_said_not_to_be_there_yet() {
-    let why = refused(json!({"steps": [{"say": "One."}], "video_title": "Rows"}));
-    assert!(
-        why.contains("video_title") && why.contains("isn't available yet"),
-        "{why}"
-    );
     let fixes = refused(json!({"steps": [
         {"say": "One."},
         {"say": "Two.", "fixes": {"step": 1, "do": [{"key": "Escape"}]}},

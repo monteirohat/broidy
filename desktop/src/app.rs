@@ -595,6 +595,12 @@ pub struct App {
     pub(crate) lessons: crate::lessons::Lessons,
     /// How a lesson is rehearsed out of sight before it's shown.
     pub rehearsal: crate::rehearsal::Means,
+    /// How a lesson is made a video, out of sight (see [`crate::film`]);
+    /// and what asks where to save one, starting in the folder given and
+    /// offering the name given, as an MP4 where one can be made (true):
+    /// the system's own dialog.
+    pub film: crate::film::Means,
+    pub video_file: fn(Option<&Path>, &str, bool) -> Option<PathBuf>,
     pub settings: Settings,
     /// What takes a design's file away when it's deleted from the
     /// start screen: into the system's Trash.
@@ -774,6 +780,8 @@ impl App {
             teacher: crate::teacher::Teacher::new(ctx),
             lessons: crate::lessons::Lessons::kept_in(lessons_folder),
             rehearsal: crate::rehearsal::Means::default(),
+            film: crate::film::Means::default(),
+            video_file: filming::video_asked,
             settings,
             discards: to_trash,
             export: None,
@@ -5894,6 +5902,8 @@ impl Command {
 }
 
 mod drawing;
+mod filming;
+pub use filming::Video;
 mod rehearsing;
 mod splitting;
 mod teaching;

@@ -6982,7 +6982,8 @@ fn a_lesson_is_taught_where_theres_a_window() {
             "show_draft",
             "steps",
             "stop",
-            "title"
+            "title",
+            "video_title"
         ]
     );
     let drawing = &teach["inputSchema"]["properties"]["reference_drawing"];
@@ -7086,11 +7087,16 @@ fn a_lesson_is_taught_where_theres_a_window() {
         .expect_err("a file on this computer alone");
     assert!(why.contains("no argument `url`"), "{why}");
     assert_eq!(host.pictures.lock().expect("pictures").len(), 1);
-    // (What's for a later version isn't an argument yet.)
+    // (What a video of the lesson opens on goes to the window with the
+    // lesson; what's no argument of the tool is said not to be one.)
+    let titled = json!({"steps": [], "video_title": "A fill"});
+    agent.call("teach", titled.clone()).expect("taken");
+    assert_eq!(host.taught.lock().expect("taught").last(), Some(&titled));
+    host.taught.lock().expect("taught").pop();
     let why = agent
-        .call("teach", json!({"steps": [], "video_title": "A fill"}))
-        .expect_err("not yet");
-    assert!(why.contains("no argument `video_title`"), "{why}");
+        .call("teach", json!({"steps": [], "ending": "A fill"}))
+        .expect_err("no such argument");
+    assert!(why.contains("no argument `ending`"), "{why}");
 
     // While a lesson has the window.
     agent.said("new_design", json!({"name": "Rose"}));
