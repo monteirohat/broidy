@@ -57,6 +57,12 @@ const SHINE_OFF: f32 = 0.2;
 /// How wide the line through the needle points is, and the edge of a
 /// shape shown flat.
 const THIN: f32 = 1.0;
+/// A thread turns straight back along itself where its way on is the
+/// opposite of its way there to within this, the sine of the angle
+/// between them: a seventeenth of a degree, far over what the rounding
+/// of its places on the screen comes to and far under the turn between
+/// two stitches of the widest satin.
+const TURNS_BACK: f32 = 0.001;
 /// How wide an object that's a line alone is shown, as a shape.
 const LINE: f32 = 1.5;
 /// A needle point's dot, across its half.
@@ -1401,16 +1407,16 @@ impl Canvas {
             };
             match laid.body {
                 Some(ClothView::Lines) => {
-                    shapes.push(Shape::line(points, Stroke::new(THIN, color(thread.color))));
+                    lines(points, Stroke::new(THIN, color(thread.color)), &mut shapes);
                 }
                 // With room for it, the light along the thread, on its
                 // side toward the light.
                 Some(_) if width >= 1.6 => {
                     let lit: Vec<Pos2> = points.iter().map(|p| *p + lit_by).collect();
-                    shapes.push(Shape::line(points, Stroke::new(width, color(thread.color))));
-                    shapes.push(Shape::line(lit, Stroke::new(shine_wide, shine(thread.color))));
+                    lines(points, Stroke::new(width, color(thread.color)), &mut shapes);
+                    lines(lit, Stroke::new(shine_wide, shine(thread.color)), &mut shapes);
                 }
-                Some(_) => shapes.push(Shape::line(points, Stroke::new(width, color(thread.color)))),
+                Some(_) => lines(points, Stroke::new(width, color(thread.color)), &mut shapes),
                 None => {}
             }
             let ink = shade(thread.color);
@@ -1497,9 +1503,124 @@ impl Canvas {
     }
 }
 
+/// A thread's line on the screen, among the `shapes` to draw: one line,
+/// but ended and begun again wherever it turns straight back along
+/// itself. (A line's corner is drawn out along the way halfway between
+/// its two sides, and of a turn straight back there's no such way: the
+/// two cancel to what's left of their rounding, and by which way that
+/// points the corner is at the turn or thrown many times the thread's
+/// width out along the stitch, a line across the cloth no stitch sews.
+/// Ended there, the thread is as wide at the turn as anywhere.)
+fn lines(points: Vec<Pos2>, stroke: Stroke, shapes: &mut Vec<Shape>) {
+    let (mut from, mut before) = (0, 0);
+    for at in 1..points.len().saturating_sub(1) {
+        // (Two places on one another are no turn: it's told by the last
+        // place that was somewhere else.)
+        if points[at] != points[at - 1] {
+            before = at - 1;
+        }
+        let (came, goes) = (points[at] - points[before], points[at + 1] - points[at]);
+        let across = came.x * goes.y - came.y * goes.x;
+        if came.dot(goes) < 0.0 && across.abs() <= TURNS_BACK * came.length() * goes.length() {
+            shapes.push(Shape::line(points[from..=at].to_vec(), stroke));
+            (from, before) = (at, at);
+        }
+    }
+    if from == 0 {
+        shapes.push(Shape::line(points, stroke));
+    } else {
+        shapes.push(Shape::line(points[from..].to_vec(), stroke));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How far from a thread the furthest of what's drawn of it lies:
+    /// the corners of the triangles its `lines` are made into, each
+    /// against the nearest of the thread's own places on the screen.
+    fn furthest_drawn(thread: &[Pos2], stroke: Stroke) -> f32 {
+        use eframe::egui::epaint::tessellator::Path;
+        let mut shapes = Vec::new();
+        lines(thread.to_vec(), stroke, &mut shapes);
+        let mut furthest = 0.0_f32;
+        for shape in shapes {
+            let Shape::Path(line) = shape else {
+                panic!("a thread is drawn as lines");
+            };
+            let mut path = Path::default();
+            path.add_open_points(&line.points);
+            let mut mesh = Mesh::default();
+            path.stroke_open(1.0, &line.stroke, &mut mesh);
+            for corner in &mesh.vertices {
+                let off = (thread.iter().map(|p| p.distance(corner.pos))).fold(f32::MAX, f32::min);
+                furthest = furthest.max(off);
+            }
+        }
+        furthest
+    }
+
+    #[test]
+    fn thread_that_turns_straight_back_is_drawn_no_further_than_it_goes() {
+        // A stitch of 3 mm, one of 0.86 mm straight back along it and
+        // on from there to the side, as a piece of a divided satin
+        // begins on the last stitch of the piece it ends against: at
+        // every slant, every zoom and a score of places on the screen,
+        // which is what decides how the three places round.
+        let (mut tried, mut thrown, mut worst) = (0, 0, 0.0_f32);
+        for slant in 0..90 {
+            let along = Vec2::angled((slant as f32 * 2.0 + 0.7).to_radians());
+            for zoom in STOPS {
+                for place in 0..20 {
+                    let canvas = Canvas {
+                        middle: vec2(place as f32 * 0.37, place as f32 * -0.21),
+                        ..canvas(zoom)
+                    };
+                    let wide = (THREAD * canvas.scale()).max(0.75);
+                    let thread = [
+                        canvas.on_screen(along * -1.0 + along.rot90() * 2.0),
+                        canvas.on_screen(Vec2::ZERO),
+                        canvas.on_screen(along * 3.0),
+                        canvas.on_screen(along * 2.14),
+                        canvas.on_screen(along * 2.14 + along.rot90() * 3.0),
+                    ];
+                    let furthest = furthest_drawn(&thread, Stroke::new(wide, Color32::BLACK));
+                    tried += 1;
+                    // (Half its width to its side and the soft edge, and
+                    // as much again for the corner of a turn.)
+                    if furthest > wide + 1.0 {
+                        thrown += 1;
+                        worst = worst.max(furthest / canvas.scale());
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            thrown, 0,
+            "of {tried} turns straight back, {thrown} are drawn further from the thread than it's wide, the worst {worst:.1} mm from it"
+        );
+    }
+
+    #[test]
+    fn thread_that_doesnt_turn_straight_back_is_one_line_as_it_lies() {
+        // A satin's stitches, to and fro across 7 mm and 0.4 mm apart,
+        // and a line of running stitches: each one line, its places as
+        // they were given.
+        let canvas = canvas(2.0);
+        let satin: Vec<Pos2> = (0..40)
+            .map(|i| canvas.on_screen(vec2(i as f32 * 0.4, if i % 2 == 0 { 0.0 } else { 7.0 })))
+            .collect();
+        let run: Vec<Pos2> = (0..40).map(|i| canvas.on_screen(vec2(i as f32 * 2.5, 1.0))).collect();
+        for thread in [satin, run] {
+            let mut shapes = Vec::new();
+            lines(thread.clone(), Stroke::new(3.0, Color32::BLACK), &mut shapes);
+            let [Shape::Path(line)] = &shapes[..] else {
+                panic!("{} lines", shapes.len());
+            };
+            assert_eq!(line.points, thread);
+        }
+    }
 
     fn canvas(zoom: f32) -> Canvas {
         Canvas {

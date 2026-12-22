@@ -15166,6 +15166,119 @@ fn a_satins_corners_are_picked_in_the_stitch_panel() {
     assert_eq!(points(&mut harness), round);
 }
 
+/// Thread is drawn where its stitches lie and nowhere else. A word sewn
+/// Divided has stitches that turn straight back along themselves (a
+/// piece that begins on the last stitch of the one it ends against),
+/// and drawn as one line such a turn threw the thread's color far out
+/// both ways along the stitch, by how its places on the screen happened
+/// to round at that zoom: on MARIA whole in its hoop a dark line from
+/// its first A across the R to its last A, 27 mm long, which no stitch
+/// sews and no jump crosses.
+#[test]
+fn the_thread_of_a_divided_word_is_drawn_nowhere_but_on_its_letters() {
+    use broidy_engine::geom::{Area, FillRule};
+    use broidy_engine::model::{Lettering, SatinCorners};
+    let mut fonts = broidy_engine::text::Fonts::new();
+    fonts.add(std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../fonts/bebas-neue.ttf")).unwrap());
+    let mut word = broidy_engine::text::object(
+        Lettering::new("MARIA", "Bebas Neue", 24.0),
+        &fonts,
+        Color::rgb(30, 40, 110),
+    )
+    .expect("the word's outline");
+    word.lettering = None;
+    word.stitch = Stitch::Satin(SatinStitch {
+        corners: SatinCorners::Divided,
+        ..SatinStitch::auto()
+    });
+    let mut design = Design::new("maria-divided");
+    let bounds = word.path.bounds();
+    design.hoop = Hoop {
+        width: bounds.width() + 8.0,
+        height: bounds.height() + 8.0,
+    };
+    let id = design.add(word);
+    design.center_in_hoop(&[id]);
+    let folder = std::env::temp_dir().join(format!("broidy-screens-divided-word-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("maria-divided.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+
+    // Thread as plain lines, the cloth with all the room, the word whole
+    // in its hoop.
+    let mut settings = Settings::default();
+    settings.look.realistic_thread = false;
+    let mut harness = harness_remembering(egui::Theme::Light, MenuBar::Systems, 0.25, settings);
+    for over in [Panel::Layers, Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.closes_panel(over.name(), true);
+    }
+    app(&mut harness).open(&file);
+    until(&mut harness, "the word to open", |harness| {
+        app(harness).opening().is_empty() && app(harness).document().design.name == "maria-divided"
+    });
+    harness.run_steps(3);
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::ZoomToFit, &ctx);
+    harness.run_steps(3);
+    keep(&mut harness, "letters-divided-word-thread");
+
+    // Nothing it sews is longer than a satin's longest stitch, and its
+    // letters are a millimetre and more apart.
+    let document = app(&mut harness).document();
+    let longest = (document.threads.iter())
+        .flat_map(|thread| thread.points.windows(2))
+        .map(|pair| (pair[1][0] - pair[0][0]).hypot(pair[1][1] - pair[0][1]))
+        .fold(0.0, f32::max);
+    assert!(longest <= 7.5, "{longest}");
+    let letters = &document.design.objects[0];
+    let on = Area::from_path(&letters.path, FillRule::NonZero, 0.05);
+    // (What pull compensation and the thread's own width add, and more.)
+    let near = on.offset(1.0);
+    let about = on.bounds().inflated(3.0);
+
+    // The picture: every place of it that has the thread's blue is on a
+    // letter or within that millimetre of one.
+    let origin = app(&mut harness).on_screen(pt(0.0, 0.0));
+    let scale = f64::from(app(&mut harness).on_screen(pt(1.0, 0.0)).x - origin.x);
+    let on_cloth = |x: u32, y: u32| {
+        pt(
+            ((f64::from(x) + 0.5) / 2.0 - f64::from(origin.x)) / scale,
+            ((f64::from(y) + 0.5) / 2.0 - f64::from(origin.y)) / scale,
+        )
+    };
+    let picture = harness.render().expect("the screen is drawn");
+    let (first, last) = (
+        app(&mut harness).on_screen(pt(about.min.x, about.min.y)) * 2.0,
+        app(&mut harness).on_screen(pt(about.max.x, about.max.y)) * 2.0,
+    );
+    let mut off: Vec<Point> = Vec::new();
+    let mut threaded = 0;
+    for y in first.y as u32..last.y as u32 {
+        for x in first.x as u32..last.x as u32 {
+            let [red, _, blue, _] = picture.get_pixel(x, y).0;
+            if i32::from(blue) - i32::from(red) > 40 {
+                threaded += 1;
+                let at = on_cloth(x, y);
+                if !near.contains(at) {
+                    off.push(at);
+                }
+            }
+        }
+    }
+    // (The letters themselves are there, in thread.)
+    assert!(threaded > 50_000, "{threaded}");
+    off.sort_by(|a, b| a.x.total_cmp(&b.x));
+    assert!(
+        off.is_empty(),
+        "{} places of the picture have thread drawn on them over a millimetre from any letter, from ({:.1}, {:.1}) to ({:.1}, {:.1})",
+        off.len(),
+        off[0].x,
+        off[0].y,
+        off[off.len() - 1].x,
+        off[off.len() - 1].y
+    );
+}
+
 /// Where across a satin's column its spacing is measured is set in the
 /// Stitch panel, under Density: Fractional spacing, from the outside of
 /// each bend (0%, as it is until it's set) to three quarters of the way

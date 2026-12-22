@@ -6135,7 +6135,12 @@ above it.
     shown (`preview`, which drew it 0.3 mm wide and showed more cloth
     between a fill's rows than the person sees), the SVG picture
     written with a design's files, and the worksheet's, the proof's and
-    the placement template's. Or, with Realistic thread on, twisted two-ply yarn, darker
+    the placement template's. On the desktop's cloth a thread's line is
+    ended and begun again wherever it turns straight back along itself
+    (since 0.3.17: drawn as one line, such a turn could throw the
+    thread's color far out along the stitch, by how its places on the
+    screen happened to round at that zoom, a thin line across the cloth
+    that nothing sews; `canvas::lines`). Or, with Realistic thread on, twisted two-ply yarn, darker
     where it goes into the cloth (the shader in
     `broidy-app/Broidy/Canvas/YarnShader.swift`, and the desktop's in
     `desktop/src/yarn.wgsl`). On the desktop the yarn is the thread's own
