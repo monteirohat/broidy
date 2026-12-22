@@ -1286,6 +1286,30 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   written, each part within 0.02 mm of where it's made now and each
   eye's stitches within 3% of `STITCHES` (the pair's, both eyes'),
   sewing with nothing to tell of; `BROIDY_SAMPLES=write` writes it anew.
+- **The same eye on every system** (since 0.3.17): the line round an
+  iris's rim, and the ring round its pupil, is a round or arcs of one
+  (`arcs_within`), its points worked out from sines and not on the
+  grain. An arc is its own mirror image: the one curve first fitted to
+  it strays as far from it at two places, and `Fit` cuts a line where
+  its curve strays most, which of the two being whichever the last
+  place of a sine made it (0.006510231185346236 mm² against
+  0.006510231185345809, squared, for the left arc of the sampler's
+  person's eye at 18 mm). Sines differ in their last
+  place between systems, and the rim's curves, cut near one end or the
+  other, had handles 0.09 mm another way on the Mac, on Linux and on
+  Windows, the line as drawn staying within the fit's 0.02 mm.
+  `Fit::line_steady` takes places as far off to a part in a thousand
+  million (`AS_FAR`) for as far, and cuts at the first of them; the
+  rim, the ring and the line round an opening that an expression moves
+  alike all along (the warped branch of `Eye::edge`) are fitted with
+  it. `Fit::line` is as it was, and so is everything else fitted with
+  it (the line round a cartoon's or an animal's opening with no
+  expression, from 0.3.15, whose two bows have the same two places:
+  its curves may be cut at either on another system, its bounds the
+  same where the eye isn't turned). A slit sewn as a line is tried in
+  `slit_steps` steps, as many twentieths of a millimetre as go into it
+  to a part in a thousand million, where a hair over a whole number of
+  them made it one more.
 - **A bar's inmost band** (since 0.3.17): a shaded iris's band round a
   rounded rectangle, cut for it, is a fill (`fill_of`) wherever one
   isn't too narrow and it keeps `checks::GAP` clear of the opening's

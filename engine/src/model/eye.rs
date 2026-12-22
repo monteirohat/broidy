@@ -1785,13 +1785,16 @@ impl Eye {
     /// The opening's edge as a drawn line.
     fn edge(&self, rim: &[Point]) -> Path {
         // (An opening its expression moves is no longer alike at its two
-        // ends: drawn through all of it, as lids are. Since 0.3.17.)
+        // ends: drawn through all of it, as lids are. Since 0.3.17. But
+        // where the expression moves its lids the same all along, it's
+        // alike from left to right still, its own mirror image: cut where
+        // it's cut on every system, see [`Fit::line_steady`].)
         match Lids::of(self.style, 1.0, 1.0, self.roundness) {
             Some(_) => Path {
                 subpaths: FIT.line(rim, true).into_iter().collect(),
             },
             None if self.warp().is_some() => Path {
-                subpaths: FIT.line(rim, true).into_iter().collect(),
+                subpaths: FIT.line_steady(rim, true).into_iter().collect(),
             },
             None => edge(rim, self.roundness),
         }
@@ -3382,14 +3385,25 @@ fn rounded_bar(at: Point, (wide, tall): (f64, f64)) -> Area {
     Area::from_rings(&[ring], FillRule::NonZero)
 }
 
+/// In how many steps a slit `long` mm from end to end is tried for where
+/// its line is inside what it's in: one every twentieth of a millimetre,
+/// and one more where that isn't a whole number of them. (As many as go
+/// into it to a part in a thousand million is that many: a slit 5.4 mm
+/// long is tried in 108, and so is one a hair longer, which until 0.3.17
+/// was tried in 109, each a little shorter, its line ending 0.002 mm
+/// further on.)
+fn slit_steps(long: f64) -> usize {
+    const STEP: f64 = 0.05;
+    (((long / STEP) * (1.0 - 1e-9)).ceil() as usize).max(1)
+}
+
 /// A level slit too narrow for a satin, as a line along its middle, as
 /// [`slit_line`] has an upright one: from near one end to near the other,
 /// the longest stretch of that inside `within` by [`SLIT_IN`] (since
 /// 0.3.17). None, where less than [`FEATURE`] of it is.
 fn level_slit_line(at: Point, long: f64, within: &Area) -> Option<Path> {
-    const STEP: f64 = 0.05;
     let inside = within.offset(-SLIT_IN);
-    let steps = ((2.0 * long / STEP).ceil() as usize).max(1);
+    let steps = slit_steps(2.0 * long);
     let on = |i: usize| pt(at.x - long + 2.0 * long * i as f64 / steps as f64, at.y);
     let (mut longest, mut from): (Option<(usize, usize)>, Option<usize>) = (None, None);
     for i in 0..=steps + 1 {
@@ -3416,9 +3430,8 @@ fn level_slit_line(at: Point, long: f64, within: &Area) -> Option<Path> {
 /// lids where they cut it) by [`SLIT_IN`]. None, where less than
 /// [`FEATURE`] of it is.
 fn slit_line(at: Point, tall: f64, within: &Area) -> Option<Path> {
-    const STEP: f64 = 0.05;
     let inside = within.offset(-SLIT_IN);
-    let steps = ((2.0 * tall / STEP).ceil() as usize).max(1);
+    let steps = slit_steps(2.0 * tall);
     let on = |i: usize| pt(at.x, at.y - tall + 2.0 * tall * i as f64 / steps as f64);
     let (mut longest, mut from): (Option<(usize, usize)>, Option<usize>) = (None, None);
     for i in 0..=steps + 1 {
@@ -3459,13 +3472,20 @@ fn rim_line(at: Point, radii: (f64, f64), wide: f64, within: &Area) -> Option<Pa
 
 /// A closed line all round where it's all `within`, or the arcs of it
 /// that are, each at least 2 mm long. None, where none of it is.
+/// (A round and an arc of one are their own mirror images, and their
+/// curves are cut where they're cut on every system: see
+/// [`Fit::line_steady`]. Until 0.3.17 an arc that had to be cut in two
+/// was cut near one of its ends or near the other as the last place of
+/// its points' sines fell, and the handles of the rim's curves reached
+/// a tenth of a millimetre and more another way from one system to
+/// another.)
 fn arcs_within(ring: &[Point], within: &Area) -> Option<Path> {
     const LEAST: f64 = 2.0;
     let steps = ring.len();
     let inside: Vec<bool> = ring.iter().map(|p| within.contains(*p)).collect();
     let Some(out) = inside.iter().position(|inside| !inside) else {
         return Some(Path {
-            subpaths: FIT.line(ring, true).into_iter().collect(),
+            subpaths: FIT.line_steady(ring, true).into_iter().collect(),
         });
     };
     let mut arcs: Vec<Vec<Point>> = Vec::new();
@@ -3480,7 +3500,7 @@ fn arcs_within(ring: &[Point], within: &Area) -> Option<Path> {
     }
     let subpaths: Vec<_> = (arcs.iter())
         .filter(|arc| arc.len() >= 3 && polyline::length(arc) >= LEAST)
-        .filter_map(|arc| FIT.line(arc, false))
+        .filter_map(|arc| FIT.line_steady(arc, false))
         .collect();
     (!subpaths.is_empty()).then_some(Path { subpaths })
 }
@@ -4229,6 +4249,7 @@ fn lashes(lid: &[Point], between: (f64, f64), count: u32, long: f64, side: f64) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geom::{Rect, Segment};
     use crate::model::{Design, SatinColumn};
     use crate::{checks, plan};
 
@@ -6338,6 +6359,158 @@ mod tests {
         );
     }
 
+    /// Each of an eye's parts by its key, the eye a part in `by` larger:
+    /// where it reaches, its curves' handles too, and each point its
+    /// line is drawn by (where its curves begin and end, and their
+    /// handles).
+    fn lines_of(eye: &Eye, by: f64) -> Vec<(&'static str, Rect, Vec<Point>)> {
+        let eye = Eye {
+            width: eye.width * (1.0 + by),
+            height: eye.height * (1.0 + by),
+            ..eye.clone()
+        };
+        let made = eye.made();
+        (made.keys().into_iter())
+            .zip(&made.parts)
+            .map(|(key, (_, object))| {
+                let mut points = Vec::new();
+                for subpath in &object.path.subpaths {
+                    points.push(subpath.start);
+                    for segment in &subpath.segments {
+                        match *segment {
+                            Segment::Line(to) => points.push(to),
+                            Segment::Quad(by, to) => points.extend([by, to]),
+                            Segment::Cubic(out, back, to) => points.extend([out, back, to]),
+                        }
+                    }
+                }
+                (key, object.path.bounds(), points)
+            })
+            .collect()
+    }
+
+    /// What of an eye's `parts` is drawn another way a hair larger or
+    /// smaller (`hairs`, each a part of the eye's size), by other points
+    /// or reaching elsewhere: each said, with where and how far off.
+    fn moved_by_a_hair(said: &str, eye: &Eye, parts: &[EyePart], hairs: &[f64]) -> Vec<String> {
+        let at = lines_of(eye, 0.0);
+        let mut moved = Vec::new();
+        for by in hairs {
+            let other = lines_of(eye, *by);
+            let keys = |all: &[(&'static str, Rect, Vec<Point>)]| all.iter().map(|each| each.0).collect::<Vec<_>>();
+            assert_eq!(keys(&at), keys(&other), "{said} {by}");
+            for ((key, one, points), (_, two, others)) in at.iter().zip(&other) {
+                let off = one.min.distance(two.min).max(one.max.distance(two.max));
+                // (As many points, each where it is: or its curves are
+                // cut at another place, and it's all another line.)
+                let apart = match points.len() == others.len() {
+                    true => (points.iter().zip(others)).fold(0.0, |far: f64, (a, b)| far.max(a.distance(*b))),
+                    false => f64::INFINITY,
+                };
+                if parts.iter().any(|part| part.key() == *key) && apart >= 1e-6 {
+                    let drawn = match apart.is_finite() {
+                        true => format!("the points it's drawn by up to {apart:.4} mm from where they are"),
+                        false => format!("drawn by {} points and not {}", others.len(), points.len()),
+                    };
+                    moved.push(format!(
+                        "{said}, larger by {by:e} of its size: its {key} from {:.4?} to {:.4?} and not as it is, from \
+                         {:.4?} to {:.4?}, {off:.4} mm off, {drawn}",
+                        (two.min.x, two.min.y),
+                        (two.max.x, two.max.y),
+                        (one.min.x, one.min.y),
+                        (one.max.x, one.max.y),
+                    ));
+                }
+            }
+        }
+        moved
+    }
+
+    /// The line round an iris's rim is an arc of a round, or all of one:
+    /// alike from either end. The curve first fitted to it strays as far
+    /// at two places, one the other's mirror image, and it was cut at
+    /// whichever the last place of a sine made the further: its curves
+    /// then met at another point, and their handles reached a tenth of a
+    /// millimetre and more another way, on the Mac, on Linux and on
+    /// Windows each its own. Cut at the first of the two, an eye a hair
+    /// larger or smaller has the same rim, and the same ring round its
+    /// pupil. (The sampler's person's eye at 18 mm, which showed it; a
+    /// preset's; a large one's; and a cartoon's, round all of its iris.)
+    #[test]
+    fn the_line_round_an_iriss_rim_is_the_same_a_hair_larger_or_smaller() {
+        let sampled = Eye {
+            width: 36.0,
+            height: 18.0,
+            ..Eye::of(EyeStyle::Realistic)
+        };
+        let mut ringed = patterned(EyeStyle::Cartoon, 31.9, IrisPattern::Radial);
+        (ringed.limbus, ringed.inner_ring) = (true, true);
+        let mut moved = Vec::new();
+        // (Larger alone at 18 mm: a hair under, it's rightly made with a
+        // band less, as its size says alike everywhere.)
+        let (larger, either) = ([1e-12, 1e-13], [1e-12, -1e-12, 1e-13, -1e-13]);
+        for (said, eye, hairs) in [
+            ("a person's eye of 36 by 18 mm", sampled, &larger[..]),
+            (
+                "Realistic Blue",
+                EyePreset::RealisticBlue.eye(pt(0.0, 0.0)),
+                &either[..],
+            ),
+            (
+                "a person's eye 55.7 mm high",
+                patterned(EyeStyle::Realistic, 55.7, IrisPattern::Solid),
+                &either[..],
+            ),
+            ("a cartoon's eye 31.9 mm across", ringed, &either[..]),
+        ] {
+            assert!(eye.made().part(EyePart::Limbus).is_some(), "{said}");
+            moved.extend(moved_by_a_hair(
+                said,
+                &eye,
+                &[EyePart::Limbus, EyePart::InnerRing],
+                hairs,
+            ));
+        }
+        assert!(moved.is_empty(), "{} moved:\n{}", moved.len(), moved.join("\n"));
+    }
+
+    /// A slit too narrow for a satin is a line along its middle, tried
+    /// every twentieth of a millimetre of its length for where it's
+    /// inside the opening: in as many steps as go into its length, and
+    /// one more where that isn't a whole number of them. The sampler's
+    /// cat's eye of 6 mm has a slit 5.4 mm long, 108 steps to the last
+    /// place: a hair larger it was tried in 109, each a little shorter,
+    /// and its line ended 0.002 mm further on. As many steps as go into
+    /// it to a part in a thousand million is that many, a hair larger or
+    /// smaller: the same line. (A level slit as long, since 0.3.17, too.)
+    #[test]
+    fn a_slit_sewn_as_a_line_is_the_same_a_hair_larger_or_smaller() {
+        let cat = Eye::of(EyeStyle::Cat);
+        let times = 6.0 / cat.width.min(cat.height);
+        let upright = Eye {
+            width: cat.width * times,
+            height: cat.height * times,
+            ..cat
+        };
+        let level = eye(EyeStyle::Cat, 6.0, 5.0).with_pupil_shape(PupilShape::HorizontalSlit);
+        let mut moved = Vec::new();
+        for (said, eye) in [
+            ("a cat's eye 6 mm high", upright),
+            ("a cat's eye 6 mm across, its slit level", level),
+        ] {
+            let made = eye.made();
+            let pupil = made.part(EyePart::Pupil).expect("a pupil");
+            assert_eq!(beans(pupil), Some(3), "{said}: a line");
+            moved.extend(moved_by_a_hair(
+                said,
+                &eye,
+                &[EyePart::Pupil],
+                &[1e-12, -1e-12, 1e-13, -1e-13],
+            ));
+        }
+        assert!(moved.is_empty(), "{} moved:\n{}", moved.len(), moved.join("\n"));
+    }
+
     #[test]
     fn an_iris_pattern_is_left_out_and_said_where_the_eye_is_too_small_for_it() {
         for pattern in TEXTURED {
@@ -6675,25 +6848,50 @@ mod tests {
                     ..eye
                 };
                 let made = eye.made();
-                // (But the line round the iris's rim: its arcs end on a
-                // step of their own inside the opening, as since 0.3.16,
-                // so a hair larger one may end a step sooner, which the
-                // 0.3.15 eye file's test holds to a fiftieth of a mm.)
-                let kept = (made.parts.iter()).filter(|(part, _)| *part != EyePart::Limbus);
-                (made.keys(), kept.map(|(_, object)| object.bounds()).collect::<Vec<_>>())
+                // (The line round the iris's rim too, which was left out
+                // of this until its arcs were cut at the same place a
+                // hair larger or smaller.)
+                let all = made.parts.iter();
+                (made.keys(), all.map(|(_, object)| object.bounds()).collect::<Vec<_>>())
             };
             let (keys, at) = sewn(0.0);
             for by in [-1e-12, 1e-12] {
                 let (other_keys, other) = sewn(by);
                 assert_eq!(keys, other_keys, "{expression:?} {by}");
-                for (one, two) in at.iter().zip(&other) {
+                for ((key, one), two) in keys.iter().zip(&at).zip(&other) {
                     assert!(
                         one.min.distance(two.min) < 1e-6 && one.max.distance(two.max) < 1e-6,
-                        "{expression:?}"
+                        "{expression:?} {by}: its {key} at {two:?} and not {one:?}"
                     );
                 }
             }
         }
+    }
+
+    /// An opening alike at both its corners (a cartoon's, an animal's) is
+    /// alike still where an expression moves its lids the same all along
+    /// (happy, surprised, sleepy): the line round it, from one corner to
+    /// the other over the top and back under, is its own mirror image,
+    /// and where its curve has to be cut, two places are as far off. As
+    /// the line round an iris's rim, it's cut at the first of them: the
+    /// line is the same a hair larger or smaller. (The sampler's sleepy
+    /// cartoon's eye, whose line's handles swapped sides, 0.012 mm.)
+    #[test]
+    fn the_line_round_an_opening_an_expression_moves_is_the_same_a_hair_larger_or_smaller() {
+        let mut moved = Vec::new();
+        for (style, across, expression) in [
+            (EyeStyle::Cartoon, 12.0, Expression::Sleepy),
+            (EyeStyle::Cartoon, 9.1, Expression::Surprised),
+            (EyeStyle::Animal, 55.7, Expression::Happy),
+            (EyeStyle::Animal, 19.3, Expression::Surprised),
+        ] {
+            let eye = expressed(style, across, expression, 1.0);
+            assert!(eye.made().part(EyePart::Outline).is_some(), "{style:?} {expression:?}");
+            let said = format!("{style:?} {across} mm {expression:?}");
+            let hairs = [1e-12, -1e-12, 1e-13, -1e-13];
+            moved.extend(moved_by_a_hair(&said, &eye, &[EyePart::Outline], &hairs));
+        }
+        assert!(moved.is_empty(), "{} moved:\n{}", moved.len(), moved.join("\n"));
     }
 
     // Since 0.3.17: the shading under the upper lid (item 83).

@@ -33,6 +33,12 @@ const REFINEMENTS: usize = 4;
 const HOPELESS: f64 = 16.0;
 /// The most a stretch is cut and cut again.
 const DEEPEST: usize = 24;
+/// Two places where a curve strays from its points as far as each
+/// other to within this part of how far (squared) stray as far, for
+/// [`Fit::line_steady`]: many times what the last places of the points
+/// make of it (a part in a million million, as seen), and far less than
+/// two places that aren't each other's image differ by.
+const AS_FAR: f64 = 1e-9;
 
 impl Fit {
     /// For a line drawn by hand: the hand's tremor isn't kept.
@@ -51,6 +57,27 @@ impl Fit {
     /// ends, and its corners, are where they were to the last bit. None,
     /// of less than a line.
     pub fn line(&self, points: &[Point], closed: bool) -> Option<Subpath> {
+        self.line_cut(points, closed, false)
+    }
+
+    /// [`Fit::line`] for a line worked out from sines and powers that
+    /// may be its own mirror image (an arc of a circle, the line round
+    /// something alike at both its ends). The curve first fitted to such
+    /// a line strays as far from it at two places, one the other's
+    /// mirror image, and where it strays most it's cut in two: which of
+    /// the two that is was whichever the last place of a point made it,
+    /// and that isn't the same on every system, whose sines differ in
+    /// their last places. Here places where it strays as far, to a part
+    /// in a thousand million ([`AS_FAR`]), stray as far, and the line is
+    /// cut at the first of them: the same curves on every system. (Not
+    /// in `line` itself: what was fitted before is fitted as it was,
+    /// where one of two such places was the further by a last place.)
+    pub fn line_steady(&self, points: &[Point], closed: bool) -> Option<Subpath> {
+        self.line_cut(points, closed, true)
+    }
+
+    /// [`Fit::line`]; `steady`: cut as [`Fit::line_steady`] cuts.
+    fn line_cut(&self, points: &[Point], closed: bool, steady: bool) -> Option<Subpath> {
         let mut pts: Vec<Point> = Vec::with_capacity(points.len() + 1);
         for &p in points {
             if p.is_finite() && pts.last().is_none_or(|l: &Point| l.distance(p) > 1e-6) {
@@ -113,7 +140,7 @@ impl Fit {
                     heading(&piece.iter().rev().copied().collect::<Vec<_>>(), error),
                 )
             };
-            fit_stretch(piece, leaving, arriving, error, DEEPEST, &mut segments);
+            fit_stretch(piece, (leaving, arriving), error, (DEEPEST, steady), &mut segments);
         }
         // Straight stretches that were fitted in pieces are one line each.
         let mut joined: Vec<Segment> = Vec::with_capacity(segments.len());
@@ -262,7 +289,14 @@ fn at(p: &[Point; 4], t: f64) -> Point {
 /// Fits `piece` (its first and last points kept) with curves that leave
 /// its first point along `leaving` and come into its last against
 /// `arriving`, and adds them to `out`.
-fn fit_stretch(piece: &[Point], leaving: Point, arriving: Point, error: f64, depth: usize, out: &mut Vec<Segment>) {
+/// (`steady`: cut as [`Fit::line_steady`] cuts.)
+fn fit_stretch(
+    piece: &[Point],
+    (leaving, arriving): (Point, Point),
+    error: f64,
+    (depth, steady): (usize, bool),
+    out: &mut Vec<Segment>,
+) {
     let (first, last) = (piece[0], piece[piece.len() - 1]);
     // Straight, as near as makes no difference: a line.
     if piece
@@ -288,12 +322,12 @@ fn fit_stretch(piece: &[Point], leaving: Point, arriving: Point, error: f64, dep
         *u /= whole;
     }
     let mut curve = least_squares(piece, &along, leaving, arriving);
-    let (mut worst, mut at_worst) = furthest(piece, &along, &curve);
+    let (mut worst, mut at_worst) = furthest(piece, &along, &curve, steady);
     if worst > error * error && worst < error * error * HOPELESS {
         for _ in 0..REFINEMENTS {
             refine(piece, &mut along, &curve);
             curve = least_squares(piece, &along, leaving, arriving);
-            (worst, at_worst) = furthest(piece, &along, &curve);
+            (worst, at_worst) = furthest(piece, &along, &curve, steady);
             if worst <= error * error {
                 break;
             }
@@ -312,8 +346,14 @@ fn fit_stretch(piece: &[Point], leaving: Point, arriving: Point, error: f64, dep
     } else {
         through
     };
-    fit_stretch(&piece[..=cut], leaving, through, error, depth - 1, out);
-    fit_stretch(&piece[cut..], through * -1.0, arriving, error, depth - 1, out);
+    fit_stretch(&piece[..=cut], (leaving, through), error, (depth - 1, steady), out);
+    fit_stretch(
+        &piece[cut..],
+        (through * -1.0, arriving),
+        error,
+        (depth - 1, steady),
+        out,
+    );
 }
 
 /// The curve between the piece's ends that best goes through its points,
@@ -352,19 +392,32 @@ fn least_squares(piece: &[Point], along: &[f64], leaving: Point, arriving: Point
 /// strays most. It's held to each point, and halfway between each two
 /// to the straight between them: a curve made to turn sharply can swing
 /// out in a loop between two points and be back for the next.
-fn furthest(piece: &[Point], along: &[f64], curve: &[Point; 4]) -> (f64, usize) {
+/// (`steady`: the first point where it strays as far as that, to
+/// [`AS_FAR`], and not the one where it strays further by a last place:
+/// see [`Fit::line_steady`].)
+fn furthest(piece: &[Point], along: &[f64], curve: &[Point; 4], steady: bool) -> (f64, usize) {
     let mut worst = (0.0, piece.len() / 2);
+    let mut each: Vec<f64> = Vec::with_capacity(if steady { piece.len() } else { 0 });
     for (i, (&q, &u)) in piece.iter().zip(along).enumerate() {
-        let off = (at(curve, u) - q).length_squared();
-        if off > worst.0 {
-            worst = (off, i);
+        let mut here = (at(curve, u) - q).length_squared();
+        if here > worst.0 {
+            worst = (here, i);
         }
         if let (Some(&next), Some(&v)) = (piece.get(i + 1), along.get(i + 1)) {
             let off = distance_to_segment(at(curve, (u + v) / 2.0), q, next).0.powi(2);
             if off > worst.0 {
                 worst = (off, i);
             }
+            here = here.max(off);
         }
+        if steady {
+            each.push(here);
+        }
+    }
+    if worst.0 > 0.0
+        && let Some(first) = each.iter().position(|off| *off >= worst.0 * (1.0 - AS_FAR))
+    {
+        worst.1 = first;
     }
     worst
 }
@@ -450,6 +503,78 @@ mod tests {
             apart(&fitted, &ring, true) <= 0.08 + 1e-3,
             "{}",
             apart(&fitted, &ring, true)
+        );
+    }
+
+    /// A number a last place more, a last place less or as it is, by
+    /// turns that `state` goes through.
+    fn last_place(state: &mut u64, v: f64) -> f64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        match *state % 3 {
+            0 => v.next_up(),
+            1 => v.next_down(),
+            _ => v,
+        }
+    }
+
+    /// An arc of a circle is its own mirror image, and the one curve
+    /// first fitted to it strays as far from it near one end as near the
+    /// other: which of the two is "the furthest", where the arc is cut
+    /// in two, was whichever the last place of a point's sine made it,
+    /// and the curves either side of the cut have their handles in other
+    /// places. `line_steady` cuts at the first of them whatever the last
+    /// places are: the same curves on every system. (The arc the eye
+    /// sampler's 18 mm person's eye has for the left of its iris's rim,
+    /// 9.54 mm round, from step 76 to step 125 of 192 round it.)
+    #[test]
+    fn an_arc_is_cut_at_the_same_place_whatever_the_last_place_of_its_points() {
+        let fit = Fit {
+            tolerance: 0.02,
+            corner: Some(40.0),
+        };
+        let arc = |seed: u64| -> Vec<Point> {
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            (76..=125)
+                .map(|i| {
+                    let t = std::f64::consts::TAU * f64::from(i) / 192.0;
+                    let (x, y) = (9.54 * t.cos(), 9.54 * t.sin());
+                    match seed {
+                        0 => pt(x, y),
+                        _ => pt(last_place(&mut state, x), last_place(&mut state, y)),
+                    }
+                })
+                .collect()
+        };
+        let joints = |points: &[Point]| -> Vec<Point> {
+            let fitted = fit.line_steady(points, false).unwrap();
+            fitted.segments.iter().map(Segment::end).collect()
+        };
+        let as_it_is = joints(&arc(0));
+        assert_eq!(as_it_is.len(), 2, "{as_it_is:?}");
+        let mut elsewhere = Vec::new();
+        for seed in 1..=24 {
+            let other = joints(&arc(seed));
+            if other.len() != as_it_is.len() || other.iter().zip(&as_it_is).any(|(a, b)| a.distance(*b) > 1e-9) {
+                elsewhere.push(format!("{:.4?}", (other[0].x, other[0].y)));
+            }
+        }
+        assert!(
+            elsewhere.is_empty(),
+            "cut at {:.4?} as its points are, and with a last place of them otherwise, {} times of 24, at {}",
+            (as_it_is[0].x, as_it_is[0].y),
+            elsewhere.len(),
+            elsewhere.join(", ")
+        );
+        // (And `line` as it was, to the last bit: what was fitted before
+        // is fitted as it was.)
+        let ring: Vec<Point> = (0..240)
+            .map(|i| Point::from_angle(f64::from(i) * 1.5f64.to_radians()) * 10.0)
+            .collect();
+        assert_eq!(
+            Fit::OUTLINE.line(&ring, true).unwrap().segments.len(),
+            Fit::OUTLINE.line_steady(&ring, true).unwrap().segments.len()
         );
     }
 
