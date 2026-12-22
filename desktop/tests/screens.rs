@@ -7609,13 +7609,16 @@ fn a_newer_version_is_downloaded_as_the_app_is_used_and_relaunch_to_update_puts_
         // beside it, and the newer one started watched: the one before
         // is put back where it doesn't say it started in time.
         assert_eq!(std::fs::read(&trial.program).unwrap(), trial.newer);
-        let before = trial.folder.join("Broidy/Broidy.exe.old");
+        // (Each folder joined by itself, as the app joins them: written
+        // down, as `started` has it, Windows parts what the app makes
+        // by backslashes, and "Broidy/Broidy.exe.old" isn't so written.)
+        let before = trial.folder.join("Broidy").join("Broidy.exe.old");
         assert_eq!(std::fs::read_to_string(&before).unwrap(), "the one before");
         let watched = Restart::Watched(Watch {
             at: trial.program.clone(),
             app: false,
             before,
-            marks: trial.folder.join("Own/update"),
+            marks: trial.folder.join("Own").join("update"),
             version: "9.9.9".to_string(),
             within: WITHIN,
         });

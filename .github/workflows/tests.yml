@@ -57,7 +57,11 @@ jobs:
   tests:
     name: Tests (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # (On Linux and Windows, where the desktop's tests go one at a time,
+    # the whole took 61 minutes and more by 0.4.0: its building twice
+    # about 25 of them, the engine's sweeps of eyes and flowers 20, the
+    # screens' 10 to 14 and the lessons' videos after.)
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
