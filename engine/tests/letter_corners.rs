@@ -552,3 +552,26 @@ fn a_word_turned_on_the_cloth_is_divided_as_it_is_upright() {
     }
     assert!(otherwise.is_empty(), "{}", otherwise.join("\n"));
 }
+
+#[test]
+fn a_short_bar_is_sewn_across_and_not_fanned_from_where_it_meets_its_stem() {
+    // Righteous's E has a middle bar not twice as long as it's wide:
+    // its stitches lie across it like any bar's, and don't all start
+    // from the corner where its top meets the stem.
+    let mut fonts = Fonts::new();
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fonts");
+    fonts.add(std::fs::read(folder.join("righteous.ttf")).expect("the repository's fonts"));
+    let mut fanned: Vec<String> = Vec::new();
+    for size in [10.0, 15.0, 25.0, 35.0, 50.0] {
+        let design = letter(&fonts, "E", "Righteous", size, SatinCorners::Divided);
+        let most = (columns(&design).iter()).map(spread).fold(0.0, f64::max);
+        let (holes, at) = crowd(&plan::plan(&design));
+        if most > 20.0 || holes > MOST_HOLES {
+            fanned.push(format!(
+                "at {size}: a piece's stitches turn {most:.0} degrees, {holes} holes within {NEAR} mm of ({:.1}, {:.1})",
+                at.x, at.y
+            ));
+        }
+    }
+    assert!(fanned.is_empty(), "{}", fanned.join("\n"));
+}

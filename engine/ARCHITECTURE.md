@@ -492,7 +492,16 @@ other two it runs straighter into, and the third butts against them.
 So an R is its stem whole, its bowl from the top of the stem round to
 the stem's middle, turning as a curve does, and its leg ended on the
 bowl; read the other way the bowl and the leg were one stroke with a
-corner at the waist and the bar a piece of its own between them. A
+corner at the waist and the bar a piece of its own between them. And
+a stroke's blunt end is looked for (`columns::blunt`) without the one
+step by which each of its sides runs on into the strokes it butts at
+its other end, which is no outline: a bar not twice as long as it's
+wide, the E's of a rounded face, has its whole side within reach of
+its end, and the turn from that step into the side, a hair over the
+least a corner turns, made the side the bar's end (longer than the
+real one, it was taken for it), the bar a column with one side a
+point, sewn as a fan from where it meets its stem, 15 holes in a place
+at 25 mm; a satin that isn't divided is read as it was there. A
 column found that way has one more kind of corner:
 where a stroke butts against it its side goes across that stroke's
 mouth (a step longer than `MOUTH_LEAST`), and where the column ends

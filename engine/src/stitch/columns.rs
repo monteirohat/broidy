@@ -319,6 +319,9 @@ struct Shape {
     /// Where strokes meet and two go on as one: the sides those two come
     /// in by.
     through: HashMap<u32, (Key, Key)>,
+    /// It's read for a satin divided at its corners (see
+    /// [`columns_to_divide`]).
+    divided: bool,
 }
 
 const NONE: u32 = u32::MAX;
@@ -375,6 +378,7 @@ impl Shape {
             sides: HashMap::new(),
             beside: HashMap::new(),
             through: HashMap::new(),
+            divided: through >= 1.0,
         };
         // The triangles inside the shape, and what each of their sides is.
         for t in triangles(&shape.points) {
@@ -403,7 +407,7 @@ impl Shape {
         shape.take_back_stubs();
         // (Links are read where two of three always go through: for a
         // satin divided at its corners.)
-        shape.find_throughs(through, through >= 1.0);
+        shape.find_throughs(through, shape.divided);
         shape
     }
 
@@ -759,9 +763,14 @@ impl Shape {
             last.keep = true;
         }
         if !closed {
-            stroke.finish(tail);
+            // (Its far end put on first: where that's its run on into
+            // the strokes it butts against, the first step of each of
+            // its sides is that run and no outline, which the end it
+            // was followed from mustn't take for a corner of its own.)
+            let run_on = self.divided && tail.as_ref().is_some_and(|end| end.round.is_none());
+            stroke.finish(tail, false);
             stroke.reverse();
-            stroke.finish(lead);
+            stroke.finish(lead, run_on);
             stroke.reverse();
         }
         stroke.rails(closed)
@@ -855,7 +864,17 @@ struct End {
 /// inward at, one after the other, with a straight edge between them
 /// that's about as long as the stroke is wide. None, of an end that's
 /// round or pointed.
-fn blunt(a: &[Point], b: &[Point], round: &[Point], wide: f64) -> Option<(Vec<Point>, Vec<Point>)> {
+///
+/// `run_on`: the sides begin with the stroke's run on into the strokes
+/// it butts against at its other end, one step of each, which is no
+/// outline: the turn from that step into the side is no corner. (A bar
+/// not twice as long as it's wide, an E's in a rounded face, has its
+/// whole side within reach of its end, and that turn, a hair over the
+/// least a corner turns, made the side the bar's end: longer than its
+/// real end, it was taken for it, and the bar sewn as a fan from where
+/// it meets its stem. Read so for a satin divided at its corners
+/// alone: every other satin is as it was.)
+fn blunt(a: &[Point], b: &[Point], round: &[Point], wide: f64, run_on: bool) -> Option<(Vec<Point>, Vec<Point>)> {
     let (&end_a, &end_b) = (a.last()?, b.last()?);
     // All the outline: up the first side, round, and back down the second.
     let mut all: Vec<Point> = a.to_vec();
@@ -878,6 +897,7 @@ fn blunt(a: &[Point], b: &[Point], round: &[Point], wide: f64) -> Option<(Vec<Po
     let inward = (all[from] - all[from - 1]).cross(end_b - end_a).signum();
     let corners: Vec<usize> = (polyline::corners(&all, BLUNT_TURN).into_iter())
         .filter(|&i| near.contains(&along.along(i)))
+        .filter(|&i| !run_on || (i > 1 && i + 2 < all.len()))
         .collect();
     let mut best: Option<(f64, usize, usize)> = None;
     for pair in corners.windows(2) {
@@ -953,7 +973,7 @@ impl Stroke {
 
     /// The stroke's end put on: cut off straight, where it is (see
     /// [`blunt`]), or with the stitches across it that were found.
-    fn finish(&mut self, end: Option<End>) {
+    fn finish(&mut self, end: Option<End>, run_on: bool) {
         let Some(end) = end else { return };
         // How wide it is coming into its end: as wide as its sides face
         // each other at their furthest apart, back as far as twice that.
@@ -968,7 +988,7 @@ impl Stroke {
         if let Some((a, b)) = end
             .round
             .as_deref()
-            .and_then(|round| blunt(&self.a, &self.b, round, wide))
+            .and_then(|round| blunt(&self.a, &self.b, round, wide, run_on))
         {
             (self.long_a, self.long_b) = (polyline::length(&a), polyline::length(&b));
             (self.a, self.b) = (a, b);
