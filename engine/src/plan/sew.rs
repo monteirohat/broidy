@@ -186,13 +186,17 @@ fn sew_whole(
         }
         Stitch::Satin(s) => sew_satin(object, s, cloth),
         Stitch::Fill(f) => {
+            // (Cut back under what's sewn over it, a feather short of
+            // its outline is told which ends of its rows are on the
+            // outline: the others go on to the cut.)
+            let whole = (area.is_some() && f.feather > 0.0 && !f.outside).then(|| object.area());
             // (A pattern worked into it is laid out from the middle of
             // the whole shape, whatever's cut out of it here.)
             let area = own_area();
             let drawn = f.texture.as_ref().map_or_else(Vec::new, |texture| {
                 texture.lines_over(sashiko::middle(&object.area()), area.bounds())
             });
-            sew_fill(&area, f, &drawn, cloth, from_brim, shortest)
+            sew_fill(&area, whole, f, &drawn, cloth, from_brim, shortest)
         }
         Stitch::Contour(c) => {
             let spacing = c.spacing.unwrap_or(CONTOUR_SPACING).max(MIN_SPACING);
@@ -721,7 +725,7 @@ fn sew_auto_satin(
             notes: Vec::new(),
         },
         Err(why) => {
-            let mut sewn = sew_fill(area, &FillStitch::default(), &[], cloth, from_brim, shortest);
+            let mut sewn = sew_fill(area, None, &FillStitch::default(), &[], cloth, from_brim, shortest);
             sewn.notes.push(format!("{why}: it's sewn as a fill."));
             sewn
         }
@@ -792,9 +796,13 @@ fn rows_from_brim(mut sections: Vec<Piece>, angle: f64) -> Vec<Piece> {
 /// `from_brim`: its rows and its underlay's are sewn from the brim up
 /// (see [`rows_from_brim`]). `shortest`: the shortest stitch that's
 /// kept, which its rows turn by. `drawn`: the lines of a pattern worked
-/// into it, where they are on the cloth.
+/// into it, where they are on the cloth. `whole`: its whole outline,
+/// where `area` is what's left of it under what's sewn over it and its
+/// rows' ends are feathered short of the outline (see
+/// [`FillParams::own`]).
 fn sew_fill(
     area: &Area,
+    whole: Option<Area>,
     f: &FillStitch,
     drawn: &[Vec<Point>],
     cloth: &FabricPreset,
@@ -839,6 +847,7 @@ fn sew_fill(
             outside: f.outside,
         },
         grid: None,
+        own: whole,
     };
     // (Rows along a line go the way it does, from end to end.)
     let heading = match params.guide.as_deref() {
@@ -886,6 +895,7 @@ fn sew_fill(
             randomness: 0.0,
             feather: Feather::default(),
             grid: None,
+            own: None,
         };
         let rows: Vec<Piece> = fill(&covered, &under)
             .into_iter()

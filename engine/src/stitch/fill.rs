@@ -7,7 +7,7 @@
 //! shape with a notch or a hole comes out as several sections; joining
 //! them is the planner's work.
 
-use crate::geom::{Area, FillRule, Point, Rect, Transform, pt};
+use crate::geom::{Area, FillRule, Point, Rect, Transform, distance_to_segment, pt};
 use crate::model::FillPattern;
 use crate::weave::hash;
 
@@ -67,6 +67,13 @@ pub struct FillParams {
     /// the very rows and needle points that part has in a fill of the
     /// whole.
     pub grid: Option<Rect>,
+    /// The fill's whole outline, where the area is what's left of it
+    /// with what's sewn over it taken away: a feather short of the
+    /// outline is at the ends of rows on this outline alone, and an end
+    /// where the area was cut, which is under what covers it, is sewn
+    /// to the cut as a fill with no feather has it. None: the area is
+    /// the whole, and every end of a row is on its outline.
+    pub own: Option<Area>,
 }
 
 /// A fill's ragged ends: each turn of the thread, where one row ends
@@ -106,6 +113,7 @@ impl Default for FillParams {
             randomness: 0.0,
             feather: Feather::default(),
             grid: None,
+            own: None,
         }
     }
 }
@@ -139,6 +147,15 @@ const FEATHER_KEEPS: f64 = 0.5;
 /// Feathered ends that go past the outline into a gap stop this far,
 /// mm, short of the gap's middle: two across a gap never meet.
 const FEATHER_CLEAR: f64 = 0.25;
+/// The end of a row is on the fill's own outline where it's this near
+/// it, mm ([`FillParams::own`]): what's left of an area that something
+/// was cut out of has the outline's own edges to far less than this.
+/// And this near where the rows follow a line: bent, an edge is in
+/// straight pieces [`BEND_STEP`] long, which aren't the same pieces in
+/// the whole and in what's left of it, and where the line turns sharply
+/// the two lie apart by a part of a piece.
+const ON_OUTLINE: f64 = 0.05;
+const ON_BENT_OUTLINE: f64 = BEND_STEP / 2.0;
 /// What chance is asked by: a needle point's wandering, and a tip's
 /// depth where a section starts or ends and at a turn of the thread.
 const WANDERS: u32 = 0x57A6;
@@ -159,6 +176,55 @@ struct Span {
     /// end where there's none.
     room0: f64,
     room1: f64,
+    /// Whether each end is on the fill's own outline, where a feather
+    /// short of the outline is, and not where the area was cut under
+    /// what's sewn over it ([`FillParams::own`]).
+    own0: bool,
+    own1: bool,
+}
+
+/// A fill's whole outline, level as its rows are, to tell the ends of
+/// rows that are on it from those where the area was cut
+/// ([`FillParams::own`]).
+struct Outline {
+    edges: Vec<(Point, Point)>,
+    /// How near it a place is on it.
+    near: f64,
+}
+
+impl Outline {
+    /// None where every end of a row is on the outline, and where it
+    /// makes no difference which are: with no feather, and with one
+    /// past the outline, which is sewn as it was wherever it ends.
+    fn of(p: &FillParams, bend: Option<&Bend>) -> Option<Outline> {
+        let own = p.own.as_ref().filter(|_| p.feather.any() && !p.feather.outside)?;
+        // (Level, and bent, as the area is.)
+        let inside = if p.inset > 0.0 {
+            own.offset(-p.inset)
+        } else {
+            own.clone()
+        };
+        let level = match bend {
+            Some(bend) => bend.level(&inside),
+            None => inside.transformed(Transform::rotate(-p.angle)),
+        };
+        let edges = (level.rings())
+            .flat_map(|ring| (0..ring.len()).map(|i| (ring[i], ring[(i + 1) % ring.len()])))
+            .collect();
+        let near = if bend.is_some() { ON_BENT_OUTLINE } else { ON_OUTLINE };
+        Some(Outline { edges, near })
+    }
+
+    fn has(&self, q: Point) -> bool {
+        let near = self.near;
+        self.edges.iter().any(|&(a, b)| {
+            q.y >= a.y.min(b.y) - near
+                && q.y <= a.y.max(b.y) + near
+                && q.x >= a.x.min(b.x) - near
+                && q.x <= a.x.max(b.x) + near
+                && distance_to_segment(q, a, b).0 <= near
+        })
+    }
 }
 
 struct Section {
@@ -307,11 +373,12 @@ pub fn solid(area: &Area, p: &FillParams) -> Area {
         return area.clone();
     }
     let ys = row_ys(bounds, p);
+    let own = Outline::of(p, bend.as_ref());
     // Each section's part: down its rows' left ends at their deepest,
     // and back up their right ends, half a row past its first and last.
     let half = p.spacing / 2.0;
     let mut rings: Vec<Vec<Point>> = Vec::new();
-    for section in sections(&level, &ys, p) {
+    for section in sections(&level, &ys, p, own.as_ref()) {
         let sure: Vec<(f64, f64, f64)> = (section.rows.iter())
             .map(|(k, span)| {
                 let [left, right] = reach(span, feather);
@@ -340,9 +407,11 @@ pub fn solid(area: &Area, p: &FillParams) -> Area {
 /// How far a feather may take a row's end at the most, left and right:
 /// its depth, less in a narrow row, which keeps a part of its width
 /// (short of the outline), and less where the row's next stretch is
-/// near (past it).
+/// near (past it). Short of the outline, an end where the area was cut
+/// under what's sewn over it isn't taken at all: the row goes on to the
+/// cut, and no cloth shows between it and what covers it.
 fn reach(span: &Span, feather: Feather) -> [f64; 2] {
-    let sides = [feather.start, feather.end];
+    let sides = [feather.start && span.own0, feather.end && span.own1];
     let room = if feather.outside {
         [span.room0, span.room1].map(|room| (room - FEATHER_CLEAR).max(0.0))
     } else {
@@ -439,7 +508,8 @@ pub fn fill(area: &Area, p: &FillParams) -> Vec<Vec<Point>> {
         _ => bounds,
     };
     let ys = row_ys(bounds, p);
-    let sections = sections(&level, &ys, p);
+    let own = Outline::of(p, bend.as_ref());
+    let sections = sections(&level, &ys, p, own.as_ref());
     let drawn: Vec<Vec<Point>> = (p.texture.iter())
         .map(|line| match &bend {
             Some(bend) => bend.level_line(line),
@@ -526,12 +596,12 @@ fn crossings(lines: &[Vec<Point>], ys: &[f64]) -> Vec<Vec<f64>> {
     at
 }
 
-fn sections(level: &Area, ys: &[f64], p: &FillParams) -> Vec<Section> {
+fn sections(level: &Area, ys: &[f64], p: &FillParams, own: Option<&Outline>) -> Vec<Section> {
     let mut done: Vec<Section> = Vec::new();
     // Sections whose last row is the one just above.
     let mut open: Vec<Section> = Vec::new();
     for (k, &y) in ys.iter().enumerate() {
-        let spans = spans(level, y, p.pull);
+        let spans = spans(level, y, p.pull, own);
         let last = |s: &Section| s.rows[s.rows.len() - 1].1;
         let overlap = |a: &Span, b: &Span| a.x0 < b.x1 && b.x0 < a.x1;
         // A span carries a section on only where the two are each
@@ -568,7 +638,7 @@ fn sections(level: &Area, ys: &[f64], p: &FillParams) -> Vec<Section> {
     done
 }
 
-fn spans(level: &Area, y: f64, pull: f64) -> Vec<Span> {
+fn spans(level: &Area, y: f64, pull: f64, own: Option<&Outline>) -> Vec<Span> {
     let cut: Vec<(f64, f64)> = level.spans_at(y).into_iter().filter(|(a, b)| b - a >= SLIVER).collect();
     (0..cut.len())
         .map(|i| {
@@ -592,6 +662,8 @@ fn spans(level: &Area, y: f64, pull: f64) -> Vec<Span> {
                 sew1: x1 + pull.min(room_after),
                 room0: room_before - pull.min(room_before),
                 room1: room_after - pull.min(room_after),
+                own0: own.is_none_or(|own| own.has(pt(x0, y))),
+                own1: own.is_none_or(|own| own.has(pt(x1, y))),
             }
         })
         .collect()
@@ -1513,6 +1585,140 @@ mod tests {
         let p = feather(true, true, false, 0.0);
         for (left, right) in ends(&fill(&area, &p)[0]) {
             assert!(left <= 2.0 + 1e-9 && right >= 38.0 - 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_feather_is_at_the_fills_own_outline_and_not_where_its_area_was_cut() {
+        // A fill 60 by 20 with 10 cut out of its middle from top to
+        // bottom, as what's sewn over a fill cuts it: two parts, each
+        // row of which has one end on the fill's own outline and one at
+        // the cut.
+        let whole = rect(60.0, 20.0);
+        let left = whole.difference(&Area::rect(Rect::new(pt(25.0, -1.0), pt(35.0, 21.0))));
+        let feather = |outside: bool, own: Option<&Area>| FillParams {
+            feather: Feather {
+                depth: 2.0,
+                start: true,
+                end: true,
+                outside,
+            },
+            own: own.cloned(),
+            ..FillParams::default()
+        };
+        let most = |all: &[f64]| all.iter().copied().fold(f64::MIN, f64::max);
+        let (untold, told) = (
+            fill(&left, &feather(false, None)),
+            fill(&left, &feather(false, Some(&whole))),
+        );
+        assert_eq!((untold.len(), told.len()), (2, 2));
+        // How far short of the cut each row stops, and where each ends
+        // at the fill's own outline.
+        let at_cut = |sewn: &[Vec<Point>]| -> Vec<f64> {
+            let (first, second) = (ends(&sewn[0]), ends(&sewn[1]));
+            (first.iter().map(|e| 25.0 - e.1))
+                .chain(second.iter().map(|e| e.0 - 35.0))
+                .collect()
+        };
+        let at_own = |sewn: &[Vec<Point>]| -> Vec<f64> {
+            let (first, second) = (ends(&sewn[0]), ends(&sewn[1]));
+            (first.iter().map(|e| e.0))
+                .chain(second.iter().map(|e| 60.0 - e.1))
+                .collect()
+        };
+        // Not told its outline, it takes what it's given for the whole
+        // of it, and is as ragged at the cut as at its own ends.
+        assert!(most(&at_cut(&untold)) > 1.4, "{:?}", at_cut(&untold));
+        // Told, every row goes to the cut; and at its own outline each
+        // ends where it did, to the last place, as ragged as before.
+        assert!(
+            at_cut(&told).iter().all(|short| short.abs() < 1e-9),
+            "{:?}",
+            at_cut(&told)
+        );
+        assert_eq!(at_own(&told), at_own(&untold));
+        assert!(most(&at_own(&told)) > 1.4 && at_own(&told).iter().all(|short| *short > -1e-9));
+        // The part every row covers goes to the cut with them.
+        let boxes = |p: &FillParams| {
+            let mut all: Vec<[f64; 4]> = (solid(&left, p).polygons.iter())
+                .map(|part| {
+                    let b = part.bounds();
+                    [b.min.x, b.min.y, b.max.x, b.max.y].map(|v| (v * 100.0).round() / 100.0)
+                })
+                .collect();
+            all.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            all
+        };
+        assert_eq!(
+            boxes(&feather(false, None)),
+            [[2.0, 0.0, 23.0, 20.0], [37.0, 0.0, 58.0, 20.0]]
+        );
+        assert_eq!(
+            boxes(&feather(false, Some(&whole))),
+            [[2.0, 0.0, 25.0, 20.0], [35.0, 0.0, 58.0, 20.0]]
+        );
+        // A feather past the outline is as it was, told or not; and so
+        // is a fill nothing was cut out of.
+        assert_eq!(
+            fill(&left, &feather(true, Some(&whole))),
+            fill(&left, &feather(true, None))
+        );
+        assert_eq!(
+            fill(&whole, &feather(false, Some(&whole))),
+            fill(&whole, &feather(false, None))
+        );
+        assert_eq!(
+            solid(&whole, &feather(false, Some(&whole))),
+            solid(&whole, &feather(false, None))
+        );
+
+        // Rows on a slant, and along a line with corners in it: no
+        // cloth is left bare along the cut (how far the nearest thread
+        // is from places just inside it, all the way down), and away
+        // from the cut every needle point is where it was.
+        let bent = vec![
+            pt(-5.0, 6.0),
+            pt(15.0, 3.0),
+            pt(30.0, 12.0),
+            pt(45.0, 8.0),
+            pt(65.0, 14.0),
+        ];
+        let sharp = vec![
+            pt(-5.0, 2.0),
+            pt(11.7, 2.0),
+            pt(18.3, 14.0),
+            pt(40.1, 14.0),
+            pt(47.9, 3.0),
+            pt(65.0, 3.0),
+        ];
+        for (angle, guide) in [(0.6, None), (-0.5, None), (0.0, Some(bent)), (1.0, Some(sharp))] {
+            let p = |own: Option<&Area>| FillParams {
+                angle,
+                guide: guide.clone(),
+                ..feather(false, own)
+            };
+            let (untold, told) = (fill(&left, &p(None)), fill(&left, &p(Some(&whole))));
+            let bare = |sewn: &[Vec<Point>]| {
+                let places = [24.9, 35.1]
+                    .into_iter()
+                    .flat_map(|x| (0..=64).map(move |k| pt(x, 2.0 + k as f64 * 0.25)));
+                let far = places.map(|at| {
+                    (sewn.iter())
+                        .filter_map(|line| crate::geom::polyline::nearest(line, at))
+                        .map(|near| near.distance)
+                        .fold(f64::MAX, f64::min)
+                });
+                far.fold(0.0, f64::max)
+            };
+            assert!(bare(&untold) > 0.8, "{angle}: {}", bare(&untold));
+            assert!(bare(&told) < 0.3, "{angle}: {}", bare(&told));
+            let away = |sewn: &[Vec<Point>]| -> Vec<Point> {
+                (sewn.iter().flatten().copied())
+                    .filter(|q| q.x < 19.0 || q.x > 41.0)
+                    .collect()
+            };
+            assert!(away(&told).len() > 1000);
+            assert_eq!(away(&told), away(&untold), "{angle}");
         }
     }
 }

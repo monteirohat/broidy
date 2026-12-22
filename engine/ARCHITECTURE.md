@@ -418,6 +418,41 @@ follow, from one of its ends to the other (or only their angle, where
 it's straight). A stroke that turns too far for rows side by side to
 follow, as half a ring does, is refused.
 
+## A fill's ragged ends, and a fill sewn over it
+
+`FillStitch::feather` ends a fill's rows unevenly (`stitch::fill`'s
+`Feather`): each turn of the thread is one tip, as far short of the
+outline, or past it, as chance has it for the row, up to the depth
+(`tips`, by `reach`). `fill::solid` is the part every row covers for
+certain, the area less the deepest feather row by row: the planner
+keeps the fill's underlay and the thread carried across it to that, and
+a section of rows starts and ends on its edge.
+
+With overlaps removed, the planner hands a fill what's left of its area
+once the fills sewn over it are taken away (`plan::uncovered`), less
+the little kept under their edge. The ends of rows at such a cut are no
+ends of the fill: they're under what covers it. So, since 0.3.17, a
+fill feathered short of its outline is handed its whole outline too
+(`FillParams::own`, from `plan::sew` where the area was cut), and a
+row's end is feathered only where it's on that outline, within 0.05 mm
+of it (0.25 mm where the rows follow a line: bent, an edge is in
+straight pieces half a millimetre long, not the same pieces in the
+whole and in what's left of it). An end at a cut is sewn to the cut,
+as a fill with no feather has it, and the solid part goes there with
+it, so the underlay does. Before, every end of what was left was
+feathered, and cloth showed between the ragged ends and the fill on
+top (up to the depth less what's kept under the edge). At the fill's
+own outline every row ends where it did, to the last place; a fill
+nothing was cut out of, one with no feather and one feathered past its
+outline are sewn as they were (the last still takes its tips on under
+what covers it).
+
+Not done: a fill under a fill that's feathered short of its own outline
+is still cut back to that outline, so cloth shows between the ragged
+ends on top; and with rows along a line, the solid part's edge isn't
+bent where a section of rows starts (the ring's last edge is left
+straight), which leaves a wedge out of it there.
+
 ## Satin at a corner, and in several threads
 
 `SatinStitch::corners` says what a column does at a sharp corner

@@ -2315,6 +2315,23 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         less the deepest feather, row by row); a section of rows
         starts and ends on that part's edge, so the thread comes to it
         from the underlay without a cut.
+      - Under another fill sewn over it (with Remove overlaps on, as
+        in a new design), a fill feathered Inside is ragged at its own
+        outline alone, since 0.3.17: where the fill on top covers part
+        of it, its rows go on under that fill's edge as far as a fill
+        with no feather goes, and its underlay with them. Before, it
+        was ragged round the shape on top as at its own edge, its rows
+        stopping up to the feather's depth short of where the shape on
+        top covers them from, with cloth showing between the two (2.46
+        mm of it at the most, with a feather of 3 mm). At its own
+        outline every row ends where it did. A design saved before with such a fill
+        under another has more stitches there from now (about a
+        fortieth more in all, for a fill of 40 mm feathered 3 mm under
+        a square of 16), and no other fill is sewn otherwise. A
+        feather set Outside is as it was, its tips going on under the
+        shape on top. Not changed, and still so: a fill under a fill
+        that's feathered Inside itself is cut back to that fill's
+        outline, so cloth shows between the ragged ends on top.
       - While a feathered fill is picked the shape's own line shows on
         the cloth, as a Pattern Fill's does: the rows end short of the
         outline or past it, and the frame is round what's sewn.

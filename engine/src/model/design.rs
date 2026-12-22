@@ -1363,14 +1363,12 @@ mod tests {
     /// its edge, as far as overlaps are kept): no ragged gap is left
     /// round the shape on top.
     ///
-    /// It fails as things are, and waits: the fill is handed what's
-    /// left of its area once the shapes on top are cut out of it
-    /// (`plan::sew`), and feathers every edge of that, the cut ones as
-    /// its own. To pass, the plan has to hand the fill its whole
-    /// outline too, and the fill feather a row's end only where it's on
-    /// that outline (`stitch::fill`: `reach`, `tips` and `solid`).
+    /// (The fill is handed what's left of its area once the shapes on
+    /// top are cut out of it, and feathered every edge of that, the cut
+    /// ones as its own: the plan now hands it its whole outline too,
+    /// and a row's end is feathered only where it's on that outline,
+    /// `FillParams::own`.)
     #[test]
-    #[ignore = "item 93: a feathered fill's rows stop short of a shape on top of it; to be fixed in plan::sew and stitch::fill"]
     fn a_feathered_fill_under_a_shape_on_top_is_ragged_at_its_own_edge_alone() {
         use crate::stitch::Layer;
         let rect = |x: f64, y: f64, w: f64, h: f64| Path::rect(Rect::new(pt(x, y), pt(x + w, y + h)));
