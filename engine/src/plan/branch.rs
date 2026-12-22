@@ -117,8 +117,8 @@ pub(super) struct Branches {
 /// one walk. (A column that meets no other is in none, nor are those
 /// that only meet end to end: unless `chains`, for a satin divided at
 /// its corners (see [`crate::model::SatinCorners::Divided`]), whose
-/// pieces meet end to end three or more in a row, an M's two uprights
-/// and two diagonals, and are one walk as well.)
+/// pieces meet end to end, a V's two, or an M's two uprights and two
+/// diagonals, and are one walk as well.)
 pub(super) fn find(pieces: &[Piece], chains: bool) -> Vec<Branches> {
     let columns: Vec<(usize, &(Rails, SatinParams))> = (pieces.iter().enumerate())
         .filter_map(|(i, piece)| piece.column.as_deref().map(|column| (i, column)))
@@ -262,8 +262,9 @@ pub(super) fn find(pieces: &[Piece], chains: bool) -> Vec<Branches> {
     }
     // Only where they branch: columns that meet end to end, in a line
     // or a ring (a centerline's legs at its corners, an L, a V, an O),
-    // are sewn one after another as they always were.
-    found.retain(|lot| lot.branch() || (chains && lot.columns.len() > 2));
+    // are sewn one after another as they always were, but the pieces
+    // of a satin divided at its corners.
+    found.retain(|lot| lot.branch() || (chains && lot.columns.len() > 1));
     found
 }
 
@@ -366,6 +367,11 @@ impl Branches {
             }
         }
         best.map(|(_, p)| p)
+    }
+
+    /// The places where the columns meet, and where they end.
+    pub(super) fn places(&self) -> &[Point] {
+        &self.places
     }
 
     /// Whether `p` is on one of the columns, or as near as meets it.
@@ -558,7 +564,7 @@ impl Branches {
             // where this one begins.
             if let Some(before) = sewn.last_mut() {
                 let split = branches.columns[before.column].1.split;
-                end_on_side(before, points[0].0, split, true);
+                end_on_side(before, points[0].0, split, true, branches.pointed);
             }
             let (points, layers): (Vec<Point>, Vec<Layer>) = points.into_iter().unzip();
             sewn.push(Sewing {
@@ -576,7 +582,7 @@ impl Branches {
         }
         if let (Some(last), Some(then)) = (sewn.last_mut(), then) {
             let split = branches.columns[last.column].1.split;
-            end_on_side(last, then, split, false);
+            end_on_side(last, then, split, false, branches.pointed);
         }
         sewn
     }
@@ -602,11 +608,32 @@ impl Branches {
 /// columns (`back`), brought back along that stitch to the place on it
 /// nearest there, so that the thread to the next pass, which lies on
 /// what's sewn, is short. (The stitch back lies on the one before it.)
-fn end_on_side(sewing: &mut Sewing, toward: Point, split: f64, back: bool) {
+/// Of a satin divided at its corners (`pointed`), whose next pass may
+/// begin as a point at the column's side, a last stitch that's split is
+/// sewn back across as well, part by part: a column wide enough to be
+/// split is too wide for the thread to cross it in sight.
+fn end_on_side(sewing: &mut Sewing, toward: Point, split: f64, back: bool, pointed: bool) {
     let mut sewn: Vec<(Point, Layer)> = (sewing.points.iter().copied())
         .zip(sewing.layers.iter().copied())
         .collect();
     end_toward(&mut sewn, toward, split);
+    if pointed
+        && split > 0.0
+        && sewn.len() == sewing.points.len()
+        && let Some(&(last, Layer::Top)) = sewn.last()
+    {
+        let n = sewn.len();
+        let other = (n.saturating_sub(4)..n - 1)
+            .filter(|&i| sewn[i].1 == Layer::Top)
+            .max_by(|a, b| sewn[*a].0.distance(last).total_cmp(&sewn[*b].0.distance(last)));
+        if let Some(i) = other
+            && sewn[i].0.distance(last) > split
+            && toward.distance(sewn[i].0) + 0.3 < toward.distance(last)
+        {
+            let across: Vec<(Point, Layer)> = sewn[i..n - 1].iter().rev().copied().collect();
+            sewn.extend(across);
+        }
+    }
     if back && let [.., (from, Layer::Top), (last, Layer::Top)] = sewn[..] {
         let (_, share) = distance_to_segment(toward, from, last);
         let at = from.lerp(last, share);

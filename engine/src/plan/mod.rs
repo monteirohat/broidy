@@ -455,8 +455,8 @@ impl Builder {
             // sewn as one walk over them, with no cut (see `branch`):
             // not where an order of its parts is said by hand, which is
             // kept, each part sewn whole.
+            let divided = matches!(&object.stitch, Stitch::Satin(s) if s.corners == SatinCorners::Divided);
             let mut branches: Vec<branch::Branches> = if satin && said.is_none() && named.iter().all(Option::is_none) {
-                let divided = matches!(&object.stitch, Stitch::Satin(s) if s.corners == SatinCorners::Divided);
                 branch::find(&left, divided)
             } else {
                 Vec::new()
@@ -642,7 +642,81 @@ impl Builder {
                                 .chain(kept.as_ref().map(|(_, points)| points[0])),
                         ))
                         .or(object.end.filter(|_| Some(g) == last_group));
-                        let passes = lot.sewn(enter, after, after);
+                        let mut passes = lot.sewn(enter, after, after);
+                        // The pieces of a satin divided at its corners
+                        // end in points on one another, and which of
+                        // them the walk begins and ends at says whether
+                        // the needle gets from each to the next out of
+                        // sight: where it doesn't, the walk that takes
+                        // fewest cuts, of those from each place to each.
+                        if divided {
+                            let reach = HOP.max(self.connect);
+                            let breaks = self.breaks(thread);
+                            let cursor = self.cursor.filter(|_| sewn_any);
+                            let next: Vec<Point> = (left.iter())
+                                .flat_map(starts)
+                                .chain(kept.as_ref().map(|(_, points)| points[0]))
+                                .collect();
+                            let mut cuts = |passes: &[branch::Sewing]| -> usize {
+                                let mut cuts = 0;
+                                let mut at = cursor;
+                                let mut sewn_so_far: Vec<&Lid> = done.iter().collect();
+                                for (k, pass) in passes.iter().enumerate() {
+                                    let first = pass.points[0];
+                                    if let Some(from) = at
+                                        && from.distance(first) > reach
+                                        && !(k == 0 && (breaks || crosses(from, first)))
+                                    {
+                                        let coming: Vec<&Lid> = (lids.iter().flatten())
+                                            .chain(&kept_lid)
+                                            .chain(passes[k..].iter().filter_map(|pass| pass.lid.as_ref()))
+                                            .collect();
+                                        let seen = Some((&sewn_so_far[..], &coming[..]));
+                                        if hidden(&mut cloth, (from, first), seen).is_none() {
+                                            cuts += 1;
+                                        }
+                                    }
+                                    at = pass.points.last().copied().or(at);
+                                    sewn_so_far.extend(&pass.lid);
+                                }
+                                let on = at.and_then(|last| {
+                                    (next.iter())
+                                        .min_by(|a, b| last.distance(**a).total_cmp(&last.distance(**b)))
+                                        .map(|next| (last, *next))
+                                });
+                                if let Some((last, next)) = on
+                                    && last.distance(next) > reach
+                                    && !crosses(last, next)
+                                {
+                                    let coming: Vec<&Lid> = lids.iter().flatten().chain(&kept_lid).collect();
+                                    let seen = Some((&sewn_so_far[..], &coming[..]));
+                                    if hidden(&mut cloth, (last, next), seen).is_none() {
+                                        cuts += 1;
+                                    }
+                                }
+                                cuts
+                            };
+                            let mut fewest = cuts(&passes);
+                            if fewest > 0 {
+                                let places = lot.places().to_vec();
+                                let mut enters = vec![enter];
+                                if !from.is_some_and(|at| lot.touches(at)) {
+                                    enters.extend(&places);
+                                }
+                                'walks: for enter in enters {
+                                    for leave in [after].into_iter().chain(places.iter().copied().map(Some)) {
+                                        let tried = lot.sewn(enter, leave, after);
+                                        let takes = cuts(&tried);
+                                        if takes < fewest {
+                                            (fewest, passes) = (takes, tried);
+                                            if fewest == 0 {
+                                                break 'walks;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         for k in lot.in_order(&passes) {
                             if let Some((_, piece)) = its.iter().find(|(origin, _)| *origin == k)
                                 && parted

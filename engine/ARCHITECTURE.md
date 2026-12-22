@@ -596,10 +596,18 @@ places and stretches are a graph, kept only where it branches (more
 than two stretches meet at a place: columns that only meet end to end,
 an L's, a V's or a line's legs at its mitred corners, are sewn one
 after another as before; except for a satin divided at its corners,
-`find`'s `chains`, where three or more columns in a chain are walked
-too, so an M's four pieces are one length of thread, and
+`find`'s `chains`, where two or more columns in a chain are walked
+too, so a V's two pieces and an M's four are one length of thread;
 `Branches::pointed` then leaves for last, at each place, the stretch
-whose end lies furthest from it), and `Branches::sewn` walks it from
+whose end lies furthest from it, and ends a pass whose last stitch is
+split on the side the next begins, sewn back across part by part
+(`end_on_side`), a column that wide being too wide for the thread to
+cross in sight to a point at its side; and since which place such a
+walk begins and ends at says whether the needle gets from each pass to
+the next out of sight, the planner counts the cuts the walk would take
+and, where there are any, tries it from each place to each and sews
+the one that takes fewest, the walk as it would have been where none
+takes fewer), and `Branches::sewn` walks it from
 the place nearest where the needle comes in, a tree of it found
 breadth first: down each stretch with its underlay alone
 (`satin::underlay_alone`, with a walk down its middle first where its

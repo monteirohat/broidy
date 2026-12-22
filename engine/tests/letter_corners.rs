@@ -436,3 +436,54 @@ fn a_bowl_begins_and_ends_on_its_stem_and_a_leg_ends_on_the_bowl() {
         assert!(thread <= checks::DENSE, "{word}: {thread:.1} mm of thread on a mm²");
     }
 }
+
+#[test]
+fn a_divided_letter_takes_no_more_cuts_of_the_thread_than_one_turned_round_its_corners() {
+    // Six faces, since which pieces a letter is divided into and where
+    // each ends is the face's: a slab's serifs, a script's loops.
+    let mut fonts = Fonts::new();
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fonts");
+    let files = [
+        "bebas-neue",
+        "graduate",
+        "oswald",
+        "fredoka",
+        "dancing-script",
+        "righteous",
+    ];
+    for name in files {
+        fonts.add(std::fs::read(folder.join(format!("{name}.ttf"))).expect("the repository's fonts"));
+    }
+    let faces = [
+        "Bebas Neue",
+        "Graduate",
+        "Oswald",
+        "Fredoka",
+        "Dancing Script",
+        "Righteous",
+    ];
+    let letters = "M N W V A K Z E T L O S R P B D a e g k m n s w y";
+    let mut more: Vec<String> = Vec::new();
+    for face in faces {
+        for size in [10.0, 15.0, 25.0, 35.0, 50.0] {
+            let (mut round, mut divided) = (0, 0);
+            let mut which: Vec<String> = Vec::new();
+            for word in letters.split_whitespace() {
+                let cuts = |corners| carried(&plan::plan(&letter(&fonts, word, face, size, corners))).1;
+                let (was, is) = (cuts(SatinCorners::Auto), cuts(SatinCorners::Divided));
+                round += was;
+                divided += is;
+                if is > was {
+                    which.push(format!("{word} {was} to {is}"));
+                }
+            }
+            if !which.is_empty() {
+                more.push(format!(
+                    "{face} at {size}: {round} cuts in all turned round, {divided} divided ({})",
+                    which.join(", ")
+                ));
+            }
+        }
+    }
+    assert!(more.is_empty(), "{} of the thirty:\n{}", more.len(), more.join("\n"));
+}
