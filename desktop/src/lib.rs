@@ -12,6 +12,7 @@
 //! | [`unit`]        | the unit sizes are shown in                               |
 //! | [`settings`]    | what's remembered between runs                            |
 //! | [`files`]       | a file written whole, or left as it was                   |
+//! | `dialog`        | the system's dialogs for files, given the app's window    |
 //! | [`document`]    | the design in the work area, and its file                 |
 //! | [`clipboard`]   | a drawing copied in another program, for Paste to take    |
 //! | [`canvas`]      | the work area: table, hoop, cloth, thread, rulers         |
@@ -71,6 +72,7 @@ pub mod canvas;
 pub mod clipboard;
 mod cloth_menu;
 pub mod designs;
+mod dialog;
 pub mod document;
 pub mod document_panel;
 pub mod drawing;

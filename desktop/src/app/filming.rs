@@ -42,7 +42,7 @@ pub(super) fn video_asked(at: Option<&Path>, name: &str, mp4: bool) -> Option<Pa
         return None;
     }
     let said = &words().teach.video;
-    let mut dialog = rfd::FileDialog::new();
+    let mut dialog = crate::dialog::new();
     if mp4 {
         dialog = dialog.add_filter(said.mp4, &["mp4"]);
     }

@@ -7406,6 +7406,24 @@ Not there yet, and set out part by part after this:
   shows them when they're known. A file an agent asks to open is read
   on the server's side, not the window's.
 - Machine files (PES, DST and the others) are opened and exported.
+- The system's dialogs for files (Open, Save as, Import…, Export's
+  folder and Export All Formats…' archive, Send to Machine's Add
+  Files…, Print Template's Save PDF…, a lesson's video, Reference
+  Image…, a picture attached in the Agent panel, Add a shape, Import
+  Color Table…, Add Extension…, a pattern's Import SVG…) are the
+  window's own on Windows and Linux (since 0.4.1): each opens in front
+  of Broidy's window and goes with it, and the window waits until it's
+  closed, as a program's dialogs do. Before, on Windows each was a
+  window of its own, which could open behind Broidy's or on another
+  screen, had a button of its own in the taskbar, and left Broidy's
+  window to be used while it was open. On Linux the window is handed to
+  the system's portal for files (on X11 by its number; on Wayland where
+  the compositor lets a window be named to another program); where
+  there's no portal, or the compositor doesn't, the dialog is as it
+  was. What each offers, where it starts and the name it suggests are
+  as they were. On a Mac each is still the panel in front of the app,
+  which keeps the app waiting, and not a sheet on the window. Every one
+  is made in one place, `desktop/src/dialog.rs`.
 - **Export** (File › Export…, the bar's button beside Save, and the
   start screen's beside Gallery) writes a design out as files, as the
   iPad's Export sheet does: the one that's showing, or the one picked on

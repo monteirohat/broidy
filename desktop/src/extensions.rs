@@ -472,7 +472,7 @@ pub fn asked_for() -> Option<PathBuf> {
     if crate::rehearsal::bars("a dialog") {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::dialog::new()
         .add_filter(words().extensions.add_kinds, &["zip", "json"])
         .pick_file()
 }

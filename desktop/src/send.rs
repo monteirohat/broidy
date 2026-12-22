@@ -74,7 +74,7 @@ fn choose_files(folder: Option<&Path>) -> Vec<PathBuf> {
     let said = words();
     let machine = io::machine_file_extensions();
     let every: Vec<&str> = machine.iter().copied().chain([DESIGN_EXTENSION]).collect();
-    let mut dialog = rfd::FileDialog::new()
+    let mut dialog = crate::dialog::new()
         .add_filter(said.embroidery_files, &every)
         .add_filter(said.designs, &[DESIGN_EXTENSION])
         .add_filter(said.machine_files, &machine);

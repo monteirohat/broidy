@@ -2340,7 +2340,7 @@ impl App {
                 (self.gallery, self.at_home) = (None, false);
             }
             Command::Open => {
-                let mut dialog = rfd::FileDialog::new();
+                let mut dialog = crate::dialog::new();
                 for (name, kinds) in open_filters() {
                     dialog = dialog.add_filter(name, &kinds);
                 }
@@ -2797,7 +2797,7 @@ impl App {
         if crate::teacher::acting() || crate::rehearsal::bars("a dialog") {
             return false;
         }
-        let mut dialog = rfd::FileDialog::new()
+        let mut dialog = crate::dialog::new()
             .add_filter(words().designs, &[DESIGN_EXTENSION])
             .set_file_name(self.document().file_name());
         if let Some(folder) = &self.document().folder {
@@ -2965,7 +2965,7 @@ impl App {
         if crate::teacher::acting() || crate::rehearsal::bars("a dialog") {
             return;
         }
-        let mut dialog = rfd::FileDialog::new().add_filter(words().pictures, &REFERENCE_EXTENSIONS);
+        let mut dialog = crate::dialog::new().add_filter(words().pictures, &REFERENCE_EXTENSIONS);
         if let Some(folder) = &self.document().folder {
             dialog = dialog.set_directory(folder);
         }
@@ -3305,11 +3305,7 @@ impl App {
                 pattern_editor::Asked::Svg => {
                     let barred = crate::rehearsal::bars("a dialog");
                     let asked = (!barred)
-                        .then(|| {
-                            rfd::FileDialog::new()
-                                .add_filter(words().drawings, &["svg"])
-                                .pick_file()
-                        })
+                        .then(|| crate::dialog::new().add_filter(words().drawings, &["svg"]).pick_file())
                         .flatten();
                     if let Some(file) = asked {
                         let data = std::fs::read(&file).unwrap_or_default();
@@ -3932,7 +3928,7 @@ impl App {
                 let barred = crate::rehearsal::bars("a dialog");
                 let asked = (!barred)
                     .then(|| {
-                        rfd::FileDialog::new()
+                        crate::dialog::new()
                             .add_filter(said.color_tables, &[threads::TABLE_EXTENSION])
                             .pick_file()
                     })
@@ -5424,7 +5420,7 @@ fn import_asked(at: Option<&Path>) -> Option<PathBuf> {
     if crate::rehearsal::bars("a dialog") {
         return None;
     }
-    let mut dialog = rfd::FileDialog::new();
+    let mut dialog = crate::dialog::new();
     for (name, kinds) in import_filters() {
         dialog = dialog.add_filter(name, &kinds);
     }
@@ -5441,7 +5437,7 @@ fn folder_asked(at: Option<&Path>) -> Option<PathBuf> {
     if crate::rehearsal::bars("a dialog") {
         return None;
     }
-    let mut dialog = rfd::FileDialog::new();
+    let mut dialog = crate::dialog::new();
     if let Some(at) = at {
         dialog = dialog.set_directory(at);
     }
@@ -5603,7 +5599,7 @@ fn template_asked(at: Option<&Path>, name: &str) -> Option<PathBuf> {
     if crate::rehearsal::bars("a dialog") {
         return None;
     }
-    let mut dialog = rfd::FileDialog::new()
+    let mut dialog = crate::dialog::new()
         .add_filter(words().pdf_document, &["pdf"])
         .set_file_name(name);
     if let Some(at) = at {
@@ -5619,7 +5615,7 @@ fn archive_asked(at: Option<&Path>, name: &str) -> Option<PathBuf> {
     if crate::rehearsal::bars("a dialog") {
         return None;
     }
-    let mut dialog = rfd::FileDialog::new()
+    let mut dialog = crate::dialog::new()
         .add_filter(words().zip_archives, &["zip"])
         .set_file_name(name);
     if let Some(at) = at {
@@ -5958,6 +5954,9 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        // (The system's dialogs for files are the window's own: see
+        // `dialog`.)
+        crate::dialog::drawn_in(frame);
         // (Thread is drawn as yarn where the window is drawn by the
         // graphics card, as it is wherever eframe says so.)
         if let Some(state) = frame.wgpu_render_state() {

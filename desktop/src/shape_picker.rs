@@ -537,7 +537,7 @@ impl ShapeGallery {
             self.load(source, ui.ctx());
         }
         if add && !crate::rehearsal::bars("a dialog") {
-            let files = rfd::FileDialog::new()
+            let files = crate::dialog::new()
                 .add_filter(said.shape_files, &["svg", "png", "jpg", "jpeg"])
                 .pick_files();
             if let Some(files) = files {

@@ -36,6 +36,9 @@ eframe = { version = "0.37", default-features = false, features = [
 ] }
 # The system's dialogs to open and save a file.
 rfd = "0.17"
+# What a dialog is told its window by (desktop/src/dialog.rs): the
+# version the window and the dialogs already bring.
+raw-window-handle = "0.6"
 # The icons, drawn from SVG at the screen's own sharpness, and the
 # gallery's pictures.
 resvg = { version = "0.50", default-features = false }

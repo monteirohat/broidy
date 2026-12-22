@@ -271,7 +271,9 @@ under it, alongside others): `serde`, `serde_json`, `i_overlay`,
 `zune-jpeg`, `usvg`, `miniz_oxide`, `kurbo` and `thiserror` (which
 VectorCraft's tracer is built with), `resvg` (in `mcp` and `desktop`),
 `roxmltree` (in `tools/linefont`), and in `desktop`, `eframe` and `egui`
-(the window and everything drawn in it), `rfd`, `muda`, `sys-locale`,
+(the window and everything drawn in it), `rfd`, `raw-window-handle`
+(which tells a dialog of `rfd`'s the window it belongs to), `muda`,
+`sys-locale`,
 `trash` (which moves a deleted design's file to the system's Trash),
 `clipboard-rs` (which reads a drawing copied in another program off the
 clipboard), `ureq` (which reads the catalog of shapes and downloads a

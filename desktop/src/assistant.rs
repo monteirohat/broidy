@@ -2624,7 +2624,7 @@ impl AssistantPanel {
         let add = widgets::icon_button_when(&mut at, Icon::Add, said.attach, 28.0, can_add);
         if add.on_hover_text(said.attach_tip).clicked() {
             let pictures = broidy_engine::raster::FILE_EXTENSIONS;
-            let asked = rfd::FileDialog::new().add_filter(words().pictures, &pictures);
+            let asked = crate::dialog::new().add_filter(words().pictures, &pictures);
             let barred = crate::rehearsal::bars("a dialog");
             for file in (!barred).then(|| asked.pick_files()).flatten().unwrap_or_default() {
                 self.attach(file);
