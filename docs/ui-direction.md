@@ -8781,7 +8781,11 @@ Not there yet, and set out part by part after this:
     as much as goes in at its whole height, about the middle of the
     cloth. A GIF wider than 1000 dots is made half as large, has a
     frame every 80 ms at most, only what changed of each with its own
-    256 colors, and plays round for ever.
+    256 colors, and plays round for ever. Among more colors than
+    that, one that more than a hundredth of what's written is made of
+    is kept as it is: the band and the window's flat grounds are the
+    same in every frame, and nothing written again shows a shade
+    apart.
   - **The band**, across the frame's top, nearly black (12, 12, 14), is
     as tall for the whole video: what the longest of the lesson's
     sentences needs, with 16 points above and below, and never over

@@ -21,6 +21,10 @@ pub const WIDE: u32 = 1000;
 /// The most colors a frame's table holds.
 const COLORS: usize = 256;
 
+/// A color that more than one dot in so many of a frame is made of is
+/// kept as it is among more colors than a table holds.
+const FLAT: u64 = 100;
+
 /// A frame as it's written, but for how long it stays up: that's known
 /// once the next one comes.
 struct Written {
@@ -244,10 +248,14 @@ impl<W: Write> Gif<W> {
     }
 }
 
-/// The table of a frame's colors, and each dot's place in it. More
-/// colors than a table holds are cut into as many boxes: the box whose
-/// colors lie widest apart is cut in two, at the middle of its dots,
-/// until there are 256; each box is the color at the middle of its dots.
+/// The table of a frame's colors, and each dot's place in it. Of more
+/// colors than a table holds, those more than a hundredth of the dots
+/// are made of (a flat ground: a video's band, the window's own) are
+/// kept as they are, so that such a ground is the same color in every
+/// frame and no part written again shows a shade apart; the others are
+/// cut into as many boxes as are left: the box whose colors lie widest
+/// apart is cut in two, at the middle of its dots, until the table is
+/// full; each box is the color at the middle of its dots.
 fn tabled(dots: &[u32]) -> (Vec<[u8; 3]>, Vec<u8>) {
     let mut counted: HashMap<u32, u64> = HashMap::new();
     for dot in dots {
@@ -275,8 +283,15 @@ fn tabled(dots: &[u32]) -> (Vec<[u8; 3]>, Vec<u8>) {
                 .max()
                 .unwrap_or((0, 0))
         };
+        let flat = dots.len() as u64 / FLAT;
+        let (kept, colors): (Vec<_>, Vec<_>) = colors.into_iter().partition(|(_, count)| *count > flat);
+        for (color, _) in &kept {
+            placed.insert(*color, table.len() as u8);
+            table.push(parts(*color));
+        }
+        let kept = kept.len();
         let mut boxes = vec![colors];
-        while boxes.len() < COLORS {
+        while kept + boxes.len() < COLORS {
             let widest = (boxes.iter().enumerate())
                 .filter(|(_, held)| held.len() > 1)
                 .map(|(k, held)| (spread(held), k))
@@ -307,7 +322,7 @@ fn tabled(dots: &[u32]) -> (Vec<[u8; 3]>, Vec<u8>) {
                 for (part, of) in parts(*color).into_iter().enumerate() {
                     middle[part] += u64::from(of) * count;
                 }
-                placed.insert(*color, k as u8);
+                placed.insert(*color, (kept + k) as u8);
             }
             table.push(middle.map(|sum| ((sum + all / 2) / all.max(1)) as u8));
         }
@@ -707,5 +722,59 @@ mod tests {
         let worst = was.iter().zip(now).map(|(was, now)| off(was, now)).max().unwrap();
         assert!(worst <= 24, "a dot is {worst} from what it was");
         assert!(read.frames[1].2 == rgb(&few));
+    }
+
+    /// A video's band, and the flat grounds of the window under it, are
+    /// the same color in every frame, however many other colors the
+    /// frame has: a part written again a shade apart would show as a
+    /// rectangle round whatever changed.
+    #[test]
+    fn a_flat_color_that_much_of_a_frame_is_made_of_is_kept_exactly_among_many_others() {
+        let size = (128u32, 96u32);
+        let (band, dark, panel) = ([12, 12, 14], [17, 17, 19], [22, 22, 25]);
+        // The band across the top, with its words (a box, white the
+        // first time, moved the second); under it two dark grounds at
+        // the left and a picture of thousands of colors.
+        let frame = |words: u32, spot: u32| {
+            let mut rgba = Vec::new();
+            for y in 0..size.1 {
+                for x in 0..size.0 {
+                    let color = match (x, y) {
+                        (x, y) if (words..words + 20).contains(&x) && (8..14).contains(&y) => [255, 255, 255],
+                        (_, y) if y < 24 => band,
+                        (x, y) if x == spot && y == 90 => [255, 0, 0],
+                        (x, _) if x < 24 => dark,
+                        (x, _) if x < 40 => panel,
+                        (x, y) => [(x * 2) as u8, ((y - 24) * 3) as u8, ((x * 7 + y * 5) % 256) as u8],
+                    };
+                    rgba.extend([color[0], color[1], color[2], 255]);
+                }
+            }
+            rgba
+        };
+        let frames = [frame(30, 100), frame(60, 110)];
+        let mut gif = Gif::new(Vec::new(), size.0, size.1).expect("a GIF is begun");
+        gif.frame(&frames[0], 0.0).unwrap();
+        gif.frame(&frames[1], 0.5).unwrap();
+        let read = read(&gif.finish(1.0).unwrap());
+        assert_eq!(read.frames.len(), 2);
+        // (The second holds what changed: from the words down to the
+        // spot, the band's ground and the picture's colors with it.)
+        assert_eq!(read.frames[1].0, [30, 8, 81, 83]);
+        for (k, given) in frames.iter().enumerate() {
+            let (was, now) = (rgb(given), &read.frames[k].2);
+            for flat in [band, dark, panel, [255, 255, 255]] {
+                let other: Vec<&[u8; 3]> = (was.iter().zip(now))
+                    .filter(|(was, now)| **was == flat && now != was)
+                    .map(|(_, now)| now)
+                    .collect();
+                assert!(
+                    other.is_empty(),
+                    "frame {k}: {} dots of {flat:?} are {:?}",
+                    other.len(),
+                    other[0]
+                );
+            }
+        }
     }
 }
