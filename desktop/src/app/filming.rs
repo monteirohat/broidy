@@ -183,6 +183,20 @@ impl App {
         self.teacher.lesson = Some(lesson);
     }
 
+    /// (For a test's message.) How the making of the open lesson's
+    /// video stands, or stood when it was over: what draws it and what
+    /// writes it, how many drawings and frames in how long.
+    pub fn video_told(&self) -> Option<String> {
+        self.teacher.video_told.as_ref().map(ToString::to_string)
+    }
+
+    /// (For a test's wait.) A number that's another whenever the video
+    /// being made has gone on: by a drawing of the copy, a picture
+    /// asked of the window or a frame made of one.
+    pub fn video_went(&self) -> u64 {
+        self.teacher.video_went
+    }
+
     /// The pace a copy's lesson is shown at for a video. (None, as in
     /// any window: at the speed its bar is set to.)
     pub fn lesson_pace(&self) -> Option<f32> {
@@ -244,6 +258,8 @@ impl App {
             return;
         };
         self.teacher.video_camera = filming.camera();
+        // (How it stands, for whoever asks.)
+        (self.teacher.video_told, self.teacher.video_went) = (Some(filming.told()), filming.went());
         let Some(over) = filming.over() else {
             ctx.request_repaint_after(Duration::from_millis(100));
             return;

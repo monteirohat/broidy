@@ -100,6 +100,19 @@ impl Screen {
         })
     }
 
+    /// What draws here, for whoever asks why a video is slow: the
+    /// graphics card's name, how it's reached, what kind it is and its
+    /// driver, and what the library checks of what's asked of it (more
+    /// in a build for trying things out than in the app as it's given).
+    pub fn drawn_by(&self) -> String {
+        let info = self.state.adapter.get_info();
+        let checks = wgpu::InstanceFlags::from_build_config().with_env();
+        format!(
+            "{} ({:?}, {:?}; driver {:?} {:?}; checks {:?})",
+            info.name, info.backend, info.device_type, info.driver, info.driver_info, checks
+        )
+    }
+
     /// What the copy's window is drawn by: for what draws there with a
     /// shader of its own to be made ready.
     pub fn state(&self) -> &RenderState {

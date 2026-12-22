@@ -145,18 +145,88 @@ fn square() -> Value {
     ]})
 }
 
+/// The file a video asked for under an MP4's name is saved as on this
+/// computer: that one where an MP4 can be made here (on a Mac, or with
+/// a program named ffmpeg on the PATH), else a GIF of the same name, as
+/// the app decides it.
+fn as_made_here(file: PathBuf) -> PathBuf {
+    if Way::here().makes_mp4() {
+        file
+    } else {
+        file.with_extension("gif")
+    }
+}
+
+/// How long a video may stand still before a test gives it up. A video
+/// is waited for as long as its making goes on, however slowly, and
+/// not by a time for the whole of it: GitHub's Windows draws a frame
+/// in about a second where its Linux takes under a tenth of one, and
+/// the app's own limits end a video that takes too long.
+const STANDS_STILL: Duration = Duration::from_secs(120);
+
+/// A wait for the video that's being made, kept up while it goes on.
+struct Wait {
+    went: u64,
+    since: Instant,
+}
+
+impl Wait {
+    fn new() -> Wait {
+        Wait {
+            went: u64::MAX,
+            since: Instant::now(),
+        }
+    }
+
+    /// Fails where the video hasn't gone on for as long as one may
+    /// stand still, saying what was waited for and how its making
+    /// stands: what draws it and writes it, how many drawings and
+    /// frames in how long.
+    fn on(&mut self, harness: &mut Harness<'_, App>, waited_for: &str) {
+        let app = app(harness);
+        if app.video_went() != self.went {
+            (self.went, self.since) = (app.video_went(), Instant::now());
+        }
+        assert!(
+            self.since.elapsed() < STANDS_STILL,
+            "{waited_for}: the video hasn't gone on for {} s, at {:?}; {}",
+            STANDS_STILL.as_secs(),
+            app.video(),
+            app.video_told().unwrap_or_else(|| "no video begun".to_string()),
+        );
+    }
+}
+
+/// Where the tests run on GitHub, says how a video's making stood:
+/// written past what's kept of a test's output until it fails, so that
+/// a run tells what drew its videos and how long a frame took there of
+/// the tests that passed as well.
+fn note(harness: &mut Harness<'_, App>) {
+    use std::io::Write as _;
+    if std::env::var_os("CI").is_none() {
+        return;
+    }
+    let app = app(harness);
+    let test = std::thread::current().name().unwrap_or("a test").to_string();
+    let told = app.video_told().unwrap_or_else(|| "no video begun".to_string());
+    let _ = writeln!(std::io::stderr(), "video: {test}: {:?}; {told}", app.video());
+}
+
 /// Draws the window until the video being made is over, one way or the
 /// other: by the computer's own clock, which the copy works by.
 fn made(harness: &mut Harness<'_, App>) -> Video {
-    let since = Instant::now();
+    let mut wait = Wait::new();
     loop {
         harness.step();
         match app(harness).video() {
-            Video::Making(_) if since.elapsed() < Duration::from_secs(180) => {
+            Video::Making(_) => {
+                wait.on(harness, "still being made");
                 std::thread::sleep(Duration::from_millis(5));
             }
-            Video::Making(share) => panic!("still being made after three minutes, at {share}"),
-            over => return over,
+            over => {
+                note(harness);
+                return over;
+            }
         }
     }
 }
@@ -191,11 +261,8 @@ fn a_lesson_is_made_a_video_out_of_sight_and_written_whole() {
     harness.run_steps(2);
     // Asked once: in no folder (the design has no file), under the
     // lesson's title as a file can be named, as an MP4 where one can be
-    // made (on a Mac it can).
-    assert_eq!(
-        asked(),
-        [(None, "A square 20 mm".to_string(), cfg!(target_os = "macos"))]
-    );
+    // made (on a Mac it can; elsewhere with ffmpeg on the PATH).
+    assert_eq!(asked(), [(None, "A square 20 mm".to_string(), Way::here().makes_mp4())]);
     // Being made: said on the bar, with Cancel; Video… waits.
     assert!(
         matches!(app(&mut harness).video(), Video::Making(_)),
@@ -220,6 +287,19 @@ fn a_lesson_is_made_a_video_out_of_sight_and_written_whole() {
     let standing = app(&mut harness).lesson().expect("the lesson stays open");
     assert_eq!((standing.step, standing.state), (1, State::Done));
     assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+    // (How its making stood is kept, for what a test's wait says of a
+    // video that's slow or stands still: what drew it and wrote it, and
+    // how many frames in how long.)
+    let stood = app(&mut harness).video_told().expect("how its making stood");
+    assert!(
+        stood.starts_with("being made: ") && stood.contains(" frames in ") && !stood.contains("and 0 frames"),
+        "{stood}"
+    );
+    assert!(
+        stood.contains("; drawn by ") && stood.contains("; written as a GIF, by the app"),
+        "{stood}"
+    );
+    assert!(app(&mut harness).video_went() > 0);
     // The file, whole, and nothing else: what it was written as until
     // then is gone.
     assert_eq!(files(&folder), ["a square.gif"]);
@@ -445,7 +525,7 @@ fn a_lessons_video_title_is_taken_and_names_its_video() {
     harness.run_steps(2);
     assert_eq!(
         asked(),
-        [(None, "How to draw a square".to_string(), cfg!(target_os = "macos"))]
+        [(None, "How to draw a square".to_string(), Way::here().makes_mp4())]
     );
 }
 
@@ -518,6 +598,10 @@ fn watched() -> (film::Means, Arc<std::sync::Mutex<Vec<Frame>>>) {
 /// over the window that's as tall for the whole of it, with each
 /// step's words in it, and closes on a line of the app's own.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "too long for GitHub's Windows, which draws a frame of a video in about a second: run on the Mac and on Linux"
+)]
 fn a_video_has_its_card_its_band_with_each_steps_words_and_its_closing_line() {
     let folder = folder("look");
     let (means, frames) = watched();
@@ -534,8 +618,9 @@ fn a_video_has_its_card_its_band_with_each_steps_words_and_its_closing_line() {
     save_to(Some(folder.join("look.mp4")));
     video(&mut harness, "As the window");
     harness.run_steps(2);
-    let saved = made(&mut harness);
-    assert!(matches!(saved, Video::Saved(_)), "{saved:?}");
+    // (An MP4 where this computer makes one, else a GIF of that name.)
+    let look = as_made_here(folder.join("look.mp4"));
+    assert_eq!(made(&mut harness), Video::Saved(look.clone()));
     let frames = frames.lock().unwrap().clone();
     assert!(frames.len() > 60, "{} frames", frames.len());
     // As the window: its dots, halved; a frame every thirtieth of a second.
@@ -580,13 +665,17 @@ fn a_video_has_its_card_its_band_with_each_steps_words_and_its_closing_line() {
         "the end is held still"
     );
     assert!(held.iter().all(|frame| frame.lit > 150), "under the closing line");
-    keep(&folder.join("look.mp4"));
+    keep(&look);
     std::fs::remove_dir_all(folder).unwrap();
 }
 
 /// Video… offers the four shapes, the one used last ticked; a phone's
 /// shape makes a frame of 1080 across; and the shape is remembered.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "too long for GitHub's Windows, which draws a frame of a video in about a second: run on the Mac and on Linux"
+)]
 fn a_video_is_made_in_one_of_four_shapes_and_the_last_is_remembered() {
     let folder = folder("shapes");
     let (means, frames) = watched();
@@ -604,12 +693,14 @@ fn a_video_is_made_in_one_of_four_shapes_and_the_last_is_remembered() {
     assert!(ticked(&harness, "As the window"));
     assert!(asked().is_empty(), "nowhere is asked before a shape is chosen");
     // Vertical: 1080 by 1920, its top 8 % and its foot 17 % the ground's.
+    // (An MP4 where this computer makes one, else a GIF of that name.)
     save_to(Some(folder.join("vertical.mp4")));
+    let vertical = as_made_here(folder.join("vertical.mp4"));
     harness.get_by_label("Vertical (9:16)").click();
     harness.run_steps(2);
     assert_eq!(asked().len(), 1);
     assert_eq!(app(&mut harness).settings.video_shape, film::Shape::Vertical);
-    assert_eq!(made(&mut harness), Video::Saved(folder.join("vertical.mp4")));
+    assert_eq!(made(&mut harness), Video::Saved(vertical.clone()));
     {
         let frames = frames.lock().unwrap();
         assert!(frames.iter().all(|frame| frame.size == [1080, 1920]));
@@ -620,7 +711,7 @@ fn a_video_is_made_in_one_of_four_shapes_and_the_last_is_remembered() {
         );
         assert!(frames.iter().all(|frame| frame.band == end.band || frame.at < 2.0));
     }
-    keep(&folder.join("vertical.mp4"));
+    keep(&vertical);
     // The next time, Vertical is the one ticked; Square is 1080 by 1080.
     frames.lock().unwrap().clear();
     harness.run_steps(2);
@@ -672,6 +763,10 @@ fn lasts(file: &Path) -> u32 {
 /// and with Quick Cuts, which is ticked under Video… until it's
 /// unticked, the pointer jumps from one place to the next.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "too long for GitHub's Windows, which draws a frame of a video in about a second: run on the Mac and on Linux"
+)]
 fn a_video_has_a_pace_of_its_own_never_under_the_bars_and_quick_cuts_until_unticked() {
     let folder = folder("pace");
     let (means, seen, _) = followed();
@@ -780,6 +875,10 @@ fn came_in(frames: &[Frame]) -> (usize, f32) {
 /// come in for a tool taken on the way to the cloth, where the picture
 /// only goes along, no closer.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "too long for GitHub's Windows, which draws a frame of a video in about a second: run on the Mac and on Linux"
+)]
 fn the_camera_comes_in_once_where_the_teacher_stays_off_the_cloth_and_not_for_a_tool_taken_on_the_way() {
     let folder = folder("camera");
     let (means, frames) = watched();
@@ -787,9 +886,11 @@ fn the_camera_comes_in_once_where_the_teacher_stays_off_the_cloth_and_not_for_a_
     // A tool taken on the way: the picture is never closer.
     shown(&mut harness, json!({"steps": [square()]}));
     app(&mut harness).settings.lesson_speed = 1.0;
+    // (An MP4 where this computer makes one, else a GIF of that name.)
     save_to(Some(folder.join("on-the-way.mp4")));
     video(&mut harness, "Vertical (9:16)");
-    assert_eq!(made(&mut harness), Video::Saved(folder.join("on-the-way.mp4")));
+    let on_the_way = as_made_here(folder.join("on-the-way.mp4"));
+    assert_eq!(made(&mut harness), Video::Saved(on_the_way));
     {
         let mut frames = frames.lock().unwrap();
         let (times, closer) = came_in(&frames);
@@ -821,7 +922,8 @@ fn the_camera_comes_in_once_where_the_teacher_stays_off_the_cloth_and_not_for_a_
     app(&mut harness).settings.lesson_speed = 1.0;
     save_to(Some(folder.join("camera.mp4")));
     video(&mut harness, "Vertical (9:16)");
-    assert_eq!(made(&mut harness), Video::Saved(folder.join("camera.mp4")));
+    let camera = as_made_here(folder.join("camera.mp4"));
+    assert_eq!(made(&mut harness), Video::Saved(camera.clone()));
     let frames = frames.lock().unwrap().clone();
     let (first, last) = (&frames[0], frames.last().unwrap());
     let (times, closer) = came_in(&frames);
@@ -844,7 +946,7 @@ fn the_camera_comes_in_once_where_the_teacher_stays_off_the_cloth_and_not_for_a_
     }
     assert!(frames.iter().any(|frame| frame.pressing));
     assert!((last.seen.width() - first.seen.width()).abs() < 2.0, "{:?}", last.seen);
-    keep(&folder.join("camera.mp4"));
+    keep(&camera);
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -852,6 +954,10 @@ fn the_camera_comes_in_once_where_the_teacher_stays_off_the_cloth_and_not_for_a_
 /// earlier one is done there as it says; where that can't be shown,
 /// the video is made again with the lesson as it was shown.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "too long for GitHub's Windows, which draws a frame of a video in about a second: run on the Mac and on Linux"
+)]
 fn a_video_shows_a_step_as_a_later_one_put_it_right_or_else_the_lesson_as_it_was() {
     let folder = folder("fixes");
     let (means, seen, _) = followed();
@@ -911,6 +1017,10 @@ fn a_video_shows_a_step_as_a_later_one_put_it_right_or_else_the_lesson_as_it_was
 /// shape used last. Not while the lesson is being shown, nor while a
 /// video is made.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "too long for GitHub's Windows, which draws a frame of a video in about a second: run on the Mac and on Linux"
+)]
 fn a_finished_lessons_sentence_offers_save_as_video_in_the_shape_used_last() {
     let folder = folder("link");
     let mut harness = harness_with(slowly());
@@ -946,6 +1056,10 @@ fn a_finished_lessons_sentence_offers_save_as_video_in_the_shape_used_last() {
 /// and the person's own design is beside the teacher's afterwards as
 /// they left it.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "too long for GitHub's Windows, which draws a frame of a video in about a second: run on the Mac and on Linux"
+)]
 fn a_lesson_in_split_is_made_a_video_of_the_teachers_copy_over_the_whole_cloth() {
     let folder = folder("split");
     // (The copy at each of its drawings: whether it's in Split, and how
@@ -1044,17 +1158,25 @@ fn counting(means: film::Means, color: [u8; 3]) -> (film::Means, Arc<std::sync::
 
 /// Draws the window until it says the video is being recorded in it.
 fn recorded_here(harness: &mut Harness<'_, App>) {
-    let since = Instant::now();
+    let mut wait = Wait::new();
     while harness.query_by_label_contains("Recording the video here").is_none() {
         let video = app(harness).video();
-        let failed = matches!(video, Video::Failed(_));
-        assert!(
-            !failed && since.elapsed() < Duration::from_secs(60),
-            "never recorded here: {video:?}"
-        );
+        assert!(!matches!(video, Video::Failed(_)), "never recorded here: {video:?}");
+        wait.on(harness, "never recorded here");
         harness.step();
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Draws the window, a video being recorded in it, past the notice and
+/// the card and into the lesson.
+fn played_here(harness: &mut Harness<'_, App>) {
+    let mut wait = Wait::new();
+    while app(harness).lesson().is_none_or(|lesson| !lesson.acting) {
+        wait.on(harness, "the lesson never played");
+        harness.step();
+    }
+    note(harness);
 }
 
 /// A lesson the copy can't carry out is recorded in the window instead:
@@ -1099,6 +1221,12 @@ fn a_lesson_that_cant_be_made_out_of_sight_is_recorded_in_the_window() {
     let bytes = std::fs::read(folder.join("here.gif")).unwrap();
     assert!(film::gif::told(&bytes).is_some(), "a GIF, whole");
     holds(&folder, &["here.gif"]);
+    // (How its making stood is kept of a video recorded here as well.)
+    let stood = app(&mut harness).video_told().expect("how its making stood");
+    assert!(
+        stood.contains(" frames in ") && !stood.contains("and 0 frames") && stood.contains("; drawn by "),
+        "{stood}"
+    );
     {
         let frames = frames.lock().unwrap();
         assert!(frames.len() > 60, "{} frames", frames.len());
@@ -1159,12 +1287,7 @@ fn escape_gives_up_a_video_recorded_in_the_window_and_leaves_the_lesson_open() {
     save_to(Some(folder.join("never.gif")));
     video(&mut harness, "As the window");
     recorded_here(&mut harness);
-    // (Past the notice and the card, into the lesson.)
-    let since = Instant::now();
-    while app(&mut harness).lesson().is_none_or(|lesson| !lesson.acting) {
-        assert!(since.elapsed() < Duration::from_secs(60), "the lesson never played");
-        harness.step();
-    }
+    played_here(&mut harness);
     harness.run_steps(3);
     assert!(matches!(app(&mut harness).video(), Video::Making(_)));
     harness.key_press(egui::Key::Escape);
@@ -1238,11 +1361,7 @@ fn a_window_drawn_twice_for_one_picture_makes_one_frame_of_a_video_recorded_in_i
     save_to(Some(folder.join("never.gif")));
     video(&mut harness, "As the window");
     recorded_here(&mut harness);
-    let since = Instant::now();
-    while app(&mut harness).lesson().is_none_or(|lesson| !lesson.acting) {
-        assert!(since.elapsed() < Duration::from_secs(60), "the lesson never played");
-        harness.step();
-    }
+    played_here(&mut harness);
     harness.run_steps(3);
     // (Two drawings of the window: how many frames they made.)
     let mut made_by = |twice: bool| {
@@ -1271,6 +1390,10 @@ fn a_window_drawn_twice_for_one_picture_makes_one_frame_of_a_video_recorded_in_i
 /// may be of the drawing after the one it was asked in, so a line that
 /// went along with the camera would be in the frame.
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "too long for GitHub's Windows, which draws a frame of a video in about a second: run on the Mac and on Linux"
+)]
 fn the_line_round_what_a_video_recorded_in_the_window_shows_is_drawn_only_while_its_camera_rests() {
     let folder = folder("here-line");
     let mut harness = harness_with(barred(film::Means::default()));
@@ -1281,14 +1404,15 @@ fn the_line_round_what_a_video_recorded_in_the_window_shows_is_drawn_only_while_
     // (At each drawing of the window: the part the camera is on, and
     // whether the line is drawn.)
     let mut stood: Vec<(egui::Rect, bool)> = Vec::new();
-    let since = Instant::now();
+    let mut wait = Wait::new();
     while matches!(app(&mut harness).video(), Video::Making(_)) {
-        assert!(since.elapsed() < Duration::from_secs(120), "never over");
+        wait.on(&mut harness, "never over");
         harness.step();
         if let Some(now) = app(&mut harness).video_in_window() {
             stood.push(now);
         }
     }
+    note(&mut harness);
     assert_eq!(app(&mut harness).video(), Video::Saved(folder.join("here.gif")));
     let whole = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1180.0, 760.0));
     assert!(

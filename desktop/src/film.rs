@@ -251,8 +251,74 @@ pub enum Failed {
     Stopped,
 }
 
+/// How the making of a video stands: nothing the app shows, kept for
+/// what a test says where one is slow or stands still.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Told {
+    /// What draws it ([`screen::Screen::drawn_by`]), and what writes it.
+    pub drawn_by: String,
+    pub written_by: String,
+    /// The lesson is being played ahead, with no frame drawn.
+    pub ahead: bool,
+    /// How many times the copy (or, of one recorded in the window, the
+    /// window) was drawn for it, and how many frames were made.
+    pub drawings: u64,
+    pub frames: u64,
+    /// The video's own clock, and since when it has stayed on what the
+    /// lesson left: seconds of the video.
+    pub clock: f64,
+    pub tail: Option<f64>,
+    /// The computer's seconds so far: the copy laid out, the frames
+    /// drawn and read back, the frames looked at by a test that asked
+    /// for each ([`Means::frames`]), the frames written; and all of it.
+    pub laid: f64,
+    pub drawn: f64,
+    pub looked: f64,
+    pub written: f64,
+    pub lasted: f64,
+}
+
+impl std::fmt::Display for Told {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let each = |seconds: f64| seconds / self.frames.max(1) as f64;
+        let end = match self.tail {
+            Some(since) => format!("its end held since {since:.2} s"),
+            None => "its end not come to".to_string(),
+        };
+        write!(
+            f,
+            "{}: {} drawings and {} frames in {:.1} s ({:.3} s a frame drawn and read back, {:.3} s written, \
+             {:.3} s looked at by the test, {:.3} s a drawing laid out); the video at {:.2} s, {end}; drawn by {}; \
+             written as {}",
+            if self.ahead { "played ahead" } else { "being made" },
+            self.drawings,
+            self.frames,
+            self.lasted,
+            each(self.drawn),
+            each(self.written),
+            each(self.looked),
+            self.laid / self.drawings.max(1) as f64,
+            self.clock,
+            self.drawn_by,
+            self.written_by,
+        )
+    }
+}
+
+/// What writes a video of a kind, said for [`Told`].
+fn written_by(kind: Kind, way: &Way) -> String {
+    match (kind, way) {
+        (Kind::Gif, way) => format!("a GIF, by the app (what would write an MP4 here: {way:?})"),
+        (Kind::Mp4, way) => format!("an MP4, by {way:?}"),
+    }
+}
+
 /// What the copy and the window have between them.
 struct Shared {
+    /// How its making stands, and a number that's another whenever it
+    /// has gone on.
+    told: std::sync::Mutex<Told>,
+    went: std::sync::atomic::AtomicU64,
     stop: AtomicBool,
     /// How far the video has come, 0 to 1: the bits of an f32.
     share: AtomicU32,
@@ -510,6 +576,18 @@ fn run_once(
     let ahead = stays.is_none();
     let staged = &asked.staged;
     let mut screen = screen::Screen::new().map_err(Failed::NoScreen)?;
+    // (How it stands, for whoever asks: what draws it and writes it, and
+    // the computer's seconds each part of it has taken.)
+    if let Ok(mut told) = shared.told.lock() {
+        *told = Told {
+            drawn_by: screen.drawn_by(),
+            written_by: written_by(asked.kind, &means.way),
+            ahead,
+            ..Told::default()
+        };
+    }
+    let (mut frames_made, mut laid_for, mut drawn_for) = (0u64, 0.0f64, 0.0f64);
+    let (mut looked_for, mut written_for) = (0.0f64, 0.0f64);
     // What the video says: each step's words, the card it opens on,
     // and the line it closes on.
     let said = &crate::words::words().teach.video;
@@ -623,6 +701,7 @@ fn run_once(
             input_now.events.push(egui::Event::PointerGone);
             gone = true;
         }
+        let laying = Instant::now();
         let egui::FullOutput {
             shapes,
             mut textures_delta,
@@ -630,6 +709,7 @@ fn run_once(
             ..
         } = ctx.run_ui(input_now, |ui| app.draw(ui));
         screen.takes(&textures_delta);
+        laid_for += laying.elapsed().as_secs_f64();
         drawings += 1;
         let lead = drawings <= WARM;
         let standing = app.lesson().filter(|_| given);
@@ -691,6 +771,7 @@ fn run_once(
         app.teacher.stay = waits;
         let mut taken = Ok(());
         if runs && ticks % 2 == 0 && !ahead {
+            let drawing = Instant::now();
             let seen = screen.window(screen::Drawn {
                 ctx: &ctx,
                 shapes,
@@ -737,7 +818,9 @@ fn run_once(
             };
             let rgba = screen.frame(drawn, &its);
             its.clear();
+            drawn_for += drawing.elapsed().as_secs_f64();
             taken = rgba.and_then(|rgba| {
+                let looking = Instant::now();
                 if let Some(frames) = &means.frames {
                     frames(&Shot {
                         rgba: &rgba,
@@ -748,8 +831,21 @@ fn run_once(
                         pressing: standing.as_ref().is_some_and(|standing| standing.pressing),
                     });
                 }
-                sink.as_mut().map_or(Ok(()), |sink| sink.frame(&rgba, clock))
+                looked_for += looking.elapsed().as_secs_f64();
+                let writing = Instant::now();
+                let written = sink.as_mut().map_or(Ok(()), |sink| sink.frame(&rgba, clock));
+                written_for += writing.elapsed().as_secs_f64();
+                written
             });
+            frames_made += 1;
+        }
+        shared.went.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut told) = shared.told.lock() {
+            (told.drawings, told.frames) = (drawings as u64, frames_made);
+            (told.clock, told.tail) = (clock, tail);
+            (told.laid, told.drawn) = (laid_for, drawn_for);
+            (told.looked, told.written) = (looked_for, written_for);
+            told.lasted = began.elapsed().as_secs_f64();
         }
         screen.lets_go(&textures_delta);
         textures_delta.clear();
@@ -838,6 +934,8 @@ pub struct Filming {
 impl Filming {
     pub fn start(asked: Asked, means: &Means) -> Filming {
         let shared = Arc::new(Shared {
+            told: std::sync::Mutex::default(),
+            went: std::sync::atomic::AtomicU64::new(0),
             stop: AtomicBool::new(false),
             share: AtomicU32::new(0f32.to_bits()),
             stays: AtomicU32::new(0),
@@ -866,12 +964,22 @@ impl Filming {
         }
     }
 
-    /// How far it has come, 0 to 1: never back.
     /// For how long it has been at it.
     pub fn lasted(&self) -> Duration {
         self.since.elapsed()
     }
 
+    /// How its making stands, and a number that's another whenever it
+    /// has gone on by a drawing. (For a test's message.)
+    pub fn told(&self) -> Told {
+        self.shared.told.lock().map(|told| told.clone()).unwrap_or_default()
+    }
+
+    pub fn went(&self) -> u64 {
+        self.shared.went.load(Ordering::SeqCst)
+    }
+
+    /// How far it has come, 0 to 1: never back.
     pub fn share(&self) -> f32 {
         let now = f32::from_bits(self.shared.share.load(Ordering::SeqCst));
         let came = f32::from_bits(self.came.load(Ordering::SeqCst)).max(now);

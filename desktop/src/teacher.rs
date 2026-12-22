@@ -1468,6 +1468,11 @@ pub struct Teacher {
     /// Of the video made last, or being made: how many stays its camera
     /// has off the cloth, and how often it set off for somewhere else.
     pub(crate) video_camera: (u32, u32),
+    /// How the making of the last video stands or stood, and a number
+    /// that's another whenever it has gone on: for a test to say and to
+    /// wait by, and nothing the window shows.
+    pub(crate) video_told: Option<crate::film::Told>,
+    pub(crate) video_went: u64,
 }
 
 /// What the bar says of the last video.
@@ -1574,6 +1579,8 @@ impl Teacher {
             quick: false,
             stay: false,
             video_camera: (0, 0),
+            video_told: None,
+            video_went: 0,
         }
     }
 

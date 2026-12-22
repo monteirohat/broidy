@@ -14,7 +14,7 @@
 //! is headed out of what shows.
 
 use super::look::{self, Camera, Layout, Words};
-use super::{Asked, Failed, Frames, Making, Means, RATE, Shot, Sink, TAIL, screen};
+use super::{Asked, Failed, Frames, Making, Means, RATE, Shot, Sink, TAIL, Told, screen};
 use eframe::egui;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -58,6 +58,15 @@ pub struct Recorder {
     made: u64,
     worded_since: (usize, f64),
     tail: Option<f64>,
+    /// How its making stands, for whoever asks ([`Told`]): what draws
+    /// and writes it, since when, and the computer's seconds its frames
+    /// took to draw and to write.
+    drawn_by: String,
+    written_by: String,
+    since: std::time::Instant,
+    drawn_for: f64,
+    looked_for: f64,
+    written_for: f64,
 }
 
 impl Recorder {
@@ -132,6 +141,12 @@ impl Recorder {
         let sink = Sink::new(asked.kind, &means.way, layout.frame, &making.0).map_err(Failed::Why)?;
         let steps = (asked.lesson.get("steps").and_then(Value::as_array).cloned()).unwrap_or_default();
         Ok(Recorder {
+            drawn_by: screen.drawn_by(),
+            written_by: super::written_by(asked.kind, &means.way),
+            since: std::time::Instant::now(),
+            drawn_for: 0.0,
+            looked_for: 0.0,
+            written_for: 0.0,
             screen,
             over,
             picture: None,
@@ -154,6 +169,30 @@ impl Recorder {
             made: 0,
             tail: None,
         })
+    }
+
+    /// How its making stands, `pictures` of the window asked for so
+    /// far. (For a test's message.)
+    pub fn told(&self, pictures: u64) -> Told {
+        Told {
+            drawn_by: self.drawn_by.clone(),
+            written_by: self.written_by.clone(),
+            ahead: false,
+            drawings: pictures,
+            frames: self.made,
+            clock: self.made as f64 / RATE,
+            tail: self.tail,
+            laid: 0.0,
+            drawn: self.drawn_for,
+            looked: self.looked_for,
+            written: self.written_for,
+            lasted: self.since.elapsed().as_secs_f64(),
+        }
+    }
+
+    /// How many frames it has made.
+    pub fn made(&self) -> u64 {
+        self.made
     }
 
     /// How long the card it opens on lasts: the lesson begins after it.
@@ -235,6 +274,7 @@ impl Recorder {
                 picture.size[0], picture.size[1]
             ));
         }
+        let drawing = std::time::Instant::now();
         let options = egui::TextureOptions::LINEAR;
         match &mut self.picture {
             Some(held) => held.set(picture.clone(), options),
@@ -286,7 +326,9 @@ impl Recorder {
         };
         let rgba = self.screen.frame(drawn, &its);
         its.clear();
+        self.drawn_for += drawing.elapsed().as_secs_f64();
         let rgba = rgba?;
+        let looking = std::time::Instant::now();
         if let Some(frames) = &self.frames {
             frames(&Shot {
                 rgba: &rgba,
@@ -297,9 +339,12 @@ impl Recorder {
                 pressing: stood.pressing,
             });
         }
+        self.looked_for += looking.elapsed().as_secs_f64();
+        let writing = std::time::Instant::now();
         if let Some(sink) = &mut self.sink {
             sink.frame(&rgba, clock)?;
         }
+        self.written_for += writing.elapsed().as_secs_f64();
         self.made += 1;
         Ok(self.tail.is_some_and(|ended| self.made as f64 / RATE - ended >= TAIL))
     }

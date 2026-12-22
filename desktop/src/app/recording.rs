@@ -164,6 +164,9 @@ impl App {
                 break;
             }
         }
+        // (How it stands, for whoever asks.)
+        self.teacher.video_told = Some(recording.recorder.told(recording.asked));
+        self.teacher.video_went = recording.asked + recording.recorder.made();
         let said = &words().teach.video;
         if let Some(over) = over {
             let saved = over.and_then(|()| recording.recorder.finish());
