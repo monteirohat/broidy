@@ -7451,7 +7451,9 @@ impl Relaunching {
         let listed = format!(
             r#"[{{"tag_name": "v9.9.9", "assets": [{{"name": "Broidy-9.9.9-windows-x64.zip", "size": {size},
             "digest": "sha256:{sum}", "browser_download_url": "file://{}"}}]}}]"#,
-            zipped.to_string_lossy()
+            // (Its folders parted by slashes, Windows's too: its own
+            // backslashes can't be written into the list as they are.)
+            zipped.to_string_lossy().replace('\\', "/")
         );
         Relaunching {
             folder,

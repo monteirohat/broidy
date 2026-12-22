@@ -1140,6 +1140,37 @@ mod tests {
         install::pour(&mut read, into, progress)
     }
 
+    /// GitHub's list of the releases as these tests hand it over: one
+    /// release, 9.9.9, whose file for Windows is the one at `zipped` on
+    /// this computer. (Its folders parted by slashes, Windows's too:
+    /// its own backslashes can't be written into the list as they are,
+    /// and a list with them in is no list.)
+    fn listing(zipped: &str, size: u64, sum: &str) -> String {
+        let zipped = zipped.replace('\\', "/");
+        format!(
+            r#"[{{"tag_name": "v9.9.9", "assets": [{{"name": "Broidy-9.9.9-windows-x64.zip", "size": {size},
+            "digest": "sha256:{sum}", "browser_download_url": "file://{zipped}"}}]}}]"#
+        )
+    }
+
+    #[test]
+    fn a_trials_release_is_found_where_folders_are_parted_by_backslashes() {
+        // (As Windows gives the folder for what's kept a while, which is
+        // where a trial's release is.)
+        let zipped =
+            r"C:\Users\someone\AppData\Local\Temp\broidy-update-quietly-1\release\Broidy-9.9.9-windows-x64.zip";
+        let listed = listing(zipped, 1, "00");
+        assert!(is_list(listed.as_bytes()), "not a list that can be read: {listed}");
+        let found = newest(listed.as_bytes(), "1.0.0").expect("no newer version found in it");
+        assert_eq!(found.version, "9.9.9");
+        // And its file is fetched from there.
+        let from = found.files[0].url.strip_prefix("file://").unwrap();
+        assert_eq!(
+            from,
+            "C:/Users/someone/AppData/Local/Temp/broidy-update-quietly-1/release/Broidy-9.9.9-windows-x64.zip"
+        );
+    }
+
     /// A trial of the newer version downloaded off to the side: a copy
     /// of the app as the Windows zip leaves it, in a folder of its own,
     /// and a release with a newer one in its zip.
@@ -1182,12 +1213,7 @@ mod tests {
         /// The releases, as GitHub would list them, the file's sum the one given.
         fn listed(&self, sum: &str) -> Source {
             let size = std::fs::metadata(&self.zipped).unwrap().len();
-            let at = self.zipped.to_string_lossy();
-            let listed = format!(
-                r#"[{{"tag_name": "v9.9.9", "assets": [{{"name": "Broidy-9.9.9-windows-x64.zip", "size": {size},
-                "digest": "sha256:{sum}", "browser_download_url": "file://{at}"}}]}}]"#
-            );
-            Source::Handed(listed.into_bytes())
+            Source::Handed(listing(&self.zipped.to_string_lossy(), size, sum).into_bytes())
         }
 
         /// What it's done with: this copy, fetched from the folder, into
