@@ -51,6 +51,9 @@ const ROOM: f32 = 36.0;
 /// How wide a thread lies, mm: the engine's width, which every picture
 /// of the stitches draws it as, the one an agent is shown among them.
 const THREAD: f32 = broidy_engine::plan::THREAD_WIDTH as f32;
+/// How far off a thread's middle its light is, of how wide it's drawn,
+/// where it's lit from a side.
+const SHINE_OFF: f32 = 0.2;
 /// How wide the line through the needle points is, and the edge of a
 /// shape shown flat.
 const THIN: f32 = 1.0;
@@ -147,6 +150,8 @@ struct Spun {
     planned: u64,
     moved: Option<(Vec<ObjectId>, Transform)>,
     hidden: Option<ObjectId>,
+    /// How thick the thread was, mm.
+    thick: f32,
     stitches: std::sync::Arc<Vec<u8>>,
     version: u64,
 }
@@ -155,6 +160,8 @@ struct Spun {
 struct Standing {
     planned: u64,
     object: ObjectId,
+    /// How thick the thread was, mm.
+    thick: f32,
     threads: Vec<Thread>,
     /// As the shader that draws yarn has it.
     stitches: std::sync::Arc<Vec<u8>>,
@@ -225,6 +232,27 @@ pub struct Canvas {
     /// where it will be laid, over the design's own, and no part of the
     /// design. Said by the app before each drawing.
     pub(crate) early: Option<(broidy_engine::model::Image, Transform)>,
+    /// How thread is drawn, as the eye in the foot has it: how thick,
+    /// and the way to its light.
+    strand: Strand,
+}
+
+/// How thread is drawn: how thick (mm), and the way across the cloth to
+/// where its light is, a step long (none, lit straight on).
+#[derive(Clone, Copy, PartialEq)]
+struct Strand {
+    thick: f32,
+    toward: Vec2,
+}
+
+impl Strand {
+    fn of(look: Look) -> Strand {
+        let [x, y] = look.light.toward();
+        Strand {
+            thick: look.thickness_mm() as f32,
+            toward: vec2(x, y),
+        }
+    }
 }
 
 impl Default for Canvas {
@@ -249,6 +277,7 @@ impl Default for Canvas {
             notes: crate::annotate::Noting::default(),
             yarns: 0,
             early: None,
+            strand: Strand::of(Look::default()),
         }
     }
 }
@@ -273,7 +302,7 @@ fn color(of: Color) -> Color32 {
 /// Thread as the shader that draws it as yarn has it: a stitch from each
 /// needle point to the next. That of the objects in `moved` where their
 /// move, turn or resizing takes it, and none of the one `hidden`.
-fn spun(threads: &[Thread], moved: Option<(&[ObjectId], Transform)>, hidden: Option<ObjectId>) -> Vec<u8> {
+fn spun(threads: &[Thread], moved: Option<(&[ObjectId], Transform)>, hidden: Option<ObjectId>, thick: f32) -> Vec<u8> {
     let mut stitches = Vec::new();
     for thread in threads {
         if thread.object.is_some() && thread.object == hidden {
@@ -290,7 +319,7 @@ fn spun(threads: &[Thread], moved: Option<(&[ObjectId], Transform)>, hidden: Opt
             None => *p,
         };
         for ends in thread.points.windows(2) {
-            yarn::stitch(&mut stitches, place(&ends[0]), place(&ends[1]), thread.color, THREAD);
+            yarn::stitch(&mut stitches, place(&ends[0]), place(&ends[1]), thread.color, thick);
         }
     }
     stitches
@@ -535,6 +564,7 @@ impl Canvas {
     /// that's worked on.
     pub(crate) fn look_on(&mut self, ui: &mut Ui, document: &Document, unit: Unit, seen: Seen<'_>) {
         let (shown, look) = (seen.view, seen.look);
+        self.strand = Strand::of(look);
         let colors = theme::palette(ui.ctx());
         let whole = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(whole, Sense::click_and_drag());
@@ -608,6 +638,7 @@ impl Canvas {
     /// has it.
     pub fn show(&mut self, ui: &mut Ui, document: &mut Document, tools: &Tools, unit: Unit, seen: Seen<'_>) {
         let (shown, look, played) = (seen.view, seen.look, seen.played);
+        self.strand = Strand::of(look);
         // (It's stitches the player sews: shapes have none to show.)
         let shown = if played.is_some() && shown == ClothView::Shapes {
             ClothView::Thread
@@ -903,7 +934,7 @@ impl Canvas {
             self.on_cloth(self.view.min).to_pos2(),
             self.on_cloth(self.view.max).to_pos2(),
         )
-        .expand(THREAD);
+        .expand(THREAD.max(self.strand.thick));
         seen.intersects(Rect::from_min_max(
             pos2(bounds.min.x as f32, bounds.min.y as f32),
             pos2(bounds.max.x as f32, bounds.max.y as f32),
@@ -984,9 +1015,11 @@ impl Canvas {
         hidden: Option<ObjectId>,
         sewn: Option<usize>,
     ) {
+        let thick = self.strand.thick;
         let same = self.spun.as_ref().is_some_and(|spun| {
             spun.planned == document.planned()
                 && spun.hidden == hidden
+                && spun.thick == thick
                 && spun.moved.as_ref().map(|(ids, by)| (ids.as_slice(), *by)) == moved
         });
         if !same {
@@ -994,7 +1027,8 @@ impl Canvas {
                 planned: document.planned(),
                 moved: moved.map(|(ids, by)| (ids.to_vec(), by)),
                 hidden,
-                stitches: std::sync::Arc::new(spun(&document.threads, moved, hidden)),
+                thick,
+                stitches: std::sync::Arc::new(spun(&document.threads, moved, hidden, thick)),
                 version: yarn::version(),
             });
         }
@@ -1012,13 +1046,14 @@ impl Canvas {
             origin: self.on_screen(Vec2::ZERO) - self.view.min,
             scale: self.scale(),
             size: self.view.size(),
+            light: self.strand.toward,
         };
         if let Some(spun) = &self.spun {
             painter.add(placed(self.yarns, spun.stitches.clone(), spun.version, only).shape(self.view));
         }
         let preview = self.work.preview();
         if !preview.is_empty() && sewn.is_none() {
-            let stitches = std::sync::Arc::new(spun(preview, None, None));
+            let stitches = std::sync::Arc::new(spun(preview, None, None, thick));
             painter.add(placed(self.yarns + 1, stitches, yarn::version(), None).shape(self.view));
         }
     }
@@ -1035,8 +1070,10 @@ impl Canvas {
             }
             return;
         }
-        let same = (self.standing.as_ref())
-            .is_some_and(|standing| standing.planned == document.planned() && standing.object == object);
+        let thick = self.strand.thick;
+        let same = (self.standing.as_ref()).is_some_and(|standing| {
+            standing.planned == document.planned() && standing.object == object && standing.thick == thick
+        });
         if !same {
             let threads: Vec<Thread> = (document.threads.iter())
                 .filter(|thread| thread.object == Some(object))
@@ -1051,7 +1088,8 @@ impl Canvas {
             self.standing = Some(Standing {
                 planned: document.planned(),
                 object,
-                stitches: std::sync::Arc::new(spun(&threads, None, None)),
+                thick,
+                stitches: std::sync::Arc::new(spun(&threads, None, None, thick)),
                 threads,
                 version: yarn::version(),
             });
@@ -1069,6 +1107,7 @@ impl Canvas {
                 origin: self.on_screen(Vec2::ZERO) - self.view.min,
                 scale: self.scale(),
                 size: self.view.size(),
+                light: self.strand.toward,
             };
             painter.add(drawn.shape(self.view));
         }
@@ -1331,7 +1370,13 @@ impl Canvas {
         if laid.body.is_none() && !needles {
             return;
         }
-        let width = (THREAD * scale).max(0.75);
+        let width = (self.strand.thick * scale).max(0.75);
+        // (Where the light catches it: toward the light, as far as it's
+        // round there.)
+        let lit_by = self.strand.toward * width * SHINE_OFF;
+        // (As wide as on thread as the engine has it, however thick it's
+        // drawn: wider, it'd cover the rows of a fill it overlaps.)
+        let shine_wide = 0.3 * width.min((THREAD * scale).max(0.75));
         let mut shapes = Vec::new();
         for thread in threads {
             if thread.object.is_some() && thread.object == hidden {
@@ -1358,11 +1403,12 @@ impl Canvas {
                 Some(ClothView::Lines) => {
                     shapes.push(Shape::line(points, Stroke::new(THIN, color(thread.color))));
                 }
-                // With room for it, the light along the thread's top.
+                // With room for it, the light along the thread, on its
+                // side toward the light.
                 Some(_) if width >= 1.6 => {
-                    let lit: Vec<Pos2> = points.iter().map(|p| *p - Vec2::splat(width * 0.14)).collect();
+                    let lit: Vec<Pos2> = points.iter().map(|p| *p + lit_by).collect();
                     shapes.push(Shape::line(points, Stroke::new(width, color(thread.color))));
-                    shapes.push(Shape::line(lit, Stroke::new(width * 0.3, shine(thread.color))));
+                    shapes.push(Shape::line(lit, Stroke::new(shine_wide, shine(thread.color))));
                 }
                 Some(_) => shapes.push(Shape::line(points, Stroke::new(width, color(thread.color)))),
                 None => {}

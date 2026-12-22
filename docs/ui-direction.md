@@ -4621,6 +4621,26 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       shown while the player sews, and is never sewn or exported.
     All of these but the grid are the app's, the same for every design,
     and remembered between runs.
+  - A line, then **Thread** (since 0.3.17; 11 medium, secondary): how
+    thread is drawn on the cloth, over two rows:
+    - **Thickness**, with what it's at at its right (12, secondary, in
+      the unit in use: "0.4 mm"), over a slider across the popover:
+      from 0.2 to 0.8 mm in steps of 0.05, at 0.4 to begin with, the
+      engine's width (§8). The cloth draws its thread as thick at once,
+      as a line or as yarn.
+    - **Light**, with where it's from under it (12, secondary), and at
+      its right nine dots in three rows of three, 18 apart middle to
+      middle: where the light on thread is from, Straight on in the
+      middle, which is where it is to begin with and how thread was
+      drawn before; the one it's from a dot of 5 in radius filled in the
+      accent, each other a ring of 4. Each is a button, named for what
+      it is ("Light: Top left"). From a side, a line's shine moves
+      toward the light, and yarn is lightest off its middle toward it
+      (§8), the more as the stitch runs across the light.
+    Both are the app's, as the rows over them are, remembered between
+    runs, and in Settings › Appearance too (§12); a lesson of Teaching
+    Mode keeps the person's. Neither changes what's sewn, nor the
+    design's pictures, which draw thread at the engine's width.
   - A line, then **Preview on** (11 medium, secondary) over two rows:
     - **Fabric color**, with a dab of the cloth's color at its right: it
       puts the popover away and asks for a color in the panel a color of
@@ -6029,7 +6049,9 @@ above it.
     pattern of lines, a photo's frame) is its outline as a line 1.5
     wide.
   - **Thread:** each stitch a line of thread 0.4 mm wide with a lighter shine
-    along it. That width is the engine's, the one there is
+    along it (since 0.3.17, on the cloth, as thick as the eye's
+    Thickness says, and the shine along its middle or moved toward
+    where the eye's Light is from; §7). That width is the engine's, the one there is
     (`plan::THREAD_WIDTH`): the design's pictures (the home's and the
     gallery's cards, a smart object's tiles, the exported PNG) draw
     thread as wide, and since 0.3.16 so do the picture an agent is
@@ -6042,7 +6064,14 @@ above it.
     `desktop/src/yarn.wgsl`). On the desktop the yarn is the thread's own
     color along its middle, with no shine whitening it, darker to its
     edges and darkest in a thin rim at each, which tells a fill's rows
-    apart; the furrow between its plies slants across it. With Needle points on, the
+    apart; the furrow between its plies slants across it. Lit from a
+    side (the eye's Light, since 0.3.17), it's lightest off its middle
+    toward the light and darkens from there to each edge, quickly on
+    the light's side and slowly over the rest; its two edges stay as
+    dark as each other, since a fill's rows lie over each other's
+    edges, and an edge lighter than the other would show a line where
+    two parts sewn opposite ways meet.
+    With Needle points on, the
     Stitch Lines view's dots over either.
   - **Stitch Lines:** a line 1 wide through the needle points, in the
     thread's color with no shine, and from 3 points to a millimetre a
@@ -6853,6 +6882,11 @@ needs saying is said under its row (12, secondary).
     the eye in the foot and the View menu turn on and off that the app
     remembers, in their order. Any of the three turns one on and the
     others show it on.
+  - **Thread** (since 0.3.17): the eye's Thickness, what it's at (the
+    unit in use) and its slider, and its Light, where it's from under
+    its name and the nine dots at the right; a change here is the
+    eye's at once, and one there is here. Under them: "Only how thread
+    is drawn on the cloth: what's sewn doesn't change."
 - **Agent.**
   - **AI features:** a switch, on to begin with, and under it what
     off means ("Off, everything for AI agents is hidden, any at work

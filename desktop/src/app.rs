@@ -4796,7 +4796,7 @@ impl App {
                         let open = self.look_menu.is_open();
                         let name = if open { said.view_options.1 } else { said.view_options.0 };
                         let eye = widgets::icon_button_chosen(ui, Icon::Eye, name, 24.0, open);
-                        let seen = (self.settings.look, !self.settings.rulers_hidden);
+                        let seen = (self.settings.look, !self.settings.rulers_hidden, self.settings.unit);
                         match (self.look_menu).show(&eye, seen, document, &mut self.fabrics) {
                             Some(look::Asked::Grid) => document.toggle_grid(),
                             Some(look::Asked::Rulers) => self.settings.shows_rulers(self.settings.rulers_hidden),

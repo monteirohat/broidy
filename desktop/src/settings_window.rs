@@ -6,8 +6,9 @@
 //!   shown in, and whether a newer version is looked for as the app
 //!   opens (and looking for one now).
 //! - **Appearance:** light, dark or as the computer is; how large
-//!   everything in the window is drawn; and what the cloth shows,
-//!   whatever the design (what the eye in the foot turns on and off).
+//!   everything in the window is drawn; what the cloth shows,
+//!   whatever the design (what the eye in the foot turns on and off);
+//!   and how thick thread is drawn on it, and where its light is from.
 //! - **Agent:** whether the app has its AI features at all; the agent
 //!   the Agent panel talks to; and the MCP server, on or off as the
 //!   app opens, with its address.
@@ -686,6 +687,47 @@ fn appearance(ui: &mut Ui, settings: &mut Settings, shown: &Shown, asked: &mut V
         if switch_row(ui, name, on).is_some() {
             asked.push(Asked::Run(command));
         }
+    }
+    // How thread is drawn on the cloth, as the eye has it: how thick,
+    // and lit from where.
+    rule(ui);
+    group(ui, said.thread_look);
+    thread(ui, settings);
+    note(ui, said.settings.thread_about);
+}
+
+/// How thick thread is drawn, its slider with what it's at beside it;
+/// and where its light comes from, of nine, the one it's from said
+/// under its name.
+fn thread(ui: &mut Ui, settings: &mut Settings) {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let look = settings.look;
+    let shown = said.setting(look.thickness_mm(), 2, settings.unit);
+    let mut inside = row(ui, said.thread_thickness);
+    let figure = egui::RichText::new(&shown)
+        .font(theme::regular(12.5))
+        .color(colors.text_secondary);
+    inside.add_sized(vec2(58.0, ROW), egui::Label::new(figure).selectable(false));
+    if let Some(other) = crate::look::thickness(&mut inside, look, &shown, CHOICE - 62.0) {
+        settings.looks(other);
+    }
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), 3.0 * widgets::LIGHT_APART + 8.0),
+        Sense::hover(),
+    );
+    if ui.is_rect_visible(rect) {
+        let font = theme::font(13.0, MEDIUM);
+        let at = rect.left_center() - vec2(0.0, 8.0);
+        widgets::words_at(ui, at, Align2::LEFT_CENTER, said.thread_light, font, colors.text);
+        let from = said.lights[look.light.index()];
+        let at = rect.left_center() + vec2(0.0, 9.0);
+        let font = theme::regular(12.0);
+        widgets::words_at(ui, at, Align2::LEFT_CENTER, from, font, colors.text_secondary);
+    }
+    let middle = pos2(rect.right() - 4.0 - 1.5 * widgets::LIGHT_APART, rect.center().y);
+    if let Some(light) = widgets::lights(ui, middle, look.light) {
+        settings.looks(crate::settings::Look { light, ..look });
     }
 }
 

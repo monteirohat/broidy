@@ -833,12 +833,18 @@ impl App {
             .filter_map(|place| start.objects.get(*place).map(|object| object.id))
             .collect();
         let tool = lesson::tool_named(&kept.tool, words()).unwrap_or(Tool::Select);
-        // The cloth looked at as it was for the lesson, for as long.
+        // The cloth looked at as it was for the lesson, for as long; the
+        // thread as thick and lit as the person has it.
         let persons = self.settings.look;
         let mut lesson = self.open_lesson(given, tab);
-        self.settings.look = kept.look;
+        let lessons = crate::settings::Look {
+            thickness: persons.thickness,
+            light: persons.light,
+            ..kept.look
+        };
+        self.settings.look = lessons;
         lesson.id = Some(id.to_string());
-        lesson.look = Some((persons, kept.look));
+        lesson.look = Some((persons, lessons));
         if as_left {
             // At its end, with where it began to go back to.
             lesson.befores = vec![Before {

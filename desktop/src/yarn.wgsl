@@ -8,13 +8,14 @@
 
 // How what's drawn now is placed: mm to points (times scale, plus
 // origin), how many of the screen's dots a point is, and the size of the
-// view in points.
+// view in points; and the way across it to where the light is, a step
+// long (none, lit straight on).
 struct Placed {
     origin: vec2<f32>,
     scale: f32,
     dots: f32,
     size: vec2<f32>,
-    unused: vec2<f32>,
+    light: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> placed: Placed;
@@ -30,6 +31,9 @@ struct Lit {
     // Sewn right to left: a little darker, as thread lying the other way is.
     @location(4) @interpolate(flat) tone: f32,
     @location(5) @interpolate(flat) seed: f32,
+    // How much of the light is from the stitch's side its across goes
+    // to: one, all of it; none, from along it or straight on.
+    @location(6) @interpolate(flat) tilt: f32,
 };
 
 // A stitch: from where to where (mm), its color, and where its twist
@@ -74,6 +78,7 @@ fn yarn_vertex(
     let back = along.x < 0.0 || (along.x == 0.0 && along.y < 0.0);
     lit.tone = select(1.0, 0.93, back);
     lit.seed = twist.x;
+    lit.tilt = dot(across, placed.light);
     return lit;
 }
 
@@ -127,7 +132,18 @@ fn yarn(lit: Lit) -> vec4<f32> {
     // (Its two edges are alike: in a fill each row's edge lies over the
     // next, and which edge shows would change with the way the rows were
     // sewn, a line where two parts sewn opposite ways meet.)
-    let round = 1.0 - 0.28 * out * out - 0.24 * fine * smoothstep(0.80, 1.0, out);
+    // Lit from a side, it's lightest off its middle toward the light, the
+    // side the light is on whichever way the stitch was sewn, and from
+    // there it darkens to each edge: quickly to the edge by the light,
+    // slowly over the rest. Its edges stay alike, for the reason above:
+    // as dark as each other wherever the light is. Straight on, or from
+    // along it, it's as it was.
+    let peak = 0.35 * lit.tilt;
+    let at = clamp(side, -1.0, 1.0);
+    let reach = select(1.0 + peak, 1.0 - peak, at > peak);
+    let from_peak = (at - peak) / reach;
+    let shade = 0.28 + 0.12 * abs(lit.tilt);
+    let round = 1.0 - shade * from_peak * from_peak - 0.24 * fine * smoothstep(0.80, 1.0, out);
     let lightness = round * plies;
     // (A dark thread has little color of its own to light up: it's
     // given a little that isn't along its middle, so its stitches still

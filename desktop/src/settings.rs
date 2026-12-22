@@ -282,8 +282,9 @@ impl Appearance {
 }
 
 /// How the cloth is looked at: what the eye in the foot turns on and off
-/// that isn't the design's own.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// that isn't the design's own, and how thread is drawn: how thick, and
+/// lit from where.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look {
     /// A dot shows where the needle goes down, at each stitch.
     #[serde(default)]
@@ -310,11 +311,107 @@ pub struct Look {
     /// the density heatmap.
     #[serde(default)]
     pub density: bool,
+    /// How thick thread is drawn on the cloth, hundredths of a
+    /// millimetre: only as it's seen, not as it's sewn (see
+    /// [`Look::thickness_mm`]).
+    #[serde(default = "Look::usual_thickness")]
+    pub thickness: u8,
+    /// Where the light on thread comes from, as it's drawn.
+    #[serde(default)]
+    pub light: Light,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look {
+            needle_points: false,
+            jumps: false,
+            realistic_thread: false,
+            sewing_order: false,
+            sewing_area: false,
+            density: false,
+            thickness: Look::usual_thickness(),
+            light: Light::default(),
+        }
+    }
 }
 
 impl Look {
+    /// How thick thread can be drawn, hundredths of a millimetre, and
+    /// the step it's set by.
+    pub const THICKNESSES: (u8, u8) = (20, 80);
+    pub const THICKNESS_STEP: u8 = 5;
+
     fn is_usual(&self) -> bool {
         *self == Look::default()
+    }
+
+    /// As thick as the engine has thread lie on the cloth.
+    fn usual_thickness() -> u8 {
+        (broidy_engine::plan::THREAD_WIDTH * 100.0).round() as u8
+    }
+
+    /// How thick thread is drawn, millimetres.
+    pub fn thickness_mm(&self) -> f64 {
+        let (thinnest, thickest) = Look::THICKNESSES;
+        f64::from(self.thickness.clamp(thinnest, thickest)) / 100.0
+    }
+
+    /// Thread drawn so thick, millimetres: to the nearest step, and no
+    /// thinner or thicker than it can be.
+    pub fn set_thickness(&mut self, mm: f64) {
+        let (thinnest, thickest) = Look::THICKNESSES;
+        let step = f64::from(Look::THICKNESS_STEP);
+        let hundredths = ((mm * 100.0 / step).round() * step).clamp(f64::from(thinnest), f64::from(thickest));
+        self.thickness = hundredths as u8;
+    }
+}
+
+/// Where the light on thread comes from, as it's drawn on the cloth:
+/// straight on, from where it's looked at, or from one of its sides or
+/// corners, the screen's way up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Light {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    #[default]
+    StraightOn,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl Light {
+    /// As they're set out to choose from: three rows of three, straight
+    /// on in the middle.
+    pub const ALL: [Light; 9] = [
+        Light::TopLeft,
+        Light::Top,
+        Light::TopRight,
+        Light::Left,
+        Light::StraightOn,
+        Light::Right,
+        Light::BottomLeft,
+        Light::Bottom,
+        Light::BottomRight,
+    ];
+
+    /// Which of the nine it is, in the order they're set out.
+    pub fn index(self) -> usize {
+        Light::ALL.iter().position(|light| *light == self).unwrap_or(4)
+    }
+
+    /// The way across the cloth to where the light is, a step long, to
+    /// the right and down as the screen goes: none straight on.
+    pub fn toward(self) -> [f32; 2] {
+        let at = self.index();
+        let (x, y) = ((at % 3) as f32 - 1.0, (at / 3) as f32 - 1.0);
+        let long = (x * x + y * y).sqrt();
+        if long == 0.0 { [0.0, 0.0] } else { [x / long, y / long] }
     }
 }
 
@@ -1320,6 +1417,49 @@ mod tests {
                 ..Template::default()
             }
         );
+    }
+
+    #[test]
+    fn how_thick_thread_is_drawn_and_where_its_light_is_from_are_kept_once_set() {
+        // At first, as the engine has thread, lit straight on; nothing's
+        // kept of it, and a file from before them reads so.
+        let mut settings = Settings::default();
+        assert_eq!(settings.look.thickness_mm(), broidy_engine::plan::THREAD_WIDTH);
+        assert_eq!(settings.look.light, Light::StraightOn);
+        assert!(!serde_json::to_string(&settings).unwrap().contains("look"));
+        let before: Settings = serde_json::from_str(r#"{"look":{"realistic_thread":true}}"#).unwrap();
+        assert!(before.look.realistic_thread);
+        assert_eq!(before.look.thickness_mm(), 0.4);
+        assert_eq!(before.look.light, Light::StraightOn);
+        // Set, they're kept and read back.
+        let mut look = settings.look;
+        look.set_thickness(0.65);
+        look.light = Light::BottomLeft;
+        settings.looks(look);
+        let kept = serde_json::to_string(&settings).unwrap();
+        assert!(
+            kept.contains(r#""thickness":65"#) && kept.contains(r#""light":"bottom-left""#),
+            "{kept}"
+        );
+        let read: Settings = serde_json::from_str(&kept).unwrap();
+        assert_eq!(read.look.thickness_mm(), 0.65);
+        assert_eq!(read.look.light, Light::BottomLeft);
+        // To the nearest step, and no further than the ends.
+        for (asked, set) in [(0.63, 0.65), (0.01, 0.2), (3.0, 0.8), (0.42, 0.4)] {
+            look.set_thickness(asked);
+            assert_eq!(look.thickness_mm(), set, "{asked}");
+        }
+        let odd: Settings = serde_json::from_str(r#"{"look":{"thickness":250}}"#).unwrap();
+        assert_eq!(odd.look.thickness_mm(), 0.8);
+        // The light's way across the cloth: none straight on, and one
+        // step's length from anywhere else, to the right and down as the
+        // screen goes.
+        assert_eq!(Light::StraightOn.toward(), [0.0, 0.0]);
+        assert_eq!(Light::Top.toward(), [0.0, -1.0]);
+        assert_eq!(Light::Right.toward(), [1.0, 0.0]);
+        let [x, y] = Light::TopLeft.toward();
+        assert!((x - y).abs() < 1e-6 && x < 0.0 && (x * x + y * y - 1.0).abs() < 1e-6);
+        assert_eq!(Light::ALL[4], Light::StraightOn);
     }
 
     #[test]

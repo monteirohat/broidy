@@ -1,8 +1,9 @@
 //! How the cloth is looked at: what comes up from the eye in the foot.
 //! The grid, a dot at each needle point, the jumps from one piece of
 //! thread to the next, thread drawn as yarn or as a line, each object's
-//! number in the sewing order; and what the design is previewed on: the
-//! color of the cloth, and its weave.
+//! number in the sewing order; how thick thread is drawn, and where its
+//! light is from; and what the design is previewed on: the color of the
+//! cloth, and its weave.
 
 use crate::canvas::NATURAL_CLOTH;
 use crate::document::Document;
@@ -10,6 +11,7 @@ use crate::fabric::{self, Fabrics};
 use crate::icons::{self, Icon};
 use crate::settings::Look;
 use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
+use crate::unit::Unit;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::Color;
@@ -64,11 +66,12 @@ impl LookMenu {
     /// what's asked for in it.
     ///
     /// `rulers`: whether the rulers are shown along the work area,
-    /// which is the app's to remember, as the look is.
+    /// which is the app's to remember, as the look is; `unit`, what the
+    /// thread's thickness is said in.
     pub fn show(
         &mut self,
         button: &Response,
-        (look, rulers): (Look, bool),
+        (look, rulers, unit): (Look, bool, Unit),
         document: &Document,
         fabrics: &mut Fabrics,
     ) -> Option<Asked> {
@@ -100,7 +103,7 @@ impl LookMenu {
                 asked = if self.weaves {
                     self.fabrics(ui, document, fabrics)
                 } else {
-                    self.options(ui, (look, rulers), document, fabrics)
+                    self.options(ui, (look, rulers, unit), document, fabrics)
                 };
             });
         let escaped = ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
@@ -112,12 +115,12 @@ impl LookMenu {
         asked
     }
 
-    /// What there is to turn on and off, and what the design is
-    /// previewed on.
+    /// What there is to turn on and off, how thread is drawn, and what
+    /// the design is previewed on.
     fn options(
         &mut self,
         ui: &mut Ui,
-        (look, rulers): (Look, bool),
+        (look, rulers, unit): (Look, bool, Unit),
         document: &Document,
         fabrics: &mut Fabrics,
     ) -> Option<Asked> {
@@ -168,24 +171,13 @@ impl LookMenu {
                 asked = Some(Asked::Look(other));
             }
         }
-        ui.add_space(6.0);
-        let (line, _) = ui.allocate_exact_size(vec2(ACROSS, 1.0), Sense::hover());
-        ui.painter()
-            .hline(line.x_range(), line.center().y, Stroke::new(1.0, colors.divider));
-        ui.add_space(8.0);
+        // How thread is drawn: how thick, and lit from where.
+        caption(ui, said.thread_look);
+        if let Some(other) = thread(ui, look, unit) {
+            asked = Some(Asked::Look(other));
+        }
         // What it's previewed on: the cloth's color, and its weave.
-        let (caption, _) = ui.allocate_exact_size(vec2(ACROSS, 18.0), Sense::hover());
-        let at = caption.left_center() + vec2(8.0, 0.0);
-        let font = theme::font(11.0, MEDIUM);
-        widgets::words_at(
-            ui,
-            at,
-            Align2::LEFT_CENTER,
-            said.preview_on,
-            font,
-            colors.text_secondary,
-        );
-        ui.add_space(2.0);
+        caption(ui, said.preview_on);
 
         let cloth = document.design.view.cloth.unwrap_or(NATURAL_CLOTH);
         let (row, response) = row(ui, said.fabric_color, None);
@@ -271,6 +263,76 @@ impl LookMenu {
         ui.add_space(MARGIN - 4.0);
         asked
     }
+}
+
+/// A line across, and under it the name of what follows, small.
+fn caption(ui: &mut Ui, name: &str) {
+    let colors = theme::palette(ui.ctx());
+    ui.add_space(6.0);
+    let (line, _) = ui.allocate_exact_size(vec2(ACROSS, 1.0), Sense::hover());
+    ui.painter()
+        .hline(line.x_range(), line.center().y, Stroke::new(1.0, colors.divider));
+    ui.add_space(8.0);
+    let (caption, _) = ui.allocate_exact_size(vec2(ACROSS, 18.0), Sense::hover());
+    let at = caption.left_center() + vec2(8.0, 0.0);
+    let font = theme::font(11.0, MEDIUM);
+    widgets::words_at(ui, at, Align2::LEFT_CENTER, name, font, colors.text_secondary);
+    ui.add_space(2.0);
+}
+
+/// How thick thread is drawn, its name with what it's at over a
+/// slider; and where its light comes from, of nine. Gives the look with
+/// either set otherwise.
+fn thread(ui: &mut Ui, look: Look, unit: Unit) -> Option<Look> {
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let mut asked = None;
+    let shown = said.setting(look.thickness_mm(), 2, unit);
+    let (head, _) = ui.allocate_exact_size(vec2(ACROSS, 22.0), Sense::hover());
+    if ui.is_rect_visible(head) {
+        let at = head.left_center() + vec2(8.0, 0.0);
+        let name = theme::regular(13.0);
+        widgets::words_at(ui, at, Align2::LEFT_CENTER, said.thread_thickness, name, colors.text);
+        let at = head.right_center() - vec2(8.0, 0.0);
+        let figure = theme::regular(12.0);
+        widgets::words_at(ui, at, Align2::RIGHT_CENTER, &shown, figure, colors.text_secondary);
+    }
+    let (room, _) = ui.allocate_exact_size(vec2(ACROSS, 24.0), Sense::hover());
+    let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(room.shrink2(vec2(6.0, 0.0))));
+    if let Some(other) = thickness(&mut inside, look, &shown, ACROSS - 12.0) {
+        asked = Some(other);
+    }
+    // Where the light is from: its name, with the one it's from under
+    // it, and the nine at the right.
+    let (row, _) = ui.allocate_exact_size(vec2(ACROSS, 3.0 * widgets::LIGHT_APART + 6.0), Sense::hover());
+    if ui.is_rect_visible(row) {
+        let at = row.left_center() + vec2(8.0, -8.0);
+        let name = theme::regular(13.0);
+        widgets::words_at(ui, at, Align2::LEFT_CENTER, said.thread_light, name, colors.text);
+        let at = row.left_center() + vec2(8.0, 9.0);
+        let from = said.lights[look.light.index()];
+        let figure = theme::regular(12.0);
+        widgets::words_at(ui, at, Align2::LEFT_CENTER, from, figure, colors.text_secondary);
+    }
+    let middle = pos2(row.right() - 8.0 - 1.5 * widgets::LIGHT_APART, row.center().y);
+    if let Some(light) = widgets::lights(ui, middle, look.light) {
+        asked = Some(Look { light, ..look });
+    }
+    asked
+}
+
+/// The slider thread's thickness is set by, `wide`: gives the look
+/// with it set otherwise. `shown` is what it's at, in words.
+pub(crate) fn thickness(ui: &mut Ui, look: Look, shown: &str, wide: f32) -> Option<Look> {
+    let said = words();
+    let (thinnest, thickest) = Look::THICKNESSES;
+    let range = f64::from(thinnest) / 100.0..=f64::from(thickest) / 100.0;
+    let step = f64::from(Look::THICKNESS_STEP) / 100.0;
+    let mut mm = look.thickness_mm();
+    let slider = widgets::slider(ui, said.thread_thickness, &mut mm, range, step, wide, shown);
+    let mut other = look;
+    other.set_thickness(mm);
+    (slider.changed() && other != look).then_some(other)
 }
 
 fn paint(color: Color) -> Color32 {

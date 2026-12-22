@@ -162,6 +162,9 @@ pub struct Drawn {
     pub origin: Vec2,
     pub scale: f32,
     pub size: Vec2,
+    /// The way across the cloth to where the light is, a step long, to
+    /// the right and down as the screen goes: none, lit straight on.
+    pub light: Vec2,
 }
 
 impl Drawn {
@@ -232,8 +235,8 @@ impl CallbackTrait for Drawn {
             screen.pixels_per_point,
             self.size.x,
             self.size.y,
-            0.0,
-            0.0,
+            self.light.x,
+            self.light.y,
         ];
         let bytes: Vec<u8> = placed.iter().flat_map(|number| number.to_ne_bytes()).collect();
         queue.write_buffer(&place.placed, 0, &bytes);

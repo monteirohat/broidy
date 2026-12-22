@@ -6767,6 +6767,147 @@ fn the_eye_in_the_foot_turns_on_and_off_how_the_cloth_is_looked_at() {
 }
 
 #[test]
+fn the_thread_is_drawn_as_thick_and_lit_from_where_the_eye_and_the_settings_say() {
+    use broidy_desktop::settings::{Light, Look};
+    use broidy_desktop::settings_window::Section;
+    let mut harness = at_work(Tool::Select);
+    shape(&mut harness, "circle");
+    app(&mut harness).tools.take(Tool::Run);
+    stroke(&mut harness, &wave(35.0));
+    app(&mut harness).tools.take(Tool::Select);
+    click_at(&mut harness, -40.0, -40.0);
+    assert!(picked(&mut harness).is_empty());
+    // (Close enough for each stitch to have its light along it.)
+    for _ in 0..4 {
+        harness.get_by_label("Zoom in").click();
+        harness.run_steps(2);
+    }
+    let sewn = |harness: &mut Harness<'_, App>| {
+        let document = app(harness).document();
+        (document.threads.iter())
+            .map(|thread| thread.points.clone())
+            .collect::<Vec<_>>()
+    };
+    let (stitches, unsaved) = (sewn(&mut harness), app(&mut harness).document().unsaved());
+
+    // To begin with, thread as the engine has it: 0.4 mm thick, lit
+    // straight on. Nothing of it is kept.
+    assert_eq!(Look::default().thickness_mm(), plan::THREAD_WIDTH);
+    assert_eq!(app(&mut harness).settings.look, Look::default());
+    assert_eq!(Look::default().light, Light::StraightOn);
+
+    // Under what the eye turns on and off, and over what the design is
+    // previewed on: the thread, how thick it's drawn and where its light
+    // comes from, of nine places.
+    harness.get_by_label("Show view options").click();
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Thickness"), "0.4 mm");
+    assert!(ringed(&look_row(&harness, "Light: Straight on")));
+    let lights = [
+        "Top left",
+        "Top",
+        "Top right",
+        "Left",
+        "Straight on",
+        "Right",
+        "Bottom left",
+        "Bottom",
+        "Bottom right",
+    ];
+    for name in lights {
+        look_row(&harness, &format!("Light: {name}"));
+    }
+    for name in lights.iter().filter(|name| **name != "Straight on") {
+        assert!(!ringed(&look_row(&harness, &format!("Light: {name}"))), "{name}");
+    }
+    let down = [
+        look_row(&harness, "Density heatmap").rect().top(),
+        slider(&harness, "Thickness").rect().top(),
+        look_row(&harness, "Light: Top").rect().top(),
+        look_row(&harness, "Light: Bottom").rect().top(),
+        look_row(&harness, "Fabric color").rect().top(),
+    ];
+    assert!(down.windows(2).all(|pair| pair[0] < pair[1]), "{down:?}");
+    // (Three to a row: left, the middle and right.)
+    let across = ["Left", "Straight on", "Right"].map(|name| look_row(&harness, &format!("Light: {name}")).rect());
+    assert!(across[0].right() <= across[1].left() + 0.5 && across[1].right() <= across[2].left() + 0.5);
+    assert!(across[0].center().x < across[1].center().x && across[1].center().x < across[2].center().x);
+    assert!((across[0].center().y - across[2].center().y).abs() < 0.5);
+    keep(&mut harness, "look-thread");
+    let plain = seen(&mut harness);
+
+    // Thicker: drawn so at once, and kept by the app.
+    slide(&mut harness, "Thickness", 1.0);
+    assert_eq!(app(&mut harness).settings.look.thickness_mm(), 0.8);
+    assert_eq!(set_to(&harness, "Thickness"), "0.8 mm");
+    let thick = seen(&mut harness);
+    assert_ne!(thick, plain);
+    keep(&mut harness, "look-thread-thick");
+
+    // Lit from the top left: the light along each stitch is to that side.
+    look_row(&harness, "Light: Top left").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).settings.look.light, Light::TopLeft);
+    assert!(ringed(&look_row(&harness, "Light: Top left")));
+    assert!(!ringed(&look_row(&harness, "Light: Straight on")));
+    let lit = seen(&mut harness);
+    assert_ne!(lit, thick);
+    keep(&mut harness, "look-thread-top-left");
+
+    // As yarn, the same: as thick, and lit from where it's said.
+    look_row(&harness, "Realistic thread").click();
+    harness.run_steps(2);
+    let yarn = seen(&mut harness);
+    look_row(&harness, "Light: Bottom right").click();
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).settings.look.light, Light::BottomRight);
+    assert_ne!(seen(&mut harness), yarn);
+    keep(&mut harness, "look-yarn-bottom-right");
+    look_row(&harness, "Light: Straight on").click();
+    harness.run_steps(2);
+    let straight = seen(&mut harness);
+    slide(&mut harness, "Thickness", 0.0);
+    assert_eq!(app(&mut harness).settings.look.thickness_mm(), 0.2);
+    assert_ne!(seen(&mut harness), straight);
+    keep(&mut harness, "look-yarn-thin");
+
+    // It's how the thread is seen, not what's sewn: the stitches are as
+    // they were, and the design has nothing new to save.
+    assert_eq!(sewn(&mut harness), stitches);
+    assert_eq!(app(&mut harness).document().unsaved(), unsaved);
+    let kept = serde_json::to_string(&app(&mut harness).settings).unwrap();
+    assert!(
+        kept.contains(r#""thickness":20"#) && kept.contains(r#""light":"straight-on""#),
+        "{kept}"
+    );
+
+    // Settings › Appearance has them too, under what the cloth shows,
+    // with a word on what they are; set there, the eye has it so.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    app(&mut harness).show_settings(Section::Appearance);
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Thickness"), "0.2 mm");
+    assert!(ringed(&in_settings(&harness, "Light: Straight on")[0]));
+    assert!(in_settings(&harness, "Embroidery Area")[0].rect().top() < slider(&harness, "Thickness").rect().top());
+    let about = "Only how thread is drawn on the cloth: what's sewn doesn't change.";
+    assert_eq!(in_settings(&harness, about).len(), 1);
+    tap_settings(&mut harness, "Light: Top right");
+    assert_eq!(app(&mut harness).settings.look.light, Light::TopRight);
+    assert!(ringed(&in_settings(&harness, "Light: Top right")[0]));
+    slide(&mut harness, "Thickness", 0.5);
+    assert_eq!(app(&mut harness).settings.look.thickness_mm(), 0.5);
+    keep(&mut harness, "settings-thread");
+    in_settings(&harness, "Done")[0].click();
+    harness.run_steps(3);
+    harness.get_by_label("Show view options").click();
+    harness.run_steps(3);
+    assert_eq!(set_to(&harness, "Thickness"), "0.5 mm");
+    assert!(ringed(&look_row(&harness, "Light: Top right")));
+    assert_eq!(sewn(&mut harness), stitches);
+}
+
+#[test]
 fn a_design_is_previewed_on_a_cloth_of_a_color_and_a_weave() {
     let mut harness = at_work(Tool::Select);
     shape(&mut harness, "heart");

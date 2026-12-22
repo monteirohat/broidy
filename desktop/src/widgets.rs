@@ -461,6 +461,50 @@ pub fn slider(
 /// of each end of the slider, so that's where its rail begins and ends.
 pub const SLIDER_KNOB: f32 = 8.0;
 
+/// How far apart the places the light on thread can come from are set
+/// out, middle to middle.
+pub const LIGHT_APART: f32 = 18.0;
+
+/// Where the light on thread comes from, of nine: three rows of three
+/// dots about `middle`, straight on in the middle of them, the one it's
+/// from filled in the accent. Each is a button, named for the light and
+/// where it's from. Gives the one pressed.
+pub fn lights(ui: &mut Ui, middle: egui::Pos2, light: crate::settings::Light) -> Option<crate::settings::Light> {
+    use crate::settings::Light;
+    let colors = theme::palette(ui.ctx());
+    let said = words();
+    let mut pressed = None;
+    for (at, each) in Light::ALL.into_iter().enumerate() {
+        let (x, y) = ((at % 3) as f32 - 1.0, (at / 3) as f32 - 1.0);
+        let center = middle + vec2(x, y) * LIGHT_APART;
+        let cell = Rect::from_center_size(center, Vec2::splat(LIGHT_APART));
+        let name = format!("{}: {}", said.thread_light, said.lights[at]);
+        let chosen = each == light;
+        let response = ui.interact(cell, ui.scope_id().with(("light", at)), Sense::click());
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &name));
+        if ui.is_rect_visible(cell) {
+            let painter = ui.painter();
+            if response.is_pointer_button_down_on() {
+                painter.circle_filled(center, 8.0, colors.pressed_fill());
+            } else if response.hovered() {
+                painter.circle_filled(center, 8.0, colors.quiet_fill());
+            }
+            if chosen {
+                painter.circle_filled(center, 5.0, colors.accent);
+            } else {
+                painter.circle_stroke(center, 4.0, Stroke::new(1.25, colors.icon()));
+            }
+            if response.has_focus() {
+                painter.circle_stroke(center, 8.0, Stroke::new(2.0, colors.accent));
+            }
+        }
+        if response.on_hover_text(said.lights[at]).clicked() {
+            pressed = Some(each);
+        }
+    }
+    pressed
+}
+
 /// How a slider's rail is read, where it isn't evenly from one end to
 /// the other: how far along it a value is, from 0 to 1; the value that
 /// far along, to the nearest it can be set to; and a value so many

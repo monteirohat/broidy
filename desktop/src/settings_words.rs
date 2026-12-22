@@ -22,6 +22,8 @@ pub struct SettingsWords {
     pub interface_size_about: &'static str,
     /// What the cloth shows, whatever the design.
     pub on_the_cloth: &'static str,
+    /// What how thick thread is drawn, and its light, are.
+    pub thread_about: &'static str,
     pub ai_features: &'static str,
     /// The agent the Agent panel talks to; and where none was chosen.
     pub panel_agent: &'static str,
@@ -65,6 +67,7 @@ pub const ENGLISH: SettingsWords = SettingsWords {
     interface_size: "Interface size",
     interface_size_about: "Draws everything in the window larger or smaller.",
     on_the_cloth: "On the cloth",
+    thread_about: "Only how thread is drawn on the cloth: what's sewn doesn't change.",
     ai_features: "AI features",
     panel_agent: "Agent panel's agent",
     no_agent: "None chosen",
@@ -104,6 +107,7 @@ pub const PORTUGUESE: SettingsWords = SettingsWords {
     interface_size: "Tamanho da interface",
     interface_size_about: "Desenha tudo na janela maior ou menor.",
     on_the_cloth: "No tecido",
+    thread_about: "Só muda como a linha é desenhada no tecido: o que é bordado não muda.",
     ai_features: "Recursos de IA",
     panel_agent: "Agente do painel Agente",
     no_agent: "Nenhum escolhido",
