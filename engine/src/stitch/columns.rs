@@ -41,6 +41,9 @@ const BLUNT_TURN: f64 = 0.5;
 /// Two strokes that meet go on as one when their directions' dot
 /// product is under this (they're within about 50° of a straight line).
 const THROUGH: f64 = -0.64;
+/// A stroke between two meetings no longer than this many times as
+/// it's wide is a link (see [`Shape::link`]).
+const LINK: f64 = 1.5;
 /// Stitches across a stroke's end are this far apart until the satin
 /// places its own, and the end stops where it's narrower than
 /// [`NARROWEST`].
@@ -141,7 +144,8 @@ pub fn columns_joined(area: &Area, joins: &[(Point, Point)]) -> Columns {
 /// them, for a satin divided at its corners (see
 /// [`crate::model::SatinCorners::Divided`]): where three strokes meet,
 /// the two straightest always go on as one, however far from straight,
-/// and the third ends on them. The column they make is one with a
+/// and the third ends on them (but that a link between two meetings is
+/// never the third: see [`Shape::link`]). The column they make is one with a
 /// corner there, which is divided as any corner is, where by the usual
 /// way the three would each run on into the meeting place and lie
 /// there one over another.
@@ -394,7 +398,9 @@ impl Shape {
             shape.sides.insert(side, what);
         }
         shape.take_back_stubs();
-        shape.find_throughs(through);
+        // (Links are read where two of three always go through: for a
+        // satin divided at its corners.)
+        shape.find_throughs(through, through >= 1.0);
         shape
     }
 
@@ -550,9 +556,41 @@ impl Shape {
         (at - from).normalized()
     }
 
+    /// Whether the stroke that leaves the meeting at `t` by `side` is
+    /// only a link between that meeting and the next: no longer than
+    /// [`LINK`] times as it's wide, and ended where it meets others
+    /// again and not at an end of its own (the bar an R's bowl comes
+    /// back to its stem by).
+    fn link(&self, t: u32, side: Key) -> bool {
+        let most = self.long(side) * LINK;
+        let (mut entry, mut cur, mut at) = (side, self.over(side, t), self.middle_of(side));
+        let mut long = self.middle(t).distance(at);
+        for _ in 0..200 {
+            if cur == NONE || self.gone[cur as usize] {
+                return false;
+            }
+            let ways = self.across(cur);
+            if ways.len() != 2 {
+                return ways.len() == 3 && long + at.distance(self.middle(cur)) <= most;
+            }
+            let exit = if ways[0] == entry { ways[1] } else { ways[0] };
+            long += at.distance(self.middle_of(exit));
+            if long > most {
+                return false;
+            }
+            at = self.middle_of(exit);
+            cur = self.over(exit, cur);
+            entry = exit;
+        }
+        false
+    }
+
     /// Where three strokes meet, whether two of them are one stroke going
-    /// through.
-    fn find_throughs(&mut self, through: f64) {
+    /// through. With `links`, a link among the three (see
+    /// [`Shape::link`]) is never the one that butts: it's the end of
+    /// one of the other two, the one it runs straighter into, and the
+    /// third butts against them.
+    fn find_throughs(&mut self, through: f64, links: bool) {
         for t in 0..self.tris.len() as u32 {
             if self.gone[t as usize] {
                 continue;
@@ -560,7 +598,22 @@ impl Shape {
             let [a, b, c] = self.across(t)[..] else { continue };
             let (ha, hb, hc) = (self.heading(t, a), self.heading(t, b), self.heading(t, c));
             let pairs = [(ha.dot(hb), a, b), (ha.dot(hc), a, c), (hb.dot(hc), b, c)];
+            let short: Vec<Key> = if links {
+                [a, b, c].into_iter().filter(|&side| self.link(t, side)).collect()
+            } else {
+                Vec::new()
+            };
             let straightest = pairs.iter().min_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
+            // (Where two of them are one stroke by any reading, a
+            // stem past the bar that butts it, they are.)
+            let straightest = if straightest.0 >= THROUGH && short.len() == 1 {
+                (pairs.iter())
+                    .filter(|pair| pair.1 == short[0] || pair.2 == short[0])
+                    .min_by(|x, y| x.0.total_cmp(&y.0))
+                    .unwrap()
+            } else {
+                straightest
+            };
             if straightest.0 < through {
                 self.through.insert(t, (straightest.1, straightest.2));
             }

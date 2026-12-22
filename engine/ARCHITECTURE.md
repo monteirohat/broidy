@@ -467,7 +467,17 @@ In a shape (`plan::sew::auto_rails`), `Divided` reads the strokes with
 `columns::columns_to_divide`: where three meet, the two that run
 straightest into each other are always one column and the third butts
 against it, so that what's left is a corner to divide and never three
-ends at a point. A column found that way has one more kind of corner:
+ends at a point. One of the three may be only a link between that
+meeting and the next, no longer than 1.5 times as it's wide (`LINK`,
+`Shape::link`: the bar an R's bowl comes back to its stem by): where
+no two of them are a straight stroke by the usual measure, the link is
+never the one that butts, it goes on as one with whichever of the
+other two it runs straighter into, and the third butts against them.
+So an R is its stem whole, its bowl from the top of the stem round to
+the stem's middle, turning as a curve does, and its leg ended on the
+bowl; read the other way the bowl and the leg were one stroke with a
+corner at the waist and the bar a piece of its own between them. A
+column found that way has one more kind of corner:
 where a stroke butts against it its side goes across that stroke's
 mouth (a step longer than `MOUTH_LEAST`), and where the column ends
 there turned from the mouth (an N's upright into the top of its

@@ -363,3 +363,76 @@ fn a_piece_that_ends_at_the_letters_outline_ends_on_it() {
     }
     assert!(worst.is_empty(), "{} of them:\n{}", worst.len(), worst.join("\n"));
 }
+
+/// A letter with a bowl on a stem (R, P, B, D): the stem is one piece,
+/// whole; a bowl is one piece that begins on the stem and ends on it,
+/// turning as it goes as a curve does, with no piece of its own for the
+/// bar it comes back to the stem by; and an R's leg ends on its bowl.
+#[test]
+fn a_bowl_begins_and_ends_on_its_stem_and_a_leg_ends_on_the_bowl() {
+    let fonts = fonts();
+    for (word, due) in [("R", 3), ("P", 2), ("B", 3), ("D", 2)] {
+        let design = letter(&fonts, word, "Bebas Neue", 25.0, SatinCorners::Divided);
+        let pieces = columns(&design);
+        assert_eq!(pieces.len(), due, "{word}: {} pieces", pieces.len());
+        let all = || pieces.iter().flat_map(|piece| piece.a.iter().chain(&piece.b));
+        let top = all().map(|p| p.y).fold(f64::MAX, f64::min);
+        let foot = all().map(|p| p.y).fold(f64::MIN, f64::max);
+        let tall = |piece: &Rails| {
+            let ys = || piece.a.iter().chain(&piece.b).map(|p| p.y);
+            ys().fold(f64::MIN, f64::max) - ys().fold(f64::MAX, f64::min) >= 0.98 * (foot - top)
+        };
+        let stems: Vec<&Rails> = (pieces.iter())
+            .filter(|piece| tall(piece) && spread(piece) < 5.0)
+            .collect();
+        assert_eq!(
+            stems.len(),
+            1,
+            "{word}: {} stems run whole from top to foot",
+            stems.len()
+        );
+        let stem = stems[0];
+        let ends = |piece: &Rails| {
+            let (a, b) = (&piece.a, &piece.b);
+            [a[0].lerp(b[0], 0.5), a[a.len() - 1].lerp(b[b.len() - 1], 0.5)]
+        };
+        let on = |piece: &Rails, p: Point| piece.along(p).1 <= 0.25;
+        let others: Vec<&Rails> = pieces.iter().filter(|piece| !std::ptr::eq(*piece, stem)).collect();
+        // Each of the others begins on the stem and ends on it, or
+        // ends on one of them that does: an R's leg on its bowl, the
+        // second of a B's bowls on the first. And one at the least is
+        // a bowl on the stem at both its ends.
+        let whole = |piece: &Rails| ends(piece).iter().all(|&end| on(stem, end));
+        assert!(
+            others.iter().any(|piece| whole(piece)),
+            "{word}: no bowl with both its ends on the stem"
+        );
+        for piece in &others {
+            let [one, other] = ends(piece);
+            let met = |end: Point| {
+                on(stem, end)
+                    || end.y > foot - 0.5
+                    || (others.iter()).any(|bowl| !std::ptr::eq(*bowl, *piece) && whole(bowl) && on(bowl, end))
+            };
+            assert!(
+                met(one) && met(other),
+                "{word}: a piece from ({:.1}, {:.1}) to ({:.1}, {:.1}), an end of it on neither the stem nor a bowl",
+                one.x,
+                one.y,
+                other.x,
+                other.y
+            );
+        }
+        // And nowhere crowded: the waist least of all.
+        let sewn = plan::plan(&design);
+        let (holes, at) = crowd(&sewn);
+        assert!(
+            holes <= MOST_HOLES,
+            "{word}: {holes} holes within {NEAR} mm of ({:.1}, {:.1})",
+            at.x,
+            at.y
+        );
+        let (_, thread) = checks::density_map_fine(&sewn).heaviest().unwrap();
+        assert!(thread <= checks::DENSE, "{word}: {thread:.1} mm of thread on a mm²");
+    }
+}
