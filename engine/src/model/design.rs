@@ -486,6 +486,12 @@ impl Object {
         if let Stitch::Fill(fill) = &mut self.stitch {
             fill.angle = turned(fill.angle).unwrap_or(fill.angle);
             fill.guide = fill.guide.take().map(|guide| guide.transformed(t));
+            if t.determinant() < 0.0 {
+                // (Turned over, the side its rows open up towards is
+                // their other side: the fade stays on the part of the
+                // shape it was on.)
+                fill.fade = -fill.fade;
+            }
         }
         if let Stitch::Sashiko(sashiko) = &mut self.stitch {
             sashiko.angle = turned(sashiko.angle).unwrap_or(sashiko.angle);
@@ -1271,6 +1277,85 @@ mod tests {
         assert_eq!((read.view.weave, read.view.cloth), (None, d.view.cloth));
         // With no weave, nothing's said of one.
         assert!(!serde_json::to_string(&sample()).unwrap().contains("weave"));
+    }
+
+    /// A fill that fades is close on one part of its shape and bare on
+    /// another: flipped or turned, it's still close on that part and
+    /// bare on the other, wherever the two have gone.
+    #[test]
+    fn a_fills_fade_stays_on_its_part_of_the_shape_when_its_flipped_or_turned() {
+        // Where its stitches are, taken together: the middle of all its
+        // needle points, which a fade draws to its close side.
+        let middle = |object: &Object| {
+            let mut d = Design::new("t");
+            d.add(object.clone());
+            let p = crate::plan::plan(&d);
+            let points: Vec<crate::geom::Point> = p.runs().flat_map(|run| run.points.iter().copied()).collect();
+            assert!(points.len() > 100, "{}", points.len());
+            let sum = points.iter().fold(crate::geom::Point::ZERO, |sum, &q| sum + q);
+            pt(sum.x / points.len() as f64, sum.y / points.len() as f64)
+        };
+        let rect = |x: f64, y: f64, w: f64, h: f64| Path::rect(Rect::new(pt(x, y), pt(x + w, y + h)));
+        let about = pt(9.0, 12.0);
+        let quarter = std::f64::consts::FRAC_PI_2;
+        let ways = [
+            ("flipped left to right", Transform::scale(-1.0, 1.0).about(about)),
+            ("flipped top to bottom", Transform::scale(1.0, -1.0).about(about)),
+            ("turned a quarter", Transform::rotate(quarter).about(about)),
+            ("turned half round", Transform::rotate(2.0 * quarter).about(about)),
+            ("turned 100° back", Transform::rotate(-100f64.to_radians()).about(about)),
+            ("turned 20°", Transform::rotate(20f64.to_radians()).about(about)),
+            (
+                "turned 40° and flipped",
+                Transform::rotate(40f64.to_radians())
+                    .then(Transform::scale(-1.0, 1.0))
+                    .about(about),
+            ),
+        ];
+        let bent = Path::polyline(&[pt(-2.0, 8.0), pt(10.0, 14.0), pt(22.0, 8.0)], false);
+        for (fade, angle, guide) in [
+            (100.0, 0.0, None),
+            (-70.0, 0.0, None),
+            (100.0, 35.0, None),
+            (60.0, -80.0, None),
+            (100.0, 0.0, Some(bent.clone())),
+            (-80.0, 0.0, Some(bent)),
+        ] {
+            let lined = guide.is_some();
+            let fill = FillStitch {
+                fade,
+                angle,
+                guide,
+                ..FillStitch::default()
+            };
+            let object = Object::new(rect(0.0, 0.0, 20.0, 26.0), Stitch::Fill(fill), Color::rgb(200, 30, 30));
+            let was = middle(&object);
+            // (The fade does draw its stitches to a side: by 1 mm and more.)
+            let plain = {
+                let mut plain = object.clone();
+                let Stitch::Fill(fill) = &mut plain.stitch else {
+                    unreachable!()
+                };
+                fill.fade = 0.0;
+                middle(&plain)
+            };
+            assert!(was.distance(plain) > 1.0, "{fade} {angle}: {was:?} {plain:?}");
+            for (how, way) in ways {
+                let mut moved = object.clone();
+                moved.transform(way);
+                let (is, should) = (middle(&moved), way.apply(was));
+                assert!(
+                    is.distance(should) < 0.6,
+                    "a fill fading {fade}% with rows at {angle}°{}, {how}: its stitches are about ({:.1}, {:.1}), \
+                     and the part of the shape they were on is now about ({:.1}, {:.1})",
+                    if lined { " along a line" } else { "" },
+                    is.x,
+                    is.y,
+                    should.x,
+                    should.y
+                );
+            }
+        }
     }
 
     #[test]

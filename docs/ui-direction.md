@@ -2246,7 +2246,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       again across the fill that way. At the row's right, the
       **Fill Angle** tool (below); Angle (−90° to 90°), Spacing (0.15
       to 0.8 mm), Fade (0 to 100%, with **Flip** under it while it
-      fades, for the side it thins toward), Length (1.5 to 7 mm),
+      fades, for the side it thins toward; a fill flipped or turned
+      keeps its fade on the part of the shape it was on, since 0.3.17:
+      before, one flipped, or a mirrored copy of one, thinned toward
+      the other side of the shape), Length (1.5 to 7 mm),
       Pull comp. (0 to 0.6 mm), Underlay (Automatic, or Edge walk and
       Rows each on or off) and its Inset (0 to 3 mm), and, while rows
       go under it, **Row gap** (since 0.3.15; the user, 2026-12-16, of
