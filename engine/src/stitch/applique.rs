@@ -7,6 +7,7 @@
 use super::satin::{Rails, SatinParams, satin};
 use super::{Ends, Group, Piece, running};
 use crate::geom::{Area, polyline};
+use crate::model::defaults::SATIN_SPLIT;
 use crate::model::{SatinStyle, SatinUnderlay};
 
 /// How an appliqué is sewn. Millimetres.
@@ -86,6 +87,9 @@ pub fn applique(area: &Area, p: &AppliqueParams) -> Vec<Group> {
                 edge: false,
                 zigzag: false,
             },
+            // (A stitch longer than a satin's go is sewn in parts, as a
+            // satin's is: a wide cover's, and any cover's at a corner.)
+            split: SATIN_SPLIT,
             ..SatinParams::default()
         },
     );
@@ -118,6 +122,62 @@ pub fn applique(area: &Area, p: &AppliqueParams) -> Vec<Group> {
 mod tests {
     use super::*;
     use crate::geom::{Rect, pt};
+
+    /// A cover's stitches past 7 mm are sewn in parts, as a satin's
+    /// are: a stitch that long lies loose and snags, and many machines
+    /// won't sew it. One no stitch of which is that long is sewn as it
+    /// was.
+    #[test]
+    fn a_covers_stitches_longer_than_a_satins_go_are_sewn_in_parts() {
+        let area = Area::rect(Rect::new(pt(0.0, 0.0), pt(60.0, 40.0)));
+        let asked = |width: f64| AppliqueParams {
+            run_length: 2.5,
+            width,
+            spacing: 0.4,
+            pull: 0.15,
+            underlay: true,
+            shift: 0.0,
+        };
+        let longest = |width: f64| {
+            let groups = applique(&area, &asked(width));
+            let cover = &groups[2].pieces[0];
+            (cover.points[cover.underlay..].windows(2))
+                .map(|two| two[0].distance(two[1]))
+                .fold(0.0, f64::max)
+        };
+        // (6 mm is the widest the panel sets; a file may ask for more.
+        // At a square corner a cover's stitch is its width and nearly
+        // half as much again.)
+        for width in [6.0, 8.0, 12.0] {
+            let longest = longest(width);
+            assert!(
+                longest <= 7.0 + 1e-6,
+                "a cover {width} mm wide has a stitch of {longest:.1} mm"
+            );
+        }
+        // A cover 3 mm wide, and one of 4.5: what the satin along the
+        // edge is with no stitch in parts, to the point.
+        for width in [3.0, 4.5] {
+            let whole = SatinParams {
+                spacing: 0.4,
+                pull: 0.15,
+                underlay: SatinUnderlay {
+                    center: true,
+                    edge: false,
+                    zigzag: false,
+                },
+                ..SatinParams::default()
+            };
+            let ring = area.rings().next().unwrap();
+            let rails = Rails::from_centerline(ring, true, width).unwrap();
+            let groups = applique(&area, &asked(width));
+            assert_eq!(
+                groups[2].pieces[0].points,
+                satin(&rails, &whole, false).points,
+                "{width}"
+            );
+        }
+    }
 
     #[test]
     fn three_steps_with_a_stop_before_the_second_and_third() {

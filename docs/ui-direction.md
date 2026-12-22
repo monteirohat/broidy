@@ -2465,7 +2465,11 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       **Border:** Length and Passes (Single, Double, Triple).
       **Contour:** Coverage (Solid, Open), Style (Rings, Spiral),
       Spacing and Length. **Blanket:** Spacing and Prong. **Appliqué:** Cover,
-      Position, Density and Underlay: Under the cover. **Meander:** Pattern,
+      Position, Density and Underlay: Under the cover (a stitch of the
+      cover longer than 7 mm, as a wide cover's are and a narrower one's
+      across a corner, is sewn in parts as a satin's is, since 0.3.17:
+      before, it was sewn whole, 8.7 mm across the corner of a cover
+      6 mm wide). **Meander:** Pattern,
       Scale, Spacing, Stitch length, Smoothness, Randomness, Rotation,
       Seed, Allow crossings and Edge padding. **Cross-stitch:** Cell. **Tartan:** Sett (since
       0.3.16), Stripes, Direction (since 0.3.16), Angle and Spacing.
