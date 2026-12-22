@@ -1069,7 +1069,7 @@ impl Typing {
         match self.editing {
             Some(id) => {
                 let mut lettering = document.design.object(id)?.lettering.clone()?;
-                lettering.text = self.text.clone();
+                lettering.reword(&self.text);
                 Some(lettering)
             }
             None => match &self.on {
@@ -1641,16 +1641,19 @@ fn lettered(words: &str, at: Point, thread: Color, next: &Next) -> Option<Object
     next.object(next.set_at(words, at)?, thread)
 }
 
-/// Sets a lettering's words anew, just as they're given. False, with the
-/// object as it was, where it isn't lettering or they can't be set.
+/// Sets a lettering's words anew, just as they're given, the room given
+/// between two of its letters staying with the two (see
+/// [`Lettering::reword`]). False, with the object as it was, where it
+/// isn't lettering or they can't be set.
 fn worded(object: &mut Object, words: &str) -> bool {
     let Some(lettering) = object.lettering.as_mut() else {
         return false;
     };
-    let was = std::mem::replace(&mut lettering.text, words.to_string());
+    let (was, kerned) = (lettering.text.clone(), lettering.kerning.clone());
+    lettering.reword(words);
     if !lettering::reset(object) {
         if let Some(lettering) = object.lettering.as_mut() {
-            lettering.text = was;
+            (lettering.text, lettering.kerning) = (was, kerned);
         }
         return false;
     }
@@ -6228,5 +6231,19 @@ mod tests {
         assert!(again.path != words.path);
         assert!(!reworded(&mut again, " "));
         assert_eq!(again.lettering.as_ref().unwrap().text, "Olá");
+        // Room given between two of their letters stays between the
+        // two, words typed before them and after.
+        let kerned = |object: &Object| {
+            let lettering = object.lettering.as_ref().unwrap();
+            (lettering.kerning.iter())
+                .map(|kern| (kern.at, kern.by))
+                .collect::<Vec<_>>()
+        };
+        again.lettering.as_mut().unwrap().set_kern(2, -0.6);
+        assert!(reworded(&mut again, " Diz Olá! "));
+        assert_eq!(again.lettering.as_ref().unwrap().text, "Diz Olá!");
+        assert_eq!(kerned(&again), [(6, -0.6)]);
+        assert!(!reworded(&mut again, " "));
+        assert_eq!(kerned(&again), [(6, -0.6)]);
     }
 }

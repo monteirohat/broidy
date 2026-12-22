@@ -247,6 +247,77 @@ impl Lettering {
         true
     }
 
+    /// Has it say `words` in place of its own. Room given before single
+    /// characters stays with the pair of characters it's between: the
+    /// same two, side by side still, have it wherever they now are
+    /// among the words (typed before, they're further along; taken
+    /// away before, nearer the start); a pair one of which is gone, or
+    /// with something now between the two, has it no more. Which
+    /// characters are the same goes by what the old words and the new
+    /// start with alike and end with alike, and between those by the
+    /// most characters the two have in the same order. They're to be
+    /// set again after (see [`crate::text::reset`]).
+    pub fn reword(&mut self, words: &str) {
+        if words == self.text {
+            return;
+        }
+        let was: Vec<char> = self.text.chars().collect();
+        let now: Vec<char> = words.chars().collect();
+        let ahead = was.iter().zip(&now).take_while(|(a, b)| a == b).count();
+        let after = (was[ahead..].iter().rev())
+            .zip(now[ahead..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        // Where each character of the old words is in the new, where
+        // it's there.
+        let mut there: Vec<Option<usize>> = vec![None; was.len()];
+        for (i, place) in there.iter_mut().enumerate().take(ahead) {
+            *place = Some(i);
+        }
+        for back in 1..=after {
+            there[was.len() - back] = Some(now.len() - back);
+        }
+        let (old, new) = (&was[ahead..was.len() - after], &now[ahead..now.len() - after]);
+        // (Between the two: the longest run of characters both have in
+        // order. Words too long to be worth it keep the ends alone.)
+        if !old.is_empty() && !new.is_empty() && old.len() * new.len() <= 4_000_000 {
+            let wide = new.len() + 1;
+            let mut most = vec![0u32; (old.len() + 1) * wide];
+            for i in (0..old.len()).rev() {
+                for j in (0..new.len()).rev() {
+                    most[i * wide + j] = if old[i] == new[j] {
+                        most[(i + 1) * wide + j + 1] + 1
+                    } else {
+                        most[(i + 1) * wide + j].max(most[i * wide + j + 1])
+                    };
+                }
+            }
+            let (mut i, mut j) = (0, 0);
+            while i < old.len() && j < new.len() {
+                if old[i] == new[j] {
+                    there[ahead + i] = Some(ahead + j);
+                    (i, j) = (i + 1, j + 1);
+                } else if most[(i + 1) * wide + j] >= most[i * wide + j + 1] {
+                    i += 1;
+                } else {
+                    j += 1;
+                }
+            }
+        }
+        let place = |at: usize| there.get(at).copied().flatten();
+        self.kerning.retain_mut(|kern| {
+            let pair = (kern.at.checked_sub(1).and_then(place)).zip(place(kern.at));
+            match pair {
+                Some((before, at)) if before + 1 == at => {
+                    kern.at = at;
+                    true
+                }
+                _ => false,
+            }
+        });
+        self.text = words.to_string();
+    }
+
     /// What's been said the thread does after letter `after` on its way
     /// to the next: None, where it's left to the planner.
     pub fn linked(&self, after: usize) -> Option<Link> {
@@ -377,6 +448,49 @@ impl Lettering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_room_before_a_character_stays_with_its_pair_as_the_words_change() {
+        // "AVA", the A after the V a millimetre and a half nearer it.
+        let reworded = |from: &str, kerned: &[(usize, f64)], to: &str| {
+            let mut words = Lettering::new(from, "a font", 10.0);
+            for &(at, by) in kerned {
+                words.set_kern(at, by);
+            }
+            words.reword(to);
+            assert_eq!(words.text, to);
+            (words.kerning.iter())
+                .map(|kern| (kern.at, kern.by))
+                .collect::<Vec<_>>()
+        };
+        let pair = [(2, -1.5)];
+        // Typed after it, before it, and taken away before it: the same
+        // V and A.
+        assert_eq!(reworded("AVA", &pair, "AVA!"), [(2, -1.5)]);
+        assert_eq!(reworded("AVA", &pair, "LAVA"), [(3, -1.5)]);
+        assert_eq!(reworded("AVA", &pair, "VA"), [(1, -1.5)]);
+        assert_eq!(reworded("AVA", &pair, "A\nVA"), [(3, -1.5)]);
+        // At both ends at once, as words typed on the cloth are taken;
+        // and a letter the same as its neighbour.
+        assert_eq!(reworded("AVA", &pair, "LAVA!"), [(3, -1.5)]);
+        assert_eq!(reworded("AVA", &pair, "AAVA"), [(3, -1.5)]);
+        assert_eq!(reworded("AVA", &pair, "A LAVA LAMP"), [(5, -1.5)]);
+        // Something between the two, one of them another letter or
+        // gone, other words altogether: the pair's no more.
+        assert_eq!(reworded("AVA", &pair, "AV A"), []);
+        assert_eq!(reworded("AVA", &pair, "AVX"), []);
+        assert_eq!(reworded("AVA", &pair, "AWA"), []);
+        assert_eq!(reworded("AVA", &pair, "AA"), []);
+        assert_eq!(reworded("AVA", &pair, "Tom"), []);
+        // Each pair by itself: one kept where it is, one further along,
+        // one parted.
+        assert_eq!(
+            reworded("WAVE To", &[(1, -0.8), (3, 0.4), (6, -1.0)], "WAVES T o"),
+            [(1, -0.8), (3, 0.4)]
+        );
+        // The same words: nothing to do.
+        assert_eq!(reworded("AVA", &pair, "AVA"), [(2, -1.5)]);
+    }
 
     #[test]
     fn words_are_put_in_capitals_and_small_letters() {

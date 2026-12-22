@@ -21720,6 +21720,73 @@ fn the_lettering_panel_sets_the_lettering_picked() {
     assert!(next.set.kerning.is_empty());
 }
 
+/// The room given between a pair of letters stays with that pair while
+/// words are typed before it or after it: it's theirs, not the place's
+/// in the words. Typed between the two, or one of them typed over, it's
+/// gone with the pair.
+#[test]
+fn the_room_between_a_pair_of_letters_stays_with_the_pair_as_words_are_typed() {
+    let mut harness = at_lettering();
+    tap_lettering(&mut harness, "Add to Design");
+    word(&mut harness, &["AVA"]);
+    leave_words(&mut harness);
+    harness.get_by_label("A V");
+    tap_lettering(&mut harness, "Next pair");
+    harness.get_by_label("V A");
+    slide(&mut harness, "Kern", 0.75);
+    let kerned = set_of(&mut harness, 0).kerning;
+    assert_eq!(kerned.len(), 1);
+    let room = kerned[0].by;
+    assert!(kerned[0].at == 2 && room > 1.0, "{kerned:?}");
+    // Where the room is now: before which letter, and how much.
+    let rooms = |harness: &mut Harness<'_, App>| -> Vec<(usize, f64)> {
+        let set = set_of(harness, 0);
+        set.kerning.iter().map(|kern| (kern.at, kern.by)).collect()
+    };
+    // The keys in the field, at the start of the words or at their end.
+    let keys_at = |harness: &mut Harness<'_, App>, end: egui::Key| {
+        words_field(harness).click();
+        harness.run_steps(2);
+        harness.key_press(end);
+        harness.run_steps(2);
+    };
+    let typed = |harness: &mut Harness<'_, App>, letters: &str| {
+        harness.event(egui::Event::Text(letters.into()));
+        harness.run_steps(2);
+    };
+
+    // A letter typed before the pair: the room is still between V and A.
+    keys_at(&mut harness, egui::Key::Home);
+    typed(&mut harness, "L");
+    assert_eq!(set_of(&mut harness, 0).text, "LAVA");
+    assert_eq!(
+        rooms(&mut harness),
+        [(3, room)],
+        "typed before the pair, the room between V and A went to another pair of “LAVA”"
+    );
+    // One typed after it.
+    keys_at(&mut harness, egui::Key::End);
+    typed(&mut harness, "!");
+    assert_eq!(set_of(&mut harness, 0).text, "LAVA!");
+    assert_eq!(rooms(&mut harness), [(3, room)]);
+    // Letters taken away before it.
+    keys_at(&mut harness, egui::Key::Home);
+    for _ in 0..2 {
+        harness.key_press(egui::Key::Delete);
+        harness.run_steps(2);
+    }
+    assert_eq!(set_of(&mut harness, 0).text, "VA!");
+    assert_eq!(rooms(&mut harness), [(1, room)]);
+    // One typed between the two: the pair is no more, and neither is
+    // its room.
+    keys_at(&mut harness, egui::Key::Home);
+    harness.key_press(egui::Key::ArrowRight);
+    harness.run_steps(2);
+    typed(&mut harness, "i");
+    assert_eq!(set_of(&mut harness, 0).text, "ViA!");
+    assert_eq!(rooms(&mut harness), []);
+}
+
 #[test]
 fn the_fonts_are_picked_from_a_list_thats_searched_and_the_stitch_follows_the_font() {
     let mut harness = at_lettering();

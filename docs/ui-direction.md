@@ -3323,7 +3323,14 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       round again, the two letters shown with a space between ("T e";
       a new line shows as ⏎ and a space as ␣). At nothing, the pair
       has no room of its own. Only of words with two characters or
-      more.
+      more. A pair's room stays with the pair as the words change
+      (since 0.3.17; before, it stayed at its place in the words, so
+      with the V and A of "AVA" brought together, an L typed in front
+      left the room between the A and V of "LAVA"): typed before the
+      two, or taken away before them, in the panel's field, on the
+      cloth or in the fonts' window, the same two letters side by side
+      have it still; one of them typed over or taken away, or something
+      typed between them, and it's gone with the pair.
     - **Leading:** how far apart the lines are, in capitals: 0.5 to 5
       by 0.05, shown to two places ("1.50 ×"); 1.5 for the next
       words. Only of words on more than one line.

@@ -419,7 +419,7 @@ pub fn set_as(object: &mut Object, set: &Lettering) -> bool {
     let was = kind_of(object);
     let font_was = object.lettering.as_ref().map(|lettering| lettering.font.clone());
     let edit = |lettering: &mut Lettering| {
-        lettering.text = set.text.clone();
+        lettering.reword(&set.text);
         lettering.font = set.font.clone();
         (lettering.bold, lettering.italic) = (set.bold, set.italic);
         lettering.size = set.size;
@@ -1767,7 +1767,9 @@ impl LetteringPanel {
             let text = typed.text.clone();
             if hand.picked.is_some() {
                 hand.document.adjust_picked(|object| {
-                    set_again(object, &|lettering| lettering.text = text.clone());
+                    // (The room given between two letters stays with
+                    // the two, wherever among the words they now are.)
+                    set_again(object, &|lettering| lettering.reword(&text));
                 });
                 hand.wording = true;
                 hand.followed();
