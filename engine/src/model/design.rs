@@ -1358,6 +1358,107 @@ mod tests {
         }
     }
 
+    /// A feathered fill is ragged at its own edge. Where a shape on top
+    /// covers part of it, its rows run right up to that shape (under
+    /// its edge, as far as overlaps are kept): no ragged gap is left
+    /// round the shape on top.
+    ///
+    /// It fails as things are, and waits: the fill is handed what's
+    /// left of its area once the shapes on top are cut out of it
+    /// (`plan::sew`), and feathers every edge of that, the cut ones as
+    /// its own. To pass, the plan has to hand the fill its whole
+    /// outline too, and the fill feather a row's end only where it's on
+    /// that outline (`stitch::fill`: `reach`, `tips` and `solid`).
+    #[test]
+    #[ignore = "item 93: a feathered fill's rows stop short of a shape on top of it; to be fixed in plan::sew and stitch::fill"]
+    fn a_feathered_fill_under_a_shape_on_top_is_ragged_at_its_own_edge_alone() {
+        use crate::stitch::Layer;
+        let rect = |x: f64, y: f64, w: f64, h: f64| Path::rect(Rect::new(pt(x, y), pt(x + w, y + h)));
+        // A fill of 40 by 40 with a feather so deep, a square of 16 on
+        // top of its middle: how ragged its own left edge is (how many
+        // of every ten rows start inside it), how many ends its rows have at
+        // the square, and which of those stop short of where the square
+        // covers them from (the row, and by how much); and how much of
+        // an overlap is kept.
+        let sewn = |feather: f64| {
+            let mut d = Design::new("t");
+            let under = d.add(Object::new(
+                rect(0.0, 0.0, 40.0, 40.0),
+                Stitch::Fill(FillStitch {
+                    feather,
+                    ..FillStitch::default()
+                }),
+                Color::rgb(200, 30, 30),
+            ));
+            d.add(Object::new(
+                rect(12.0, 12.0, 16.0, 16.0),
+                Stitch::Fill(FillStitch::default()),
+                Color::BLACK,
+            ));
+            assert!(d.settings.remove_overlaps);
+            let kept = d.settings.overlap;
+            let p = crate::plan::plan(&d);
+            // The needle points of its rows (not its underlay's, nor of
+            // thread carried under it), by the row they're in.
+            let mut rows: std::collections::BTreeMap<i64, Vec<f64>> = std::collections::BTreeMap::new();
+            for run in p.runs() {
+                for (i, q) in run.points.iter().enumerate() {
+                    if run
+                        .span_at(i)
+                        .is_some_and(|span| span.object == under && span.layer == Layer::Top)
+                    {
+                        rows.entry((q.y * 100.0).round() as i64).or_default().push(q.x);
+                    }
+                }
+            }
+            let lefts: Vec<f64> = (rows.values())
+                .map(|xs| xs.iter().copied().fold(f64::MAX, f64::min))
+                .collect();
+            assert!(lefts.len() > 40, "{}", lefts.len());
+            // (Of every ten rows, how many start more than half a
+            // millimetre inside the edge.)
+            let ragged = 10 * lefts.iter().filter(|left| **left > 0.5).count() / lefts.len();
+            // The rows that go under the square on top, each in two
+            // parts: where the left part ends and the right one starts.
+            let mut short: Vec<(f64, f64)> = Vec::new();
+            let mut ends = 0;
+            for (y, xs) in &rows {
+                let y = *y as f64 / 100.0;
+                if !(14.0..=26.0).contains(&y) {
+                    continue;
+                }
+                let end = xs.iter().copied().filter(|x| *x < 20.0).fold(f64::MIN, f64::max);
+                let start = xs.iter().copied().filter(|x| *x > 20.0).fold(f64::MAX, f64::min);
+                ends += 2;
+                short.extend([(y, 12.0 + kept - end), (y, start - (28.0 - kept))]);
+            }
+            assert!(ends > 40, "{ends}");
+            short.retain(|&(_, short)| short > 0.05);
+            (ragged, ends, short, kept)
+        };
+        // With no feather, every row runs to where the square covers it
+        // from, and the fill's own edge is even.
+        let (ragged, _, short, _) = sewn(0.0);
+        assert!(ragged == 0 && short.is_empty(), "{ragged} {short:?}");
+        // Feathered, its own edge is ragged, most rows starting inside
+        // it; and at the square nothing has changed.
+        let (ragged, ends, short, kept) = sewn(3.0);
+        assert!(ragged >= 5, "{ragged}");
+        let worst = short
+            .iter()
+            .copied()
+            .fold((0.0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+        assert!(
+            short.is_empty(),
+            "{} of the {ends} ends of rows at the square on top stop short of where it covers them from, the one at {} \
+             mm by {:.2} mm: the square begins {:.2} mm past it, with bare cloth between",
+            short.len(),
+            worst.0,
+            worst.1,
+            worst.1 - kept
+        );
+    }
+
     #[test]
     fn an_object_is_drawn_as_what_it_covers_or_as_its_line() {
         use crate::model::{SashikoStitch, SatinColumn, SatinStitch};
