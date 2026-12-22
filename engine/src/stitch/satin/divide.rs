@@ -57,6 +57,16 @@ const MOUTH_LEAST: f64 = 1.0;
 /// of unlike widths: the wider runs through and the narrower ends on
 /// it.
 const UNLIKE: f64 = 1.27;
+/// How near as far on two points of a piece's end are to be as far on,
+/// mm: what the grain makes of a stretch that lies as the stitches do.
+const LEVEL: f64 = 4.0 / GRAIN;
+/// The shortest stretch of a piece's end, as far on all along, that's
+/// a stretch and not one place, mm.
+const LEVEL_LEAST: f64 = 0.1;
+/// How much longer one of two pieces as wide is than the other for it
+/// to be the one that runs through: by more than what the same corner
+/// measures turned on the cloth, on the grain.
+const LONGER: f64 = 1.02;
 /// How far a piece that ends on another's side runs on under it, mm: a
 /// row of its own stitches there, so that no cloth shows between the
 /// two when the thread pulls them apart. And no further than this share
@@ -354,7 +364,44 @@ impl Leg {
         if far(tip) < 0.0 {
             onward = Point::ZERO - onward;
         }
-        let level = |p: Point| (p - a0).dot(onward);
+        // (Points of the edge as far on as one another to within the
+        // grain are as far on: those of a stretch that lies as the
+        // stitches do are, wherever on the cloth it is and however
+        // turned. Not points nearer one another than a stitch is wide,
+        // which are no stretch.)
+        let raw = |p: Point| (p - a0).dot(onward);
+        let mut by_level: Vec<usize> = (0..edge.len()).collect();
+        by_level.sort_by(|&i, &j| raw(edge[i]).total_cmp(&raw(edge[j])));
+        let mut levels: Vec<(f64, f64)> = Vec::new();
+        let mut k = 0;
+        while k < by_level.len() {
+            let lowest = raw(edge[by_level[k]]);
+            let mut end = k;
+            while end + 1 < by_level.len()
+                && raw(edge[by_level[end + 1]]) - raw(edge[by_level[end]]) <= LEVEL
+                && raw(edge[by_level[end + 1]]) - lowest <= 2.0 * LEVEL
+            {
+                end += 1;
+            }
+            let together = &by_level[k..=end];
+            let highest = raw(edge[by_level[end]]);
+            let mut apart: f64 = 0.0;
+            for &i in together {
+                for &j in together {
+                    apart = apart.max(edge[i].distance(edge[j]));
+                }
+            }
+            if highest > lowest && apart >= LEVEL_LEAST {
+                levels.push((lowest, highest));
+            }
+            k = end + 1;
+        }
+        let level = |p: Point| {
+            let far = raw(p);
+            (levels.iter())
+                .find(|(lowest, highest)| far >= lowest - 1e-12 && far <= highest + 1e-12)
+                .map_or(far, |&(_, highest)| highest)
+        };
         let top = edge.iter().map(|&p| level(p)).fold(0.0, f64::max);
         if top < 1e-6 {
             return;
@@ -850,7 +897,15 @@ impl Rails {
         let mut cuts: Vec<Cut> = Vec::with_capacity(corners.len());
         let mut k = 0;
         while k < corners.len() {
-            match cut(&sides, &corners[k]) {
+            // How long the pieces before the corner and after it are,
+            // along the side it's the inside of.
+            let side = corners[k].side;
+            let from = k.checked_sub(1).map_or(0.0, |j| corners[j].ends()[side]);
+            let to = corners
+                .get(k + 1)
+                .map_or(sides[side].length(), |next| next.begins()[side]);
+            let runs = [corners[k].begins()[side] - from, to - corners[k].ends()[side]];
+            match cut(&sides, &corners[k], runs) {
                 Some(cut) => {
                     cuts.push(cut);
                     k += 1;
@@ -1313,7 +1368,7 @@ fn corners_of(sides: &[Side; 2], side: usize, wide: f64, mouth_least: f64) -> Ve
 
 /// How a corner is cut: capped, with one piece or the other running
 /// through. None, where it can't be.
-fn cut(sides: &[Side; 2], corner: &Corner) -> Option<Cut> {
+fn cut(sides: &[Side; 2], corner: &Corner, runs: [f64; 2]) -> Option<Cut> {
     let (inner, outer) = (&sides[corner.side], &sides[1 - corner.side]);
     if let Some(mouth) = corner.mouth
         && mouth.through
@@ -1362,16 +1417,18 @@ fn cut(sides: &[Side; 2], corner: &Corner) -> Option<Cut> {
     let (wide_in, wide_out) = (p_from.distance(q_from), p_to.distance(q_to));
     let unlike = wide_in.max(wide_out) > wide_in.min(wide_out) * UNLIKE;
     {
-        // Which runs through: the wider; of two as wide, the more
-        // upright; of two as upright, the one that goes off to the
-        // left. And the other, where that one can't.
+        // Which runs through: the wider; of two as wide, the longer;
+        // of two as long, the one the other lies clockwise of, seen
+        // from the corner. None of which is changed by turning the
+        // column on the cloth. And the other, where that one can't.
         let (off_in, off_out) = (Point::ZERO - corner.way_in, corner.way_out);
+        let longer = runs[0].max(runs[1]) > runs[0].min(runs[1]) * LONGER;
         let first = if unlike {
             wide_in > wide_out
-        } else if (off_in.x.abs() - off_out.x.abs()).abs() > 0.02 {
-            off_in.x.abs() < off_out.x.abs()
+        } else if longer {
+            runs[0] > runs[1]
         } else {
-            off_in.x <= off_out.x
+            off_in.cross(off_out) > 0.0
         };
         let capped = |first: bool| {
             if first {
@@ -1672,12 +1729,13 @@ mod tests {
         assert!((under - 1.1).abs() < 0.01, "the foot begins at {under}");
         assert!(covered(&whole, &pieces) > 0.99);
         assert!(crowd(&pieces) <= 4);
-        // A bend of 60 degrees is no mitre either: the more upright
-        // piece runs through to the outside's corner, and the other
-        // comes to a point along its side, its stitches still its own.
+        // A bend of 60 degrees is no mitre either: of two pieces as
+        // wide, the longer, here the slanted one, runs through to the
+        // outside's corner, and the other comes to a point along its
+        // side, its stitches still its own.
         let whole = Rails::from_pair(
-            &[pt(-20.0, 1.5), pt(0.866, 1.5), pt(11.299, -16.57)],
-            &[pt(-20.0, -1.5), pt(-0.866, -1.5), pt(8.701, -18.07)],
+            &[pt(-12.0, 1.5), pt(0.866, 1.5), pt(11.299, -16.57)],
+            &[pt(-12.0, -1.5), pt(-0.866, -1.5), pt(8.701, -18.07)],
             false,
         )
         .unwrap();
@@ -1733,12 +1791,47 @@ mod tests {
             .chain(&pieces[0].b)
             .map(|p| p.x)
             .fold(f64::MIN, f64::max)
-            + 20.0;
+            + 12.0;
         assert!(
             (stitches - long / params.spacing).abs() <= 3.0,
             "{stitches} stitches along {long:.1} mm at {} apart",
             params.spacing
         );
+        // Which of the two runs through is the column's own, and not
+        // how it lies on the cloth: turned a quarter round and by an
+        // angle that's no part of a turn, the same piece is the longer
+        // by as much. Two as wide and as long, an L with its arms
+        // alike, too.
+        let alike = Rails::from_pair(
+            &[pt(1.5, -15.0), pt(1.5, -1.5), pt(15.0, -1.5)],
+            &[pt(-1.5, -15.0), pt(-1.5, 1.5), pt(15.0, 1.5)],
+            false,
+        )
+        .unwrap();
+        for shape in [&whole, &alike] {
+            let upright: Vec<f64> = (shape.cornered(SatinCorners::Divided).iter())
+                .map(Rails::span)
+                .collect();
+            for degrees in [90.0_f64, 37.0, 180.0, -53.0] {
+                let by = degrees.to_radians();
+                let turned = Rails::from_pair(
+                    &shape.a.iter().map(|p| p.rotated(by)).collect::<Vec<Point>>(),
+                    &shape.b.iter().map(|p| p.rotated(by)).collect::<Vec<Point>>(),
+                    false,
+                )
+                .unwrap();
+                let spans: Vec<f64> = (turned.cornered(SatinCorners::Divided).iter())
+                    .map(Rails::span)
+                    .collect();
+                assert_eq!(spans.len(), upright.len());
+                for (was, is) in upright.iter().zip(&spans) {
+                    assert!(
+                        (was - is).abs() < 0.01,
+                        "turned by {degrees}: a piece {is} long for {was}"
+                    );
+                }
+            }
+        }
         // And a curve is no corner: a ring is left as it is.
         let ring: Vec<Point> = (0..=72)
             .map(|k| (k as f64 * 5.0).to_radians())

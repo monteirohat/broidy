@@ -7,7 +7,7 @@
 //! slab serifs.
 
 use broidy_engine::checks::{self, Problem};
-use broidy_engine::geom::{Area, FillRule, Point};
+use broidy_engine::geom::{Area, FillRule, Point, Transform};
 use broidy_engine::model::{Color, Design, Lettering, SatinColumn, SatinCorners, SatinStitch, Stitch};
 use broidy_engine::plan::{self, StitchPlan};
 use broidy_engine::stitch::Layer;
@@ -486,4 +486,69 @@ fn a_divided_letter_takes_no_more_cuts_of_the_thread_than_one_turned_round_its_c
         }
     }
     assert!(more.is_empty(), "{} of the thirty:\n{}", more.len(), more.join("\n"));
+}
+
+#[test]
+fn a_word_turned_on_the_cloth_is_divided_as_it_is_upright() {
+    // Which piece runs through at a corner is the letter's own, and not
+    // how it lies on the cloth: turned a quarter round, or by an angle
+    // that's no part of a turn, each piece ends where it did, to within
+    // what the outline's triangles, which aren't the same turned, move
+    // a piece's end by (0.10 mm at the most, measured).
+    // (Graduate's K is left out: turned, one of its serifs is found as
+    // a column the other way across before anything is divided, by the
+    // column finder as it was, for a satin that isn't divided too.)
+    let fonts = fonts();
+    let mut otherwise: Vec<String> = Vec::new();
+    for (face, words) in [("Bebas Neue", ["MARIA", "MNWVAKZ"]), ("Graduate", ["MARIA", "MNWVAZ"])] {
+        for word in words {
+            let upright = letter(&fonts, word, face, 25.0, SatinCorners::Divided);
+            let pieces = columns(&upright);
+            let ends = |rails: &Rails| {
+                [
+                    rails.a[0],
+                    rails.b[0],
+                    rails.a[rails.a.len() - 1],
+                    rails.b[rails.b.len() - 1],
+                ]
+            };
+            for degrees in [90.0_f64, 37.0] {
+                let mut turned = upright.clone();
+                turned.objects[0].transform(Transform::rotate(degrees.to_radians()));
+                let back = Transform::rotate(-degrees.to_radians());
+                let found: Vec<[Point; 4]> = (columns(&turned).iter())
+                    .map(|rails| ends(rails).map(|p| back.apply(p)))
+                    .collect();
+                // Each piece's four end corners, against the nearest
+                // of the turned word's: the same piece, whichever of
+                // its ends it's begun from and whichever of its sides
+                // is the first.
+                let off = |piece: &Rails| {
+                    let [a, b, c, d] = ends(piece);
+                    (found.iter())
+                        .flat_map(|other| {
+                            [[a, b, c, d], [b, a, d, c], [c, d, a, b], [d, c, b, a]].map(|same| {
+                                (same.iter().zip(other))
+                                    .map(|(p, q)| p.distance(*q))
+                                    .fold(0.0, f64::max)
+                            })
+                        })
+                        .fold(f64::INFINITY, f64::min)
+                };
+                let moved: Vec<String> = (pieces.iter().enumerate())
+                    .filter(|(_, piece)| off(piece) > 0.15)
+                    .map(|(i, piece)| format!("{i} by {:.2}", off(piece)))
+                    .collect();
+                if found.len() != pieces.len() || !moved.is_empty() {
+                    otherwise.push(format!(
+                        "{face} {word} turned by {degrees}: {} pieces for {}, moved: {}",
+                        found.len(),
+                        pieces.len(),
+                        moved.join(", ")
+                    ));
+                }
+            }
+        }
+    }
+    assert!(otherwise.is_empty(), "{}", otherwise.join("\n"));
 }

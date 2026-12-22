@@ -2386,7 +2386,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       V) ends on it, its last stitches turned to lie along it, so the
       letter's edge is flat there and not stepped; in a shape or in
       lettering a stroke that butts another's side ends the same way,
-      so an M is two uprights and two diagonals; five choices, since
+      so an M is two uprights and two diagonals; which of two pieces
+      runs through is the letter's own and the same however it's
+      turned on the cloth: the wider, of two as wide the longer, of
+      two as long the one the other lies clockwise of; five choices, since
       0.3.17 more than the panel holds side by side, so in a box that
       says the one chosen and opens on them all, as a satin's Pattern
       is; four were side by side, in a row of

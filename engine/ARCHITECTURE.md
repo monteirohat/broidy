@@ -455,8 +455,19 @@ back along the piece (`TURN`). The planner takes two such pieces to
 meet where either corner of an end touches the other
 (`plan::branch::find`), an end along the outline lying beside the
 piece it meets and not on it. The wider of the two runs through
-(by 1.27 times, `UNLIKE`); of two as wide the more upright, and of two
-as upright the one that goes off to the left. A corner is where the
+(by 1.27 times, `UNLIKE`); of two as wide the longer, from the corner
+to the next or to the column's end (by a fiftieth, `LONGER`); and of
+two as long, an A's two legs, the one the other lies clockwise of,
+seen from the corner: nothing that changes when the column is turned
+on the cloth, so the same piece runs through however a letter is
+turned (what the column finder itself reads otherwise in a shape
+that's turned, one serif of Graduate's K found the other way across,
+is as it was, for a satin that isn't divided too). For the same reason
+a piece's
+end is shaped with the points of its edge that are as far on as one
+another to within the grain (`LEVEL`, four 2048ths of a millimetre)
+taken as level, a flat top being flat to the last digit only where it
+lies along the cloth's own lines. A corner is where the
 inside turns 50° or more at a point, or within a bend short against
 the column's width, with the outside turning too or a stroke butting
 there; a curve is left to turn. A line's column (`Rails::legs`) is
@@ -467,7 +478,12 @@ In a shape (`plan::sew::auto_rails`), `Divided` reads the strokes with
 `columns::columns_to_divide`: where three meet, the two that run
 straightest into each other are always one column and the third butts
 against it, so that what's left is a corner to divide and never three
-ends at a point. One of the three may be only a link between that
+ends at a point; of two pairs as straight as each other (their cosines
+within 0.06, `TIED`: an M's two diagonals into the foot of its middle
+point, a K's two arms into what joins them to its stem), the one whose
+other stroke lies clockwise of the stroke they share, and not
+whichever the outline's triangles came to first, which changes with
+how the shape is turned. One of the three may be only a link between that
 meeting and the next, no longer than 1.5 times as it's wide (`LINK`,
 `Shape::link`: the bar an R's bowl comes back to its stem by): where
 no two of them are a straight stroke by the usual measure, the link is

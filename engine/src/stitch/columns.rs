@@ -41,6 +41,9 @@ const BLUNT_TURN: f64 = 0.5;
 /// Two strokes that meet go on as one when their directions' dot
 /// product is under this (they're within about 50° of a straight line).
 const THROUGH: f64 = -0.64;
+/// How near each other two pairs of strokes' cosines are for the pairs
+/// to be as straight as each other.
+const TIED: f64 = 0.06;
 /// A stroke between two meetings no longer than this many times as
 /// it's wide is a link (see [`Shape::link`]).
 const LINK: f64 = 1.5;
@@ -603,16 +606,50 @@ impl Shape {
             } else {
                 Vec::new()
             };
-            let straightest = pairs.iter().min_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
+            // The straightest of some of the pairs. Of two as straight as
+            // each other, an M's two diagonals into the foot of its
+            // middle point, or a K's two arms into what joins them to
+            // its stem: the one whose other stroke lies clockwise of
+            // the stroke they share, seen from the meeting, which is
+            // the same however the shape is turned (and not whichever
+            // the triangles came to first).
+            let heading = |side: Key| {
+                if side == a {
+                    ha
+                } else if side == b {
+                    hb
+                } else {
+                    hc
+                }
+            };
+            let straightest_of = |among: Vec<(f64, Key, Key)>| -> (f64, Key, Key) {
+                let least = *among.iter().min_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
+                let tied: Vec<&(f64, Key, Key)> = among.iter().filter(|pair| pair.0 <= least.0 + TIED).collect();
+                match tied[..] {
+                    [one, other] if links => {
+                        let shared = if one.1 == other.1 || one.1 == other.2 {
+                            one.1
+                        } else {
+                            one.2
+                        };
+                        let rest = |pair: &(f64, Key, Key)| if pair.1 == shared { pair.2 } else { pair.1 };
+                        let turn = |pair: &(f64, Key, Key)| heading(shared).cross(heading(rest(pair)));
+                        if turn(one) >= turn(other) { *one } else { *other }
+                    }
+                    _ => least,
+                }
+            };
+            let least = pairs.iter().map(|pair| pair.0).fold(f64::INFINITY, f64::min);
             // (Where two of them are one stroke by any reading, a
             // stem past the bar that butts it, they are.)
-            let straightest = if straightest.0 >= THROUGH && short.len() == 1 {
-                (pairs.iter())
-                    .filter(|pair| pair.1 == short[0] || pair.2 == short[0])
-                    .min_by(|x, y| x.0.total_cmp(&y.0))
-                    .unwrap()
+            let straightest = if least >= THROUGH && short.len() == 1 {
+                straightest_of(
+                    (pairs.iter().copied())
+                        .filter(|pair| pair.1 == short[0] || pair.2 == short[0])
+                        .collect(),
+                )
             } else {
-                straightest
+                straightest_of(pairs.to_vec())
             };
             if straightest.0 < through {
                 self.through.insert(t, (straightest.1, straightest.2));
