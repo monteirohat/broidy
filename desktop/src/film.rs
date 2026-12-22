@@ -11,6 +11,7 @@
 //! where one is on the PATH ([`mp4`]).
 
 pub mod gif;
+pub mod here;
 pub mod look;
 pub mod mp4;
 pub mod screen;
@@ -200,7 +201,7 @@ const WARM: usize = 8;
 pub const TAIL: f64 = 1.9;
 
 /// How long a video is made for, before it's given up.
-const GIVES_UP: Duration = Duration::from_secs(15 * 60);
+pub(crate) const GIVES_UP: Duration = Duration::from_secs(15 * 60);
 
 /// How large a video's frame is, in dots, of a window so large in
 /// points and drawn at so many dots a point: the window's own dots,
@@ -216,6 +217,7 @@ pub fn frame_of(size: egui::Vec2, pixels_per_point: f32) -> [u32; 2] {
 }
 
 /// A video to make.
+#[derive(Clone)]
 pub struct Asked {
     /// The window as it was when the lesson began.
     pub staged: Arc<Staged>,
@@ -865,6 +867,11 @@ impl Filming {
     }
 
     /// How far it has come, 0 to 1: never back.
+    /// For how long it has been at it.
+    pub fn lasted(&self) -> Duration {
+        self.since.elapsed()
+    }
+
     pub fn share(&self) -> f32 {
         let now = f32::from_bits(self.shared.share.load(Ordering::SeqCst));
         let came = f32::from_bits(self.came.load(Ordering::SeqCst)).max(now);

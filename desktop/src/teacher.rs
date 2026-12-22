@@ -1446,6 +1446,12 @@ pub struct Teacher {
     /// The video of the open lesson being made out of sight, while one
     /// is (see [`crate::film`]).
     pub(crate) filming: Option<crate::film::Filming>,
+    /// The video asked for last, while it's made out of sight: what's
+    /// recorded in the window where it can't be.
+    pub(crate) video_asked: Option<crate::film::Asked>,
+    /// The video of the open lesson being recorded in the window, where
+    /// it couldn't be made out of sight.
+    pub(crate) recording: Option<crate::app::recording::Recording>,
     /// What the bar says of the last one: that it was saved, and as
     /// what, or why it couldn't be.
     pub(crate) video_said: Option<VideoSaid>,
@@ -1560,6 +1566,8 @@ impl Teacher {
             early: None,
             room: Rect::NOTHING,
             filming: None,
+            video_asked: None,
+            recording: None,
             video_said: None,
             filmed: false,
             pace: None,
@@ -1958,6 +1966,45 @@ pub(crate) fn preparing(ctx: &egui::Context, view: Rect, top: f32) {
                     });
                 });
         });
+}
+
+/// Said over the cloth for a moment where a lesson's video is recorded
+/// in the window: nothing to press.
+pub(crate) fn recording_here(ctx: &egui::Context, view: Rect) {
+    let colors = theme::palette(ctx);
+    let said = words().teach.video.here;
+    egui::Area::new(egui::Id::unique("a video recorded here"))
+        .order(egui::Order::Middle)
+        .constrain_to(view)
+        .pivot(Align2::CENTER_TOP)
+        .fixed_pos(pos2(view.center().x, view.top() + 12.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(colors.bar)
+                .stroke(Stroke::new(1.0, colors.divider))
+                .corner_radius(CornerRadius::same(7))
+                .inner_margin(egui::Margin::symmetric(10, 7))
+                .show(ui, |ui| {
+                    let words = egui::RichText::new(said)
+                        .font(theme::font(13.0, MEDIUM))
+                        .color(colors.text);
+                    ui.add(egui::Label::new(words).selectable(false));
+                });
+        });
+}
+
+/// A thin line just outside the part of the window a video recorded in
+/// it shows, for whoever watches the window meanwhile.
+pub(crate) fn filmed_part(ctx: &egui::Context, seen: Rect) {
+    let colors = theme::palette(ctx);
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("what a video shows"));
+    ctx.layer_painter(layer).rect_stroke(
+        seen.expand(2.0),
+        0.0,
+        Stroke::new(1.0, colors.accent),
+        egui::StrokeKind::Outside,
+    );
 }
 
 /// The lesson's bar, over the cloth: at the middle of its top edge,

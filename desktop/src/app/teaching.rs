@@ -719,7 +719,7 @@ impl App {
                     .into(),
             );
         }
-        if self.teacher.filming.is_some() {
+        if self.video_being_made() {
             return said(
                 answer,
                 "A video of the open lesson is being made, so its steps can't be changed now: `from` replaces steps \
@@ -822,7 +822,7 @@ impl App {
     /// video). True: it's the lesson that's open now. Nothing while a
     /// video of the open lesson is being made.
     pub(super) fn reopen(&mut self, id: &str, playing: bool) -> bool {
-        if !self.at_work() || self.teacher.filming.is_some() {
+        if !self.at_work() || self.video_being_made() {
             return false;
         }
         let here = self.tabs[self.current].id;
@@ -982,7 +982,7 @@ impl App {
 
     /// Begins the step after the ones shown: in Split, on the teacher's
     /// copy, which is in front from here on.
-    fn begin_step(&mut self, lesson: &mut Lesson) {
+    pub(super) fn begin_step(&mut self, lesson: &mut Lesson) {
         let Some(step) = lesson.steps.get(lesson.shown) else {
             return;
         };
@@ -1064,8 +1064,13 @@ impl App {
             return;
         }
         // Escape, while the window was the teacher's, closes it.
+        // (While a video is recorded in the window it gives the video
+        // up instead, and the lesson stays open, stopped where it is.)
         let escaped = std::mem::take(&mut self.teacher.wire().escaped);
-        if escaped && lesson.acting() {
+        if escaped && self.teacher.recording.is_some() {
+            self.recording_over();
+            Self::pause(&mut lesson);
+        } else if escaped && lesson.acting() {
             self.close(lesson, Closed::Escaped);
             self.hand_back();
             return;
@@ -1088,16 +1093,21 @@ impl App {
         }
         // (On a copy a video is made of: at the video's pace, and not at
         // all while its camera is on its way to where the teacher goes.)
+        // (And in a window a video is recorded in: by a thirtieth of a
+        // second for each picture taken of it.)
+        let passed = self.record_before(ctx, &mut lesson, passed);
         if lesson.state == State::Showing && !self.teacher.stay {
             let speed = self.teacher.pace.unwrap_or_else(|| self.settings.lesson_speed());
             let speed = speed * if lesson.hurry { teacher::HURRY } else { 1.0 };
             self.advance(ctx, &mut lesson, passed * speed);
         }
+        self.record_after(ctx, &lesson);
         lesson.rings.retain(|(_, since)| now - since < 0.5);
         // In Split: the teacher's copy in front while the window is the
         // teacher's, the person's own design the rest of the time. (The
         // window is the teacher's for as long as its copy is in front.)
-        let taken = self.turn(&lesson) || lesson.acting();
+        // (And for the whole of a video recorded in it.)
+        let taken = self.turn(&lesson) || lesson.acting() || self.teacher.recording.is_some();
         {
             let mut wire = self.teacher.wire();
             wire.taken = taken;
@@ -3517,6 +3527,19 @@ impl App {
         if preparing {
             teacher::preparing(ctx, view, drawn.bottom() + 6.0);
         }
+        // A video recorded in the window: the window says so first, for
+        // a moment; then a thin line just outside what's filmed, where
+        // that isn't all of the window.
+        if let Some(recording) = &self.teacher.recording {
+            match self.teacher.last - recording.since < super::recording::NOTICE {
+                true => teacher::recording_here(ctx, view),
+                false => {
+                    if let Some(seen) = recording.seen {
+                        teacher::filmed_part(ctx, seen);
+                    }
+                }
+            }
+        }
 
         // Over the window: what the teacher is at, and its pointer.
         let acting = lesson.acting();
@@ -3570,7 +3593,12 @@ impl App {
         if !filmed {
             teacher::pointer(ctx, lesson.pointer, strength, ring);
         }
-        if acting && let Some(person) = person.filter(|at| !drawn.contains(*at)) {
+        // (Nor is the person's own pointer said in a window a video is
+        // recorded in.)
+        if acting
+            && !filmed
+            && let Some(person) = person.filter(|at| !drawn.contains(*at))
+        {
             teacher::you(ctx, person);
         }
 
@@ -3588,7 +3616,7 @@ impl App {
             // away, the lesson still stopped.
             // (The teacher isn't asked while a video of the lesson is
             // made.)
-            Some(Asked::Ask) if self.teacher.filming.is_some() => {}
+            Some(Asked::Ask) if self.video_being_made() => {}
             Some(Asked::Ask) => {
                 let asking = &mut self.teacher.asking;
                 asking.open = !asking.open;

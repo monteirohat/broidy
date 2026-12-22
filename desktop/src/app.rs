@@ -5908,6 +5908,7 @@ impl Command {
 mod drawing;
 mod filming;
 pub use filming::Video;
+pub(crate) mod recording;
 mod rehearsing;
 mod splitting;
 mod teaching;

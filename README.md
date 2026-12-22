@@ -380,6 +380,8 @@ Codex, Claude Code or Antigravity, which draws in Broidy while you watch.
   portrait or vertical. Each step's words are over it.
 - The video is paced to about a minute. Its camera comes in where
   the teacher stays at a panel or a menu, and waiting is left out.
+- A lesson that can't be made a video out of sight is recorded in the
+  window: it plays by itself there, and Escape gives the video up.
 - Ask the Teacher, on the lesson's bar, stops the lesson for a
   question. The answer shows on the bar, or the lesson is put right.
 - Give the teacher a picture, and it shows how to draw it. The picture

@@ -8899,8 +8899,43 @@ Not there yet, and set out part by part after this:
     "The video couldn't be saved: step 2 couldn't be shown". Given up
     after fifteen minutes. Then the row says "Saved as a-square.mp4",
     or why not, until the lesson closes or another is made.
-- Not yet, and not shown: the picture on a lesson's card; a video
-  recorded in the window where it can't be made out of sight. No tool
+  - **Recorded in the window** (since 0.3.17) where the copy finds,
+    within ten seconds of being asked, that it can't make the video
+    out of sight: the lesson reaches for something a copy never does (a
+    picture read from its file, an extension's program, a command that
+    leaves the design), or nothing here draws without a window. The
+    lesson is taken back to its start, and over the cloth the window
+    says "Recording the video here. Escape gives it up." for 1.6 s,
+    which isn't in the video. Then the card, and the lesson plays by
+    itself in the window, a frame of the video made of each picture the
+    window takes of itself: the band, the card, the words and the
+    pointer are the video's own, drawn over that picture and not in the
+    window. As the window, the frame is as much taller than the window
+    as the band is tall. Meanwhile the bar isn't drawn, nor the blue
+    frame, the notes, the teacher's pointer and the "You" tag, and the
+    person's keys and pointer are set aside. In a phone's shape a thin
+    line, in the accent, is just outside the part of the window that
+    shows, while the camera rests (not while it goes along: a picture
+    may be of the drawing after the one it was asked in, and a line
+    going along would be in the frame). The lesson goes on a thirtieth
+    of a second for each picture, however long the window took over it
+    and once where the window is drawn twice over for one picture; what
+    the teacher waits for isn't in it. Escape gives the video up: nothing
+    is kept, and the lesson stays open, stopped where it was. A step
+    that can't be shown in the window either gives it up too, and says
+    which, as does fifteen minutes. Afterwards the bar is back, the
+    lesson at its end, the design as the lesson leaves it and the bar's
+    speed as it was, with "Saved as …" or why not. What it hasn't of a
+    video made out of sight: the camera never comes in (nothing is
+    known ahead of where the teacher will stay; a phone's picture goes
+    along), every step is shown as given (none left out, no `fixes`
+    done in an earlier step's place), and a menu or a list coming in
+    shows as the window draws it. Not in Split, where the window holds
+    two designs, nor where it was learned later than ten seconds: "The
+    video couldn't be saved: this computer can't draw it out of sight".
+    It still needs a second place to draw the frame in: where none can
+    be made, nothing is recorded and the same is said.
+- Not yet, and not shown: the picture on a lesson's card. No tool
   makes a picture.
   Seen in the screens pictures, light and dark: the bar playing, paused,
   folded and at its end, a step that couldn't be shown, the pointer on a

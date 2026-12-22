@@ -60,6 +60,9 @@ impl App {
         if let Some(filming) = &self.teacher.filming {
             return Video::Making(filming.share());
         }
+        if let Some(recording) = &self.teacher.recording {
+            return Video::Making(recording.share());
+        }
         match &self.teacher.video_said {
             Some(VideoSaid::Saved(file)) => Video::Saved(file.clone()),
             Some(VideoSaid::Failed(why)) => Video::Failed(why.clone()),
@@ -190,7 +193,7 @@ impl App {
     /// the video goes is asked, and it's made out of sight. (Nowhere
     /// chosen: nothing is made, and the shape stays remembered.)
     pub(super) fn video_wanted(&mut self, ctx: &egui::Context, lesson: &Lesson, shape: film::Shape) {
-        if self.teacher.filming.is_some() || !Self::can_film(lesson) {
+        if self.video_being_made() || !Self::can_film(lesson) {
             return;
         }
         self.settings.films_as(shape);
@@ -218,6 +221,9 @@ impl App {
         // (And the field for a question put away: the teacher isn't
         // asked meanwhile.)
         self.teacher.asking.open = false;
+        // (Kept, for it to be recorded in the window where the copy
+        // finds it can't make it.)
+        self.teacher.video_asked = Some(asked.clone());
         self.teacher.filming = Some(Filming::start(asked, &self.film));
         ctx.request_repaint();
     }
@@ -226,6 +232,10 @@ impl App {
     /// the last: Cancel, or the lesson closing.
     pub(super) fn video_over(&mut self) {
         (self.teacher.filming, self.teacher.video_said) = (None, None);
+        self.teacher.video_asked = None;
+        if self.teacher.recording.is_some() {
+            self.recording_over();
+        }
     }
 
     /// Sees to the video being made: each frame.
@@ -238,7 +248,19 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(100));
             return;
         };
+        let soon = filming.lasted() < Duration::from_secs(10);
         self.teacher.filming = None;
+        // The copy found it can't make it out of sight: recorded in the
+        // window, where that was learned soon enough for the window not
+        // to be taken from the person long after they asked.
+        let asked = self.teacher.video_asked.take();
+        if matches!(over, Err(Failed::NoScreen(_) | Failed::Reached(_)))
+            && soon
+            && let Some(asked) = asked
+            && self.record_here(ctx, &asked).is_ok()
+        {
+            return;
+        }
         let said = &words().teach.video;
         let failed = |why: &str| Some(VideoSaid::Failed(said.not_saved.replacen("{}", why, 1)));
         self.teacher.video_said = match over {

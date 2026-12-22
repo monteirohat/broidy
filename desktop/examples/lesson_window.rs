@@ -39,7 +39,8 @@
 //!   the open lesson saved as a video, as the bar's Video… does it
 //!   (`shape`: `window` where not said, `square`, `portrait` or
 //!   `vertical`; `quick` false: Quick Cuts off; `speed`: what the
-//!   lesson's bar is set to from then on), the file's place
+//!   lesson's bar is set to from then on; `here` true: recorded in
+//!   the window, the copy kept from making it), the file's place
 //!   answered in place of the system's dialog, waited for until it's
 //!   saved or not, with how long it took;
 //! - `{"panel": "Agent"}`: a panel shown or put away, by its title;
@@ -150,6 +151,14 @@ impl Window {
             if let Ok(mut to) = VIDEO_TO.lock() {
                 *to = video["to"].as_str().map(std::path::PathBuf::from);
             }
+            // (`here`: the copy is kept from making it, as a lesson
+            // that reaches for what a copy never does would keep it.)
+            self.app.film.each = (video["here"] == true).then(|| {
+                let bars: broidy_desktop::rehearsal::Each = std::sync::Arc::new(|_, _, _| {
+                    broidy_desktop::rehearsal::bars("a dialog");
+                });
+                bars
+            });
             let making = self.app.video_of_lesson(ctx, shape);
             self.tell(&format!("video asked for ({shape:?}): being made {making}"));
             self.doing = Doing::Video(Instant::now(), 0);

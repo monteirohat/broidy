@@ -1010,3 +1010,302 @@ fn a_lesson_in_split_is_made_a_video_of_the_teachers_copy_over_the_whole_cloth()
     drop(call);
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+// --- recorded in the window, where it can't be made out of sight ----------------------
+
+/// Means whose copy reaches for something a copy never does, at the
+/// first drawing a frame would be made of: a lesson that can't be made
+/// out of sight.
+fn barred(mut means: film::Means) -> film::Means {
+    means.each = Some(Arc::new(|_, _, _| {
+        broidy_desktop::rehearsal::bars("a dialog");
+    }));
+    means
+}
+
+/// Has the dots of one color counted in each frame, besides what the
+/// means already do with it.
+fn counting(means: film::Means, color: [u8; 3]) -> (film::Means, Arc<std::sync::Mutex<Vec<usize>>>) {
+    let counts = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (noted, before) = (counts.clone(), means.frames.clone());
+    let means = film::Means {
+        frames: Some(Arc::new(move |shot: &film::Shot<'_>| {
+            if let Some(before) = &before {
+                before(shot);
+            }
+            let dots = shot.rgba.as_chunks::<4>().0.iter();
+            let count = dots.filter(|dot| dot[..3] == color).count();
+            noted.lock().unwrap().push(count);
+        })),
+        ..means
+    };
+    (means, counts)
+}
+
+/// Draws the window until it says the video is being recorded in it.
+fn recorded_here(harness: &mut Harness<'_, App>) {
+    let since = Instant::now();
+    while harness.query_by_label_contains("Recording the video here").is_none() {
+        let video = app(harness).video();
+        let failed = matches!(video, Video::Failed(_));
+        assert!(
+            !failed && since.elapsed() < Duration::from_secs(60),
+            "never recorded here: {video:?}"
+        );
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A lesson the copy can't carry out is recorded in the window instead:
+/// the lesson is taken back to its start, the window says for a moment
+/// that it's being recorded (which isn't in the video), and then the
+/// lesson plays by itself, its bar not drawn and the person's input
+/// held off, each frame made of the window's own picture: the card, the
+/// band over the whole window with each step's words, the closing line.
+/// Afterwards the bar is back, the lesson is at its end and the speed
+/// as it was.
+#[test]
+fn a_lesson_that_cant_be_made_out_of_sight_is_recorded_in_the_window() {
+    let folder = folder("here");
+    let (means, frames) = watched();
+    // (The grey of the tag that says where the person's own pointer is
+    // while the window is the teacher's.)
+    let (means, tagged) = counting(means, [110, 110, 110]);
+    let mut harness = harness_with(barred(means));
+    shown(&mut harness, json!({"title": "A square", "steps": [square()]}));
+    assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+    save_to(Some(folder.join("here.gif")));
+    video(&mut harness, "As the window");
+    recorded_here(&mut harness);
+    assert!(matches!(app(&mut harness).video(), Video::Making(_)));
+    assert!(harness.query_by_label("End").is_none(), "the bar isn't drawn");
+    assert!(harness.query_by_label("Making the video").is_none());
+    assert_eq!(
+        app(&mut harness).document().design.objects.len(),
+        0,
+        "back at its start"
+    );
+    assert!(frames.lock().unwrap().is_empty(), "the notice isn't in the video");
+    // The person's input is held off: no tool is taken by a key, and
+    // nothing is drawn on the cloth.
+    let tool = app(&mut harness).tools.in_hand();
+    harness.key_press(egui::Key::E);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).tools.in_hand(), tool);
+    assert!(frames.lock().unwrap().is_empty(), "nor is anything of its 1.6 s");
+    // It plays by itself, and the video is whole.
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("here.gif")));
+    let bytes = std::fs::read(folder.join("here.gif")).unwrap();
+    assert!(film::gif::told(&bytes).is_some(), "a GIF, whole");
+    holds(&folder, &["here.gif"]);
+    {
+        let frames = frames.lock().unwrap();
+        assert!(frames.len() > 60, "{} frames", frames.len());
+        for pair in frames.windows(2) {
+            assert!((pair[1].at - pair[0].at - 1.0 / 30.0).abs() < 1e-6, "{pair:?}");
+        }
+        // As the window: as wide, and as much taller as the band is
+        // tall, the window whole under it.
+        let end = frames.last().unwrap();
+        assert!((60..=140).contains(&end.band), "{end:?}");
+        assert_eq!(end.size, [1180, 760 + end.band]);
+        assert!(frames.iter().all(|frame| frame.size == end.size));
+        // The card first, navy all over; then the band, with words; and
+        // the end held under the closing line.
+        let navy = |dot: [u8; 3]| dot[2] > dot[0].saturating_add(20) && dot[2] > 40 && dot[0] < 40;
+        assert!(navy(frames[5].corner) && navy(frames[5].edge), "{:?}", frames[5]);
+        let cleared: Vec<&Frame> = frames.iter().filter(|frame| frame.at > 2.1).collect();
+        assert!(
+            cleared
+                .iter()
+                .all(|frame| frame.band == end.band && frame.corner == GROUND)
+        );
+        let held: Vec<&Frame> = frames.iter().filter(|frame| frame.at > end.at - 1.2).collect();
+        assert!(
+            held.iter().all(|frame| frame.below == end.below),
+            "the end is held still"
+        );
+        assert!(held.iter().all(|frame| frame.lit > 150), "under the closing line");
+        // The teacher's pointer is in it, pressing as the square is drawn.
+        assert!(frames.iter().any(|frame| frame.pressing && frame.pointer.is_some()));
+        // The person's own pointer has no tag in it, though it's over
+        // the window.
+        // (The tag is some 430 dots of it; the window has 44 besides.)
+        let most = tagged.lock().unwrap().iter().copied().max();
+        assert!(most.is_some_and(|most| most < 150), "{most:?} dots of the tag's grey");
+    }
+    keep(&folder.join("here.gif"));
+    // Afterwards: the bar is back and says where the video is; the
+    // lesson is at its end, the square drawn; the speed as it was.
+    harness.run_steps(3);
+    harness.get_by_label("End");
+    harness.get_by_label("Saved as here.gif");
+    let standing = app(&mut harness).lesson().expect("the lesson stays open");
+    assert_eq!((standing.step, standing.state), (1, State::Done));
+    assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+    assert_eq!(app(&mut harness).settings.lesson_speed(), 8.0);
+    assert_eq!(app(&mut harness).lesson_pace(), None);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Escape gives a video recorded in the window up: nothing of it is
+/// kept, and the lesson stays open, stopped where it was, its bar back.
+#[test]
+fn escape_gives_up_a_video_recorded_in_the_window_and_leaves_the_lesson_open() {
+    let folder = folder("given-up-here");
+    let mut harness = harness_with(barred(film::Means::default()));
+    shown(&mut harness, json!({"title": "A square", "steps": [square()]}));
+    save_to(Some(folder.join("never.gif")));
+    video(&mut harness, "As the window");
+    recorded_here(&mut harness);
+    // (Past the notice and the card, into the lesson.)
+    let since = Instant::now();
+    while app(&mut harness).lesson().is_none_or(|lesson| !lesson.acting) {
+        assert!(since.elapsed() < Duration::from_secs(60), "the lesson never played");
+        harness.step();
+    }
+    harness.run_steps(3);
+    assert!(matches!(app(&mut harness).video(), Video::Making(_)));
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).video(), Video::None);
+    let standing = app(&mut harness).lesson().expect("the lesson stays open");
+    assert!(!standing.acting || standing.state == State::Paused, "{standing:?}");
+    harness.get_by_label("End");
+    assert!(harness.query_by_label_contains("Saved as").is_none());
+    assert_eq!(app(&mut harness).lesson_pace(), None);
+    holds(&folder, &[]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A lesson in Split that can't be made out of sight isn't recorded in
+/// the window, which holds two designs then: no video is saved, the bar
+/// says so, and each side is as it was.
+#[test]
+fn a_lesson_in_split_that_cant_be_made_out_of_sight_isnt_recorded_in_the_window() {
+    let folder = folder("split-here");
+    let mut harness = harness_with(barred(film::Means::default()));
+    let call = app(&mut harness).teach(json!({
+        "title": "A square", "practice": true, "steps": [square()],
+    }));
+    harness.run_steps(3);
+    let since = Instant::now();
+    while app(&mut harness).lesson().expect("a lesson").acting {
+        assert!(since.elapsed() < Duration::from_secs(60), "the step is never over");
+        harness.step();
+    }
+    harness.run_steps(3);
+    let sides = |harness: &mut Harness<'_, App>| {
+        let app = app(harness);
+        assert!(app.split().is_some(), "the lesson is in Split");
+        (
+            app.teachers_copy().expect("a copy").objects.len(),
+            app.persons_design().objects.len(),
+        )
+    };
+    let before = sides(&mut harness);
+    save_to(Some(folder.join("never.gif")));
+    video(&mut harness, "As the window");
+    harness.run_steps(2);
+    let said = match made(&mut harness) {
+        Video::Failed(said) => said,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        said,
+        "The video couldn't be saved: this computer can't draw it out of sight"
+    );
+    harness.run_steps(2);
+    assert!(harness.query_by_label_contains("Recording the video here").is_none());
+    harness.get_by_label(&said);
+    assert_eq!(sides(&mut harness), before);
+    holds(&folder, &[]);
+    drop(call);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A window that draws itself twice over for one picture (as it does
+/// where a menu or a list is first laid out) gives a video recorded in
+/// it one frame of that picture, the lesson gone on once: not two, the
+/// first of them as the lesson stood before what the picture shows.
+#[test]
+fn a_window_drawn_twice_for_one_picture_makes_one_frame_of_a_video_recorded_in_it() {
+    let folder = folder("here-twice");
+    let (means, frames) = watched();
+    let mut harness = harness_with(barred(means));
+    shown(&mut harness, json!({"title": "A square", "steps": [square()]}));
+    save_to(Some(folder.join("never.gif")));
+    video(&mut harness, "As the window");
+    recorded_here(&mut harness);
+    let since = Instant::now();
+    while app(&mut harness).lesson().is_none_or(|lesson| !lesson.acting) {
+        assert!(since.elapsed() < Duration::from_secs(60), "the lesson never played");
+        harness.step();
+    }
+    harness.run_steps(3);
+    // (Two drawings of the window: how many frames they made.)
+    let mut made_by = |twice: bool| {
+        let before = frames.lock().unwrap().len();
+        if twice {
+            harness.ctx.request_discard("drawn twice, for the test");
+        }
+        harness.step();
+        harness.step();
+        frames.lock().unwrap().len() - before
+    };
+    assert_eq!(made_by(false), 2);
+    assert_eq!(made_by(true), 2, "the first of the two drawn twice over");
+    assert_eq!(made_by(false), 2);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).video(), Video::None);
+    holds(&folder, &[]);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// In a phone's shape a video recorded in the window shows a part of
+/// it, with a thin line round that part for whoever watches the window.
+/// The line is drawn only while the camera is at rest and has been for
+/// two of the window's pictures: a picture the window takes of itself
+/// may be of the drawing after the one it was asked in, so a line that
+/// went along with the camera would be in the frame.
+#[test]
+fn the_line_round_what_a_video_recorded_in_the_window_shows_is_drawn_only_while_its_camera_rests() {
+    let folder = folder("here-line");
+    let mut harness = harness_with(barred(film::Means::default()));
+    shown(&mut harness, json!({"title": "A square", "steps": [square()]}));
+    save_to(Some(folder.join("here.gif")));
+    video(&mut harness, "Vertical (9:16)");
+    recorded_here(&mut harness);
+    // (At each drawing of the window: the part the camera is on, and
+    // whether the line is drawn.)
+    let mut stood: Vec<(egui::Rect, bool)> = Vec::new();
+    let since = Instant::now();
+    while matches!(app(&mut harness).video(), Video::Making(_)) {
+        assert!(since.elapsed() < Duration::from_secs(120), "never over");
+        harness.step();
+        if let Some(now) = app(&mut harness).video_in_window() {
+            stood.push(now);
+        }
+    }
+    assert_eq!(app(&mut harness).video(), Video::Saved(folder.join("here.gif")));
+    let whole = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1180.0, 760.0));
+    assert!(
+        stood
+            .iter()
+            .all(|(on, _)| whole.contains_rect(*on) && on.width() < 700.0)
+    );
+    let moved = stood.windows(2).filter(|pair| pair[0].0 != pair[1].0).count();
+    assert!(
+        moved > 5,
+        "the camera went along {moved} times: the tools' bar is out of its part"
+    );
+    let lined = stood.iter().filter(|(_, line)| *line).count();
+    assert!(lined > 30, "the line was drawn {lined} times of {}", stood.len());
+    for (at, three) in stood.windows(3).enumerate() {
+        let rests = three[0].0 == three[2].0 && three[1].0 == three[2].0;
+        assert_eq!(three[2].1, rests, "at {at}: {three:?}");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
