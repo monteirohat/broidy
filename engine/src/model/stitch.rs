@@ -186,13 +186,15 @@ pub enum SatinCorners {
     #[default]
     Auto,
     /// It's divided there into straight pieces, each with its own
-    /// stitch direction, that meet on a straight line with a little of
-    /// one over the other: a mitre, from the inside of the corner to
-    /// the outside, where the turn is moderate; a cap, one piece
-    /// running straight on to the outline and the other ending on its
-    /// side, where the turn is sharp or the two are of unlike widths
-    /// (since 0.3.17). No stitch of the turn shares a hole with the
-    /// next, as they all do at the inside of a corner turned round.
+    /// stitch direction, that meet on a straight line: one piece runs
+    /// straight on to the outline, its inside edge continued past the
+    /// corner, and the other ends on that edge, a little under it, as
+    /// a point where the edge lies at a slant across it. Nothing is
+    /// mitred. A piece that comes to the outline where that's cut a
+    /// little aslant to its stitches ends on it, its last stitches
+    /// turned to lie along it (since 0.3.17). No stitch of the turn
+    /// shares a hole with the next, as they all do at the inside of a
+    /// corner turned round.
     Divided,
     /// It's two columns that meet along the line from the inside of the
     /// corner to the outside: each one's stitches stay square to it,

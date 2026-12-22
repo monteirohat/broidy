@@ -20,6 +20,11 @@ const NEAR: f64 = 0.3;
 /// The most holes a divided letter has in one place: what a satin has
 /// where two of its columns meet, each with its underlay.
 const MOST_HOLES: usize = 6;
+/// The furthest a piece may stand past the letter's outline, and the
+/// furthest the outline may be from what's sewn, mm: a stitch's own
+/// width, and no step the eye would find.
+const PAST: f64 = 0.1;
+const SHORT: f64 = 0.3;
 /// The letters with corners: a column turning back on itself (M, N, W,
 /// V, A), arms off a stem (K) and a bar into a slant (Z).
 const LETTERS: [&str; 7] = ["M", "N", "W", "V", "A", "K", "Z"];
@@ -166,7 +171,8 @@ fn each_piece_of_a_divided_letter_keeps_its_own_stitch_direction() {
     // across the taper, some ten degrees; an A's bar ends along the
     // legs it's between, some sixteen. A K's arm and leg meet at 42
     // degrees, which is under what's a corner, and turn as a curve
-    // does.)
+    // does. A piece that ends on the letter's outline cut aslant turns
+    // its last stitches to lie along it: an M's diagonals by 15.)
     for word in LETTERS {
         let most = if word == "K" { 50.0 } else { 20.0 };
         let design = letter(&fonts, word, "Bebas Neue", 25.0, SatinCorners::Divided);
@@ -208,8 +214,8 @@ fn no_cloth_shows_between_the_pieces_and_the_thread_isnt_cut_within_a_letter() {
 
 #[test]
 fn a_letter_is_divided_the_same_a_hair_larger_or_smaller() {
-    // Which corners are cut, mitred or capped, and which piece runs
-    // through, is decided on the grain: a letter a part in 1e12 larger
+    // Which corners are cut, and which piece runs through, is decided
+    // on the grain: a letter a part in 1e12 larger
     // or smaller is the same pieces with the same stitches.
     let fonts = fonts();
     for face in FACES {
@@ -260,4 +266,100 @@ fn a_letter_saved_before_there_were_divided_corners_is_sewn_as_it_was() {
     assert!(kept.contains(r#""corners": "divided""#), "{kept}");
     let read = Design::from_json(&kept).unwrap();
     assert!(matches!(&read.objects[0].stitch, Stitch::Satin(satin) if satin.corners == SatinCorners::Divided));
+}
+
+/// How far a needle point of the letter's top stitches stands past
+/// its outline at the most, and how far a place of the outline is from
+/// the nearest of those stitches at the most, mm: each with where. (The
+/// letter sewn with no pull compensation, its needle points on the
+/// sides of its pieces.)
+fn edges(design: &Design) -> ((f64, Point), (f64, Point)) {
+    use broidy_engine::geom::polyline;
+    let mut design = design.clone();
+    if let Stitch::Satin(satin) = &mut design.objects[0].stitch {
+        satin.pull = Some(0.0);
+    }
+    let letter = design.objects[0].area();
+    let outline: Vec<Vec<Point>> = letter.rings().map(|ring| polyline::closed(ring)).collect();
+    let sewn = plan::plan(&design);
+    let mut stitches: Vec<[Point; 2]> = Vec::new();
+    for run in sewn.runs() {
+        for (i, pair) in run.points.windows(2).enumerate() {
+            if run.span_at(i + 1).map(|span| span.layer) == Some(Layer::Top) {
+                stitches.push([pair[0], pair[1]]);
+            }
+        }
+    }
+    let mut past = (0.0, Point::ZERO);
+    for p in stitches.iter().flatten().copied() {
+        if !letter.contains(p) {
+            let off = (outline.iter())
+                .filter_map(|line| polyline::nearest(line, p))
+                .map(|near| near.distance)
+                .fold(f64::MAX, f64::min);
+            if off > past.0 {
+                past = (off, p);
+            }
+        }
+    }
+    // The stitches by the square millimetre each passes through.
+    let cell = |p: Point| (p.x.floor() as i64, p.y.floor() as i64);
+    let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (k, stitch) in stitches.iter().enumerate() {
+        let steps = (stitch[0].distance(stitch[1]) / 0.5).ceil().max(1.0) as usize;
+        for step in 0..=steps {
+            let at = cell(stitch[0].lerp(stitch[1], step as f64 / steps as f64));
+            let there = grid.entry(at).or_default();
+            if there.last() != Some(&k) {
+                there.push(k);
+            }
+        }
+    }
+    let mut short = (0.0, Point::ZERO);
+    for line in &outline {
+        for q in polyline::resample(line, 0.05) {
+            let (x, y) = cell(q);
+            let mut near = f64::MAX;
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for &k in grid.get(&(x + dx, y + dy)).into_iter().flatten() {
+                        if let Some(found) = polyline::nearest(&stitches[k], q) {
+                            near = near.min(found.distance);
+                        }
+                    }
+                }
+            }
+            // (Nothing within a millimetre: that far, at the least.)
+            let near = near.min(1.0);
+            if near > short.0 {
+                short = (near, q);
+            }
+        }
+    }
+    (past, short)
+}
+
+/// A piece that ends at the letter's outline ends on it: where one
+/// stroke runs through to a letter's flat top or foot and another ends
+/// on its side, what's sewn neither stands past the outline nor stops
+/// short of it, at any size.
+#[test]
+fn a_piece_that_ends_at_the_letters_outline_ends_on_it() {
+    let fonts = fonts();
+    let mut worst = Vec::new();
+    for face in FACES {
+        for word in LETTERS {
+            for size in [10.0, 15.0, 25.0, 35.0, 50.0] {
+                let design = letter(&fonts, word, face, size, SatinCorners::Divided);
+                let ((past, past_at), (short, short_at)) = edges(&design);
+                if past > PAST || short > SHORT {
+                    worst.push(format!(
+                        "{face} {word} at {size}: {past:.2} mm past the outline at ({:.1}, {:.1}), {short:.2} mm short of it at ({:.1}, {:.1})",
+                        past_at.x, past_at.y, short_at.x, short_at.y
+                    ));
+                }
+            }
+        }
+    }
+    assert!(worst.is_empty(), "{} of them:\n{}", worst.len(), worst.join("\n"));
 }

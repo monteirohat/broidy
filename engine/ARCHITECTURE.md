@@ -442,7 +442,19 @@ slant across the piece that ends, that piece comes to a point along
 it: its stitches keep the direction they had, shorter and shorter
 (`Leg::point`, to where they'd be under `TIP`, 0.5 mm), and their
 spacing is measured square across them there (`Rails::straight`), so a
-point is no denser than the rest. The wider of the two runs through
+point is no denser than the rest. That's against a cut, where another
+piece lies. Where a piece comes instead to the letter's own outline
+cut a little aslant to its stitches (within 35°, `END_COS`: the flat
+top an M's diagonal comes up to, an A's apex, a V's foot), stitches
+kept as they were would step along that edge a millimetre apart, each
+ending short of the last. So the stretch is the piece's end
+(`Leg::shaped`: of the outline, not across a mouth, and no longer than
+1.7 times the piece is wide): the last stitch lies on it, and the
+stitches before turn to it little by little over 1.5 times its length
+back along the piece (`TURN`). The planner takes two such pieces to
+meet where either corner of an end touches the other
+(`plan::branch::find`), an end along the outline lying beside the
+piece it meets and not on it. The wider of the two runs through
 (by 1.27 times, `UNLIKE`); of two as wide the more upright, and of two
 as upright the one that goes off to the left. A corner is where the
 inside turns 50° or more at a point, or within a bend short against

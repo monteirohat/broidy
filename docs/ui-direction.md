@@ -2380,7 +2380,11 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       are sewn: straight pieces, one run through to the outline and
       the other ended on its side, 0.4 mm under it, as a point where
       it meets it at a slant, each piece's stitches keeping their own
-      direction, none fanned and nothing mitred; in a shape or in
+      direction, none fanned and nothing mitred; a piece that comes to
+      the letter's own outline where that's cut a little aslant to its
+      stitches (the flat top of an M, the apex of an A, the foot of a
+      V) ends on it, its last stitches turned to lie along it, so the
+      letter's edge is flat there and not stepped; in a shape or in
       lettering a stroke that butts another's side ends the same way,
       so an M is two uprights and two diagonals; five choices, since
       0.3.17 more than the panel holds side by side, so in a box that

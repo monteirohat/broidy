@@ -141,12 +141,25 @@ pub(super) fn find(pieces: &[Piece], chains: bool) -> Vec<Branches> {
     for (c, (_, (rails, _))) in columns.iter().enumerate() {
         for end in 0..2 {
             let p = rails.middle_at(at_end(c, end));
+            // (A piece of a divided satin may end along the letter's
+            // outline, beside the piece it meets and not on it: it
+            // meets what either corner of its end touches.)
+            let corners = [&rails.a, &rails.b].map(|side| if end == 0 { side.first() } else { side.last() });
             for (d, (_, (other, _))) in columns.iter().enumerate() {
-                if d == c || !about[d].contains(p) {
+                if d == c {
                     continue;
                 }
-                let (at, off) = other.along(p);
-                if off <= TOUCH {
+                let touch = |p: Point| {
+                    (about[d].contains(p))
+                        .then(|| other.along(p))
+                        .filter(|&(_, off)| off <= TOUCH)
+                };
+                let at = touch(p).or_else(|| {
+                    (corners.iter().flatten())
+                        .filter(|_| chains)
+                        .find_map(|&&corner| touch(corner))
+                });
+                if let Some((at, _)) = at {
                     met.push(((c, end), (d, at)));
                 }
             }

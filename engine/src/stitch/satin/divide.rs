@@ -71,6 +71,15 @@ const MITRE_OVER: f64 = 0.3;
 /// A piece's point stops where it's this narrow, mm: stitches shorter
 /// than that are only holes.
 const TIP: f64 = 0.5;
+/// A stretch of a piece's edge is its end, and no side of it, where
+/// it's within this of the way the piece's stitches lie (the cosine of
+/// 35 degrees); and the stitches turn to lie along it over this many
+/// times its length.
+const END_COS: f64 = 0.819_152_044_288_991_8;
+const TURN: f64 = 1.5;
+/// And it's an end where it's no longer than this many times the piece
+/// is wide: longer, it's a side the piece runs along.
+const END_MOST: f64 = 1.7;
 /// How far back along the inside of the column, and how far on, its
 /// way into a corner and out of it is taken from, mm.
 const LOOK: f64 = 0.75;
@@ -281,8 +290,37 @@ impl Leg {
     /// sides go on through `on` (each from its own end to the one point
     /// they come to), and its stitches lie there as that last line
     /// does, shorter and shorter, to where they'd be shorter than
-    /// [`TIP`].
-    fn point(&mut self, on: [Vec<Point>; 2]) {
+    /// [`TIP`]. Unless it comes there to an end of the letter: `outline`
+    /// says which of the two ways on is along the letter's own outline
+    /// (the other is a cut, against another piece), and where the
+    /// outline's last stretch lies nearly as the stitches do, the piece
+    /// ends on that stretch, its last stitches turned to lie along it.
+    /// (A step of it longer than `mouth` is across the mouth of a
+    /// stroke that butts there, and no outline.)
+    fn point(&mut self, on: [Vec<Point>; 2], outline: [bool; 2], mouth: f64) {
+        self.shaped(on, outline, mouth, true);
+    }
+
+    /// The last `by` mm of the piece taken off both its sides, and
+    /// given back as what each side then goes on through. None, where
+    /// the piece isn't twice as long as that.
+    fn taken_back(&mut self, by: f64) -> Option<[Vec<Point>; 2]> {
+        let sides = [Side::new(self.side[0].clone()), Side::new(self.side[1].clone())];
+        let (la, lb) = (sides[0].length(), sides[1].length());
+        if by > la.min(lb) * 0.5 {
+            return None;
+        }
+        let off = [
+            sides[0].slice(la - by, la).into_iter().skip(1).collect(),
+            sides[1].slice(lb - by, lb).into_iter().skip(1).collect(),
+        ];
+        self.side = [sides[0].slice(0.0, la - by), sides[1].slice(0.0, lb - by)];
+        self.sync.retain(|&(a, b)| a < la - by - 1e-6 && b < lb - by - 1e-6);
+        self.straight.truncate(self.sync.len() + 1);
+        Some(off)
+    }
+
+    fn shaped(&mut self, on: [Vec<Point>; 2], outline: [bool; 2], mouth: f64, may_take_back: bool) {
         let (Some(&a0), Some(&b0)) = (self.side[0].last(), self.side[1].last()) else {
             return;
         };
@@ -290,29 +328,109 @@ impl Leg {
         if lies == Point::ZERO {
             return;
         }
-        let chain = |from: Point, on: &Vec<Point>| {
-            let mut pts = vec![from];
-            for &p in on {
-                if pts.last().is_none_or(|last| last.distance(p) > 1e-9) {
-                    pts.push(p);
-                }
+        // The edge of what the piece goes on to cover: from its first
+        // side's end, round by the point the two come to, back to its
+        // second side's end.
+        let mut edge = vec![a0];
+        // (And whether the step to each point of it is along the
+        // letter's outline.)
+        let mut open = vec![false];
+        let first_way = on[0].iter().map(|p| (p, outline[0]));
+        let second_way = on[1].iter().rev().chain([&b0]).map(|p| (p, outline[1]));
+        for (&p, along) in first_way.chain(second_way) {
+            if edge.last().is_none_or(|last| last.distance(p) > 1e-9) {
+                edge.push(p);
+                open.push(along);
             }
-            Side::new(pts)
-        };
-        let chains = [chain(a0, &on[0]), chain(b0, &on[1])];
-        if chains[0].pts.len() < 2 && chains[1].pts.len() < 2 {
+        }
+        if edge.len() < 3 {
             return;
         }
         // How far on each point is, square to the stitches: toward the
-        // point the sides come to.
+        // furthest of them.
         let mut onward = lies.perp();
         let far = |p: Point| (p - a0).dot(onward);
-        let tip = (chains.iter().flat_map(|c| c.pts.iter().skip(1)).copied())
-            .fold(a0, |tip, p| if far(p).abs() > far(tip).abs() { p } else { tip });
+        let tip = (edge.iter().copied()).fold(a0, |tip, p| if far(p).abs() > far(tip).abs() { p } else { tip });
         if far(tip) < 0.0 {
             onward = Point::ZERO - onward;
         }
         let level = |p: Point| (p - a0).dot(onward);
+        let top = edge.iter().map(|&p| level(p)).fold(0.0, f64::max);
+        if top < 1e-6 {
+            return;
+        }
+        // The edge is two sides, each from the piece's end out to the
+        // furthest place: and where that's a stretch as level as the
+        // stitches lie, the piece ends on it squarely.
+        let level_with_top = |p: &Point| level(*p) >= top - 1e-6;
+        let (first, last) = (
+            edge.iter().position(level_with_top).unwrap_or(0),
+            edge.iter().rposition(level_with_top).unwrap_or(0),
+        );
+        let mut runs = [
+            edge[..=first].to_vec(),
+            edge[last..].iter().rev().copied().collect::<Vec<Point>>(),
+        ];
+        // Where a side comes to that place along a stretch of the
+        // letter's outline that's nearly as the stitches lie, the
+        // stretch is the piece's end and no side of it: an end of the
+        // letter cut a little aslant. The stitches turn to lie along
+        // it, little by little, over [`TURN`] times its length, and the
+        // last of them is on it: they aren't stepped along it, each
+        // shorter than the last. (Against a cut, where another piece
+        // lies, they stay as they are and come to a point.)
+        let mut turns_from = None;
+        if first == last {
+            // (A run's step to its point `k` is the edge's step to
+            // `k`, on the first; on the second, which goes the other
+            // way, the edge's step from that point on.)
+            let n = edge.len();
+            let ended = |run: &[Point], along: &dyn Fn(usize) -> bool| {
+                let (mut k, mut long) = (run.len() - 1, 0.0);
+                while k > 0 {
+                    let step = run[k] - run[k - 1];
+                    if !along(k) || step.length() > mouth || step.normalized().dot(lies).abs() < END_COS {
+                        break;
+                    }
+                    long += step.length();
+                    k -= 1;
+                }
+                (k, long)
+            };
+            let found = [ended(&runs[0], &|k| open[k]), ended(&runs[1], &|k| open[n - k])];
+            let which = usize::from(found[1].1 > found[0].1);
+            let (k, long) = found[which];
+            if long >= TIP && long <= END_MOST * a0.distance(b0) {
+                let from = level(runs[which][k]).min(top) - TURN * long;
+                if from >= -1e-6 || !may_take_back {
+                    runs[which].truncate(k + 1);
+                    turns_from = Some(from.max(0.0));
+                } else if let Some(off) = self.taken_back(-from) {
+                    // (The turn begins within the piece as it was: that
+                    // much of it is taken back, to be shaped with its
+                    // end. With no room for the turn, there's none.)
+                    let [mut one, mut other] = off;
+                    one.extend(on[0].iter().copied());
+                    other.extend(on[1].iter().copied());
+                    return self.shaped([one, other], outline, mouth, false);
+                }
+            }
+        }
+        // With no such end, each side is as it was given, as far as the
+        // one point the two come to.
+        if turns_from.is_none() {
+            let given = |from: Point, on: &[Point]| {
+                let mut pts = vec![from];
+                for &p in on {
+                    if pts.last().is_none_or(|last| last.distance(p) > 1e-9) {
+                        pts.push(p);
+                    }
+                }
+                pts
+            };
+            runs = [given(a0, &on[0]), given(b0, &on[1])];
+        }
+        let chains = [Side::new(runs[0].clone()), Side::new(runs[1].clone())];
         // Where a side first comes level with `u`: its end, where it
         // never does.
         let reach = |c: &Side, u: f64| -> f64 {
@@ -328,22 +446,28 @@ impl Leg {
             c.length()
         };
         // Each point of either side faces the place level with it on
-        // the other.
+        // the other: as far as the stitches all lie one way.
+        let one_way_to = turns_from.unwrap_or(f64::INFINITY);
         let mut facing: Vec<(f64, f64, f64)> = Vec::new();
         for (i, &p) in chains[0].pts.iter().enumerate().skip(1) {
             let u = level(p);
-            if u > -1e-9 {
+            if u > -1e-9 && u <= one_way_to + 1e-9 {
                 facing.push((u, chains[0].along[i], reach(&chains[1], u)));
             }
         }
         for (j, &p) in chains[1].pts.iter().enumerate().skip(1) {
             let u = level(p);
-            if u > -1e-9 {
+            if u > -1e-9 && u <= one_way_to + 1e-9 {
                 facing.push((u, reach(&chains[0], u), chains[1].along[j]));
             }
         }
+        if let Some(from) = turns_from
+            && from > 1e-6
+        {
+            facing.push((from, reach(&chains[0], from), reach(&chains[1], from)));
+        }
         facing.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)).then(p.2.total_cmp(&q.2)));
-        let mut kept: Vec<(f64, f64, f64)> = Vec::with_capacity(facing.len());
+        let mut kept: Vec<(f64, f64, f64)> = Vec::with_capacity(facing.len() + 1);
         for place in facing {
             let (_, a, b) = kept.last().copied().unwrap_or((0.0, 0.0, 0.0));
             if place.1 >= a - 1e-9 && place.2 >= b - 1e-9 && (place.1 > a + 1e-9 || place.2 > b + 1e-9) {
@@ -369,23 +493,32 @@ impl Leg {
             k = to;
         }
         let wide = |place: &(f64, f64, f64)| chains[0].at(place.1).distance(chains[1].at(place.2));
-        // As far as it's wide enough to sew; and to where it's just
-        // that wide, between the last place that is and the next.
-        let Some(last) = kept.iter().rposition(|place| wide(place) >= TIP) else {
+        if turns_from.is_some() {
+            // The end itself: all of both sides.
+            kept.retain(|place| wide(place) >= TIP);
+            kept.push((top, chains[0].length(), chains[1].length()));
+        } else {
+            // As far as it's wide enough to sew; and to where it's just
+            // that wide, between the last place that is and the next.
+            let Some(last) = kept.iter().rposition(|place| wide(place) >= TIP) else {
+                return;
+            };
+            let mut end = kept[last];
+            let next = kept.get(last + 1).copied();
+            kept.truncate(last + 1);
+            if let Some(next) = next
+                && next.0 - end.0 > 1e-6
+            {
+                let (here, there) = (wide(&end), wide(&next));
+                let t = ((here - TIP) / (here - there).max(1e-9)).clamp(0.0, 1.0);
+                let between = |x: f64, y: f64| x + (y - x) * t;
+                end = (between(end.0, next.0), between(end.1, next.1), between(end.2, next.2));
+                kept.push(end);
+            }
+        }
+        let Some(&end) = kept.last() else {
             return;
         };
-        let mut end = kept[last];
-        let next = kept.get(last + 1).copied();
-        kept.truncate(last + 1);
-        if let Some(next) = next
-            && next.0 - end.0 > 1e-6
-        {
-            let (here, there) = (wide(&end), wide(&next));
-            let t = ((here - TIP) / (here - there).max(1e-9)).clamp(0.0, 1.0);
-            let between = |x: f64, y: f64| x + (y - x) * t;
-            end = (between(end.0, next.0), between(end.1, next.1), between(end.2, next.2));
-            kept.push(end);
-        }
         let (la, lb) = (long(&self.side[0]), long(&self.side[1]));
         if la > 1e-9 || lb > 1e-9 {
             self.sync.push((la, lb));
@@ -396,6 +529,13 @@ impl Leg {
         for place in &kept[..kept.len() - 1] {
             self.sync.push((la + place.1, lb + place.2));
             self.straight.push(true);
+        }
+        // (Into an end they turn to, the stitches don't all lie one
+        // way.)
+        if turns_from.is_some()
+            && let Some(turning) = self.straight.last_mut()
+        {
+            *turning = false;
         }
         for (side, to) in [(0, end.1), (1, end.2)] {
             self.side[side].extend(chains[side].on_to(to));
@@ -482,6 +622,9 @@ impl Leg {
 struct Tail {
     mouth: [Point; 2],
     on: [Vec<Point>; 2],
+    /// Which of the two is along the letter's outline (see
+    /// [`Leg::point`]).
+    outline: [bool; 2],
 }
 
 /// How a corner is cut: what each of the two pieces' sides go on
@@ -500,6 +643,10 @@ struct Cut {
     /// outside: at a corner gentler than a right angle the cut lies
     /// within it, past where the corner ends (or before it begins).
     back: Option<[f64; 2]>,
+    /// Which of each piece's two ways on is along the letter's outline,
+    /// the piece before and the one after (see [`Leg::point`]): the
+    /// outside, but where the cut lies within the piece.
+    outline: [[bool; 2]; 2],
 }
 
 /// A column's pieces, with what was cut off them for other columns.
@@ -556,7 +703,7 @@ fn divided_by(columns: &[Rails], mouth: f64) -> Vec<Rails> {
                     let [mut a, mut b] = more;
                     a.extend(tail.on[first].iter().copied());
                     b.extend(tail.on[1 - first].iter().copied());
-                    leg.point([a, b]);
+                    leg.point([a, b], [tail.outline[first], tail.outline[1 - first]], mouth);
                     held.ends[end] = false;
                     given = true;
                 }
@@ -577,7 +724,7 @@ fn divided_by(columns: &[Rails], mouth: f64) -> Vec<Rails> {
                 sync: Vec::new(),
                 straight: vec![false],
             };
-            leg.point(tail.on);
+            leg.point(tail.on, tail.outline, mouth);
             alone.extend(leg.rails());
         }
     }
@@ -789,24 +936,26 @@ impl Rails {
             for side in &mut leg.side {
                 side.dedup_by(|b, a| a.distance(*b) < 1e-9);
             }
-            let inside_first = |corner: &Corner, on: &[Vec<Point>; 2]| -> [Vec<Point>; 2] {
+            let inside_first = |corner: &Corner, on: &[Vec<Point>; 2], outline: [bool; 2]| {
                 if corner.side == 0 {
-                    [on[0].clone(), on[1].clone()]
+                    ([on[0].clone(), on[1].clone()], outline)
                 } else {
-                    [on[1].clone(), on[0].clone()]
+                    ([on[1].clone(), on[0].clone()], [outline[1], outline[0]])
                 }
             };
             if k > 0
                 && let Some(on) = &cuts[k - 1].after
             {
+                let (on, outline) = inside_first(&corners[k - 1], on, cuts[k - 1].outline[1]);
                 leg.reverse();
-                leg.point(inside_first(&corners[k - 1], on));
+                leg.point(on, outline, mouth);
                 leg.reverse();
             }
             if k < corners.len()
                 && let Some(on) = &cuts[k].before
             {
-                leg.point(inside_first(&corners[k], on));
+                let (on, outline) = inside_first(&corners[k], on, cuts[k].outline[0]);
+                leg.point(on, outline, mouth);
             }
             // Past a mouth the column ran straight through, it's one
             // with the piece before: the inside straight from where the
@@ -1184,9 +1333,11 @@ fn cut(sides: &[Side; 2], corner: &Corner) -> Option<Cut> {
             tail: Some(Tail {
                 mouth: [inner.at(mouth.to), inner.at(mouth.from)],
                 on: [one, other],
+                outline: [false, false],
             }),
             through: true,
             back: None,
+            outline: [[false, false]; 2],
         });
     }
     if let Some(mouth) = corner.mouth {
@@ -1201,6 +1352,7 @@ fn cut(sides: &[Side; 2], corner: &Corner) -> Option<Cut> {
                 tail: cut.tail,
                 through: false,
                 back: cut.back.map(|at| [inner.length() - at[0], outer.length() - at[1]]),
+                outline: [cut.outline[1], cut.outline[0]],
             });
         }
         return mouth_cut(inner, outer, corner);
@@ -1233,6 +1385,7 @@ fn cut(sides: &[Side; 2], corner: &Corner) -> Option<Cut> {
                 tail: None,
                 through: false,
                 back: cut.back.map(|at| [long[0] - at[0], long[1] - at[1]]),
+                outline: [cut.outline[1], cut.outline[0]],
             })
         };
         if let Some(cut) = capped(first).or_else(|| capped(!first)) {
@@ -1277,6 +1430,7 @@ fn cut(sides: &[Side; 2], corner: &Corner) -> Option<Cut> {
         tail: None,
         through: false,
         back: None,
+        outline: [[false, true]; 2],
     })
 }
 
@@ -1312,6 +1466,7 @@ fn cap(inner: &Side, outer: &Side, corner: &Corner) -> Option<Cut> {
             tail: None,
             through: false,
             back: None,
+            outline: [[false, true]; 2],
         });
     }
     // The cut lies within the piece after: that begins level with where
@@ -1332,6 +1487,7 @@ fn cap(inner: &Side, outer: &Side, corner: &Corner) -> Option<Cut> {
         tail: None,
         through: false,
         back: Some([begins, lap]),
+        outline: [[false, true], [false, false]],
     })
 }
 
@@ -1351,6 +1507,12 @@ fn mouth_cut(inner: &Side, outer: &Side, corner: &Corner) -> Option<Cut> {
     // The column's outline from where the outside faces the cut, round
     // its end, and back along the inside to the far end of the mouth.
     let mut round = outer.slice(corner.faces_from, outer.length());
+    // (Its end is the letter's outline as its sides are, and in steps
+    // as short as theirs: a long step is across a mouth.)
+    if let (Some(&from), Some(&to)) = (round.last(), inner.pts.last()) {
+        let steps = (from.distance(to) / (MOUTH_LEAST / 2.0)).ceil().max(1.0) as usize;
+        round.extend((1..steps).map(|k| from.lerp(to, k as f64 / steps as f64)));
+    }
     round.extend(inner.slice(inner.length(), corner.to));
     round.dedup_by(|b, a| a.distance(*b) < 1e-9);
     let round = Side::new(round);
@@ -1375,9 +1537,11 @@ fn mouth_cut(inner: &Side, outer: &Side, corner: &Corner) -> Option<Cut> {
         tail: Some(Tail {
             mouth: [mouth_end, inner.at(mouth.from)],
             on: [round.slice(round.length(), lap).into_iter().skip(1).collect(), onto],
+            outline: [true, false],
         }),
         through: false,
         back: None,
+        outline: [[false, true], [false, false]],
     })
 }
 
@@ -1537,9 +1701,27 @@ mod tests {
             most(&pieces[0])
         );
         assert!(!ends_square(&pieces[0]), "the level piece comes to a point");
-        for piece in &pieces {
-            assert!(spread(piece) < 1.0);
-        }
+        assert!(spread(&pieces[0]) < 1.0);
+        // The slanted piece ends on the outline, which lies 30 degrees
+        // off its stitches there: its last stitches turn to lie along
+        // it, and the last of them is on it, from where its inside
+        // edge came to the outline to the outside's corner. They aren't
+        // stepped along it.
+        let (a, b) = (&pieces[1].a, &pieces[1].b);
+        let end = if a[0].y > a[a.len() - 1].y {
+            [a[0], b[0]]
+        } else {
+            [a[a.len() - 1], b[b.len() - 1]]
+        };
+        assert!(
+            end.iter().all(|p| (p.y - 1.5).abs() < 0.01),
+            "the slanted piece's last stitch is from {:?} to {:?}",
+            end[0],
+            end[1]
+        );
+        assert!(end[0].distance(end[1]) > 3.4, "it's {} long", end[0].distance(end[1]));
+        let turned = spread(&pieces[1]);
+        assert!((25.0..31.0).contains(&turned), "its stitches turn {turned} degrees");
         assert!(covered(&whole, &pieces) > 0.99);
         assert!(crowd(&pieces) <= 4);
         // A piece cut at a slant has its stitches as far apart as any,
