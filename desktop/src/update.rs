@@ -891,7 +891,7 @@ impl Updates {
                 });
             });
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        went |= !goes.is_empty() && pressed(Key::Enter);
+        went |= !goes.is_empty() && widgets::enter_goes_ahead(ctx);
         let away = pressed(Key::Escape) || shown.should_close();
         match self.installing.as_ref()? {
             // (Given up: what's fetching stops at its next piece.)
@@ -1009,7 +1009,7 @@ impl Updates {
                 });
             });
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        went |= goes.is_some() && pressed(Key::Enter);
+        went |= goes.is_some() && widgets::enter_goes_ahead(ctx);
         left |= pressed(Key::Escape) || shown.should_close();
         let update = went && matches!(self.answer, Some(Looked::Newer(_)));
         if went || left {

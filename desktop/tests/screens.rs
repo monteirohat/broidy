@@ -7829,6 +7829,139 @@ fn a_tab_clicked_with_the_middle_button_is_closed_and_asks_first_with_changes_un
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// Presses Tab until a button of this name has the keys.
+fn tab_to(harness: &mut Harness<'_, App>, name: &str) {
+    for _ in 0..8 {
+        harness.key_press(egui::Key::Tab);
+        harness.run_steps(2);
+        let mut named = harness.query_all_by_label(name);
+        if named.any(|node| node.accesskit_node().is_focused()) {
+            return;
+        }
+    }
+    panic!("Tab never came to {name}");
+}
+
+/// Where the test of Enter on a question's Cancel has Export write.
+fn entered_into() -> PathBuf {
+    std::env::temp_dir().join(format!("broidy-screens-entered-{}", std::process::id()))
+}
+
+/// In a question, Enter presses the button Tab put the keys on, and
+/// that alone: it's the question's own answer only while no button has
+/// them.
+#[test]
+fn enter_presses_the_button_the_keys_are_on_and_not_the_questions_own_answer() {
+    // Save the changes? With the keys on Cancel, Enter cancels: nothing
+    // is written, and the design stays open as it was.
+    let folder = folder("enter-on-a-button");
+    let mut harness = at_work(Tool::Run);
+    stroke(&mut harness, &wave(-20.0));
+    let file = folder.join("Mine.svg");
+    assert!(app(&mut harness).save(&file));
+    let saved = std::fs::read(&file).unwrap();
+    stroke(&mut harness, &wave(10.0));
+    harness.get_by_label("Close Mine").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save().as_deref(), Some("Mine"));
+    tab_to(&mut harness, "Cancel");
+    keep(&mut harness, "enter-on-cancel");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert!(
+        std::fs::read(&file).unwrap() == saved,
+        "with the keys on Cancel, Enter saved the design"
+    );
+    assert_eq!(app(&mut harness).tab_names(), ["Mine"]);
+    assert_eq!(objects(&mut harness).len(), 2);
+    // On Don't save, it closes the design with nothing written.
+    harness.get_by_label("Close Mine").click();
+    harness.run_steps(3);
+    tab_to(&mut harness, "Don't save");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert!(
+        std::fs::read(&file).unwrap() == saved,
+        "with the keys on Don't save, Enter saved the design"
+    );
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+    // On Save, it saves, as it does with the keys on none (which the
+    // test of the question itself holds).
+    open_now(&mut harness, &file);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Run);
+    harness.run_steps(1);
+    stroke(&mut harness, &wave(10.0));
+    harness.get_by_label("Close Mine").click();
+    harness.run_steps(3);
+    tab_to(&mut harness, "Save");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).asking_to_save(), None);
+    assert!(std::fs::read(&file).unwrap() != saved);
+    assert_eq!(app(&mut harness).tab_names(), ["Untitled"]);
+
+    // Replace the files? On Cancel, Enter leaves them as they are.
+    let into = entered_into();
+    let _ = std::fs::remove_dir_all(&into);
+    std::fs::create_dir_all(&into).unwrap();
+    open_now(&mut harness, &folder.join("Rose.pes"));
+    harness.run_steps(2);
+    app(&mut harness).export_archive = |_, _| panic!("no archive's asked for");
+    app(&mut harness).export_folder = |_| Some(entered_into());
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    key(&mut harness, egui::Key::Enter);
+    assert_eq!(app(&mut harness).exporting(), None);
+    let written: Vec<PathBuf> = (std::fs::read_dir(&into).unwrap())
+        .map(|file| file.unwrap().path())
+        .collect();
+    assert!(!written.is_empty());
+    for file in &written {
+        std::fs::write(file, "an older one").unwrap();
+    }
+    harness.get_by_label("Export").click();
+    harness.run_steps(4);
+    key(&mut harness, egui::Key::Enter);
+    assert_eq!(app(&mut harness).exporting(), Some(true));
+    tab_to(&mut harness, "Cancel");
+    key(&mut harness, egui::Key::Enter);
+    assert_eq!(app(&mut harness).exporting(), Some(false));
+    for file in &written {
+        assert!(
+            std::fs::read(file).unwrap() == b"an older one",
+            "with the keys on Cancel, Enter replaced {}",
+            file.display()
+        );
+    }
+    std::fs::remove_dir_all(into).unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+
+    // Delete the design? On Cancel, Enter keeps it.
+    let mut harness = harness_at_home(egui::Theme::Light, MenuBar::InWindow, Settings::default());
+    harness.run_steps(3);
+    harness.get_by_label("New design").click();
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Run);
+    harness.run_steps(1);
+    stroke(&mut harness, &wave(0.0));
+    harness.get_by_label("Designs").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).home().picked(), Some(&Which::Tab(0)));
+    key(&mut harness, egui::Key::Delete);
+    harness.get_by_label("Delete “Untitled”?");
+    tab_to(&mut harness, "Cancel");
+    key(&mut harness, egui::Key::Enter);
+    assert!(harness.query_by_label("Delete “Untitled”?").is_none());
+    assert_eq!(
+        app(&mut harness).document().design.objects.len(),
+        1,
+        "with the keys on Cancel, Enter deleted the design"
+    );
+}
+
 #[test]
 fn a_tab_with_changes_that_arent_saved_asks_before_its_closed() {
     let folder = folder("leaving");

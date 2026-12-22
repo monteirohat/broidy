@@ -219,9 +219,8 @@ impl Help {
                     });
                 });
             });
-        let keyed = [Key::Enter, Key::Escape]
-            .into_iter()
-            .any(|key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key)));
+        let keyed =
+            widgets::enter_goes_ahead(ctx) || ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         if done || keyed || shown.should_close() {
             self.about = false;
         }
@@ -281,9 +280,8 @@ impl Help {
                     });
                 });
             });
-        let keyed = [Key::Enter, Key::Escape]
-            .into_iter()
-            .any(|key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key)));
+        let keyed =
+            widgets::enter_goes_ahead(ctx) || ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
         if done || keyed || shown.should_close() {
             self.news = None;
         }

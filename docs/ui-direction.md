@@ -4931,6 +4931,20 @@ couldn't be written) the tab stays. Don't save closes it as it is. Cancel
 leaves it open. Enter saves; Escape, or a press outside, cancels. While
 something waits for an answer, the keys aren't the cloth's.
 
+Tab puts the keys on a question's buttons in turn, the one that has them
+ringed in the accent, and Enter then presses that button and does nothing
+more: with the keys on Cancel it cancels, on Don't save it closes the tab
+unsaved; only while no button has them is Enter the question's own answer
+(since 0.3.17; before, Enter was taken for the question's own answer as
+well, whichever button had the keys, so Enter on Cancel saved, replaced
+the files or deleted the design). It's so in every question (Save the
+changes, Replace the files, Delete the design, an update to install) and
+in the windows with a button that goes ahead (Export and Export Sizes,
+Print Worksheet and Print Template, Send to Machine, a picture's, a
+pattern's and a new color's, an extension's, Issues, About and the
+release notes). A slider or a field with the keys isn't a button: Enter
+goes ahead from there as before.
+
 Quitting the app asks the same, since 0.3.16 (asked by the user for that
 version; until then, what wasn't saved was lost as the app closed). The
 window's close button, the window closed by the system on Windows

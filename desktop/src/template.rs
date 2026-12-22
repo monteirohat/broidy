@@ -308,7 +308,7 @@ impl Window {
             return Outcome::Stay;
         }
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if (save || pressed(Key::Enter)) && can {
+        if (save || widgets::enter_goes_ahead(ctx)) && can {
             Outcome::Save
         } else if print && can {
             Outcome::Print

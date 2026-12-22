@@ -199,7 +199,7 @@ impl Window {
             return Outcome::Stay;
         }
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if (print || pressed(Key::Enter)) && can {
+        if (print || widgets::enter_goes_ahead(ctx)) && can {
             Outcome::Print
         } else if close || pressed(Key::Escape) || shown.should_close() {
             Outcome::Close

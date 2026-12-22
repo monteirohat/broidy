@@ -664,7 +664,7 @@ impl NewColor {
                 });
             });
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if pressed(Key::Enter) {
+        if widgets::enter_goes_ahead(ctx) {
             answer = (self.typed()).map(|color| Answered::Add(Thread::own(color))).or(answer);
         } else if pressed(Key::Escape) || shown.should_close() {
             answer = answer.or(Some(Answered::Cancel));

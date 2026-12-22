@@ -5691,7 +5691,9 @@ impl App {
         // (Its keys while it's over the rest: what's told over it has
         // its own.)
         let pressed = |key: Key| shown.is_top_modal && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if pressed(Key::Enter) {
+        // (Enter saves, unless a button has the keys: it presses that
+        // one, and Cancel with the keys on it cancels.)
+        if shown.is_top_modal && widgets::enter_goes_ahead(ctx) {
             answer = Some(Answer::Save);
         } else if pressed(Key::Escape) || shown.should_close() {
             answer = answer.or(Some(Answer::Cancel));

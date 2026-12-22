@@ -1273,7 +1273,7 @@ impl Converter {
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         if pressed(Key::Escape) || shown.should_close() {
             answer = Some(false);
-        } else if pressed(Key::Enter) && can_place {
+        } else if widgets::enter_goes_ahead(ctx) && can_place {
             answer = Some(true);
         }
         match (answer?, &mut self.ready) {

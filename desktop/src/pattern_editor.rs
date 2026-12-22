@@ -395,7 +395,7 @@ impl Editor {
             if !choosing {
                 answer = Some(Done::Cancel);
             }
-        } else if pressed(Key::Enter) && self.is_drawn() {
+        } else if widgets::enter_goes_ahead(ctx) && self.is_drawn() {
             answer = Some(Done::Save);
         }
         match answer {

@@ -620,7 +620,7 @@ impl Window {
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         if everything {
             Outcome::Everything
-        } else if export || (pressed(Key::Enter) && count > 0 && sews) {
+        } else if export || (widgets::enter_goes_ahead(ctx) && count > 0 && sews) {
             Outcome::Choose
         } else if close || pressed(Key::Escape) || shown.should_close() {
             Outcome::Close
@@ -671,7 +671,7 @@ impl Window {
                 });
             });
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if pressed(Key::Enter) {
+        if widgets::enter_goes_ahead(ctx) {
             answer = Some(true);
         } else if pressed(Key::Escape) || shown.should_close() {
             answer = answer.or(Some(false));
@@ -858,7 +858,7 @@ impl Sizes {
             settings.exports_size(hoop, on);
         }
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if (export || pressed(Key::Enter)) && all {
+        if (export || widgets::enter_goes_ahead(ctx)) && all {
             InSizes::Export(ready)
         } else if close || pressed(Key::Escape) || shown.should_close() {
             InSizes::Close

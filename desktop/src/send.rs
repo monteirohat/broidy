@@ -1050,7 +1050,7 @@ impl Window {
         }
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         // (Enter in the address' field asks that address.)
-        if send || (!typed && !connect && can_send && pressed(Key::Enter)) {
+        if send || (!typed && !connect && can_send && widgets::enter_goes_ahead(ctx)) {
             self.send();
             return false;
         }

@@ -511,7 +511,7 @@ impl Home {
                 });
             });
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if pressed(Key::Enter) {
+        if widgets::enter_goes_ahead(ctx) {
             answer = Some(true);
         } else if pressed(Key::Escape) || shown.should_close() {
             answer = answer.or(Some(false));

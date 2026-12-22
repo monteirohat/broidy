@@ -30,6 +30,31 @@ fn ground(ui: &Ui, response: &Response, chosen: bool) -> Color32 {
     }
 }
 
+/// Whether a button has the keys: one Tab put them on, which Enter
+/// presses as a click would (and Space). A slider or a field with the
+/// keys isn't one (Enter is nothing to it), nor is a button under a
+/// question that's over it.
+pub fn a_button_has_the_keys(ctx: &egui::Context) -> bool {
+    let Some(response) = (ctx.memory(|memory| memory.focused())).and_then(|id| ctx.read_response(id)) else {
+        return false;
+    };
+    response.enabled()
+        && response.sense.senses_click()
+        && !response.sense.senses_drag()
+        && ctx.memory(|memory| memory.allows_interaction(response.layer_id))
+}
+
+/// Whether Enter is pressed for what a question, or a window with a
+/// button that goes ahead, does by itself. It's taken either way, so
+/// nothing under has it too; and it isn't the question's own while a
+/// button has the keys ([`a_button_has_the_keys`]): Enter presses that
+/// button, Cancel as well as any other, and does nothing more. To be
+/// asked after the buttons are shown.
+pub fn enter_goes_ahead(ctx: &egui::Context) -> bool {
+    let pressed = ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+    pressed && !a_button_has_the_keys(ctx)
+}
+
 /// The ring that says where the keyboard is.
 fn focus_ring(ui: &Ui, response: &Response, rect: Rect, corners: CornerRadius) {
     if response.has_focus() {

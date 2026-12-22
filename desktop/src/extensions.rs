@@ -1476,7 +1476,7 @@ impl Extensions {
         // (Escape, or a press away, that puts a list away isn't the
         // window's too.)
         let escaped = ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
-        let entered = ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+        let entered = widgets::enter_goes_ahead(ctx);
         if cancel || ((escaped || shown.should_close()) && !listed_before) {
             self.remember(settings);
             self.asking = None;
