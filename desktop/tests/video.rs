@@ -129,6 +129,14 @@ fn shown(harness: &mut Harness<'_, App>, lesson: Value) {
     harness.run_steps(2);
 }
 
+/// Video… pressed on the lesson's bar, and a shape chosen from what it
+/// offers: the dialog is asked where at once.
+fn video(harness: &mut Harness<'_, App>, shape: &str) {
+    harness.get_by_label("Video…").click();
+    harness.run_steps(2);
+    harness.get_by_label(shape).click();
+}
+
 /// A square drawn by a lesson: 20 mm, in the middle of the hoop.
 fn square() -> Value {
     json!({"say": "Draw a square.", "do": [
@@ -179,7 +187,7 @@ fn a_lesson_is_made_a_video_out_of_sight_and_written_whole() {
     shown(&mut harness, json!({"title": "A square: 20 mm", "steps": [square()]}));
     assert_eq!(app(&mut harness).video(), Video::None);
     save_to(Some(folder.join("a square.gif")));
-    harness.get_by_label("Video…").click();
+    video(&mut harness, "As the window");
     harness.run_steps(2);
     // Asked once: in no folder (the design has no file), under the
     // lesson's title as a file can be named, as an MP4 where one can be
@@ -238,7 +246,7 @@ fn on_a_mac_a_video_is_an_mp4() {
     let mut harness = harness();
     shown(&mut harness, json!({"title": "A square", "steps": [square()]}));
     save_to(Some(folder.join("a square")));
-    harness.get_by_label("Video…").click();
+    video(&mut harness, "As the window");
     harness.run_steps(2);
     assert_eq!(made(&mut harness), Video::Saved(folder.join("a square.mp4")));
     assert_eq!(files(&folder), ["a square.mp4"]);
@@ -265,7 +273,7 @@ fn where_no_mp4_can_be_made_a_video_is_a_gif() {
     let mut harness = harness_with(means);
     shown(&mut harness, json!({"steps": [square()]}));
     save_to(Some(folder.join("untitled.mp4")));
-    harness.get_by_label("Video…").click();
+    video(&mut harness, "As the window");
     harness.run_steps(2);
     // (A lesson with no title goes by the word for one.)
     assert_eq!(asked(), [(None, "Tutorial".to_string(), false)]);
@@ -293,7 +301,7 @@ fn ffmpeg_writes_the_mp4_where_its_the_way() {
     let mut harness = harness_with(means);
     shown(&mut harness, json!({"title": "By ffmpeg", "steps": [square()]}));
     save_to(Some(folder.join("by ffmpeg.mp4")));
-    harness.get_by_label("Video…").click();
+    video(&mut harness, "As the window");
     harness.run_steps(2);
     assert_eq!(made(&mut harness), Video::Saved(folder.join("by ffmpeg.mp4")));
     assert_eq!(files(&folder), ["by ffmpeg.mp4"]);
@@ -322,14 +330,14 @@ fn cancel_and_end_keep_nothing_of_a_video_and_nowhere_chosen_makes_none() {
     shown(&mut harness, json!({"title": "A square", "steps": [square()]}));
     // Nowhere chosen: nothing is made, and nothing said.
     save_to(None);
-    harness.get_by_label("Video…").click();
+    video(&mut harness, "As the window");
     harness.run_steps(2);
     assert_eq!(asked().len(), 1);
     assert_eq!(app(&mut harness).video(), Video::None);
     assert!(harness.query_by_label_contains("Making the video").is_none());
     // Cancel.
     save_to(Some(folder.join("given up.gif")));
-    harness.get_by_label("Video…").click();
+    video(&mut harness, "As the window");
     harness.run_steps(4);
     assert!(matches!(app(&mut harness).video(), Video::Making(_)));
     // (Escape isn't Cancel: the video goes on.)
@@ -346,7 +354,7 @@ fn cancel_and_end_keep_nothing_of_a_video_and_nowhere_chosen_makes_none() {
     // End, while another is made: the lesson is over, and the video
     // with it.
     save_to(Some(folder.join("ended.gif")));
-    harness.get_by_label("Video…").click();
+    video(&mut harness, "As the window");
     harness.run_steps(4);
     assert!(matches!(app(&mut harness).video(), Video::Making(_)));
     harness.get_by_label("End").click();
@@ -392,8 +400,8 @@ fn a_step_that_cant_be_shown_out_of_sight_saves_no_video_and_says_so() {
     let spoiled = Arc::new(AtomicBool::new(false));
     let spoil = spoiled.clone();
     let means = film::Means {
-        each: Some(Arc::new(move |copy: &mut App, _, frame| {
-            if frame >= 12 && !spoil.swap(true, Ordering::SeqCst) {
+        each: Some(Arc::new(move |copy: &mut App, _, _| {
+            if copy.lesson().is_some() && !spoil.swap(true, Ordering::SeqCst) {
                 let _ = copy.teach(json!({"stop": true}));
                 let _ = copy.teach(json!({"steps": [
                     {"say": "Press what isn't there.", "do": [{"click": {"label": "Embiggen", "panel": "Transform"}}]},
@@ -405,7 +413,7 @@ fn a_step_that_cant_be_shown_out_of_sight_saves_no_video_and_says_so() {
     let mut harness = harness_with(means);
     shown(&mut harness, json!({"title": "A square", "steps": [square()]}));
     save_to(Some(folder.join("never.gif")));
-    harness.get_by_label("Video…").click();
+    video(&mut harness, "As the window");
     harness.run_steps(2);
     let said = match made(&mut harness) {
         Video::Failed(said) => said,
@@ -433,10 +441,191 @@ fn a_lessons_video_title_is_taken_and_names_its_video() {
         json!({"title": "A square", "video_title": "How to draw a square", "steps": [square()]}),
     );
     save_to(None);
-    harness.get_by_label("Video…").click();
+    video(&mut harness, "As the window");
     harness.run_steps(2);
     assert_eq!(
         asked(),
         [(None, "How to draw a square".to_string(), cfg!(target_os = "macos"))]
     );
+}
+
+// --- how a video looks ---------------------------------------------------------------
+
+/// One frame of a video, as far as a test looks at it.
+#[derive(Clone, Debug)]
+struct Frame {
+    size: [u32; 2],
+    at: f64,
+    /// How many rows from the top are the band's color at both ends.
+    band: u32,
+    /// How many dots of the band's rows are light: its words.
+    lit: usize,
+    /// The dot at the frame's top left corner, and the one in the
+    /// middle of its left edge.
+    corner: [u8; 3],
+    edge: [u8; 3],
+    /// A sum of every dot of the frame's lower half, to tell one from
+    /// another by.
+    below: u64,
+}
+
+const GROUND: [u8; 3] = [12, 12, 14];
+
+/// Means that note each frame of the video as it's made.
+fn watched() -> (film::Means, Arc<std::sync::Mutex<Vec<Frame>>>) {
+    let frames = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let noted = frames.clone();
+    let means = film::Means {
+        frames: Some(Arc::new(move |rgba: &[u8], size: [u32; 2], at: f64| {
+            let (wide, tall) = (size[0] as usize, size[1] as usize);
+            let dot = |x: usize, y: usize| {
+                let at = (y * wide + x) * 4;
+                [rgba[at], rgba[at + 1], rgba[at + 2]]
+            };
+            let band = (0..tall)
+                .take_while(|y| dot(2, *y) == GROUND && dot(wide - 3, *y) == GROUND)
+                .count();
+            let lit = (0..band)
+                .flat_map(|y| (0..wide).map(move |x| (x, y)))
+                .filter(|(x, y)| dot(*x, *y).iter().all(|part| *part > 170))
+                .count();
+            let below = (rgba[rgba.len() / 2..].iter()).map(|byte| u64::from(*byte)).sum();
+            noted.lock().unwrap().push(Frame {
+                size,
+                at,
+                band: band as u32,
+                lit,
+                corner: dot(0, 0),
+                edge: dot(2, tall / 2),
+                below,
+            });
+        })),
+        ..film::Means::default()
+    };
+    (means, frames)
+}
+
+/// The video opens on a card with the lesson's title, has a dark band
+/// over the window that's as tall for the whole of it, with each
+/// step's words in it, and closes on a line of the app's own.
+#[test]
+fn a_video_has_its_card_its_band_with_each_steps_words_and_its_closing_line() {
+    let folder = folder("look");
+    let (means, frames) = watched();
+    let mut harness = harness_with(means);
+    shown(
+        &mut harness,
+        json!({"title": "A square", "video_title": "How to draw a square", "steps": [
+            {"say": "Take the Rectangle tool.", "do": [{"tool": "Rectangle"}]},
+            {"say": "Drag across the cloth: a square is drawn where the pointer goes.", "do": [
+                {"drag": {"from": {"mm": [-10, -10]}, "to": {"mm": [10, 10]}}},
+            ]},
+        ]}),
+    );
+    save_to(Some(folder.join("look.mp4")));
+    video(&mut harness, "As the window");
+    harness.run_steps(2);
+    let saved = made(&mut harness);
+    assert!(matches!(saved, Video::Saved(_)), "{saved:?}");
+    let frames = frames.lock().unwrap().clone();
+    assert!(frames.len() > 60, "{} frames", frames.len());
+    // As the window: its dots, halved; a frame every thirtieth of a second.
+    assert!(frames.iter().all(|frame| frame.size == [1180, 760]));
+    for pair in frames.windows(2) {
+        assert!((pair[1].at - pair[0].at - 1.0 / 30.0).abs() < 1e-6, "{pair:?}");
+    }
+    // The card: navy all over for as long as its five words stay (0.3 s
+    // in, 1.2 s whole, 0.25 s for the words to go), then clearing over
+    // 0.3 s more; its words light on it while it's whole.
+    let navy = |dot: [u8; 3]| dot[2] > dot[0].saturating_add(20) && dot[2] > 40 && dot[0] < 40;
+    for frame in frames.iter().filter(|frame| frame.at < 1.74) {
+        assert!(navy(frame.corner) && navy(frame.edge), "{frame:?}");
+    }
+    let cleared: Vec<&Frame> = frames.iter().filter(|frame| frame.at > 2.1).collect();
+    assert!(
+        cleared.iter().all(|frame| !navy(frame.edge)),
+        "the card is gone by 2.1 s"
+    );
+    // The band: the same height from the card's end to the video's, one
+    // line of words and room round it; the window under it.
+    let band = cleared[0].band;
+    assert!((60..=140).contains(&band), "{band}");
+    assert!(
+        cleared.iter().all(|frame| frame.band == band),
+        "one height for the whole video"
+    );
+    assert!(cleared.iter().all(|frame| frame.corner == GROUND));
+    // Words in it from the card's end on: each step's, then the closing
+    // line, the band never without for longer than a sentence takes to
+    // come in (0.3 s).
+    let mut without = 0;
+    for frame in &cleared {
+        without = if frame.lit > 150 { 0 } else { without + 1 };
+        assert!(without <= 9, "no words for {without} frames at {}", frame.at);
+    }
+    // It ends on what the lesson left, held 1.9 s under the closing line.
+    let end = frames.last().unwrap();
+    let held: Vec<&Frame> = frames.iter().filter(|frame| frame.at > end.at - 1.5).collect();
+    assert!(
+        held.iter().all(|frame| frame.below == end.below),
+        "the end is held still"
+    );
+    assert!(held.iter().all(|frame| frame.lit > 150), "under the closing line");
+    keep(&folder.join("look.mp4"));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Video… offers the four shapes, the one used last ticked; a phone's
+/// shape makes a frame of 1080 across; and the shape is remembered.
+#[test]
+fn a_video_is_made_in_one_of_four_shapes_and_the_last_is_remembered() {
+    let folder = folder("shapes");
+    let (means, frames) = watched();
+    let mut harness = harness_with(means);
+    shown(&mut harness, json!({"title": "A square", "steps": [square()]}));
+    assert_eq!(app(&mut harness).settings.video_shape, film::Shape::Window);
+    harness.get_by_label("Video…").click();
+    harness.run_steps(2);
+    let ticked = |harness: &Harness<'_, App>, shape: &str| {
+        harness.get_by_label(shape).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    };
+    for shape in ["Square (1:1)", "Portrait (4:5)", "Vertical (9:16)"] {
+        assert!(!ticked(&harness, shape), "{shape}");
+    }
+    assert!(ticked(&harness, "As the window"));
+    assert!(asked().is_empty(), "nowhere is asked before a shape is chosen");
+    // Vertical: 1080 by 1920, its top 8 % and its foot 17 % the ground's.
+    save_to(Some(folder.join("vertical.mp4")));
+    harness.get_by_label("Vertical (9:16)").click();
+    harness.run_steps(2);
+    assert_eq!(asked().len(), 1);
+    assert_eq!(app(&mut harness).settings.video_shape, film::Shape::Vertical);
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("vertical.mp4")));
+    {
+        let frames = frames.lock().unwrap();
+        assert!(frames.iter().all(|frame| frame.size == [1080, 1920]));
+        let end = frames.last().unwrap();
+        assert!(
+            end.band as f32 >= 0.08 * 1920.0 + 60.0 && end.band as f32 <= 0.4 * 1920.0,
+            "{end:?}"
+        );
+        assert!(frames.iter().all(|frame| frame.band == end.band || frame.at < 2.0));
+    }
+    keep(&folder.join("vertical.mp4"));
+    // The next time, Vertical is the one ticked; Square is 1080 by 1080.
+    frames.lock().unwrap().clear();
+    harness.run_steps(2);
+    harness.get_by_label("Video…").click();
+    harness.run_steps(2);
+    assert!(ticked(&harness, "Vertical (9:16)") && !ticked(&harness, "As the window"));
+    save_to(Some(folder.join("square.gif")));
+    harness.get_by_label("Square (1:1)").click();
+    harness.run_steps(2);
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("square.gif")));
+    assert!(frames.lock().unwrap().iter().all(|frame| frame.size == [1080, 1080]));
+    assert_eq!(app(&mut harness).settings.video_shape, film::Shape::Square);
+    let bytes = std::fs::read(folder.join("square.gif")).unwrap();
+    assert_eq!(film::gif::told(&bytes).expect("a GIF, whole").size, (540, 540));
+    keep(&folder.join("square.gif"));
+    std::fs::remove_dir_all(folder).unwrap();
 }

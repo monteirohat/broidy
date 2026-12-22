@@ -117,6 +117,10 @@ pub struct Settings {
     /// (0 where none was: 1.)
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub lesson_speed: f32,
+    /// The shape a lesson's video was last made in: as the window,
+    /// until another is chosen from Video… (since 0.3.17).
+    #[serde(default, skip_serializing_if = "crate::film::Shape::is_window")]
+    pub video_shape: crate::film::Shape,
     /// Where each panel is, by the panel's name: docked down a side
     /// of the work area, or floating over it. One that isn't here is
     /// docked at the right, and never was anywhere else.
@@ -1354,6 +1358,15 @@ impl Settings {
         }
     }
 
+    /// Has a lesson's video made in this shape the next time, unless
+    /// another is chosen.
+    pub fn films_as(&mut self, shape: crate::film::Shape) {
+        if self.video_shape != shape {
+            self.video_shape = shape;
+            self.save();
+        }
+    }
+
     /// Has lessons shown at this speed from now on: the nearest of the
     /// speeds there are.
     pub fn shows_lessons_at(&mut self, speed: f32) {
@@ -1417,6 +1430,23 @@ mod tests {
                 ..Template::default()
             }
         );
+    }
+
+    #[test]
+    fn the_shape_a_lessons_video_was_last_made_in_is_kept() {
+        // As the window at first, which a file doesn't say; a file from
+        // before reads so.
+        let mut settings = Settings::default();
+        assert_eq!(settings.video_shape, crate::film::Shape::Window);
+        assert!(!serde_json::to_string(&settings).unwrap().contains("video_shape"));
+        let before: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(before.video_shape, crate::film::Shape::Window);
+        // Another, once a video is made in it, is kept and read back.
+        settings.films_as(crate::film::Shape::Vertical);
+        let kept = serde_json::to_string(&settings).unwrap();
+        assert!(kept.contains(r#""video_shape":"vertical""#), "{kept}");
+        let read: Settings = serde_json::from_str(&kept).unwrap();
+        assert_eq!(read.video_shape, crate::film::Shape::Vertical);
     }
 
     #[test]

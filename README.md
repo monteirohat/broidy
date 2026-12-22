@@ -375,6 +375,8 @@ Codex, Claude Code or Antigravity, which draws in Broidy while you watch.
 - Each lesson leaves a card in the chat. Open plays it again later.
 - Video…, on the lesson's bar, saves the lesson as a video: an MP4 on
   a Mac, a GIF anywhere. It's made out of sight while you go on working.
+- The video is as wide as the window, or shaped for a phone: square,
+  portrait or vertical. Each step's words are over it.
 - Ask the Teacher, on the lesson's bar, stops the lesson for a
   question. The answer shows on the bar, or the lesson is put right.
 - Give the teacher a picture, and it shows how to draw it. The picture

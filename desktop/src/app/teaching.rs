@@ -1520,6 +1520,10 @@ impl App {
                 }
                 Ok(false)
             }
+            Op::Keyed(keys) => {
+                self.teacher.keyed = Some((keys, self.now()));
+                Ok(true)
+            }
             Op::Tap(key, modifiers) => {
                 self.may_type(ctx, key == Key::Escape)?;
                 self.tap(key, modifiers);
@@ -2249,6 +2253,10 @@ impl App {
                 }
             }
             Does::Key { key } => {
+                if self.teacher.filmed {
+                    let keys = egui::KeyboardShortcut::new(action.held.modifiers(), *key);
+                    ops.push(Op::Keyed(ctx.format_shortcut(&keys)));
+                }
                 ops.push(Op::Wait(0.3));
                 ops.push(Op::Tap(*key, action.held.modifiers()));
                 // Enter ends a line that's being placed point by point.
@@ -2262,6 +2270,10 @@ impl App {
                 }
             }
             Does::Shortcut { command, keys, file } => {
+                // (In a video the keys are shown as they're pressed.)
+                if self.teacher.filmed {
+                    ops.push(Op::Keyed(keys.clone()));
+                }
                 let named = name_of(command, &menus_in(said)).unwrap_or_default();
                 ops.push(Op::Note {
                     title: Some(keys.clone()),
@@ -3494,7 +3506,11 @@ impl App {
             && !tool.picks()
             && tool != Tool::Hand
             && !self.cloth_covered(ctx, lesson.pointer);
-        teacher::pointer(ctx, lesson.pointer, strength, ring);
+        // (In a video the pointer is the video's own to draw, as large at
+        // any closeness.)
+        if !filmed {
+            teacher::pointer(ctx, lesson.pointer, strength, ring);
+        }
         if acting && let Some(person) = person.filter(|at| !drawn.contains(*at)) {
             teacher::you(ctx, person);
         }
@@ -3550,7 +3566,7 @@ impl App {
             }
             // A video of the lesson, made out of sight; and the one being
             // made given up, with nothing kept of it.
-            Some(Asked::Video) => self.video_wanted(ctx, &lesson),
+            Some(Asked::Video(shape)) => self.video_wanted(ctx, &lesson, shape),
             Some(Asked::VideoCancel) => self.video_over(),
             Some(Asked::GoOn) => {
                 self.teacher.asking.showing = None;

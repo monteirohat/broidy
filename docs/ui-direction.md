@@ -8740,7 +8740,11 @@ Not there yet, and set out part by part after this:
     before Split. Greyed while the teacher is moving, where the lesson
     can't be taken back to its start, where it stopped on a step that
     couldn't be shown, while more steps are on their way, and while a
-    video is being made.
+    video is being made. Pressed, it opens a menu of the four shapes a
+    video is made in, the one used last ticked (As the window to begin
+    with; remembered between runs): **As the window**, **Square (1:1)**,
+    **Portrait (4:5)**, **Vertical (9:16)**. Choosing one asks where
+    the video goes and makes it; nothing is asked before.
   - **Where it goes.** The system's dialog, in the folder of the open
     design, offering the lesson's `video_title`, or else its title,
     with what a file's name can't have made spaces ("Tutorial" where
@@ -8763,14 +8767,50 @@ Not there yet, and set out part by part after this:
     two dots a point or more; its clock goes on a sixtieth of a second a
     drawing, and every second drawing is a frame: thirty a second. The
     copy reaches nothing outside the app, as a rehearsing one doesn't.
-  - **The frame** is as large as the window's own dots, or half as many
-    each way where the window is drawn at 1.75 dots a point or more or
-    is wider than 3840; each side even. A GIF wider than 1000 dots is
-    made half as large, has a frame every 80 ms at most, only what
-    changed of each with its own 256 colors, and plays round for ever.
-  - **What isn't in it:** the lesson's bar, the notes beside controls,
-    the blue frame round the window. It ends on what the lesson left,
-    for 1.9 s.
+  - **The frame**, as the window, is as large as the window's own dots,
+    or half as many each way where the window is drawn at 1.75 dots a
+    point or more or is wider than 3840; each side even. The copy's
+    window is as much lower as the band is tall, and shows whole under
+    it. A phone's three shapes are 1080 dots across (720 where the
+    window hasn't 800 to show) and as tall, a quarter taller, or 16 to
+    9; the window is seen from closer in them, a part of it at a time:
+    as much as goes in at its whole height, about the middle of the
+    cloth. A GIF wider than 1000 dots is made half as large, has a
+    frame every 80 ms at most, only what changed of each with its own
+    256 colors, and plays round for ever.
+  - **The band**, across the frame's top, nearly black (12, 12, 14), is
+    as tall for the whole video: what the longest of the lesson's
+    sentences needs, with 16 points above and below, and never over
+    four tenths of the frame. In it, the step's sentence, white and
+    semibold, in the middle: its first clause where at least four words
+    are left of it (cut at the first full stop, semicolon or colon
+    with a space after, or at the first bracket), else the whole, with
+    no full stop at its end; at the largest of 40, 34, 29 and 26 points
+    it goes in at in three lines of 74 % of the frame (a phone's: 34,
+    30, 27 and 24, of 88 %, four lines on the tallest). Under it, grey
+    and smaller, the tools, commands and panels the step uses that the
+    sentence doesn't name, a dot between them. A sentence comes in over
+    0.3 s, rising 7 points. The tallest shape keeps its top 8 % and its
+    foot 17 % clear, where a phone has controls of its own.
+  - **The card.** The video opens on the lesson's `video_title`, or
+    else its title, white on navy (18, 32, 64) over the whole frame:
+    0.3 s to come in, there for 0.6 s and 0.12 s a word (0.9 to 1.5 s),
+    0.25 s for the words to go and 0.3 s for the navy to clear, the
+    first step's sentence coming in under it. The lesson begins when
+    the card is over. No title, no card.
+  - **The closing line.** When the lesson is over the band says one of
+    sixteen short lines of the app's own ("That's it. Happy
+    stitching!"), the same one each time for the same lesson, over
+    what the lesson left, for 1.9 s. The video ends there: no clip
+    after it, and no sound.
+  - **The pointer** is the teacher's arrow with its glow, larger than
+    in the window and without its tag; at the end it goes over 0.35 s,
+    and the tool's mark beside it with it. Keys the teacher presses
+    are said for a second at the foot of the picture, as the system
+    writes them ("⌘D" on a Mac).
+  - **What isn't in it:** the lesson's bar and with it the lesson's
+    name, the notes beside controls, the blue frame round the window,
+    the pointer's "Teacher" tag.
   - **While it's made** the bar, opened out, has a row at its foot:
     "Making the video · 43 % · about 20 seconds left", a line that
     fills, and Cancel. How far: nothing in the lead, 2 to 95 % across

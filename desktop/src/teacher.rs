@@ -842,6 +842,9 @@ pub(crate) enum Op {
     Hold(Held),
     LetGo,
     Tap(egui::Key, Modifiers),
+    /// The keys about to be pressed, as they're written: for a video
+    /// to show them.
+    Keyed(String),
     /// Chooses everything in the field that has the keys, if one has.
     SelectAll,
     Text(String),
@@ -1452,6 +1455,9 @@ pub struct Teacher {
     /// This is a copy of the app a video is made on: what's drawn over
     /// the window for the person alone isn't drawn in it.
     pub(crate) filmed: bool,
+    /// The keys the teacher last pressed in such a copy, as they're
+    /// written, and when by the copy's clock: shown in the video.
+    pub(crate) keyed: Option<(String, f64)>,
 }
 
 /// What the bar says of the last video.
@@ -1552,6 +1558,7 @@ impl Teacher {
             filming: None,
             video_said: None,
             filmed: false,
+            keyed: None,
         }
     }
 
@@ -1621,10 +1628,19 @@ pub(crate) fn pointer(ctx: &egui::Context, at: Pos2, strength: f32, ring: bool) 
     if ring {
         painter.circle_stroke(at, 12.0, Stroke::new(1.0, blue(1.0)));
     } else {
+        arrow(&painter, at, 1.3, strength);
+    }
+    tag(&painter, at + vec2(14.0, 24.0), words().teach.teacher, blue(1.0));
+}
+
+/// The teacher's arrow, with the glow round its tip: so many times as
+/// large as it's drawn from (1.3 in the window), and so strong.
+pub(crate) fn arrow(painter: &egui::Painter, at: Pos2, scale: f32, strength: f32) {
+    let blue = |share: f32| BLUE.gamma_multiply(share * strength);
+    {
         for (radius, share) in [(32.0, 0.06), (23.0, 0.10), (15.0, 0.17)] {
-            painter.circle_filled(at, radius, blue(share));
+            painter.circle_filled(at, radius * scale / 1.3, blue(share));
         }
-        let scale = 1.3;
         let arrow = |points: &[(f32, f32)], by: Vec2| -> Vec<Pos2> {
             (points.iter()).map(|(x, y)| at + vec2(*x, *y) * scale + by).collect()
         };
@@ -1657,7 +1673,6 @@ pub(crate) fn pointer(ctx: &egui::Context, at: Pos2, strength: f32, ring: bool) 
         let edge = Stroke::new(1.8, Color32::WHITE.gamma_multiply(strength));
         painter.add(egui::Shape::closed_line(arrow(&whole, Vec2::ZERO), edge));
     }
-    tag(&painter, at + vec2(14.0, 24.0), words().teach.teacher, blue(1.0));
 }
 
 /// The person's own pointer's tag, while the window is the teacher's.
@@ -1824,6 +1839,8 @@ pub(crate) struct Bar {
 pub(crate) struct VideoBar {
     /// One can be asked for now.
     pub can: bool,
+    /// The shape the last one was made in.
+    pub shape: crate::film::Shape,
     /// One is being made: how far it has come, 0 to 1, and how much
     /// longer it takes, as it's said, where that's known.
     pub making: Option<(f32, Option<String>)>,
@@ -1862,8 +1879,8 @@ pub(crate) enum Asked {
     Answer(usize),
     /// Split, put on or off.
     Split,
-    /// A video of the lesson.
-    Video,
+    /// A video of the lesson, in this shape.
+    Video(crate::film::Shape),
     /// The one being made given up.
     VideoCancel,
 }
@@ -2100,9 +2117,19 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar, asking: &mut Askin
                             .corner_radius(CornerRadius::same(6));
                         let can = bar.video.can && bar.video.making.is_none();
                         let button = ui.add_enabled(can, button);
-                        if button.on_hover_text(said.video.video_hint).clicked() {
-                            asked = Some(Asked::Video);
-                        }
+                        // It opens the shapes a video is made in, the one
+                        // used last ticked: a shape chosen, the video is
+                        // asked for in it.
+                        egui::Popup::menu(&button).gap(4.0).show(|ui| {
+                            ui.set_min_width(188.0);
+                            for (shape, name) in crate::film::Shape::ALL.into_iter().zip(said.video.shapes) {
+                                if widgets::menu_row(ui, name, None, Some(shape == bar.video.shape)).clicked() {
+                                    asked = Some(Asked::Video(shape));
+                                    ui.close();
+                                }
+                            }
+                        });
+                        button.on_hover_text(said.video.video_hint);
                     });
                 });
                 if videos(ui, &bar.video) {

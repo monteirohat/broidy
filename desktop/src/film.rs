@@ -11,8 +11,14 @@
 //! where one is on the PATH ([`mp4`]).
 
 pub mod gif;
+pub mod look;
 pub mod mp4;
 pub mod screen;
+
+pub use look::Shape;
+
+/// What's shown each frame of a video.
+pub type Frames = Arc<dyn Fn(&[u8], [u32; 2], f64) + Send + Sync>;
 
 use crate::app::App;
 use crate::rehearsal::{Each, Staged};
@@ -63,6 +69,9 @@ pub struct Means {
     pub way: Way,
     /// (For a test: to look into the copy, or to hold it where it is.)
     pub each: Option<Each>,
+    /// (For a test: each frame of the video as it's made, its dots
+    /// (red, green, blue, alpha), its size and when it's shown.)
+    pub frames: Option<Frames>,
 }
 
 impl Default for Means {
@@ -70,6 +79,7 @@ impl Default for Means {
         Means {
             way: Way::here(),
             each: None,
+            frames: None,
         }
     }
 }
@@ -201,6 +211,11 @@ pub struct Asked {
     /// Where the video goes, and which kind of file it is.
     pub to: PathBuf,
     pub kind: Kind,
+    /// The shape it's made in.
+    pub shape: Shape,
+    /// What the card it opens on says: the lesson's `video_title`, or
+    /// else its title. (None, or nothing in it: no card.)
+    pub card: Option<String>,
 }
 
 /// Why no video was made.
@@ -305,6 +320,44 @@ fn input(at: f64, size: egui::Vec2, pixels_per_point: f32, theme: egui::Theme) -
     input
 }
 
+/// The names a step uses that a video may say under its sentence: its
+/// tools, the commands it chooses from the menus, its panels.
+fn names(step: &crate::lesson::Step) -> Vec<String> {
+    use crate::lesson::Does;
+    (step.actions.iter())
+        .filter_map(|action| match &action.does {
+            Does::Tool(tool) => Some(tool.name().to_string()),
+            Does::Menu { path, .. } => path.last().cloned(),
+            Does::Panel(panel) => Some(panel.title().to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What each step of a lesson is shown with, in a video's band.
+fn worded(asked: &Asked) -> Vec<look::Words> {
+    let staged = &asked.staged;
+    let pictures: Vec<PathBuf> = staged.pictures.iter().map(|picture| picture.path.clone()).collect();
+    let window = crate::lesson::Window {
+        design: &staged.design,
+        joining: false,
+        pictures: &pictures,
+        own: true,
+    };
+    if let Ok(crate::lesson::Call::Steps(given)) = crate::lesson::read(&asked.lesson, &window) {
+        let words = |step: &crate::lesson::Step| look::Words::of(&step.say, &names(step));
+        return given.steps.iter().map(words).collect();
+    }
+    let steps = (asked.lesson.get("steps").and_then(Value::as_array).cloned()).unwrap_or_default();
+    let words = |step: &Value| look::Words::of(step["say"].as_str().unwrap_or_default(), &[]);
+    steps.iter().map(words).collect()
+}
+
+/// How long the keys the teacher pressed stay up in a video, and how
+/// long its pointer takes to go at the end.
+const KEYS_STAY: f64 = 1.0;
+const POINTER_GOES: f64 = 0.35;
+
 /// Makes a video of a lesson on a copy of the app, on this thread,
 /// which is the copy's until it's over.
 fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
@@ -312,33 +365,77 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
     let began = Instant::now();
     let staged = &asked.staged;
     let mut screen = screen::Screen::new().map_err(Failed::NoScreen)?;
+    // What the video says: each step's words, the card it opens on,
+    // and the line it closes on.
+    let said = &crate::words::words().teach.video;
+    let words = worded(asked);
+    let card = asked.card.as_deref().map(str::trim).filter(|card| !card.is_empty());
+    let card_lasts = card.map_or(0.0, look::card_lasts);
+    let closing = look::Words {
+        main: said.closing[look::closing_of(card.unwrap_or_default(), words.len(), said.closing.len())].to_string(),
+        under: String::new(),
+    };
+    // The frame, and the drawing of its own that's over the window in
+    // it: laid out once, for every sentence it will show.
+    let shape = asked.shape;
+    let frame = shape.frame(staged.size, staged.pixels_per_point);
+    let points = look::Layout::points_of(shape, staged.size, frame);
+    let fine = frame[0] as f32 / points.x;
+    let over = egui::Context::default();
+    crate::theme::apply(&over);
+    let mut laid = None;
+    {
+        let mut all = words.clone();
+        all.push(closing.clone());
+        let egui::FullOutput {
+            shapes,
+            textures_delta: mut its,
+            pixels_per_point,
+            ..
+        } = over.run_ui(input(0.0, points, fine, staged.theme), |ui| {
+            laid = Some(look::Layout::of(ui.painter(), shape, staged.size, frame, &all));
+        });
+        let drawn = screen::Drawn {
+            ctx: &over,
+            shapes,
+            pixels_per_point,
+            size: frame,
+        };
+        let warmed = screen.frame(drawn, &its);
+        its.clear();
+        warmed.map_err(Failed::Why)?;
+    }
+    let layout = laid.ok_or_else(|| Failed::Why("The video couldn't be laid out.".into()))?;
+    // The copy: its window drawn at two dots a point at least (it's
+    // looked at more closely than a window is), as far as the graphics
+    // card draws a picture that large.
     let ctx = egui::Context::default();
     ctx.set_os(staged.os);
     let mut app = App::rehearsing(&ctx, staged);
     app.filmed(screen.state());
-    // The copy's window is drawn at two dots a point at least (it's
-    // looked at more closely than a window is), as far as the graphics
-    // card draws a picture that large; and the frame over it, at the
-    // video's own size.
     let most = screen.state().device.limits().max_texture_dimension_2d as f32;
-    let longest = staged.size.x.max(staged.size.y).max(1.0);
+    let longest = layout.window.x.max(layout.window.y).max(1.0);
     let dense = staged.pixels_per_point.max(2.0).min(most / longest).max(0.5);
     let window = [
-        (staged.size.x * dense).round() as u32,
-        (staged.size.y * dense).round() as u32,
+        (layout.window.x * dense).round() as u32,
+        (layout.window.y * dense).round() as u32,
     ];
-    let frame = frame_of(staged.size, staged.pixels_per_point);
-    let over = egui::Context::default();
-    let framed = egui::vec2(frame[0] as f32, frame[1] as f32);
     let making = Making(making_beside(&asked.to));
     let _ = std::fs::remove_file(&making.0);
     let mut sink = Sink::new(asked.kind, &means.way, frame, &making.0).map_err(Failed::Why)?;
     let steps = (asked.lesson.get("steps").and_then(Value::as_array)).map_or(0, Vec::len);
     let mut calls = Vec::new();
     // How many drawings of the copy there have been; the video's own
-    // clock; and since when it has stayed on what the lesson left.
+    // clock; whether the copy has been given the lesson; which step's
+    // words are up, and since when; and since when the video has
+    // stayed on what the lesson left.
     let (mut drawings, mut clock) = (0usize, 0.0f64);
+    let mut given = false;
+    // (The first step's words come in as the card clears, before the
+    // copy has the lesson.)
+    let mut worded_since = (1usize, card.map_or(0.0, look::card_clears));
     let mut tail: Option<f64> = None;
+    let mut gone = false;
     loop {
         if shared.stop.load(Ordering::SeqCst) {
             return Err(Failed::Stopped);
@@ -347,15 +444,28 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
             return Err(Failed::TooLong);
         }
         let at = drawings as f64 * TICK;
+        let mut input_now = input(at, layout.window, dense, staged.theme);
+        if tail.is_some() && !gone {
+            // (The lesson's over: the pointer leaves the window, and
+            // the tool's mark beside it with it.)
+            input_now.events.push(egui::Event::PointerGone);
+            gone = true;
+        }
         let egui::FullOutput {
             shapes,
             mut textures_delta,
             pixels_per_point,
             ..
-        } = ctx.run_ui(input(at, staged.size, dense, staged.theme), |ui| app.draw(ui));
+        } = ctx.run_ui(input_now, |ui| app.draw(ui));
         screen.takes(&textures_delta);
         drawings += 1;
         let lead = drawings <= WARM;
+        let standing = app.lesson().filter(|_| given);
+        if let Some(standing) = &standing
+            && standing.step != worded_since.0
+        {
+            worded_since = (standing.step, clock);
+        }
         let mut taken = Ok(());
         if !lead && drawings % 2 == 0 {
             let seen = screen.window(screen::Drawn {
@@ -364,15 +474,45 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
                 pixels_per_point,
                 size: window,
             });
-            let whole = egui::Rect::from_min_size(egui::Pos2::ZERO, framed);
+            // What's over the window in this frame.
+            let room = app.teacher.room;
+            let about = match room.is_positive() {
+                true => room.center(),
+                false => (layout.window / 2.0).to_pos2(),
+            };
+            let camera = layout.rest(about);
+            let told = look::Told {
+                words: match (tail, &standing) {
+                    (Some(since), _) => Some((&closing, clock - since)),
+                    (None, Some(standing)) => (standing.step.checked_sub(1))
+                        .and_then(|step| words.get(step))
+                        .map(|words| (words, clock - worded_since.1)),
+                    (None, None) => (words.first())
+                        .filter(|_| clock >= worded_since.1)
+                        .map(|words| (words, clock - worded_since.1)),
+                },
+                card: card.filter(|_| clock < card_lasts).map(|card| {
+                    let (words, ground) = look::card_at(card, clock);
+                    (card, words, ground)
+                }),
+                pointer: standing.as_ref().map(|standing| {
+                    let strength = match tail {
+                        Some(since) => 1.0 - ((clock - since) / POINTER_GOES).clamp(0.0, 1.0) as f32,
+                        None => 1.0,
+                    };
+                    (standing.pointer, strength)
+                }),
+                keys: (app.teacher.keyed.as_ref())
+                    .filter(|(_, since)| at - since < KEYS_STAY && tail.is_none())
+                    .map(|(keys, _)| keys.as_str()),
+            };
             let egui::FullOutput {
                 shapes,
                 textures_delta: mut its,
                 pixels_per_point,
                 ..
-            } = over.run_ui(input(clock, framed, 1.0, staged.theme), |ui| {
-                let all = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                ui.painter().image(seen, whole, all, egui::Color32::WHITE);
+            } = over.run_ui(input(clock, points, fine, staged.theme), |ui| {
+                look::paint(ui.painter(), &layout, seen, camera, &told);
             });
             let drawn = screen::Drawn {
                 ctx: &over,
@@ -382,7 +522,12 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
             };
             let rgba = screen.frame(drawn, &its);
             its.clear();
-            taken = rgba.and_then(|rgba| sink.frame(&rgba, clock));
+            taken = rgba.and_then(|rgba| {
+                if let Some(frames) = &means.frames {
+                    frames(&rgba, frame, clock);
+                }
+                sink.frame(&rgba, clock)
+            });
         }
         screen.lets_go(&textures_delta);
         textures_delta.clear();
@@ -393,13 +538,16 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
         if let Some(each) = &means.each {
             each(&mut app, &ctx, drawings);
         }
-        if drawings == WARM {
+        // The lesson is given to the copy once its window has settled
+        // and the card is over.
+        if !given && drawings >= WARM && clock >= card_lasts {
             calls = app.teach_whole(&asked.lesson);
+            given = true;
         }
         if let Some(reached) = crate::rehearsal::reached().first().copied() {
             return Err(Failed::Reached(reached));
         }
-        if lead {
+        if !given || lead {
             continue;
         }
         if let Some(since) = tail {

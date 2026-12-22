@@ -22,6 +22,19 @@ pub struct VideoWords {
     /// Why: nothing here draws without a window.
     pub no_screen: &'static str,
     pub too_long: &'static str,
+    /// The shapes a video is made in: as the window, square, portrait,
+    /// vertical.
+    pub shapes: [&'static str; 4],
+    /// A choice in the same menu: the pointer goes from one place to
+    /// the next in no time.
+    pub quick_cuts: &'static str,
+    pub quick_cuts_hint: &'static str,
+    /// In a finished lesson's sentence, and on a kept lesson's card.
+    pub save_as_video: &'static str,
+    /// Said for a moment where a video is recorded in the window.
+    pub here: &'static str,
+    /// The lines a video closes on: one of them, by the lesson.
+    pub closing: [&'static str; 16],
     /// The kinds of file, in the dialog that asks where.
     pub mp4: &'static str,
     pub gif: &'static str,
@@ -41,6 +54,29 @@ pub const ENGLISH: VideoWords = VideoWords {
     step_not_shown: "step {} couldn't be shown",
     no_screen: "this computer can't draw it out of sight",
     too_long: "it took too long",
+    shapes: ["As the window", "Square (1:1)", "Portrait (4:5)", "Vertical (9:16)"],
+    quick_cuts: "Quick Cuts",
+    quick_cuts_hint: "The pointer jumps from one place to the next",
+    save_as_video: "Save as video",
+    here: "Recording the video here. Escape gives it up.",
+    closing: [
+        "Now it's your turn.",
+        "Try it on your own design.",
+        "That's all there is to it.",
+        "Your turn to stitch.",
+        "Now make it yours.",
+        "Go on, try it yourself.",
+        "And that's how it's done.",
+        "Ready when you are.",
+        "Easy as that.",
+        "Now try it in Broidy.",
+        "One step at a time.",
+        "Have a go yourself.",
+        "That's it. Happy stitching!",
+        "Simple, once you've seen it.",
+        "Your design is waiting.",
+        "Made with Broidy.",
+    ],
     mp4: "MP4 video",
     gif: "Animated GIF",
 };
@@ -59,6 +95,29 @@ pub const PORTUGUESE: VideoWords = VideoWords {
     step_not_shown: "o passo {} não pôde ser mostrado",
     no_screen: "este computador não consegue desenhá-lo fora da vista",
     too_long: "demorou demais",
+    shapes: ["Como a janela", "Quadrado (1:1)", "Retrato (4:5)", "Vertical (9:16)"],
+    quick_cuts: "Cortes rápidos",
+    quick_cuts_hint: "O ponteiro salta de um lugar para o próximo",
+    save_as_video: "Salvar como vídeo",
+    here: "Gravando o vídeo aqui. Esc desiste.",
+    closing: [
+        "Agora é a sua vez.",
+        "Tente no seu desenho.",
+        "É só isso.",
+        "Sua vez de bordar.",
+        "Agora deixe do seu jeito.",
+        "Vamos, tente você.",
+        "E é assim que se faz.",
+        "Quando quiser, é com você.",
+        "Simples assim.",
+        "Agora tente no Broidy.",
+        "Um passo de cada vez.",
+        "Experimente você também.",
+        "É isso. Bons bordados!",
+        "Fácil, depois de ver.",
+        "Seu desenho está esperando.",
+        "Feito com o Broidy.",
+    ],
     mp4: "Vídeo MP4",
     gif: "GIF animado",
 };
@@ -77,6 +136,34 @@ pub const GERMAN: VideoWords = VideoWords {
     step_not_shown: "Schritt {} konnte nicht gezeigt werden",
     no_screen: "dieser Computer kann es nicht im Hintergrund zeichnen",
     too_long: "es hat zu lange gedauert",
+    shapes: [
+        "Wie das Fenster",
+        "Quadrat (1:1)",
+        "Hochformat (4:5)",
+        "Vertikal (9:16)",
+    ],
+    quick_cuts: "Schnelle Schnitte",
+    quick_cuts_hint: "Der Zeiger springt von einer Stelle zur nächsten",
+    save_as_video: "Als Video speichern",
+    here: "Das Video wird hier aufgenommen. Esc bricht ab.",
+    closing: [
+        "Jetzt bist du dran.",
+        "Probier es an deinem Design.",
+        "Mehr ist es nicht.",
+        "Jetzt stickst du.",
+        "Mach es zu deinem.",
+        "Los, probier es selbst.",
+        "Und so geht das.",
+        "Bereit, wenn du es bist.",
+        "So einfach ist das.",
+        "Probier es jetzt in Broidy.",
+        "Schritt für Schritt.",
+        "Versuch es selbst.",
+        "Das war's. Viel Freude!",
+        "Einfach, wenn man es sieht.",
+        "Dein Design wartet.",
+        "Mit Broidy gemacht.",
+    ],
     mp4: "MP4-Video",
     gif: "Animiertes GIF",
 };
@@ -95,6 +182,29 @@ pub const SPANISH: VideoWords = VideoWords {
     step_not_shown: "el paso {} no se pudo mostrar",
     no_screen: "este ordenador no puede dibujarlo fuera de la vista",
     too_long: "tardó demasiado",
+    shapes: ["Como la ventana", "Cuadrado (1:1)", "Retrato (4:5)", "Vertical (9:16)"],
+    quick_cuts: "Cortes rápidos",
+    quick_cuts_hint: "El puntero salta de un lugar al siguiente",
+    save_as_video: "Guardar como vídeo",
+    here: "Grabando el vídeo aquí. Esc lo abandona.",
+    closing: [
+        "Ahora te toca a ti.",
+        "Pruébalo en tu diseño.",
+        "Eso es todo.",
+        "Te toca bordar.",
+        "Ahora hazlo tuyo.",
+        "Venga, pruébalo.",
+        "Y así es como se hace.",
+        "Cuando quieras, es tu turno.",
+        "Así de fácil.",
+        "Ahora pruébalo en Broidy.",
+        "Paso a paso.",
+        "Inténtalo tú también.",
+        "Eso es. ¡Feliz bordado!",
+        "Fácil, una vez visto.",
+        "Tu diseño te espera.",
+        "Hecho con Broidy.",
+    ],
     mp4: "Vídeo MP4",
     gif: "GIF animado",
 };
@@ -113,6 +223,29 @@ pub const FRENCH: VideoWords = VideoWords {
     step_not_shown: "l'étape {} n'a pas pu être montrée",
     no_screen: "cet ordinateur ne peut pas la dessiner hors de vue",
     too_long: "cela a pris trop de temps",
+    shapes: ["Comme la fenêtre", "Carré (1:1)", "Portrait (4:5)", "Vertical (9:16)"],
+    quick_cuts: "Coupes rapides",
+    quick_cuts_hint: "Le pointeur saute d'un endroit au suivant",
+    save_as_video: "Enregistrer en vidéo",
+    here: "Enregistrement de la vidéo ici. Échap l'abandonne.",
+    closing: [
+        "À vous de jouer.",
+        "Essayez sur votre motif.",
+        "C'est tout.",
+        "À vous de broder.",
+        "Faites-en le vôtre.",
+        "Allez, essayez.",
+        "Et voilà comment on fait.",
+        "Quand vous voulez.",
+        "Aussi simple que ça.",
+        "Essayez dans Broidy.",
+        "Une étape à la fois.",
+        "À votre tour d'essayer.",
+        "Voilà. Bonne broderie !",
+        "Facile, une fois vu.",
+        "Votre motif vous attend.",
+        "Réalisé avec Broidy.",
+    ],
     mp4: "Vidéo MP4",
     gif: "GIF animé",
 };
@@ -131,6 +264,34 @@ pub const ITALIAN: VideoWords = VideoWords {
     step_not_shown: "il passo {} non è stato mostrato",
     no_screen: "questo computer non riesce a disegnarlo fuori vista",
     too_long: "ci è voluto troppo tempo",
+    shapes: [
+        "Come la finestra",
+        "Quadrato (1:1)",
+        "Ritratto (4:5)",
+        "Verticale (9:16)",
+    ],
+    quick_cuts: "Tagli rapidi",
+    quick_cuts_hint: "Il puntatore salta da un punto al successivo",
+    save_as_video: "Salva come video",
+    here: "Registrazione del video qui. Esc la interrompe.",
+    closing: [
+        "Ora tocca a te.",
+        "Provalo sul tuo disegno.",
+        "Tutto qui.",
+        "Tocca a te ricamare.",
+        "Ora rendilo tuo.",
+        "Dai, provaci.",
+        "Ed ecco come si fa.",
+        "Quando vuoi, tocca a te.",
+        "Semplice così.",
+        "Ora provalo in Broidy.",
+        "Un passo alla volta.",
+        "Prova anche tu.",
+        "Ecco fatto. Buon ricamo!",
+        "Facile, una volta visto.",
+        "Il tuo disegno ti aspetta.",
+        "Fatto con Broidy.",
+    ],
     mp4: "Video MP4",
     gif: "GIF animata",
 };
@@ -149,6 +310,34 @@ pub const DUTCH: VideoWords = VideoWords {
     step_not_shown: "stap {} kon niet worden getoond",
     no_screen: "deze computer kan hem niet buiten beeld tekenen",
     too_long: "het duurde te lang",
+    shapes: [
+        "Zoals het venster",
+        "Vierkant (1:1)",
+        "Staand (4:5)",
+        "Verticaal (9:16)",
+    ],
+    quick_cuts: "Snelle sneden",
+    quick_cuts_hint: "De aanwijzer springt van de ene plek naar de volgende",
+    save_as_video: "Opslaan als video",
+    here: "De video wordt hier opgenomen. Esc breekt af.",
+    closing: [
+        "Nu is het jouw beurt.",
+        "Probeer het op je ontwerp.",
+        "Meer is het niet.",
+        "Jouw beurt om te borduren.",
+        "Maak het nu van jou.",
+        "Kom, probeer het zelf.",
+        "En zo doe je dat.",
+        "Klaar wanneer jij dat bent.",
+        "Zo eenvoudig is het.",
+        "Probeer het nu in Broidy.",
+        "Stap voor stap.",
+        "Probeer het zelf ook.",
+        "Dat was het. Veel plezier!",
+        "Makkelijk, als je het ziet.",
+        "Je ontwerp wacht op je.",
+        "Gemaakt met Broidy.",
+    ],
     mp4: "MP4-video",
     gif: "Geanimeerde GIF",
 };
@@ -167,6 +356,29 @@ pub const POLISH: VideoWords = VideoWords {
     step_not_shown: "nie udało się pokazać kroku {}",
     no_screen: "ten komputer nie potrafi narysować go poza widokiem",
     too_long: "trwało to zbyt długo",
+    shapes: ["Jak okno", "Kwadrat (1:1)", "Portret (4:5)", "Pionowo (9:16)"],
+    quick_cuts: "Szybkie cięcia",
+    quick_cuts_hint: "Wskaźnik przeskakuje z miejsca na miejsce",
+    save_as_video: "Zapisz jako wideo",
+    here: "Nagrywanie wideo tutaj. Esc przerywa.",
+    closing: [
+        "Teraz Twoja kolej.",
+        "Spróbuj na swoim projekcie.",
+        "To wszystko.",
+        "Twoja kolej na haft.",
+        "Teraz zrób to po swojemu.",
+        "Śmiało, spróbuj.",
+        "I tak to się robi.",
+        "Zacznij, kiedy zechcesz.",
+        "To takie proste.",
+        "Spróbuj teraz w Broidy.",
+        "Krok po kroku.",
+        "Spróbuj też samodzielnie.",
+        "Gotowe. Udanego haftu!",
+        "Łatwe, gdy się to zobaczy.",
+        "Twój projekt czeka.",
+        "Zrobione w Broidy.",
+    ],
     mp4: "Wideo MP4",
     gif: "Animowany GIF",
 };
@@ -185,6 +397,71 @@ pub const TURKISH: VideoWords = VideoWords {
     step_not_shown: "{}. adım gösterilemedi",
     no_screen: "bu bilgisayar onu ekran dışında çizemiyor",
     too_long: "çok uzun sürdü",
+    shapes: ["Pencere gibi", "Kare (1:1)", "Portre (4:5)", "Dikey (9:16)"],
+    quick_cuts: "Hızlı Kesmeler",
+    quick_cuts_hint: "İşaretçi bir yerden ötekine atlar",
+    save_as_video: "Video olarak kaydet",
+    here: "Video burada kaydediliyor. Esc vazgeçer.",
+    closing: [
+        "Şimdi sıra sizde.",
+        "Kendi tasarımınızda deneyin.",
+        "Hepsi bu kadar.",
+        "Nakış sırası sizde.",
+        "Şimdi kendinize uyarlayın.",
+        "Haydi, siz de deneyin.",
+        "İşte böyle yapılır.",
+        "Hazır olduğunuzda başlayın.",
+        "Bu kadar kolay.",
+        "Şimdi Broidy'de deneyin.",
+        "Adım adım.",
+        "Siz de deneyin.",
+        "Bu kadar. İyi nakışlar!",
+        "Bir kez görünce kolay.",
+        "Tasarımınız sizi bekliyor.",
+        "Broidy ile yapıldı.",
+    ],
     mp4: "MP4 video",
     gif: "Hareketli GIF",
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every language has its sixteen closing lines, none of them
+    /// longer than 28 letters and no two the same; and its four shapes.
+    #[test]
+    fn each_language_has_sixteen_short_closing_lines_and_four_shapes() {
+        let all = [
+            &ENGLISH,
+            &PORTUGUESE,
+            &GERMAN,
+            &SPANISH,
+            &FRENCH,
+            &ITALIAN,
+            &DUTCH,
+            &POLISH,
+            &TURKISH,
+        ];
+        for (at, said) in all.iter().enumerate() {
+            for line in said.closing {
+                let letters = line.chars().count();
+                assert!((4..=28).contains(&letters), "language {at}: {line:?} has {letters}");
+            }
+            let different: std::collections::BTreeSet<&str> = said.closing.iter().copied().collect();
+            assert_eq!(different.len(), 16, "language {at}");
+            let shapes: std::collections::BTreeSet<&str> = said.shapes.iter().copied().collect();
+            assert_eq!(shapes.len(), 4, "language {at}");
+            assert!(
+                said.shapes[1].contains("1:1") && said.shapes[2].contains("4:5") && said.shapes[3].contains("9:16")
+            );
+        }
+        // (No language's lines are another's left as they were.)
+        for other in &all[1..] {
+            let same = (0..16)
+                .filter(|line| other.closing[*line] == ENGLISH.closing[*line])
+                .count();
+            assert_eq!(same, 0);
+        }
+    }
+}

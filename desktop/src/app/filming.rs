@@ -107,6 +107,7 @@ impl App {
             can: Self::can_film(lesson),
             making,
             said: last,
+            shape: self.settings.video_shape,
         }
     }
 
@@ -142,12 +143,14 @@ impl App {
         staged
     }
 
-    /// Video… was pressed: asks where it goes, and has it made out of
-    /// sight. (Nowhere chosen: nothing is made.)
-    pub(super) fn video_wanted(&mut self, ctx: &egui::Context, lesson: &Lesson) {
+    /// A shape was chosen under Video…: it's the one remembered, where
+    /// the video goes is asked, and it's made out of sight. (Nowhere
+    /// chosen: nothing is made, and the shape stays remembered.)
+    pub(super) fn video_wanted(&mut self, ctx: &egui::Context, lesson: &Lesson, shape: film::Shape) {
         if self.teacher.filming.is_some() || !Self::can_film(lesson) {
             return;
         }
+        self.settings.films_as(shape);
         let title = lesson.video_title.as_deref().or(lesson.title.as_deref());
         let name = film::name_for(title, words().teach.lesson_word);
         let folder = self.tabs[self.current].document.folder.clone();
@@ -162,6 +165,8 @@ impl App {
             lesson: json!({"title": lesson.title, "steps": steps}),
             to,
             kind,
+            shape,
+            card: title.map(str::to_string),
         };
         // (Said on the bar, which is opened out for it.)
         self.teacher.video_said = None;
