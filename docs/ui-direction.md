@@ -8744,7 +8744,11 @@ Not there yet, and set out part by part after this:
     video is made in, the one used last ticked (As the window to begin
     with; remembered between runs): **As the window**, **Square (1:1)**,
     **Portrait (4:5)**, **Vertical (9:16)**. Choosing one asks where
-    the video goes and makes it; nothing is asked before.
+    the video goes and makes it; nothing is asked before. Under the
+    shapes, past a line, **Quick Cuts**, ticked until it's unticked
+    and remembered so: the pointer of a video jumps from one place to
+    the next, there in 0.14 s at most, where it isn't dragging.
+    Ticking it asks and makes nothing.
   - **Where it goes.** The system's dialog, in the folder of the open
     design, offering the lesson's `video_title`, or else its title,
     with what a file's name can't have made spaces ("Tutorial" where
@@ -8808,6 +8812,40 @@ Not there yet, and set out part by part after this:
     and the tool's mark beside it with it. Keys the teacher presses
     are said for a second at the foot of the picture, as the system
     writes them ("⌘D" on a Mac).
+  - **Its pace.** A video aims to be a minute long. Each step is
+    begun at the pace that would bring it there: what's left of the
+    lesson (each step taken for its sentence's pause, 1.8 s a thing
+    done, 1.1 s a note and 0.7 s besides) over what's left of the
+    minute less the end's 1.9 s and 1.5 s more; never under 1.25
+    times nor over 2.5, and never under the speed the lesson's bar is
+    set to. In a video a step's sentence is waited on for 0.6 s at
+    most where the step does something, steps are 0.35 s apart, and
+    the pointer rests 1.1 s where a note would be read.
+  - **What the teacher waits for isn't in it.** While the teacher
+    looks for something that isn't there yet, the video's clock
+    stops and no frame is made.
+  - **The camera.** While the teacher is on the cloth the picture is
+    at rest: the whole window, or a phone's part of it, moved along
+    where the teacher goes out of that part. Headed for a control
+    off the cloth (a tool, a panel's field, a menu's title), the
+    camera comes in on it: by 1.6 as the window, and on a phone until
+    340 points of the window fill the frame's width, by 1.3 at least
+    and 2 at most; a move of under 12 % of what shows isn't made. It
+    goes as something heavy on a spring that never swings past, there
+    in about 1.2 s, its middle no faster than half the window's width
+    a second, and the lesson stays where it is until what the teacher
+    is headed for is in the picture (2.5 s at most). Back on the
+    cloth, it goes out again; and the video's end is held only once
+    it's back out.
+  - **Put right.** A step may carry `fixes`: the number of an
+    earlier `step` it puts right, the `do` that step should have had
+    (1 to 30 actions) and, where wanted, its `say`. In the window the
+    lesson is shown as it was given. In a video the step that fixes
+    is left out and the earlier one is done as it says, with its
+    sentence where one is given; where that can't be shown, the video
+    is made again, once, with the lesson as it was shown. Steps that
+    only say something, or only point, are left out of a video,
+    unless nothing would be left.
   - **What isn't in it:** the lesson's bar and with it the lesson's
     name, the notes beside controls, the blue frame round the window,
     the pointer's "Teacher" tag.
@@ -8826,8 +8864,10 @@ Not there yet, and set out part by part after this:
     "The video couldn't be saved: step 2 couldn't be shown". Given up
     after fifteen minutes. Then the row says "Saved as a-square.mp4",
     or why not, until the lesson closes or another is made.
-- Not yet, and not shown: the picture on a lesson's card. A step's
-  `fixes` is refused as not there yet. No tool makes a picture.
+- Not yet, and not shown: the picture on a lesson's card; Video… on a
+  kept lesson's card and "Save as video" in what's said of a lesson;
+  a video recorded in the window where it can't be made out of
+  sight. No tool makes a picture.
   Seen in the screens pictures, light and dark: the bar playing, paused,
   folded and at its end, a step that couldn't be shown, the pointer on a
   row of the tools behind a button with its note, a square drawn out on

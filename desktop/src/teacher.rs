@@ -1455,6 +1455,13 @@ pub struct Teacher {
     /// This is a copy of the app a video is made on: what's drawn over
     /// the window for the person alone isn't drawn in it.
     pub(crate) filmed: bool,
+    /// On a copy a video is made of: the pace its lesson is shown at
+    /// in place of the bar's speed; whether the pointer jumps from one
+    /// place to the next (Quick Cuts); and whether the lesson stays
+    /// where it is for now, the camera being on its way.
+    pub(crate) pace: Option<f32>,
+    pub(crate) quick: bool,
+    pub(crate) stay: bool,
     /// The keys the teacher last pressed in such a copy, as they're
     /// written, and when by the copy's clock: shown in the video.
     pub(crate) keyed: Option<(String, f64)>,
@@ -1558,6 +1565,9 @@ impl Teacher {
             filming: None,
             video_said: None,
             filmed: false,
+            pace: None,
+            quick: false,
+            stay: false,
             keyed: None,
         }
     }
@@ -1841,6 +1851,8 @@ pub(crate) struct VideoBar {
     pub can: bool,
     /// The shape the last one was made in.
     pub shape: crate::film::Shape,
+    /// Whether Quick Cuts is ticked.
+    pub quick: bool,
     /// One is being made: how far it has come, 0 to 1, and how much
     /// longer it takes, as it's said, where that's known.
     pub making: Option<(f32, Option<String>)>,
@@ -1881,6 +1893,8 @@ pub(crate) enum Asked {
     Split,
     /// A video of the lesson, in this shape.
     Video(crate::film::Shape),
+    /// Quick Cuts, under Video…, ticked or unticked.
+    VideoCuts(bool),
     /// The one being made given up.
     VideoCancel,
 }
@@ -2127,6 +2141,14 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar, asking: &mut Askin
                                     asked = Some(Asked::Video(shape));
                                     ui.close();
                                 }
+                            }
+                            // Under them, how the pointer goes in every
+                            // one: a tick that stays as it's left.
+                            ui.separator();
+                            let cuts = widgets::menu_row(ui, said.video.quick_cuts, None, Some(bar.video.quick));
+                            if cuts.on_hover_text(said.video.quick_cuts_hint).clicked() {
+                                asked = Some(Asked::VideoCuts(!bar.video.quick));
+                                ui.close();
                             }
                         });
                         button.on_hover_text(said.video.video_hint);

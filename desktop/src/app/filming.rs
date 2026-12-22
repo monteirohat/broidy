@@ -108,6 +108,7 @@ impl App {
             making,
             said: last,
             shape: self.settings.video_shape,
+            quick: self.settings.quick_cuts(),
         }
     }
 
@@ -143,6 +144,25 @@ impl App {
         staged
     }
 
+    /// As choosing a shape under the bar's Video… does, for whoever
+    /// drives a window from outside it (a trial of a lesson in a real
+    /// window): where the video goes is asked as it is there. False
+    /// where none is being made after it.
+    pub fn video_of_lesson(&mut self, ctx: &egui::Context, shape: film::Shape) -> bool {
+        let Some(lesson) = self.teacher.lesson.take() else {
+            return false;
+        };
+        self.video_wanted(ctx, &lesson, shape);
+        self.teacher.lesson = Some(lesson);
+        self.teacher.filming.is_some()
+    }
+
+    /// The pace a copy's lesson is shown at for a video. (None, as in
+    /// any window: at the speed its bar is set to.)
+    pub fn lesson_pace(&self) -> Option<f32> {
+        self.teacher.pace
+    }
+
     /// A shape was chosen under Video…: it's the one remembered, where
     /// the video goes is asked, and it's made out of sight. (Nowhere
     /// chosen: nothing is made, and the shape stays remembered.)
@@ -167,6 +187,7 @@ impl App {
             kind,
             shape,
             card: title.map(str::to_string),
+            quick: self.settings.quick_cuts(),
         };
         // (Said on the bar, which is opened out for it.)
         self.teacher.video_said = None;

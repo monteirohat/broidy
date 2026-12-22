@@ -17,8 +17,21 @@ pub mod screen;
 
 pub use look::Shape;
 
+/// A frame of a video as it's made: its dots (four bytes each), its
+/// size, when it is in the video, the part of the copy's window the
+/// camera is on, and where the teacher's pointer is in that window and
+/// whether it's pressing.
+pub struct Shot<'a> {
+    pub rgba: &'a [u8],
+    pub size: [u32; 2],
+    pub at: f64,
+    pub seen: egui::Rect,
+    pub pointer: Option<egui::Pos2>,
+    pub pressing: bool,
+}
+
 /// What's shown each frame of a video.
-pub type Frames = Arc<dyn Fn(&[u8], [u32; 2], f64) + Send + Sync>;
+pub type Frames = Arc<dyn Fn(&Shot<'_>) + Send + Sync>;
 
 use crate::app::App;
 use crate::rehearsal::{Each, Staged};
@@ -216,6 +229,8 @@ pub struct Asked {
     /// What the card it opens on says: the lesson's `video_title`, or
     /// else its title. (None, or nothing in it: no card.)
     pub card: Option<String>,
+    /// Whether the pointer jumps from one place to the next: Quick Cuts.
+    pub quick: bool,
 }
 
 /// Why no video was made.
@@ -335,8 +350,7 @@ fn names(step: &crate::lesson::Step) -> Vec<String> {
 }
 
 /// What each step of a lesson is shown with, in a video's band.
-fn worded(asked: &Asked) -> Vec<look::Words> {
-    let staged = &asked.staged;
+fn worded(staged: &Staged, lesson: &Value) -> Vec<look::Words> {
     let pictures: Vec<PathBuf> = staged.pictures.iter().map(|picture| picture.path.clone()).collect();
     let window = crate::lesson::Window {
         design: &staged.design,
@@ -344,13 +358,97 @@ fn worded(asked: &Asked) -> Vec<look::Words> {
         pictures: &pictures,
         own: true,
     };
-    if let Ok(crate::lesson::Call::Steps(given)) = crate::lesson::read(&asked.lesson, &window) {
+    if let Ok(crate::lesson::Call::Steps(given)) = crate::lesson::read(lesson, &window) {
         let words = |step: &crate::lesson::Step| look::Words::of(&step.say, &names(step));
         return given.steps.iter().map(words).collect();
     }
-    let steps = (asked.lesson.get("steps").and_then(Value::as_array).cloned()).unwrap_or_default();
+    let steps = (lesson.get("steps").and_then(Value::as_array).cloned()).unwrap_or_default();
     let words = |step: &Value| look::Words::of(step["say"].as_str().unwrap_or_default(), &[]);
     steps.iter().map(words).collect()
+}
+
+/// How long a video aims to be, in seconds; how long before that it
+/// aims to have the lesson over, besides its end's 1.9 s; and the
+/// slowest and the fastest a lesson is shown in one.
+pub const AIM: f64 = 60.0;
+const MARGIN: f64 = 1.5;
+pub const PACES: (f32, f32) = (1.25, 2.5);
+
+/// How long a step is taken to last at the pace of 1, before it's
+/// been shown: its sentence's pause (0.6 s at most where it does
+/// something, as a video has it), 1.8 s for each thing it does, 1.1 s
+/// for each note, and 0.7 s besides.
+pub fn guess(step: &Value) -> f64 {
+    let letters = step["say"].as_str().map_or(0, |say| say.trim().chars().count()) as f64;
+    let actions = step["do"].as_array().map_or(&[][..], Vec::as_slice);
+    if actions.is_empty() {
+        return (1.2 + 0.045 * letters).min(9.0) + 0.7;
+    }
+    let notes = (actions.iter())
+        .filter(|action| action.get("tip").is_some_and(Value::is_string))
+        .count();
+    (0.35 + 0.02 * letters).min(0.6) + 1.8 * actions.len() as f64 + 1.1 * notes as f64 + 0.7
+}
+
+/// The pace the steps left are shown at: what brings a video to its
+/// aim, so much of the steps being left (seconds at the pace of 1) and
+/// the video so long so far; within the slowest and the fastest; and
+/// never under the speed the lesson's bar is set to.
+pub fn pace(left: f64, so_far: f64, bars: f32) -> f32 {
+    let room = AIM - TAIL - MARGIN - so_far;
+    let needed = if room > 0.0 { (left / room) as f32 } else { PACES.1 };
+    needed.clamp(PACES.0, PACES.1).max(bars)
+}
+
+/// The lesson as a video shows it. Put right (`right`), a step that
+/// `fixes` an earlier one is left out and the earlier one is done as
+/// it says, with its sentence where it gives one; as shown, every
+/// step is done as it was. Either way steps that only say something,
+/// or only point, are left out, unless none would be left; and no
+/// step keeps its `fixes`.
+pub fn shown_in_video(lesson: &Value, right: bool) -> Value {
+    let mut steps: Vec<Value> = lesson["steps"].as_array().cloned().unwrap_or_default();
+    let mut out = vec![false; steps.len()];
+    for at in 0..steps.len() {
+        if !right {
+            break;
+        }
+        let fixes = steps[at]["fixes"].clone();
+        let earlier = (fixes["step"].as_u64())
+            .map(|step| step as usize)
+            .filter(|step| (1..=at).contains(step));
+        let instead = fixes["do"].as_array().filter(|actions| !actions.is_empty());
+        let (Some(earlier), Some(instead)) = (earlier, instead) else {
+            continue;
+        };
+        let Some(step) = steps[earlier - 1].as_object_mut() else {
+            continue;
+        };
+        step.insert("do".into(), Value::Array(instead.clone()));
+        if let Some(say) = fixes["say"].as_str().map(str::trim).filter(|say| !say.is_empty()) {
+            step.insert("say".into(), say.into());
+        }
+        out[at] = true;
+    }
+    // (What only says something, or only points, does nothing.)
+    let does = |step: &Value| {
+        (step["do"].as_array()).is_some_and(|actions| actions.iter().any(|action| action.get("point").is_none()))
+    };
+    let any = steps.iter().zip(&out).any(|(step, out)| !out && does(step));
+    let kept = (steps.into_iter().zip(out))
+        .filter(|(step, out)| !out && (!any || does(step)))
+        .map(|(mut step, _)| {
+            if let Some(step) = step.as_object_mut() {
+                step.remove("fixes");
+            }
+            step
+        })
+        .collect();
+    let mut shown = lesson.clone();
+    if let Some(shown) = shown.as_object_mut() {
+        shown.insert("steps".into(), Value::Array(kept));
+    }
+    shown
 }
 
 /// How long the keys the teacher pressed stay up in a video, and how
@@ -363,12 +461,31 @@ const POINTER_GOES: f64 = 0.35;
 fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
     let _marked = crate::rehearsal::Marked::new();
     let began = Instant::now();
+    // Where a step puts an earlier one right, the lesson is shown put
+    // right; and where that can't be shown, as it was shown, whole.
+    let steps = asked.lesson.get("steps").and_then(Value::as_array);
+    let fixed = steps.is_some_and(|steps| {
+        steps
+            .iter()
+            .any(|step| step.get("fixes").is_some_and(|fixes| !fixes.is_null()))
+    });
+    if fixed {
+        match run_once(asked, &shown_in_video(&asked.lesson, true), means, shared, began) {
+            Err(Failed::Step(..) | Failed::Why(_)) => {}
+            over => return over,
+        }
+    }
+    run_once(asked, &shown_in_video(&asked.lesson, false), means, shared, began)
+}
+
+/// Makes the video of a lesson as it's to be shown in one.
+fn run_once(asked: &Asked, lesson: &Value, means: &Means, shared: &Shared, began: Instant) -> Result<(), Failed> {
     let staged = &asked.staged;
     let mut screen = screen::Screen::new().map_err(Failed::NoScreen)?;
     // What the video says: each step's words, the card it opens on,
     // and the line it closes on.
     let said = &crate::words::words().teach.video;
-    let words = worded(asked);
+    let words = worded(staged, lesson);
     let card = asked.card.as_deref().map(str::trim).filter(|card| !card.is_empty());
     let card_lasts = card.map_or(0.0, look::card_lasts);
     let closing = look::Words {
@@ -423,14 +540,31 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
     let making = Making(making_beside(&asked.to));
     let _ = std::fs::remove_file(&making.0);
     let mut sink = Sink::new(asked.kind, &means.way, frame, &making.0).map_err(Failed::Why)?;
-    let steps = (asked.lesson.get("steps").and_then(Value::as_array)).map_or(0, Vec::len);
+    let its_steps = (lesson.get("steps").and_then(Value::as_array).cloned()).unwrap_or_default();
+    let steps = its_steps.len();
+    // The pace the steps from one on are shown at, the video being as
+    // long as it is by then: never under the speed of the lesson's bar.
+    let bars = staged.settings.lesson_speed();
+    let paced = |from: usize, so_far: f64| {
+        let left: f64 = its_steps.iter().skip(from.saturating_sub(1)).map(guess).sum();
+        Some(pace(left, so_far, bars))
+    };
+    app.teacher.quick = asked.quick;
+    app.teacher.pace = paced(1, card_lasts);
     let mut calls = Vec::new();
     // How many drawings of the copy there have been; the video's own
-    // clock; whether the copy has been given the lesson; which step's
-    // words are up, and since when; and since when the video has
-    // stayed on what the lesson left.
-    let (mut drawings, mut clock) = (0usize, 0.0f64);
+    // clock, in sixtieths and in seconds, which stops while the
+    // teacher waits for something; whether the copy has been given the
+    // lesson; which step's words are up, and since when; and since
+    // when the video has stayed on what the lesson left.
+    let (mut drawings, mut ticks, mut clock) = (0usize, 0u64, 0.0f64);
     let mut given = false;
+    // The camera: where it is, where it's going, and for how long the
+    // lesson has stayed for it.
+    let whole = egui::Rect::from_min_size(egui::Pos2::ZERO, layout.window);
+    let mut camera: Option<look::Camera> = None;
+    let mut aim = whole;
+    let mut stayed = 0.0f64;
     // (The first step's words come in as the card clears, before the
     // copy has the lesson.)
     let mut worded_since = (1usize, card.map_or(0.0, look::card_clears));
@@ -465,9 +599,37 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
             && standing.step != worded_since.0
         {
             worded_since = (standing.step, clock);
+            app.teacher.pace = paced(standing.step, clock);
         }
+        // What the teacher waits for isn't in the video: its clock
+        // stops, and no frame is made.
+        let runs = !lead && !(given && tail.is_none() && app.lesson_waits());
+        // The camera goes to where the teacher is headed, and the
+        // lesson stays where it is until that's in the picture (for
+        // two and a half seconds at most).
+        let room = app.teacher.room;
+        let headed = app.lesson_headed().filter(|_| given && tail.is_none());
+        let mut now = camera.unwrap_or_else(|| look::Camera::at(layout.aim(room, None, whole)));
+        if camera.is_none() {
+            aim = now.seen();
+        }
+        aim = layout.aim(room, headed, aim);
+        if runs {
+            now.goes(aim, whole, TICK as f32);
+        }
+        // (Within a point of where it's going, it's there.)
+        let near = now.seen();
+        let there = (near.center() - aim.center()).length() < 1.0 && (near.width() - aim.width()).abs() < 1.0;
+        if there {
+            now = look::Camera::at(aim);
+        }
+        camera = Some(now);
+        let seen_now = now.seen();
+        let stays = headed.is_some_and(|to| !seen_now.contains(to)) && !there && stayed < 2.5;
+        stayed = if stays { stayed + TICK } else { 0.0 };
+        app.teacher.stay = stays;
         let mut taken = Ok(());
-        if !lead && drawings % 2 == 0 {
+        if runs && ticks % 2 == 0 {
             let seen = screen.window(screen::Drawn {
                 ctx: &ctx,
                 shapes,
@@ -475,12 +637,7 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
                 size: window,
             });
             // What's over the window in this frame.
-            let room = app.teacher.room;
-            let about = match room.is_positive() {
-                true => room.center(),
-                false => (layout.window / 2.0).to_pos2(),
-            };
-            let camera = layout.rest(about);
+            let camera = seen_now;
             let told = look::Told {
                 words: match (tail, &standing) {
                     (Some(since), _) => Some((&closing, clock - since)),
@@ -524,7 +681,14 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
             its.clear();
             taken = rgba.and_then(|rgba| {
                 if let Some(frames) = &means.frames {
-                    frames(&rgba, frame, clock);
+                    frames(&Shot {
+                        rgba: &rgba,
+                        size: frame,
+                        at: clock,
+                        seen: camera,
+                        pointer: standing.as_ref().map(|standing| standing.pointer),
+                        pressing: standing.as_ref().is_some_and(|standing| standing.pressing),
+                    });
                 }
                 sink.frame(&rgba, clock)
             });
@@ -532,8 +696,9 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
         screen.lets_go(&textures_delta);
         textures_delta.clear();
         taken.map_err(Failed::Why)?;
-        if !lead {
-            clock += TICK;
+        if runs {
+            ticks += 1;
+            clock = ticks as f64 * TICK;
         }
         if let Some(each) = &means.each {
             each(&mut app, &ctx, drawings);
@@ -541,7 +706,7 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
         // The lesson is given to the copy once its window has settled
         // and the card is over.
         if !given && drawings >= WARM && clock >= card_lasts {
-            calls = app.teach_whole(&asked.lesson);
+            calls = app.teach_whole(lesson);
             given = true;
         }
         if let Some(reached) = crate::rehearsal::reached().first().copied() {
@@ -570,7 +735,13 @@ fn run(asked: &Asked, means: &Means, shared: &Shared) -> Result<(), Failed> {
             crate::teacher::State::Stopped => {
                 return Err(Failed::Step(lesson.step, lesson.stopped.unwrap_or_default()));
             }
-            crate::teacher::State::Done if lesson.steps == steps && !lesson.more => tail = Some(clock),
+            // (Over: the video stays on what it left once the camera
+            // is back out.)
+            crate::teacher::State::Done if lesson.steps == steps && !lesson.more => {
+                if there {
+                    tail = Some(clock);
+                }
+            }
             _ if refused.is_some() => return Err(Failed::Why(refused.unwrap_or_default())),
             _ => {
                 let through = lesson.step.saturating_sub(1) as f32 / steps.max(1) as f32;
@@ -752,5 +923,93 @@ mod tests {
         assert_eq!(left(60.0, 0.1), Some(Left::Minutes(9)));
         // (Whole, nothing is left to say.)
         assert_eq!(left(60.0, 1.0), None);
+    }
+
+    #[test]
+    fn a_video_is_paced_to_a_minute_within_its_slowest_and_fastest_and_never_under_the_bars_speed() {
+        use serde_json::json;
+        // A step's guess: its sentence's pause, 1.8 s a thing done, 1.1 s
+        // a note, 0.7 s besides.
+        let said = json!({"say": "Twenty letters here."});
+        assert!(
+            (guess(&said) - (1.2 + 0.045 * 20.0 + 0.7)).abs() < 1e-6,
+            "{}",
+            guess(&said)
+        );
+        let does = json!({"say": "Ten there.", "do": [{"tool": "Rectangle"}, {"key": "Escape", "tip": "Lets go."}]});
+        assert!(
+            (guess(&does) - (0.55 + 3.6 + 1.1 + 0.7)).abs() < 1e-6,
+            "{}",
+            guess(&does)
+        );
+        let long = json!({"say": "A sentence that's a good deal longer than that.", "do": [{"key": "Escape"}]});
+        assert!((guess(&long) - (0.6 + 1.8 + 0.7)).abs() < 1e-6, "{}", guess(&long));
+        // A short lesson is shown at the slowest; one that wouldn't end
+        // within the minute, faster; none faster than the fastest.
+        assert_eq!(pace(20.0, 2.0, 1.0), 1.25);
+        let room = 60.0 - 1.9 - 1.5 - 6.6;
+        assert!((pace(2.0 * room, 6.6, 1.0) - 2.0).abs() < 1e-4);
+        assert_eq!(pace(400.0, 6.6, 1.0), 2.5);
+        assert_eq!(pace(30.0, 59.0, 1.0), 2.5);
+        // The bar's speed is the least it's shown at.
+        assert_eq!(pace(20.0, 2.0, 0.5), 1.25);
+        assert_eq!(pace(20.0, 2.0, 2.0), 2.0);
+        assert_eq!(pace(400.0, 2.0, 4.0), 4.0);
+    }
+
+    #[test]
+    fn a_video_leaves_out_what_only_says_or_points_and_shows_a_step_as_a_later_one_put_it_right() {
+        use serde_json::json;
+        let lesson = json!({"title": "A square", "steps": [
+            {"say": "Here's the cloth."},
+            {"say": "Draw a square.", "do": [{"drag": {"from": {"mm": [0, 0]}, "to": {"mm": [9, 9]}}}]},
+            {"say": "This is its row.", "do": [{"point": {"control": "Fill 1"}}]},
+            {"say": "Make it larger.", "do": [{"key": "Delete"}],
+             "fixes": {"step": 2, "do": [{"drag": {"from": {"mm": [0, 0]}, "to": {"mm": [20, 20]}}}], "say": "Draw a larger square."}},
+            {"say": "Fit it.", "do": [{"key": "Escape"}], "fixes": {"step": 9, "do": [{"key": "Enter"}]}},
+        ]});
+        let says = |lesson: &Value| -> Vec<String> {
+            let steps = lesson["steps"].as_array().unwrap();
+            steps
+                .iter()
+                .map(|step| step["say"].as_str().unwrap().to_string())
+                .collect()
+        };
+        // As shown: the steps that do something, each as it was.
+        let shown = shown_in_video(&lesson, false);
+        assert_eq!(shown["title"], "A square");
+        assert_eq!(says(&shown), ["Draw a square.", "Make it larger.", "Fit it."]);
+        assert_eq!(shown["steps"][0]["do"], lesson["steps"][1]["do"]);
+        assert!(
+            shown["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|step| step.get("fixes").is_none())
+        );
+        // Put right: the step that fixes is left out, the one it fixes is
+        // done as it says, with its sentence. (One that names no earlier
+        // step fixes nothing, and stays.)
+        let right = shown_in_video(&lesson, true);
+        assert_eq!(says(&right), ["Draw a larger square.", "Fit it."]);
+        assert_eq!(right["steps"][0]["do"], lesson["steps"][3]["fixes"]["do"]);
+        assert!(
+            right["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|step| step.get("fixes").is_none())
+        );
+        // Without a sentence of its own, the earlier step keeps its own.
+        let quiet = json!({"steps": [
+            {"say": "One.", "do": [{"key": "Enter"}]},
+            {"say": "Two.", "do": [{"key": "Escape"}], "fixes": {"step": 1, "do": [{"key": "Tab"}]}},
+        ]});
+        let right = shown_in_video(&quiet, true);
+        assert_eq!(says(&right), ["One."]);
+        assert_eq!(right["steps"][0]["do"], json!([{"key": "Tab"}]));
+        // Nothing but words: all of it is kept.
+        let words = json!({"steps": [{"say": "One."}, {"say": "Two.", "do": [{"point": {"mm": [0, 0]}}]}]});
+        assert_eq!(says(&shown_in_video(&words, true)), ["One.", "Two."]);
     }
 }

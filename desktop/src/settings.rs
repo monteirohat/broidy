@@ -121,6 +121,11 @@ pub struct Settings {
     /// until another is chosen from Video… (since 0.3.17).
     #[serde(default, skip_serializing_if = "crate::film::Shape::is_window")]
     pub video_shape: crate::film::Shape,
+    /// Whether the pointer of a lesson's video goes the whole way from
+    /// one place to the next: Quick Cuts, which is on until it's
+    /// unticked under Video…, off (since 0.3.17).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub video_whole_trips: bool,
     /// Where each panel is, by the panel's name: docked down a side
     /// of the work area, or floating over it. One that isn't here is
     /// docked at the right, and never was anywhere else.
@@ -1363,6 +1368,20 @@ impl Settings {
     pub fn films_as(&mut self, shape: crate::film::Shape) {
         if self.video_shape != shape {
             self.video_shape = shape;
+            self.save();
+        }
+    }
+
+    /// Whether the pointer of a lesson's video jumps from one place to
+    /// the next: Quick Cuts.
+    pub fn quick_cuts(&self) -> bool {
+        !self.video_whole_trips
+    }
+
+    /// Has Quick Cuts on or off from now on.
+    pub fn cuts_quick(&mut self, on: bool) {
+        if self.quick_cuts() != on {
+            self.video_whole_trips = !on;
             self.save();
         }
     }

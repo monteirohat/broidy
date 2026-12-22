@@ -35,6 +35,13 @@
 //!   one may be read, or `reference`), with how long the reading held
 //!   the window, its parts and its plan. A `teach` after it shows that
 //!   plan where its `reference_drawing` has `"id": "$plan"`;
+//! - `{"video": {"to": "/a/folder/lesson.mp4", "shape": "vertical"}}`:
+//!   the open lesson saved as a video, as the bar's Video… does it
+//!   (`shape`: `window` where not said, `square`, `portrait` or
+//!   `vertical`; `quick` false: Quick Cuts off; `speed`: what the
+//!   lesson's bar is set to from then on), the file's place
+//!   answered in place of the system's dialog, waited for until it's
+//!   saved or not, with how long it took;
 //! - `{"panel": "Agent"}`: a panel shown or put away, by its title;
 //! - `{"wait": 1.5}`: seconds.
 
@@ -59,6 +66,16 @@ enum Doing {
     /// when that was last written down.
     Lesson(Answer, Instant, bool, String),
     Wait(Instant, f64),
+    /// A video being made: since when, and how far it was last said
+    /// to have come, in tenths.
+    Video(Instant, u32),
+}
+
+/// Where the next video goes: what the system's dialog would answer.
+static VIDEO_TO: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+fn video_to(_: Option<&std::path::Path>, _: &str, _: bool) -> Option<std::path::PathBuf> {
+    VIDEO_TO.lock().ok()?.take()
 }
 
 struct Window {
@@ -124,6 +141,18 @@ impl Window {
             }
             self.tell(&format!("teach called: {lesson}"));
             self.doing = Doing::Lesson(self.app.teach(lesson), Instant::now(), false, String::new());
+        } else if let Some(video) = thing.get("video") {
+            let shape = serde_json::from_value(video["shape"].clone()).unwrap_or_default();
+            self.app.settings.cuts_quick(video["quick"] != false);
+            if let Some(speed) = video["speed"].as_f64() {
+                self.app.settings.lesson_speed = speed as f32;
+            }
+            if let Ok(mut to) = VIDEO_TO.lock() {
+                *to = video["to"].as_str().map(std::path::PathBuf::from);
+            }
+            let making = self.app.video_of_lesson(ctx, shape);
+            self.tell(&format!("video asked for ({shape:?}): being made {making}"));
+            self.doing = Doing::Video(Instant::now(), 0);
         } else if let Some(title) = thing.get("panel").and_then(Value::as_str) {
             match Panel::ALL.iter().find(|panel| panel.title() == title) {
                 Some(panel) => {
@@ -204,6 +233,19 @@ impl Window {
                     Err(_) => self.doing = Doing::Lesson(answer, since, opened, stood),
                 }
             }
+            Doing::Video(since, tenths) => match self.app.video() {
+                broidy_desktop::app::Video::Making(share) => {
+                    let now = (share * 10.0) as u32;
+                    if now != tenths {
+                        self.tell(&format!("the video has come to {:.0} %", share * 100.0));
+                    }
+                    self.doing = Doing::Video(since, now);
+                }
+                over => {
+                    let took = since.elapsed().as_secs_f64();
+                    self.tell(&format!("the video is over after {took:.2} s: {over:?}"));
+                }
+            },
             Doing::Wait(since, seconds) => {
                 if since.elapsed().as_secs_f64() < seconds {
                     self.doing = Doing::Wait(since, seconds);
@@ -288,6 +330,7 @@ fn main() -> eframe::Result {
             let nowhere = std::env::temp_dir().join(format!("broidy-lesson-window-{}", std::process::id()));
             app.panels.assistant.look_in(std::slice::from_ref(&nowhere));
             app.import_file = |_| None;
+            app.video_file = video_to;
             app.clipboard = Clipboard::Handed(None);
             app.rehearsal.on = rehearse;
             app.run(Command::New, ctx);

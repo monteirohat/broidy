@@ -175,6 +175,20 @@ impl App {
         })
     }
 
+    /// Where the teacher's pointer is headed while a step is shown:
+    /// where it's going, or where it is. (For a video's camera.)
+    pub(crate) fn lesson_headed(&self) -> Option<Pos2> {
+        let lesson = (self.teacher.lesson.as_ref()).filter(|lesson| lesson.state == State::Showing)?;
+        Some(lesson.glide.as_ref().map_or(lesson.pointer, |glide| glide.to))
+    }
+
+    /// Whether the teacher is looking for something that isn't there
+    /// yet: what a video leaves out.
+    pub(crate) fn lesson_waits(&self) -> bool {
+        (self.teacher.lesson.as_ref())
+            .is_some_and(|lesson| lesson.state == State::Showing && lesson.glide.is_none() && lesson.waited > 0.0)
+    }
+
     /// What an agent's other tools are told while a lesson has the
     /// window: that one is playing, and where it is.
     pub fn lesson_playing(&self) -> Option<String> {
@@ -940,7 +954,10 @@ impl App {
         if step.actions.is_empty() {
             lesson.ops.push_back(Op::Wait((1.2 + 0.045 * letters).min(9.0)));
         } else {
-            lesson.ops.push_back(Op::Wait((0.35 + 0.02 * letters).min(2.0)));
+            // (In a video the sentence is over the picture for the whole
+            // step: 0.6 s at most before the step begins.)
+            let most = if self.teacher.filmed { 0.6 } else { 2.0 };
+            lesson.ops.push_back(Op::Wait((0.35 + 0.02 * letters).min(most)));
             lesson.ops.extend((0..step.actions.len()).map(Op::Act));
         }
         (lesson.state, lesson.failed, lesson.done_at) = (State::Showing, None, None);
@@ -1027,8 +1044,11 @@ impl App {
             }
             self.settings.closes_panel(Panel::Assistant.name(), true);
         }
-        if lesson.state == State::Showing {
-            let speed = self.settings.lesson_speed() * if lesson.hurry { teacher::HURRY } else { 1.0 };
+        // (On a copy a video is made of: at the video's pace, and not at
+        // all while its camera is on its way to where the teacher goes.)
+        if lesson.state == State::Showing && !self.teacher.stay {
+            let speed = self.teacher.pace.unwrap_or_else(|| self.settings.lesson_speed());
+            let speed = speed * if lesson.hurry { teacher::HURRY } else { 1.0 };
             self.advance(ctx, &mut lesson, passed * speed);
         }
         lesson.rings.retain(|(_, since)| now - since < 0.5);
@@ -1250,7 +1270,8 @@ impl App {
         }
         if lesson.shown < lesson.steps.len() {
             if lesson.playing {
-                lesson.gap = 0.7;
+                // (Half as long between two steps of a video.)
+                lesson.gap = if self.teacher.filmed { 0.35 } else { 0.7 };
             } else if std::mem::take(&mut lesson.one_more) {
                 self.begin_step(lesson);
             } else {
@@ -1459,7 +1480,11 @@ impl App {
                     lesson.by_hand = true;
                     return Ok(false);
                 }
-                let takes = teacher::reading(&note.text, note.title.is_some());
+                // (A video has no notes: the pointer rests there 1.1 s.)
+                let takes = match self.teacher.filmed {
+                    true => 1.1,
+                    false => teacher::reading(&note.text, note.title.is_some()),
+                };
                 lesson.ops.push_front(Op::Unnote);
                 lesson.ops.push_front(Op::Wait(takes));
                 Ok(false)
@@ -2862,6 +2887,10 @@ impl App {
                     let far = lesson.pointer.distance(target);
                     let takes = if dragging {
                         teacher::travel_dragging(far)
+                    } else if self.teacher.filmed && self.teacher.quick {
+                        // (Quick Cuts: there in 0.14 s of the video
+                        // at most, whatever its pace.)
+                        teacher::travel(far).min(0.14 * self.teacher.pace.unwrap_or(1.0))
                     } else {
                         teacher::travel(far)
                     };
@@ -3568,6 +3597,7 @@ impl App {
             // made given up, with nothing kept of it.
             Some(Asked::Video(shape)) => self.video_wanted(ctx, &lesson, shape),
             Some(Asked::VideoCancel) => self.video_over(),
+            Some(Asked::VideoCuts(on)) => self.settings.cuts_quick(on),
             Some(Asked::GoOn) => {
                 self.teacher.asking.showing = None;
                 (lesson.playing, lesson.pausing) = (true, false);

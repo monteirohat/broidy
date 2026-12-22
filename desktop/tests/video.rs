@@ -467,6 +467,11 @@ struct Frame {
     /// A sum of every dot of the frame's lower half, to tell one from
     /// another by.
     below: u64,
+    /// The part of the copy's window the camera is on, where the
+    /// teacher's pointer is in that window, and whether it's pressing.
+    seen: egui::Rect,
+    pointer: Option<egui::Pos2>,
+    pressing: bool,
 }
 
 const GROUND: [u8; 3] = [12, 12, 14];
@@ -476,7 +481,8 @@ fn watched() -> (film::Means, Arc<std::sync::Mutex<Vec<Frame>>>) {
     let frames = Arc::new(std::sync::Mutex::new(Vec::new()));
     let noted = frames.clone();
     let means = film::Means {
-        frames: Some(Arc::new(move |rgba: &[u8], size: [u32; 2], at: f64| {
+        frames: Some(Arc::new(move |shot: &film::Shot<'_>| {
+            let (rgba, size, at) = (shot.rgba, shot.size, shot.at);
             let (wide, tall) = (size[0] as usize, size[1] as usize);
             let dot = |x: usize, y: usize| {
                 let at = (y * wide + x) * 4;
@@ -498,6 +504,9 @@ fn watched() -> (film::Means, Arc<std::sync::Mutex<Vec<Frame>>>) {
                 corner: dot(0, 0),
                 edge: dot(2, tall / 2),
                 below,
+                seen: shot.seen,
+                pointer: shot.pointer,
+                pressing: shot.pressing,
             });
         })),
         ..film::Means::default()
@@ -627,5 +636,220 @@ fn a_video_is_made_in_one_of_four_shapes_and_the_last_is_remembered() {
     let bytes = std::fs::read(folder.join("square.gif")).unwrap();
     assert_eq!(film::gif::told(&bytes).expect("a GIF, whole").size, (540, 540));
     keep(&folder.join("square.gif"));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+// --- its pace and its camera ---------------------------------------------------------
+
+/// What a copy was seen at, at each of its drawings: the pace its
+/// lesson is shown at, how many steps the lesson has, and how wide its
+/// first object is, in mm.
+type Seen = Arc<std::sync::Mutex<Vec<(Option<f32>, usize, f64)>>>;
+
+/// Means that note the copy at each of its drawings, and each frame.
+fn followed() -> (film::Means, Seen, Arc<std::sync::Mutex<Vec<Frame>>>) {
+    let (mut means, frames) = watched();
+    let seen: Seen = Arc::default();
+    let noted = seen.clone();
+    means.each = Some(Arc::new(move |copy: &mut App, _, _| {
+        let steps = copy.lesson().map_or(0, |lesson| lesson.steps);
+        let design = copy.persons_design();
+        let wide = (design.objects.first()).map_or(0.0, |object| object.path.tight_bounds().width());
+        noted.lock().unwrap().push((copy.lesson_pace(), steps, wide));
+    }));
+    (means, seen, frames)
+}
+
+/// How long a GIF plays, in hundredths of a second.
+fn lasts(file: &Path) -> u32 {
+    film::gif::told(&std::fs::read(file).unwrap())
+        .expect("a GIF, whole")
+        .hundredths
+}
+
+/// A video shows its lesson at a pace of its own, the slowest there is
+/// for a lesson this short, and never slower than the bar is set to;
+/// and with Quick Cuts, which is ticked under Video… until it's
+/// unticked, the pointer jumps from one place to the next.
+#[test]
+fn a_video_has_a_pace_of_its_own_never_under_the_bars_and_quick_cuts_until_unticked() {
+    let folder = folder("pace");
+    let (means, seen, _) = followed();
+    let mut harness = harness_with(means);
+    shown(&mut harness, json!({"title": "A square", "steps": [square()]}));
+    let paces = |seen: &Seen| {
+        let mut paces: Vec<f32> = seen.lock().unwrap().iter().filter_map(|(pace, _, _)| *pace).collect();
+        paces.dedup();
+        seen.lock().unwrap().clear();
+        paces
+    };
+    // The bar at 1: at the video's slowest, 1.25.
+    app(&mut harness).settings.lesson_speed = 1.0;
+    save_to(Some(folder.join("quick.gif")));
+    video(&mut harness, "As the window");
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("quick.gif")));
+    assert_eq!(paces(&seen), [1.25]);
+    // The bar at 4: no slower than that.
+    app(&mut harness).settings.lesson_speed = 4.0;
+    save_to(Some(folder.join("fast.gif")));
+    harness.run_steps(2);
+    video(&mut harness, "As the window");
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("fast.gif")));
+    assert_eq!(paces(&seen), [4.0]);
+    assert!(lasts(&folder.join("fast.gif")) < lasts(&folder.join("quick.gif")));
+    // Quick Cuts is ticked; unticked, it stays so, nothing is asked or
+    // made, and the next video takes longer: the pointer goes the whole
+    // way.
+    app(&mut harness).settings.lesson_speed = 1.0;
+    harness.run_steps(2);
+    harness.get_by_label("Video…").click();
+    harness.run_steps(2);
+    let ticked = |harness: &Harness<'_, App>| {
+        harness.get_by_label("Quick Cuts").accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    };
+    assert!(ticked(&harness) && app(&mut harness).settings.quick_cuts());
+    let before = asked().len();
+    harness.get_by_label("Quick Cuts").click();
+    harness.run_steps(2);
+    assert_eq!(
+        (asked().len(), app(&mut harness).video()),
+        (before, Video::Saved(folder.join("fast.gif")))
+    );
+    assert!(!app(&mut harness).settings.quick_cuts());
+    harness.get_by_label("Video…").click();
+    harness.run_steps(2);
+    assert!(!ticked(&harness));
+    save_to(Some(folder.join("whole.gif")));
+    harness.get_by_label("As the window").click();
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("whole.gif")));
+    let (quick, whole) = (lasts(&folder.join("quick.gif")), lasts(&folder.join("whole.gif")));
+    assert!(whole >= quick + 20, "{whole} and {quick} hundredths");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// While the teacher looks for something that isn't there yet, nothing
+/// is put in the video: its clock stops.
+#[test]
+fn what_the_teacher_waits_for_isnt_in_the_video() {
+    let folder = folder("waits");
+    let (mut means, frames) = watched();
+    let spoiled = Arc::new(AtomicBool::new(false));
+    let spoil = spoiled.clone();
+    means.each = Some(Arc::new(move |copy: &mut App, _, _| {
+        if copy.lesson().is_some() && !spoil.swap(true, Ordering::SeqCst) {
+            let _ = copy.teach(json!({"stop": true}));
+            let _ = copy.teach(json!({"steps": [
+                {"say": "Press what isn't there.", "do": [{"click": {"label": "Embiggen", "panel": "Transform"}}]},
+            ]}));
+        }
+    }));
+    let mut harness = harness_with(means);
+    shown(&mut harness, json!({"steps": [square()]}));
+    app(&mut harness).settings.lesson_speed = 1.0;
+    save_to(Some(folder.join("never.gif")));
+    video(&mut harness, "As the window");
+    assert!(matches!(made(&mut harness), Video::Failed(_)));
+    let last = frames.lock().unwrap().last().expect("frames were made").at;
+    // (The teacher looks for it for as long as it has patience, 2.5 s
+    // of the lesson each time: with that in it, the video had come to
+    // 7.9 s; without, to what the step takes besides, the panel opened
+    // and the camera come in on it.)
+    assert!(last < 4.0, "the video had come to {last} s");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// In a phone's shape the camera comes in on a control off the cloth
+/// before the teacher uses it, never in a jump, has the pointer in the
+/// picture whenever it presses, and is back out at the end.
+#[test]
+fn the_camera_comes_in_on_what_the_teacher_uses_off_the_cloth_and_back_out() {
+    let folder = folder("camera");
+    let (means, frames) = watched();
+    let mut harness = harness_with(means);
+    shown(&mut harness, json!({"steps": [square()]}));
+    app(&mut harness).settings.lesson_speed = 1.0;
+    save_to(Some(folder.join("camera.mp4")));
+    video(&mut harness, "Vertical (9:16)");
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("camera.mp4")));
+    let frames = frames.lock().unwrap().clone();
+    let (first, last) = (&frames[0], frames.last().unwrap());
+    let closest = frames.iter().map(|frame| frame.seen.width()).fold(f32::MAX, f32::min);
+    assert!(
+        closest < first.seen.width() / 1.29,
+        "{closest} of {}",
+        first.seen.width()
+    );
+    assert!(closest > first.seen.width() / 2.01);
+    for pair in frames.windows(2) {
+        let moved = (pair[1].seen.center() - pair[0].seen.center()).length();
+        assert!(moved <= 1180.0 / 2.0 / 30.0 + 0.5, "{moved} at {}", pair[1].at);
+    }
+    for frame in frames.iter().filter(|frame| frame.pressing) {
+        let at = frame.pointer.expect("a pointer that presses");
+        assert!(
+            frame.seen.contains(at),
+            "pressed out of the picture at {}: {frame:?}",
+            frame.at
+        );
+    }
+    assert!(frames.iter().any(|frame| frame.pressing));
+    assert!((last.seen.width() - first.seen.width()).abs() < 2.0, "{:?}", last.seen);
+    keep(&folder.join("camera.mp4"));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A step that `fixes` an earlier one isn't in the video, and the
+/// earlier one is done there as it says; where that can't be shown,
+/// the video is made again with the lesson as it was shown.
+#[test]
+fn a_video_shows_a_step_as_a_later_one_put_it_right_or_else_the_lesson_as_it_was() {
+    let folder = folder("fixes");
+    let (means, seen, _) = followed();
+    let mut harness = harness_with(means);
+    let larger = json!({"step": 1, "say": "Draw a larger square.", "do": [
+        {"tool": "Rectangle"},
+        {"drag": {"from": {"mm": [-15, -15]}, "to": {"mm": [15, 15]}}},
+    ]});
+    let lesson = |fixes: Value| {
+        json!({"title": "A square", "steps": [
+            square(),
+            {"say": "Let go of it.", "do": [{"key": "Escape"}], "fixes": fixes},
+        ]})
+    };
+    // In the window both steps are shown, as they were given.
+    shown(&mut harness, lesson(larger));
+    let standing = app(&mut harness).lesson().unwrap();
+    assert_eq!((standing.step, standing.steps, standing.state), (2, 2, State::Done));
+    let wide = app(&mut harness).persons_design().objects[0]
+        .path
+        .tight_bounds()
+        .width();
+    assert!((wide - 20.0).abs() < 0.5, "{wide}");
+    // In the video: one step, the square drawn 30 mm from the start.
+    save_to(Some(folder.join("right.gif")));
+    video(&mut harness, "As the window");
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("right.gif")));
+    {
+        let mut seen = seen.lock().unwrap();
+        let (_, steps, wide) = *seen.last().unwrap();
+        assert_eq!(steps, 1);
+        assert!((wide - 30.0).abs() < 0.5, "{wide}");
+        assert!(seen.iter().all(|(_, steps, _)| *steps <= 1));
+        seen.clear();
+    }
+    // What a fix asks for can't be shown: the lesson as it was, whole.
+    harness.get_by_label("End").click();
+    harness.run_steps(3);
+    shown(
+        &mut harness,
+        lesson(json!({"step": 1, "do": [{"click": {"label": "Embiggen", "panel": "Transform"}}]})),
+    );
+    save_to(Some(folder.join("as-shown.gif")));
+    video(&mut harness, "As the window");
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("as-shown.gif")));
+    let seen = seen.lock().unwrap();
+    let (_, steps, wide) = *seen.last().unwrap();
+    assert_eq!(steps, 2);
+    assert!((wide - 20.0).abs() < 0.5, "{wide}");
     std::fs::remove_dir_all(folder).unwrap();
 }

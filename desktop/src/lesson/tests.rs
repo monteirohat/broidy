@@ -598,16 +598,49 @@ fn a_video_title_is_taken_with_a_lesson_where_its_given_in_words() {
     assert!(why.contains("`video_title`") && why.contains("a string"), "{why}");
 }
 
+/// A step may say which earlier step it puts right, and how that step
+/// is done right, for a video of the lesson: it's taken, kept with the
+/// step as given, and the step itself is shown as any other.
 #[test]
-fn whats_for_a_later_version_is_said_not_to_be_there_yet() {
-    let fixes = refused(json!({"steps": [
-        {"say": "One."},
-        {"say": "Two.", "fixes": {"step": 1, "do": [{"key": "Escape"}]}},
-    ]}));
-    assert!(
-        fixes.contains("Step 2") && fixes.contains("`fixes`") && fixes.contains("isn't available yet"),
-        "{fixes}"
-    );
+fn a_steps_fixes_is_taken_and_kept_with_it_for_a_video() {
+    let fix = json!({"step": 1, "do": [{"key": "Escape"}], "say": "Press Escape."});
+    let lesson = json!({"steps": [
+        {"say": "One.", "do": [{"key": "Enter"}]},
+        {"say": "Two.", "do": [{"key": "Escape"}], "fixes": fix},
+    ]});
+    let Ok(Call::Steps(taken)) = given(lesson) else {
+        panic!("a lesson with `fixes` isn't taken");
+    };
+    assert_eq!(taken.steps.len(), 2);
+    assert_eq!(taken.steps[1].given["fixes"], fix);
+    assert_eq!(taken.steps[1].actions.len(), 1);
+    // What it must be: an object, with an earlier step's number and
+    // what's done there, one action to thirty, each as a step's own.
+    let with = |fixes: Value| {
+        refused(json!({"steps": [
+            {"say": "One."},
+            {"say": "Two.", "fixes": fixes},
+        ]}))
+    };
+    for (fixes, said) in [
+        (json!("step 1"), "an object"),
+        (json!({"do": [{"key": "Escape"}]}), "`step`"),
+        (json!({"step": 0, "do": [{"key": "Escape"}]}), "`step`"),
+        (json!({"step": 2, "do": [{"key": "Escape"}]}), "an earlier step"),
+        (json!({"step": 1}), "`do`"),
+        (json!({"step": 1, "do": []}), "`do`"),
+        (json!({"step": 1, "do": [{"nothing": 1}]}), "action 1"),
+        (json!({"step": 1, "do": [{"key": "Escape"}], "say": 3}), "`say`"),
+    ] {
+        let why = with(fixes.clone());
+        assert!(
+            why.contains("Step 2") && why.contains("`fixes`") && why.contains(said),
+            "{fixes}: {why}"
+        );
+    }
+    let many: Vec<Value> = (0..31).map(|_| json!({"key": "Escape"})).collect();
+    let why = with(json!({"step": 1, "do": many}));
+    assert!(why.contains("30 at most"), "{why}");
 }
 
 #[test]

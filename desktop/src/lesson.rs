@@ -1115,10 +1115,51 @@ pub fn read(given: &Value, window: &Window<'_>) -> Result<Call, String> {
                 "Step {number} has no `say`: every step has the one short sentence that's shown while it's done."
             ));
         }
-        if step.get("fixes").is_some_and(|fixes| !fixes.is_null()) {
-            return Err(format!(
-                "Step {number} has `fixes`, which is for a video of a lesson, and isn't available yet in this version of Broidy: leave it out."
-            ));
+        // What it puts right of an earlier step, for a video of the
+        // lesson: only looked over here, and kept with the step.
+        if let Some(fixes) = step.get("fixes").filter(|fixes| !fixes.is_null()) {
+            let wrong = |why: String| format!("Step {number}: `fixes` {why}");
+            if !fixes.is_object() {
+                return Err(wrong(
+                    "is an object: `step`, the number of the earlier step it puts right, and `do`, what's done \
+                     there in a video of the lesson."
+                        .into(),
+                ));
+            }
+            let earlier = fixes.get("step").and_then(Value::as_u64).filter(|step| *step >= 1);
+            let Some(earlier) = earlier else {
+                return Err(wrong(
+                    "has no `step`: the number of the step it puts right, 1 or more.".into(),
+                ));
+            };
+            // (Where the steps are a whole lesson's, the number is
+            // one of theirs.)
+            if !window.joining && lesson.get("from").is_none_or(Value::is_null) && earlier as usize >= number {
+                return Err(wrong(format!(
+                    "names step {earlier}, which isn't an earlier step than this one."
+                )));
+            }
+            let instead = fixes
+                .get("do")
+                .and_then(Value::as_array)
+                .filter(|actions| !actions.is_empty());
+            let Some(instead) = instead else {
+                return Err(wrong(
+                    "has no `do`: the actions that step is shown with, one at least.".into(),
+                ));
+            };
+            if instead.len() > MOST_ACTIONS {
+                return Err(wrong(format!(
+                    "has {} actions in its `do`: {MOST_ACTIONS} at most.",
+                    instead.len()
+                )));
+            }
+            for (at, action) in instead.iter().enumerate() {
+                (reader.action(action)).map_err(|why| wrong(format!("has a `do` whose action {}: {why}", at + 1)))?;
+            }
+            if fixes.get("say").is_some_and(|say| !say.is_null() && !say.is_string()) {
+                return Err(wrong("has a `say` that isn't words: a string, or left out.".into()));
+            }
         }
         let actions = match step.get("do") {
             None | Some(Value::Null) => &Vec::new(),

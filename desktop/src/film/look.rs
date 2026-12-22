@@ -306,6 +306,48 @@ impl Layout {
         within(Rect::from_center_size(about, size), whole)
     }
 
+    /// The part of the copy's window the camera is to be on: at rest
+    /// while the teacher is on the cloth (`cloth`, in the window; a
+    /// phone's part of it moved to hold where the teacher is headed,
+    /// where that's out of it), and in on a control off the cloth where
+    /// the teacher is headed for one, by 1.6 as the window, and on a
+    /// phone until 340 points fill the frame's width, by 1.3 at least
+    /// and 2 at most. `now` is where it was to be until now: it stays
+    /// while what it's headed for is still well within it.
+    pub fn aim(&self, cloth: Rect, headed: Option<Pos2>, now: Rect) -> Rect {
+        let whole = Rect::from_min_size(Pos2::ZERO, self.window);
+        let on_cloth = cloth.is_positive() && cloth.is_finite();
+        let rest = self.rest(if on_cloth { cloth.center() } else { whole.center() });
+        let Some(headed) = headed else {
+            return rest;
+        };
+        let same = |size: Vec2| (now.size() - size).length() < 0.5;
+        if !on_cloth || cloth.contains(headed) {
+            if rest.contains(headed) {
+                return rest;
+            }
+            if same(rest.size()) && now.contains(headed) {
+                return now;
+            }
+            return within(
+                Rect::from_center_size(pos2(headed.x, rest.center().y), rest.size()),
+                whole,
+            );
+        }
+        let closer = match self.shape.phone() {
+            true => (rest.width() / NEAR).clamp(CLOSER.0, CLOSER.1),
+            false => WIDE_CLOSER,
+        };
+        let size = rest.size() / closer;
+        let there = within(Rect::from_center_size(headed, size), whole);
+        // (A move of under 12 % of what shows isn't made.)
+        let moved = (there.center() - now.center()).length();
+        if same(size) && moved < 0.12 * size.x && now.shrink(4.0).contains(headed) {
+            return now;
+        }
+        there
+    }
+
     /// Where a point of the copy's window is in the frame, the camera
     /// being on `seen` of the window.
     pub fn placed(&self, seen: Rect, at: Pos2) -> Pos2 {
@@ -322,6 +364,70 @@ pub fn within(part: Rect, whole: Rect) -> Rect {
     );
     part.translate(by)
 }
+
+/// A video's camera: the part of the copy's window it's on, and how
+/// fast that's changing. It goes to where it's sent as something heavy
+/// on a spring that never swings past: there in about 1.2 s.
+#[derive(Clone, Copy, Debug)]
+pub struct Camera {
+    /// Its middle and its width, and how fast each changes a second.
+    at: [f32; 3],
+    going: [f32; 3],
+    tall: f32,
+}
+
+impl Camera {
+    pub fn at(seen: Rect) -> Camera {
+        Camera {
+            at: [seen.center().x, seen.center().y, seen.width()],
+            going: [0.0; 3],
+            tall: seen.height() / seen.width(),
+        }
+    }
+
+    pub fn seen(&self) -> Rect {
+        let [x, y, wide] = self.at;
+        Rect::from_center_size(pos2(x, y), vec2(wide, wide * self.tall))
+    }
+
+    /// A moment passes (`passed` seconds) on its way to `to`, within
+    /// the window (`whole`).
+    pub fn goes(&mut self, to: Rect, whole: Rect, passed: f32) {
+        let to = [to.center().x, to.center().y, to.width()];
+        let was = self.seen().center();
+        let eased = (-SPRING * passed).exp();
+        for part in 0..3 {
+            // (A spring that just doesn't swing, worked out exactly
+            // for the moment that passed: it can't go past.)
+            let away = self.at[part] - to[part];
+            let pull = self.going[part] + SPRING * away;
+            self.at[part] = to[part] + (away + pull * passed) * eased;
+            self.going[part] = (self.going[part] - pull * SPRING * passed) * eased;
+        }
+        // Its middle no faster than half the window's width a second.
+        let most = 0.5 * whole.width();
+        let moved = pos2(self.at[0], self.at[1]) - was;
+        if moved.length() > most * passed {
+            let held = was + moved.normalized() * most * passed;
+            (self.at[0], self.at[1]) = (held.x, held.y);
+            let going = moved.normalized() * most;
+            (self.going[0], self.going[1]) = (going.x, going.y);
+        }
+        // And never out of the window.
+        let seen = within(self.seen(), whole);
+        (self.at[0], self.at[1]) = (seen.center().x, seen.center().y);
+    }
+}
+
+/// How fast the camera's spring pulls: there, to a hundredth, in 1.2 s.
+const SPRING: f32 = 6.0;
+
+/// How close the camera comes in on a control off the cloth: on a
+/// phone, until so many points of the window fill the frame's width,
+/// by so much at least and at most; as the window, by so much.
+const NEAR: f32 = 340.0;
+const CLOSER: (f32, f32) = (1.3, 2.0);
+const WIDE_CLOSER: f32 = 1.6;
 
 /// What a frame shows over the window, at one moment.
 #[derive(Clone, Debug, Default)]
@@ -613,5 +719,83 @@ mod tests {
         // A point of the window is in the frame where the camera has it.
         let at = phone.placed(rest, rest.center());
         assert!((at - phone.stage.center()).length() < 0.01);
+    }
+
+    #[test]
+    fn the_camera_rests_on_the_cloth_and_comes_in_on_a_control_off_it() {
+        let window = vec2(1180.0, 760.0);
+        let words = [Words::of("Draw a square.", &[])];
+        // The cloth: between the tools at the left and the panels at the right.
+        let cloth = Rect::from_min_max(pos2(66.0, 120.0), pos2(880.0, 730.0));
+        let (tool, row) = (pos2(22.0, 312.0), pos2(1030.0, 230.0));
+        let frame = Shape::Vertical.frame(window, 2.0);
+        let phone = drawn(vec2(540.0, 960.0), 2.0, |painter| {
+            Layout::of(painter, Shape::Vertical, window, frame, &words)
+        });
+        let whole = Rect::from_min_size(Pos2::ZERO, phone.window);
+        let rest = phone.rest(cloth.center());
+        // Nothing shown, or the teacher on the cloth: at rest.
+        assert_eq!(phone.aim(cloth, None, rest), rest);
+        assert_eq!(phone.aim(cloth, Some(cloth.center()), rest), rest);
+        // Off the cloth, on a control: in on it, by 1.3 at least and 2 at
+        // most, in the picture's own shape, within the window.
+        for control in [tool, row] {
+            let seen = phone.aim(cloth, Some(control), rest);
+            assert!(seen.contains(control) && whole.contains_rect(seen), "{seen:?}");
+            let closer = rest.width() / seen.width();
+            assert!((1.3..=2.0).contains(&closer), "{closer}");
+            assert!((seen.width() / seen.height() - rest.width() / rest.height()).abs() < 1e-3);
+            // A little further along the same bar: the camera stays.
+            assert_eq!(phone.aim(cloth, Some(control + vec2(0.0, 30.0)), seen), seen);
+            // Back on the cloth: out again.
+            assert_eq!(phone.aim(cloth, Some(cloth.center()), seen), rest);
+        }
+        // On the cloth but out of the part that shows: the part moves to
+        // hold it, no closer.
+        let far = pos2(cloth.right() - 10.0, 400.0);
+        let moved = phone.aim(cloth, Some(far), rest);
+        assert!(
+            moved.contains(far) && (moved.size() - rest.size()).length() < 0.01,
+            "{moved:?}"
+        );
+        // As the window: all of it while on the cloth, and in by 1.6 on a
+        // control off it.
+        let frame = Shape::Window.frame(window, 2.0);
+        let wide = drawn(window, 1.0, |painter| {
+            Layout::of(painter, Shape::Window, window, frame, &words)
+        });
+        let all = Rect::from_min_size(Pos2::ZERO, wide.window);
+        assert_eq!(wide.aim(cloth, Some(cloth.center()), all), all);
+        let seen = wide.aim(cloth, Some(tool), all);
+        assert!((all.width() / seen.width() - 1.6).abs() < 1e-3, "{seen:?}");
+        assert!(seen.contains(tool) && all.contains_rect(seen));
+    }
+
+    #[test]
+    fn the_camera_gets_where_its_going_in_about_a_second_and_never_past_it() {
+        let whole = Rect::from_min_size(Pos2::ZERO, vec2(1180.0, 760.0));
+        let rest = Rect::from_min_size(pos2(200.0, 0.0), vec2(660.0, 760.0));
+        let near = Rect::from_min_size(pos2(0.0, 100.0), vec2(340.0, 391.5));
+        let mut camera = Camera::at(rest);
+        assert_eq!(camera.seen(), rest);
+        let (mut widths, mut fastest) = (vec![rest.width()], 0.0f32);
+        for _ in 0..36 {
+            let before = camera.seen().center();
+            camera.goes(near, whole, 1.0 / 30.0);
+            widths.push(camera.seen().width());
+            fastest = fastest.max((camera.seen().center() - before).length() * 30.0);
+            assert!(whole.expand(0.01).contains_rect(camera.seen()));
+        }
+        // After 1.2 s it's there, to within a fiftieth; it never went
+        // past; and its middle never moved faster than half the window's
+        // width a second.
+        let seen = camera.seen();
+        assert!((seen.width() - 340.0).abs() < 0.02 * 320.0, "{seen:?}");
+        assert!((seen.center() - near.center()).length() < 8.0, "{seen:?}");
+        assert!(widths.windows(2).all(|pair| pair[1] <= pair[0] + 0.01), "{widths:?}");
+        assert!(widths.iter().all(|width| *width >= 340.0 - 0.5));
+        assert!(fastest <= 590.0 + 1.0, "{fastest}");
+        // Half way, it's on its way: neither there nor where it was.
+        assert!(widths[9] < 640.0 && widths[9] > 360.0, "{}", widths[9]);
     }
 }

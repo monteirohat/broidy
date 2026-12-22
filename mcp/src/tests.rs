@@ -6986,6 +6986,25 @@ fn a_lesson_is_taught_where_theres_a_window() {
             "video_title"
         ]
     );
+    // A step may say which earlier step it puts right, for a video.
+    let step = &teach["inputSchema"]["properties"]["steps"]["items"]["properties"];
+    let has: Vec<&str> = step
+        .as_object()
+        .expect("a step's own")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(has, ["do", "fixes", "say"]);
+    let fixes = step["fixes"]["properties"].as_object().expect("what a fix has");
+    assert_eq!(
+        fixes.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["do", "say", "step"]
+    );
+    let said = teach["description"].as_str().unwrap();
+    assert!(
+        said.contains("`fixes`") && said.contains("left out of the video"),
+        "{said}"
+    );
     let drawing = &teach["inputSchema"]["properties"]["reference_drawing"];
     let has: Vec<&str> = (drawing["properties"].as_object().expect("a drawing's own").keys())
         .map(String::as_str)
