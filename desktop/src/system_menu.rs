@@ -7,7 +7,7 @@ use crate::words::{Words, words};
 use eframe::egui;
 use muda::accelerator::{Accelerator, CMD_OR_CTRL, Code, Modifiers};
 use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
 /// The menu bar, and what's been chosen in it.
@@ -307,7 +307,7 @@ impl SystemMenu {
         while self.extensions.remove_at(0).is_some() {}
         self.extension_items.clear();
         for (i, (_, name, _)) in listed.iter().enumerate() {
-            let item = MenuItem::with_id(format!("extension-{i}"), name, false, None);
+            let item = MenuItem::with_id(format!("extension-{i}"), handed(name), false, None);
             let _ = self.extensions.append(&item);
             self.extension_items.push(item);
         }
@@ -348,13 +348,9 @@ impl SystemMenu {
     fn list(&mut self, files: &[PathBuf]) {
         while self.recent.remove_at(0).is_some() {}
         for (i, file) in files.iter().enumerate() {
-            let name = file
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
             let _ = self
                 .recent
-                .append(&MenuItem::with_id(format!("recent-{i}"), name, true, None));
+                .append(&MenuItem::with_id(format!("recent-{i}"), recent_name(file), true, None));
         }
         if files.is_empty() {
             let _ = self
@@ -486,6 +482,22 @@ impl SystemMenu {
     }
 }
 
+/// What a file is handed to Open Recent as: its name, without the
+/// folders it's in.
+fn recent_name(file: &Path) -> String {
+    file.file_name()
+        .map(|n| handed(&n.to_string_lossy()))
+        .unwrap_or_default()
+}
+
+/// A name that isn't the app's own word (a file's, an extension's) as
+/// the system's menu is handed it, to be shown as it is: the menu takes
+/// an "&" for the mark of the letter that chooses the item from the
+/// keys and doesn't show it, and shows one for two.
+fn handed(name: &str) -> String {
+    name.replace('&', "&&")
+}
+
 /// What's in the File menu, in its order: each item by what it goes by,
 /// its name and its keys; Open Recent and Print, which open as menus of
 /// their own, by theirs ("open-recent", "print"); and a line as "".
@@ -595,6 +607,39 @@ fn chosen(id: &str) -> Option<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the system's menu shows of a name handed to it: an "&"
+    /// alone marks the letter that chooses the item from the keys, and
+    /// isn't shown (a Mac has no such letters, and drops it); two are
+    /// one "&" that's shown.
+    fn shown(handed: &str) -> String {
+        let mut shown = String::new();
+        let mut letters = handed.chars().peekable();
+        while let Some(letter) = letters.next() {
+            if letter == '&' && letters.next_if_eq(&'&').is_none() {
+                continue;
+            }
+            shown.push(letter);
+        }
+        shown
+    }
+
+    #[test]
+    fn a_name_with_an_ampersand_is_shown_whole_in_the_systems_menu() {
+        assert_eq!(
+            [shown("Sa&ve"), shown("A && B"), shown("A &&& B")],
+            ["Save", "A & B", "A & B"]
+        );
+        for name in ["Tom & Jerry.svg", "R&B.pes", "A && B.dst", "&.svg", "Rose.svg"] {
+            let file = Path::new("/designs/Cats & dogs").join(name);
+            assert_eq!(shown(&recent_name(&file)), name);
+        }
+        // An extension's name, the other name in the menus that isn't
+        // the app's own word.
+        for name in ["Cut & Sew", "Monograms", "&&"] {
+            assert_eq!(shown(&handed(name)), name);
+        }
+    }
 
     #[test]
     fn the_file_menu_has_import_under_open_recent_with_its_keys() {
