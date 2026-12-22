@@ -1,6 +1,6 @@
 //! The tools for smart objects: a flower made as the app's Flower
 //! Generator makes one, and an eye or a pair of eyes as its Eye
-//! Generator does (since 0.3.17), each set otherwise as its panel sets
+//! Generator does (since 0.4.0), each set otherwise as its panel sets
 //! it; a pair unlinked into two eyes; and a smart object made an
 //! ordinary group, as Convert to Editable Paths does.
 
@@ -112,7 +112,7 @@ fn flower_tools() -> Vec<Tool> {
     ]
 }
 
-/// The eye's tools (since 0.3.17): an eye or a pair made, set otherwise
+/// The eye's tools (since 0.4.0): an eye or a pair made, set otherwise
 /// and a pair unlinked, as the Eye Generator and its Stitch panel do.
 fn eye_tools() -> Vec<Tool> {
     let styles: Vec<String> = (EyeStyle::ALL.into_iter())

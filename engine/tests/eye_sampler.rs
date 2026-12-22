@@ -4,8 +4,8 @@
 //! its main parts; 14, the iris's rim and a third band; 18, a fourth
 //! band, and fibers where it has them), each preset as it comes, an iris in each of its
 //! patterns with its inner ring and a pupil of each of the two shapes
-//! 0.3.17 brought, each expression with an eyebrow, and a pair of eyes
-//! with all of those (since 0.3.17).
+//! 0.4.0 brought, each expression with an eyebrow, and a pair of eyes
+//! with all of those (since 0.4.0).
 //! It's kept in `docs/samples/eye-sampler.svg` as the engine writes it,
 //! and this keeps the file in step with what the engine makes of it:
 //! read back, each is the eye it was, each part where the engine makes
@@ -167,7 +167,7 @@ fn eye_rows() -> Vec<Vec<(String, Eye)>> {
     rows.push(presets[..8].to_vec());
     rows.push(presets[8..].to_vec());
     // A cartoon's iris in each pattern, its inner ring on; and the
-    // pupils 0.3.17 brought.
+    // pupils 0.4.0 brought.
     let cartoon = Eye::of(EyeStyle::Cartoon);
     let mut row: Vec<(String, Eye)> = (IrisPattern::ALL.into_iter())
         .filter(|pattern| *pattern != IrisPattern::Solid)

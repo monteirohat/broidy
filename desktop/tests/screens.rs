@@ -39249,7 +39249,7 @@ fn an_eyes_shading_its_rim_its_slit_and_lashes_under_it_are_set_in_the_stitch_pa
     whole(&mut harness);
     keep(&mut harness, "eye-panel-shading");
     // The line round its rim, and its fibers: an eye this large has them.
-    // (Since 0.3.17 its fibers are a pattern, Radial, in a list of six.)
+    // (Since 0.4.0 its fibers are a pattern, Radial, in a list of six.)
     tap(&mut harness, "Iris Rim");
     open_list(&mut harness, "Pattern: Solid");
     press_lowest(&mut harness, "Radial");
@@ -39258,7 +39258,7 @@ fn an_eyes_shading_its_rim_its_slit_and_lashes_under_it_are_set_in_the_stitch_pa
     for part in ["Iris Rim", "Iris Fibers"] {
         assert!(names(&mut harness).iter().any(|name| name == part), "{part}");
     }
-    // A slit for a pupil (since 0.3.17 one of five shapes, in a list).
+    // A slit for a pupil (since 0.4.0 one of five shapes, in a list).
     open_list(&mut harness, "Shape: Round");
     press_lowest(&mut harness, "Slit");
     assert!(eye_set(&mut harness, group).pupil_slit);
@@ -40462,7 +40462,7 @@ fn an_eye_as_its_set_is_kept_as_a_preset_of_ones_own_renamed_and_deleted() {
     // Set otherwise than it came.
     tap(&mut harness, "Outward");
     tap(&mut harness, "Iris Rim");
-    // And with what 0.3.17 brought besides: a pattern, an expression and
+    // And with what 0.4.0 brought besides: a pattern, an expression and
     // an eyebrow.
     open_list(&mut harness, "Pattern: Solid");
     press_lowest(&mut harness, "Two-Tone");

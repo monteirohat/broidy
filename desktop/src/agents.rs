@@ -606,7 +606,7 @@ impl Host for Shelf {
     }
 
     /// As the Flower Generator names a new flower and its parts: "Flower
-    /// 2", "Petal 3", in the language the app speaks; and, since 0.3.17,
+    /// 2", "Petal 3", in the language the app speaks; and, since 0.4.0,
     /// as the Eye Generator names an eye and its parts, a pair's by the
     /// side: "Eye 2", "Left Iris".
     fn smart_names(&self, design: &Design, kind: &str) -> Option<(String, BTreeMap<String, String>)> {

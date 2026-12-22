@@ -61,7 +61,7 @@ enum Strands {
     /// The line round it, its lashes' and a closed lid's.
     Line,
     /// Its eyebrow's, and the shading under its upper lid's (since
-    /// 0.3.17): the line's, until another's chosen.
+    /// 0.4.0): the line's, until another's chosen.
     Brow,
     LidShade,
 }
@@ -129,7 +129,7 @@ enum Wanted {
     Made(Eye),
 }
 
-/// A change asked for of the pair as a whole (since 0.3.17): tried out,
+/// A change asked for of the pair as a whole (since 0.4.0): tried out,
 /// or made; it made a pair, or one eye again; or the pair unlinked.
 enum Paired {
     Tried(EyePair),
@@ -164,9 +164,9 @@ pub struct EyePanel {
     /// Where it looks across and down, typed.
     looks: [Typed; 2],
     /// Which eye of a pair whose eyes are set each by itself the
-    /// sections set (since 0.3.17).
+    /// sections set (since 0.4.0).
     side: EyeSide,
-    /// The list of presets is open (since 0.3.17, with the person's own
+    /// The list of presets is open (since 0.4.0, with the person's own
     /// in it); and one of theirs is being renamed there.
     presets_open: bool,
     renaming: Option<Renaming>,
@@ -318,7 +318,7 @@ impl EyePanel {
         }
 
         let part = |part: EyePart| theirs.parts[EyePart::ALL.iter().position(|each| *each == part).unwrap_or(0)];
-        // What its face says, and its eyebrow (since 0.3.17).
+        // What its face says, and its eyebrow (since 0.4.0).
         if open {
             if let Some(expressed) = self.expression_section(ui, eye) {
                 wanted = Some(expressed);
@@ -386,7 +386,7 @@ impl EyePanel {
                         ui.add_space(6.0);
                     }
                 }
-                // The line round its rim and (since 0.3.17) how wide; its
+                // The line round its rim and (since 0.4.0) how wide; its
                 // pattern (0.3.16's fibers among them) and its inner ring:
                 // each where the eye's large enough for it (said under the
                 // panel where it isn't).
@@ -445,7 +445,7 @@ impl EyePanel {
                         ..eye.clone()
                     }));
                 }
-                // (Since 0.3.17 a level slit and a rounded bar besides: five,
+                // (Since 0.4.0 a level slit and a rounded bar besides: five,
                 // a list where they don't fit side by side.)
                 let shapes = [
                     theirs.round_oval[0],
@@ -528,7 +528,7 @@ impl EyePanel {
                 wanted = Some(Wanted::Made(Eye { crease, ..eye.clone() }));
             }
             // The shading under its upper lid, and its thread: the line's
-            // until another's chosen (since 0.3.17).
+            // until another's chosen (since 0.4.0).
             if open {
                 if let Some(lid_shading) = toggle_row(ui, part(EyePart::LidShading), "", eye.lid_shading) {
                     wanted = Some(Wanted::Made(Eye {
@@ -688,7 +688,7 @@ impl EyePanel {
         }
     }
 
-    /// What its face says, and how strongly (since 0.3.17): its own
+    /// What its face says, and how strongly (since 0.4.0): its own
     /// section. What's asked of the eye, where anything is.
     fn expression_section(&mut self, ui: &mut Ui, eye: &Eye) -> Option<Wanted> {
         let said = words();
@@ -725,7 +725,7 @@ impl EyePanel {
         wanted
     }
 
-    /// Its eyebrow (since 0.3.17): its own section, switched on and off;
+    /// Its eyebrow (since 0.4.0): its own section, switched on and off;
     /// its shape, how thick, how high over the eye, how it's sewn and its
     /// thread. What's asked of the eye, where anything is.
     fn eyebrow_section(
@@ -819,7 +819,7 @@ impl EyePanel {
 
     /// The iris's pattern, and how it's laid where it has one: how much,
     /// how unlike, how far apart and how long its fibres are, and how far
-    /// a spiral turns (since 0.3.17). What's asked of the eye, where
+    /// a spiral turns (since 0.4.0). What's asked of the eye, where
     /// anything is.
     fn pattern_rows(&mut self, ui: &mut Ui, eye: &Eye, unit: Unit) -> Option<Wanted> {
         let said = words();
@@ -932,7 +932,7 @@ impl EyePanel {
         made
     }
 
-    /// The section that makes the eye a pair of eyes (since 0.3.17), and
+    /// The section that makes the eye a pair of eyes (since 0.4.0), and
     /// sets the pair: how far apart its eyes are and how far it's turned
     /// as a whole, whether its left eye is its right turned over, whether
     /// they're set alike and whether they share where they look and the
@@ -1008,7 +1008,7 @@ impl EyePanel {
     }
 
     /// The preset the eye is set as, in a box that opens on them all: the
-    /// app's; then, since 0.3.17, the person's own under a heading of
+    /// app's; then, since 0.4.0, the person's own under a heading of
     /// their own, each renamed or deleted from its menu; and Save as
     /// Preset, which keeps the eye as it's set as one of theirs, its name
     /// to type at once. Custom, where it's none. Gives the eye set as
@@ -1367,7 +1367,7 @@ pub(crate) fn preset_name(preset: EyePreset) -> &'static str {
     words().eye.presets[at]
 }
 
-/// What the panel sets: an eye, or a pair of eyes (since 0.3.17).
+/// What the panel sets: an eye, or a pair of eyes (since 0.4.0).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Picked {
     Eye(Eye),
@@ -1413,7 +1413,7 @@ pub(crate) fn eye_name(design: &Design) -> String {
 }
 
 /// What an eye's parts are called, in the language the app speaks, by
-/// what the engine calls them; and, since 0.3.17, a part of a pair's
+/// what the engine calls them; and, since 0.4.0, a part of a pair's
 /// left eye and of its right, by the side ("Left {}").
 pub(crate) fn part_names() -> BTreeMap<String, String> {
     let theirs = &words().eye;

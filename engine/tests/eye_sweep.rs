@@ -1,6 +1,6 @@
 //! Every eye style and preset made at sizes from 3 to 60 mm the smaller
 //! way and sewn, with nothing the checks tell of: not too dense, no fill
-//! too narrow, no run too short, no gap (since 0.3.17). A style is swept
+//! too narrow, no run too short, no gap (since 0.4.0). A style is swept
 //! with an iris in one thread and shaded in or out, with what it has
 //! besides as it can have it: fibers, lashes under it and a lid crease;
 //! and, an open eye, with a level slit and a bar for a pupil, and with an
@@ -75,7 +75,7 @@ fn styles(shading: IrisShading) -> Vec<(String, Eye)> {
         .collect()
 }
 
-/// Every open style with a pupil of `shape` (since 0.3.17).
+/// Every open style with a pupil of `shape` (since 0.4.0).
 fn pupils(shape: PupilShape) -> Vec<(String, Eye)> {
     (EyeStyle::ALL.iter())
         .filter(|style| style.open())
@@ -85,7 +85,7 @@ fn pupils(shape: PupilShape) -> Vec<(String, Eye)> {
 
 /// Every open style with an iris, in each pattern but none, shaded
 /// `shading`, with an inner ring and the line round its rim (since
-/// 0.3.17): "Cartoon Spiral Outward rings".
+/// 0.4.0): "Cartoon Spiral Outward rings".
 fn patterns(shading: IrisShading) -> Vec<(String, Eye)> {
     let mut all = Vec::new();
     for style in EyeStyle::ALL
@@ -104,7 +104,7 @@ fn patterns(shading: IrisShading) -> Vec<(String, Eye)> {
 
 /// Every pattern but none in a person's and a cartoon's eye, its texture
 /// set at one end of what it's let be or the other, the line round its
-/// rim as wide or as thin as it's let be (since 0.3.17): "Realistic
+/// rim as wide or as thin as it's let be (since 0.4.0): "Realistic
 /// Spiral most".
 fn textures() -> Vec<(String, Eye)> {
     let mut all = Vec::new();
@@ -128,7 +128,7 @@ fn textures() -> Vec<(String, Eye)> {
 }
 
 /// Every open style with each expression but Neutral, at `intensity`,
-/// its eyebrow on as it comes (since 0.3.17): "Cartoon Happy 1".
+/// its eyebrow on as it comes (since 0.4.0): "Cartoon Happy 1".
 fn expressions(intensity: f64) -> Vec<(String, Eye)> {
     let mut all = Vec::new();
     for style in EyeStyle::ALL.iter().filter(|style| style.open()) {
@@ -146,7 +146,7 @@ fn expressions(intensity: f64) -> Vec<(String, Eye)> {
 
 /// Every open style with a level slit and with a bar, at each expression
 /// that makes its pupil larger or smaller, as strongly as it goes (since
-/// 0.3.17): "Anime RoundedRectangle Curious".
+/// 0.4.0): "Anime RoundedRectangle Curious".
 fn expressed_pupils() -> Vec<(String, Eye)> {
     let mut all = Vec::new();
     for (name, eye) in pupils(PupilShape::HorizontalSlit)
@@ -307,7 +307,7 @@ fn every_style_with_a_level_slit_or_a_bar_sews_with_nothing_to_tell_of_from_3_to
 }
 
 /// What a level slit or a bar with an expression has to tell of every
-/// three millimetres, left as found (since 0.3.17, when the pupils and the
+/// three millimetres, left as found (since 0.4.0, when the pupils and the
 /// expressions were first swept together): ten slivers of cloth between
 /// two fills with a satin over the cloth between them, which the checks
 /// count as bare (a person's white and inmost band where its expression
@@ -385,7 +385,7 @@ fn every_eye_sews_with_nothing_to_tell_of_every_half_millimetre_from_3_to_60_mm(
 }
 
 /// The eyes with an expression that have something to tell of at sizes a
-/// half millimetre apart, of the 9,660 swept so (since 0.3.17): a stitch
+/// half millimetre apart, of the 9,660 swept so (since 0.4.0): a stitch
 /// alone at a corner of the white or of the iris the lid's narrowed, a
 /// hair over the density, two lights a little under 1 mm apart. Each by
 /// its name and size.

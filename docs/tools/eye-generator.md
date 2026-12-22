@@ -74,7 +74,7 @@ after Shapes.
 
 An eye picked is set in the Stitch panel, in sections that fold: General
 (style, preset, width, height, rotation, flips), Shape (roundness, where
-it looks), Expression and Eyebrow (since 0.3.17), Sclera, Iris, Pupil,
+it looks), Expression and Eyebrow (since 0.4.0), Sclera, Iris, Pupil,
 Highlights, Outline, Lower Lashes, or Lid and Lashes. A slider is one change when it's let go. **Convert to
 Editable Paths** leaves the eye as its parts, an ordinary group.
 
@@ -97,7 +97,7 @@ Since 0.3.16:
   is sewn in the iris's own thread, and the panel says so. **Iris Rim**
   (a dark line round the iris, from 12 mm) and **Iris Fibers** (short
   lines from the pupil toward the rim, from 18 mm) can be turned off
-  (since 0.3.17 the fibers are the Pattern box's Radial).
+  (since 0.4.0 the fibers are the Pattern box's Radial).
 - **Pupil**: Round, Oval or **Slit**. A slit is kept inside the iris and
   the opening wherever the eye looks, and a cat's iris grows as it looks
   aside so none of the eye is left bare. A slit 1.7 mm across or more is
@@ -110,7 +110,7 @@ Since 0.3.16:
   The fold over the upper lid, a single running stitch in the outline's
   thread, sewn with the outline, from 8 mm the smaller way.
 
-Since 0.3.17:
+Since 0.4.0:
 
 - **Presets of your own**: the Preset box's list has, after the app's
   sixteen, **My presets**, the eyes you've kept, and at its foot **Save
@@ -203,7 +203,7 @@ Since 0.3.17:
 
 ## A pair of eyes
 
-Since 0.3.17. **Generate Pair**, at the top of the Stitch panel's **Eye
+Since 0.4.0. **Generate Pair**, at the top of the Stitch panel's **Eye
 Pair** section, makes the eye picked a pair: two eyes side by side about
 where it was, as far apart as it's wide, the left the right one turned
 over so their inner corners face each other. A pair is one smart
@@ -268,15 +268,15 @@ Down say where it looks.
   smaller one is sewn simpler, not stretched. Under 4 mm across it's its
   dark part alone; under 8 mm, no white and one highlight at most; from
   12 mm (Detailed, since 0.3.16) the iris's rim and a third band, and
-  its inner ring (since 0.3.17); from 18 mm (Advanced) its fibers or
+  its inner ring (since 0.4.0); from 18 mm (Advanced) its fibers or
   pattern and a fourth band. Its expression, eyebrow and lid shading
-  (since 0.3.17) from 8 mm. What's turned off stays
+  (since 0.4.0) from 8 mm. What's turned off stays
   off at every size. A part too thin to sew is left out, and the panel
   says so.
 - **Sewn to sew cleanly**: what's under a part 2.5 mm or more across is
   cut back so thread isn't piled up; a part up to 6 mm across is satin, a
   larger one a fill; the line round it a satin from 1 mm wide, a running
-  stitch under that. Since 0.3.17 every style and preset sews with
+  stitch under that. Since 0.4.0 every style and preset sews with
   nothing the checks warn of at any size from 3 to 60 mm: a highlight
   is sewn over a satin instead of cutting a notch in it, a highlight's
   satin has no underlay, nor a highlight's fill where nothing was cut
@@ -294,7 +294,7 @@ Down say where it looks.
   shown the same way.
 - Copied and pasted, it's an eye still. It's kept in the design's file,
   with the group.
-- A sampler to sew on a machine (since 0.3.17), in a hoop of 200 ×
+- A sampler to sew on a machine (since 0.4.0), in a hoop of 200 ×
   300 mm, is in
   [`docs/samples/eye-sampler.svg`](../samples/eye-sampler.svg): every
   style at 3.5, 6, 10, 14 and 18 mm the smaller way (one at each level

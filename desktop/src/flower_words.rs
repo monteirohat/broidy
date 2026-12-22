@@ -12,7 +12,7 @@ pub struct FlowerWords {
     /// What a new flower's group is called, numbered: "Flower 1".
     pub flower: &'static str,
     /// The styles, in the engine's order: Daisy, Wildflower,
-    /// Forget-me-not, Cherry Blossom, Sunflower; since 0.3.17, Rose,
+    /// Forget-me-not, Cherry Blossom, Sunflower; since 0.4.0, Rose,
     /// Peony, Tulip.
     pub styles: [&'static str; 8],
     /// The presets, in the engine's order.
@@ -20,7 +20,7 @@ pub struct FlowerWords {
     /// The palettes, in the engine's order.
     pub palettes: [&'static str; 5],
     /// The parts, in the engine's order: a leaf, the stem, a petal, the
-    /// center, its border; since 0.3.17, a petal of an inner ring and of
+    /// center, its border; since 0.4.0, a petal of an inner ring and of
     /// the innermost, the fibers, the center's detail and a leaf's veins. They're the names its objects are given (a
     /// petal's and a leaf's numbered: "Petal 3"), and its sections'.
     pub parts: [&'static str; 10],
@@ -71,30 +71,30 @@ pub struct FlowerWords {
     pub no_variation: &'static str,
     pub filled: &'static str,
     /// How its petals stand, and the ways: round the middle, in a spiral,
-    /// a cup seen from the side (since 0.3.17).
+    /// a cup seen from the side (since 0.4.0).
     pub arrangement: &'static str,
     pub arrangements: [&'static str; 3],
     /// Its rings of petals: how many, how far out an inner one reaches,
     /// how far it's turned from the ring round it, and the inner rings'
-    /// thread (since 0.3.17).
+    /// thread (since 0.4.0).
     pub rings: &'static str,
     pub ring_reach: &'static str,
     pub stagger: &'static str,
     pub inner: &'static str,
     /// How a petal bends, how its edges wave and how deep the lobes
-    /// along them are (since 0.3.17).
+    /// along them are (since 0.4.0).
     pub curvature: &'static str,
     pub wave: &'static str,
     pub scallop: &'static str,
     /// How the center is sewn, in the engine's order: Solid, Seeds,
     /// Stamens, Textured, Spiral; how many times round a spiral goes
-    /// (since 0.3.17).
+    /// (since 0.4.0).
     pub center_styles: [&'static str; 5],
     pub turns: &'static str,
     /// How far the stem leans and the leaves lean out from it; how the
     /// leaves stand on it, in the engine's order; where the first is and
     /// how far down they spread; how many pairs of veins branch from a
-    /// leaf's middle (since 0.3.17).
+    /// leaf's middle (since 0.4.0).
     pub angle: &'static str,
     pub leaf_arrangements: [&'static str; 3],
     pub from: &'static str,
@@ -102,12 +102,12 @@ pub struct FlowerWords {
     pub branches: &'static str,
     /// A petal set by itself: its section, Reset Petal, what's said
     /// under them, and of the petal picked where it isn't made (since
-    /// 0.3.17).
+    /// 0.4.0).
     pub one_petal: &'static str,
     pub reset_petal: &'static str,
     pub petal_note: &'static str,
     pub petal_not_made: &'static str,
-    /// What else is made simpler at its size (since 0.3.17): fewer rings
+    /// What else is made simpler at its size (since 0.4.0): fewer rings
     /// (`{}` how many are made), plain edges, narrow petals not textured,
     /// no veins branching; and `{}`, the petals set by themselves that
     /// aren't made, listed.

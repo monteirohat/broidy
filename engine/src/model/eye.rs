@@ -75,7 +75,7 @@ pub const EYE_MOST: f64 = 400.0;
 /// the least and the most of each: how far it's turned, degrees; how
 /// large its iris and pupil are, shares; where the light comes from,
 /// degrees; how large its highlights are, shares; how wide its line is,
-/// mm; and how long its lashes are, mm. (Named since 0.3.17, for what's
+/// mm; and how long its lashes are, mm. (Named since 0.4.0, for what's
 /// asked of an eye by an agent to be held to them.)
 pub const EYE_TURNS: (f64, f64) = (-360.0, 360.0);
 pub const IRIS_SIZES: (f64, f64) = (0.1, 1.0);
@@ -170,7 +170,7 @@ const BAND: f64 = 1.35;
 const TOOTH: f64 = 2.4;
 const TOOTH_DEEP: f64 = 0.3;
 /// How much farther short of the lids each band of a shaded iris stops
-/// than the one before, where an expression moves them, mm (since 0.3.17).
+/// than the one before, where an expression moves them, mm (since 0.4.0).
 const BAND_SHADOW: f64 = 0.5;
 /// How far round a light the edge between two bands has no teeth, mm,
 /// and how far on from there they grow to their depth.
@@ -185,7 +185,7 @@ const PERSON_IRIS: f64 = 1.1;
 /// widest): narrower, it's a line down its middle (since 0.3.16).
 const SLIT_TALL: f64 = 0.9;
 const SLIT_LEAST: f64 = 0.85;
-/// A pupil that's a rounded bar (since 0.3.17): how tall it is, as a
+/// A pupil that's a rounded bar (since 0.4.0): how tall it is, as a
 /// share of how wide; and how much of its smaller half its corners are
 /// rounded by.
 const BAR_TALL: f64 = 0.62;
@@ -211,21 +211,21 @@ const FIBER_EDGE: f64 = 0.3;
 /// one after another.
 const FIBER_REACH: [f64; 4] = [0.9, 0.78, 0.86, 0.74];
 /// How far 0.3.16's fibers reach on the average, and how unlike they
-/// are, as a texture's variation says it (since 0.3.17).
+/// are, as a texture's variation says it (since 0.4.0).
 const FIBER_REACH_MEAN: f64 = 0.82;
 const FIBER_VARIATION: f64 = 0.3;
 /// A two-tone iris's collar: how much nearer its fibers are than 0.3.16's
-/// are, and how far out they reach (since 0.3.17).
+/// are, and how far out they reach (since 0.4.0).
 const COLLAR_APART: f64 = 0.55;
 const COLLAR_REACH: f64 = 0.4;
 /// How near fibers out from under the pupil and back come to one another
 /// at its edge at the most, as a texture sets them, mm: nearer, two
 /// passes of each over the iris went over the checks' density there
-/// (since 0.3.17; 0.3.16's are as they were, farther apart).
+/// (since 0.4.0; 0.3.16's are as they were, farther apart).
 const FIBER_EDGE_APART: f64 = 0.7;
 /// A Flow Run's fibres: how far apart, mm; how long, natural and
 /// irregular ones, as a share of the ring; how unlike irregular ones are;
-/// how far a spiral turns, degrees, as it comes and at most (since 0.3.17).
+/// how far a spiral turns, degrees, as it comes and at most (since 0.4.0).
 const FLOW_APART: f64 = 0.9;
 const FLOW_LONG: f64 = 0.6;
 const FLOW_SHORT: f64 = 0.3;
@@ -249,17 +249,17 @@ const FLOW_NECK: f64 = 0.4;
 const FLOW_SPARSE: f64 = 2.0;
 /// What fibres can be set to: how much of them there is, how unlike
 /// they are, how far apart, mm, and how long, as a share of the ring
-/// (since 0.3.17).
+/// (since 0.4.0).
 pub const TEXTURE_AMOUNT: (f64, f64) = (0.1, 1.0);
 pub const TEXTURE_VARIATION: (f64, f64) = (0.0, 1.0);
 pub const FIBRE_SPACING: (f64, f64) = (0.4, 4.0);
 pub const FIBRE_LENGTH: (f64, f64) = (0.1, 1.0);
-/// The line round the rim: how wide it can be set, mm (since 0.3.17).
+/// The line round the rim: how wide it can be set, mm (since 0.4.0).
 pub const LIMBUS_WIDTH: (f64, f64) = (0.1, 3.0);
 /// The shadow under an upper lid: how far apart its strokes are along
 /// the lid, mm; from and to how far along it; how far across the opening
 /// the long ones reach and the short ones as a share of that; the
-/// longest, mm; and the fewest there are (since 0.3.17).
+/// longest, mm; and the fewest there are (since 0.4.0).
 const LID_SHADE_APART: f64 = 1.5;
 const LID_SHADE_ALONG: (f64, f64) = (0.14, 0.86);
 const LID_SHADE_DEPTH: f64 = 0.22;
@@ -278,24 +278,24 @@ const LID_SHADE_CLEAR: f64 = 0.6;
 const LID_SHADE_LOOKS: usize = 6;
 /// How far an expression's lids keep from a pupil, mm, or as a share of
 /// the ring round it, the farther; and how many halvings the most they
-/// can be moved is found in (since 0.3.17).
+/// can be moved is found in (since 0.4.0).
 const LID_PUPIL_CLEAR: f64 = 0.6;
 const LID_PUPIL_SHARE: f64 = 0.3;
 const LID_PUPIL_STEPS: usize = 16;
 /// The least a piece of an expressed eye's white is, mm², and a hole in
-/// it: less is dust (since 0.3.17).
+/// it: less is dust (since 0.4.0).
 const WHITE_LEAST: f64 = 0.05;
-/// The least an expression makes a pupil across, mm (since 0.3.17).
+/// The least an expression makes a pupil across, mm (since 0.4.0).
 const PUPIL_LEAST: f64 = 2.6;
 /// An expression's intensity where none is set, and what it can be set
-/// to (since 0.3.17).
+/// to (since 0.4.0).
 pub const EXPRESSION_USUAL: f64 = 0.5;
 pub const EXPRESSION_INTENSITY: (f64, f64) = (0.0, 1.0);
 /// An eyebrow: how thick it can be, mm, and as it comes; how high over
 /// the eye, as a share of its height, and as it comes; how far along the
 /// eye it goes, as shares of half its width either side of its middle;
 /// and how thin at its outer end, as a share of its thickest (since
-/// 0.3.17).
+/// 0.4.0).
 pub const BROW_THICK: (f64, f64, f64) = (0.4, 4.0, 1.6);
 pub const BROW_RISE: (f64, f64, f64) = (0.1, 1.0, 0.3);
 const BROW_ALONG: (f64, f64) = (-0.95, 1.1);
@@ -446,7 +446,7 @@ impl IrisShading {
     pub const ALL: [IrisShading; 3] = [IrisShading::Solid, IrisShading::Outward, IrisShading::Inward];
 }
 
-/// What an iris's texture is, over how it's shaded (since 0.3.17: 0.3.16
+/// What an iris's texture is, over how it's shaded (since 0.4.0: 0.3.16
 /// had its fibers or none, which an eye keeps as [`Eye::fibers`] says,
 /// and four more are kept in [`Eye::iris_pattern`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -502,7 +502,7 @@ impl IrisPattern {
 }
 
 /// An iris's texture as it's sewn: what's set of it, and the pattern's
-/// own where nothing is (since 0.3.17).
+/// own where nothing is (since 0.4.0).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IrisTexture {
     /// How much of it there is, 0 to 1: of 0.3.16's fibers and a collar,
@@ -519,7 +519,7 @@ pub struct IrisTexture {
     pub turn: f64,
 }
 
-/// The shapes a pupil has (since 0.3.17 five: 0.3.16's three, which an
+/// The shapes a pupil has (since 0.4.0 five: 0.3.16's three, which an
 /// eye keeps as [`Eye::pupil_round`] and [`Eye::pupil_slit`] say, and two
 /// more, kept in [`Eye::pupil_shape`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -560,7 +560,7 @@ impl PupilShape {
     }
 }
 
-/// What an eye's face says (since 0.3.17): its lids, its opening, its
+/// What an eye's face says (since 0.4.0): its lids, its opening, its
 /// pupil, its lights and lashes, and its eyebrow, where it has one, each
 /// as far from how it is as the expression's intensity says. Neutral, at
 /// any intensity, is the eye as it is.
@@ -602,7 +602,7 @@ impl Expression {
     ];
 }
 
-/// How an eyebrow's line is shaped (since 0.3.17).
+/// How an eyebrow's line is shaped (since 0.4.0).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BrowShape {
@@ -627,7 +627,7 @@ impl BrowShape {
 }
 
 /// How an eyebrow is sewn: a satin thinner toward its outer end, or a
-/// line along its middle three times over (since 0.3.17).
+/// line along its middle three times over (since 0.4.0).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BrowStitch {
@@ -640,7 +640,7 @@ impl BrowStitch {
     pub const ALL: [BrowStitch; 2] = [BrowStitch::Satin, BrowStitch::Run];
 }
 
-/// An eye's eyebrow (since 0.3.17): whether it's sewn, its shape, how
+/// An eye's eyebrow (since 0.4.0): whether it's sewn, its shape, how
 /// thick it is at its thickest (mm), how high over the eye (a share of
 /// how high the eye is, from the top of its opening to the brow's
 /// middle line), how it's sewn and its thread.
@@ -669,7 +669,7 @@ impl Default for Eyebrow {
 }
 
 /// How far an expression moves an eye's lids, at an intensity (since
-/// 0.3.17): how far each of its lids is from the line between its
+/// 0.4.0): how far each of its lids is from the line between its
 /// corners, as a share of how far it is as it is, `u` of the way from its
 /// inner corner to its outer. (`k`, the intensity it's set to, for how
 /// large the pupil, lights and lashes are and how the brow moves; `lid`,
@@ -774,11 +774,11 @@ pub enum EyePart {
     Fibers,
     /// The crease over a person's upper lid (since 0.3.16).
     Crease,
-    /// A line round the pupil, in the iris's second thread (since 0.3.17).
+    /// A line round the pupil, in the iris's second thread (since 0.4.0).
     InnerRing,
-    /// Over the eye (since 0.3.17).
+    /// Over the eye (since 0.4.0).
     Eyebrow,
-    /// The shadow under the upper lid (since 0.3.17).
+    /// The shadow under the upper lid (since 0.4.0).
     LidShading,
 }
 
@@ -974,16 +974,16 @@ pub struct Eye {
     /// line's thread where the line is sewn (since 0.3.16; an eye kept
     /// before has none).
     pub crease: bool,
-    // Since 0.3.17: each written only where it's set otherwise than as
+    // Since 0.4.0: each written only where it's set otherwise than as
     // an eye kept before has it, so an eye with none of it set is kept
     // as 0.3.16 kept it.
-    /// The pupil's shape, where it's one of those since 0.3.17 (a level
+    /// The pupil's shape, where it's one of those since 0.4.0 (a level
     /// slit, a rounded bar): whatever `pupil_round` and `pupil_slit`
     /// say. None, as those say (see [`Eye::pupil_shape`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pupil_shape: Option<PupilShape>,
-    // The iris's pattern and its rings (since 0.3.17, item 82).
-    /// The iris's pattern, where it's one of those since 0.3.17: whatever
+    // The iris's pattern and its rings (since 0.4.0, item 82).
+    /// The iris's pattern, where it's one of those since 0.4.0: whatever
     /// `fibers` says. None, as that says (see [`Eye::iris_pattern_sewn`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub iris_pattern: Option<IrisPattern>,
@@ -1007,7 +1007,7 @@ pub struct Eye {
     /// it, by the eye's size (see [`Eye::limbus_width_sewn`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limbus_width: Option<f64>,
-    // Its expression and eyebrow (since 0.3.17, items 80 and 81).
+    // Its expression and eyebrow (since 0.4.0, items 80 and 81).
     /// What its face says, and how strongly, 0 to 1. None: Neutral, and
     /// half way.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1018,7 +1018,7 @@ pub struct Eye {
     /// it's switched on (see [`Eye::eyebrow_sewn`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub eyebrow: Option<Eyebrow>,
-    // The shading under its upper lid (since 0.3.17, item 83).
+    // The shading under its upper lid (since 0.4.0, item 83).
     /// Strokes down from the upper lid into the opening, long and short
     /// by turns, sewn with the line round the eye; and their thread. None:
     /// the line's, which is no change of thread more.
@@ -1220,7 +1220,7 @@ impl Eye {
                 (eye.iris_shading, eye.limbus) = (IrisShading::Outward, true);
                 (eye.lower_lash_count, eye.lower_lash_length) = (6, 2.4);
                 eye.crease = true;
-                // (Since 0.3.17.)
+                // (Since 0.4.0.)
                 eye.lid_shading = true;
             }
             // An anime one's: a tall oval iris shaded to its rim, a tall
@@ -1449,7 +1449,7 @@ impl Eye {
         Some(lids)
     }
 
-    /// The iris's pattern: one since 0.3.17 where it's set as one, else
+    /// The iris's pattern: one since 0.4.0 where it's set as one, else
     /// 0.3.16's fibers or none, as `fibers` says.
     pub fn iris_pattern_sewn(&self) -> IrisPattern {
         match self.iris_pattern.filter(|pattern| !pattern.kept_before()) {
@@ -1512,7 +1512,7 @@ impl Eye {
         (eye.limbus_width).unwrap_or_else(|| (LIMBUS.0 * across).clamp(LIMBUS.1, LIMBUS.2))
     }
 
-    /// The pupil's shape: one since 0.3.17 where it's set as one, else
+    /// The pupil's shape: one since 0.4.0 where it's set as one, else
     /// round, oval or a slit as `pupil_round` and `pupil_slit` say.
     pub fn pupil_shape_sewn(&self) -> PupilShape {
         match self.pupil_shape.filter(|shape| !shape.kept_before()) {
@@ -1541,7 +1541,7 @@ impl Eye {
 
     /// An eye set as `other` is, where this one is and as large: in its
     /// style and with all else it has, as a preset is put on an eye (see
-    /// [`EyePreset::on`]). For a preset of one's own (since 0.3.17), an
+    /// [`EyePreset::on`]). For a preset of one's own (since 0.4.0), an
     /// eye as it was set, kept under a name.
     pub fn set_as(&self, other: &Eye) -> Eye {
         let placed = self.styled(other.style);
@@ -1648,7 +1648,7 @@ impl Eye {
         // A slit: as tall as nearly all of what it's in, and as wide as
         // its share of half of that. (Too narrow for a satin, it's sewn
         // as a line down its middle: since 0.3.16, see `slit_line`.)
-        // (Since 0.3.17 a level slit, as long across as an upright one
+        // (Since 0.4.0 a level slit, as long across as an upright one
         // is tall, and a bar with its corners rounded, as wide as its
         // share of what it's in and, an anime iris taller than wide too,
         // never more than BAR_TALL as tall.)
@@ -1785,7 +1785,7 @@ impl Eye {
     /// The opening's edge as a drawn line.
     fn edge(&self, rim: &[Point]) -> Path {
         // (An opening its expression moves is no longer alike at its two
-        // ends: drawn through all of it, as lids are. Since 0.3.17. But
+        // ends: drawn through all of it, as lids are. Since 0.4.0. But
         // where the expression moves its lids the same all along, it's
         // alike from left to right still, its own mirror image: cut where
         // it's cut on every system, see [`Fit::line_steady`].)
@@ -1850,7 +1850,7 @@ impl Eye {
         let mut iris = (self.iris).then(|| round(iris_at, iris_radii).intersection(&opening));
         let shaped = self.pupil_shape_sewn();
         // (An upright slit an expression brings a lid over is shorter,
-        // since 0.3.17: its ends as clear of the lids as they are with no
+        // since 0.4.0: its ends as clear of the lids as they are with no
         // expression, or LID_PUPIL_CLEAR, the nearer. Cut across by the
         // lid, its satin's last stitches would crowd under the lid's line.
         // See [`Eye::warp`] for the other pupils, which the lids keep
@@ -1889,7 +1889,7 @@ impl Eye {
         // A slit narrower than a satin sews cleanly at is sewn as a line
         // down its middle, where it's the slit still (and not, at this
         // size, the whole of what's dark). Since 0.3.16.
-        // (Since 0.3.17 a level slit, and a bar as thin: a line along it.)
+        // (Since 0.4.0 a level slit, and a bar as thin: a line along it.)
         let mut thin_slit = match shaped {
             PupilShape::Slit => pupil_radii.0 < SLIT_LEAST,
             PupilShape::HorizontalSlit | PupilShape::RoundedRectangle => pupil_radii.1 < SLIT_LEAST,
@@ -1981,7 +1981,7 @@ impl Eye {
                     // (Where its expression makes a round or oval pupil
                     // smaller or larger, a light on an iris lies over the
                     // pupil's edge as it does with none: as far past it
-                    // as it was, for its own size. Since 0.3.17: it'd
+                    // as it was, for its own size. Since 0.4.0: it'd
                     // otherwise cut a sliver from the pupil's edge, and
                     // the iris's stitches crowd into it.)
                     let round_pupil = !shaped.slit() && shaped != PupilShape::RoundedRectangle;
@@ -1995,7 +1995,7 @@ impl Eye {
                     };
                     let middle = pt(at.x + from.x * out * radii.0, at.y + from.y * out * radii.1);
                     // (Beside a bar, a light large enough to be a fill all
-                    // but touching its edge is drawn onto it, since 0.3.17:
+                    // but touching its edge is drawn onto it, since 0.4.0:
                     // a sliver of iris between the two reads as a gap. A
                     // smaller one, a satin, is left where it is: over the
                     // inmost band's edge by the pupil it'd be too dense; and
@@ -2010,7 +2010,7 @@ impl Eye {
                     // (Where its expression brings a lid near a light, the
                     // light keeps clear of the opening's edge, moved in
                     // toward the middle of what it's on: a sliver between
-                    // the two reads as a gap. Since 0.3.17.)
+                    // the two reads as a gap. Since 0.4.0.)
                     let middle = match self.warp() {
                         Some(_) => clear_of_edge(middle, r, at, &opening),
                         None => middle,
@@ -2043,7 +2043,7 @@ impl Eye {
         // cut: a satin isn't cut, and the light's sewn over it (a satin's
         // stitches would pile into the notch or round the hole the light
         // left); a fill is, its rows stopping at the hole, where what's
-        // left is wide enough for a fill. (Since 0.3.17: before, what was
+        // left is wide enough for a fill. (Since 0.4.0: before, what was
         // left was sewn as suited it, a satin round the hole where it
         // could be one, and too densely there at some sizes.)
         // (`fill_first`: a fill wherever one isn't too narrow, as an iris
@@ -2051,7 +2051,7 @@ impl Eye {
         // knot of strokes, and a bar too thick for a satin's blunt ends;
         // `uncut`: not cut for a light even as a fill, the light sewn over
         // it, as a bar is, whose fill would leave a sliver by a light at
-        // its edge. Since 0.3.17. What's cut away for the lights is kept:
+        // its edge. Since 0.4.0. What's cut away for the lights is kept:
         // a light none of it is under is all sewn over what it's on.)
         let bared = std::cell::RefCell::new(Vec::<Area>::new());
         let lit_cover = |area: &Area, thread: &Strand, angle: f64, (fill_first, uncut): (bool, bool)| {
@@ -2084,7 +2084,7 @@ impl Eye {
                 return Some(fill);
             }
             // (Too narrow a fill once cut, and no satin either: not cut, and
-            // the light's sewn over it. Since 0.3.17.)
+            // the light's sewn over it. Since 0.4.0.)
             match cover(&cut, thread, angle).filter(|cut| !narrow_fill(cut)) {
                 Some(cut_cover) => {
                     if shrunk {
@@ -2101,7 +2101,7 @@ impl Eye {
         if let Some(white) = &sclera {
             let white = under(white, &[dark.as_ref()]);
             let object = match (self.warp(), &dark) {
-                // (Where an expression moves its lids, since 0.3.17, with
+                // (Where an expression moves its lids, since 0.4.0, with
                 // what of it's too narrow left out, and a fill wherever it
                 // isn't too narrow for one: satin strokes across a white
                 // a lid narrows to a point crowd there. See
@@ -2152,7 +2152,7 @@ impl Eye {
             let lit_area = (lights.iter()).fold(Area::empty(), |all, (_, light)| all.union(light));
             // (`teeth`: whether each band's outer edge is toothed, the
             // first's, the iris's own edge, never.)
-            // (Nor where a level slit lies over it, since 0.3.17: a slit's
+            // (Nor where a level slit lies over it, since 0.4.0: a slit's
             // satin is sewn over the bands with nothing cut for it, and over
             // their teeth too it would be too dense.)
             let mut calm = lit_rounds.clone();
@@ -2163,7 +2163,7 @@ impl Eye {
                     (pt(pupil_at.x + x, pupil_at.y), pupil_radii.1)
                 }));
             }
-            // (Where an expression moves its lids, since 0.3.17, each band
+            // (Where an expression moves its lids, since 0.4.0, each band
             // stops BAND_SHADOW farther short of the lids than the one
             // before, the rim's thread nearest them: a lid brought in over
             // the iris runs along the bands' edges, and every band ending
@@ -2187,7 +2187,7 @@ impl Eye {
                         let left = under(band, &[next, cut_for_pupil]);
                         // (The inmost band round a bar a fill wherever one
                         // isn't too narrow, as an iris in one thread round
-                        // it is, since 0.3.17: a satin round the bar's
+                        // it is, since 0.4.0: a satin round the bar's
                         // straight edges gathers its stitches into a knot
                         // under them. Not where it comes near the lids,
                         // the white's fill reaching under the band outside
@@ -2200,11 +2200,11 @@ impl Eye {
                             Some(fill) => fill,
                             None => cover(&left, thread, 45.0).filter(|object| !narrow_fill(object))?,
                         };
-                        // (A fill, not a satin, since 0.3.17: a satin's
+                        // (A fill, not a satin, since 0.4.0: a satin's
                         // stitches would twist round the step where it
                         // stops, and the light over it holds it as it is.
                         // And the inmost band so under the pupil, a slit's
-                        // too, since 0.3.17.)
+                        // too, since 0.4.0.)
                         let over = match next {
                             Some(next) => (toothed.then_some(next), false),
                             None => (pupil.as_ref(), true),
@@ -2222,7 +2222,7 @@ impl Eye {
             // (Toothed where the bands are sewn as they'd be with no teeth:
             // where the teeth would have one sewn otherwise, a narrow lens
             // found as strokes and not from end to end, the edges are
-            // left smooth. And since 0.3.17 an edge is toothed only between
+            // left smooth. And since 0.4.0 an edge is toothed only between
             // two bands sewn as satins, long and short stitches being a
             // satin's: a fill's rows would end in the teeth in pieces of a
             // stitch or two, each sewn by itself.)
@@ -2245,7 +2245,7 @@ impl Eye {
                 // would, it's sewn whole under the light. Either way it's
                 // kept as it is (`Object::keep`): the planner would cut it
                 // under the light, leaving rows too short to sew. Since
-                // 0.3.17.)
+                // 0.4.0.)
                 Some(bands) => made.parts.extend(bands.into_iter().map(|mut band| {
                     if let Stitch::Fill(fill) = &band.stitch {
                         let whole = band.area();
@@ -2267,7 +2267,7 @@ impl Eye {
                     let level = matches!(shaped, PupilShape::HorizontalSlit | PupilShape::RoundedRectangle);
                     if let Some(object) = lit_cover(&left, &self.iris_thread, 45.0, (level, false)) {
                         // (Where it's a fill, it stops under a light where
-                        // the pupil begins, since 0.3.17, as a band does.)
+                        // the pupil begins, since 0.4.0, as a band does.)
                         let left = match &object.stitch {
                             Stitch::Fill(_) => under(&left, &lit_over),
                             _ => left,
@@ -2296,7 +2296,7 @@ impl Eye {
                 .filter(|_| room)
                 .and_then(|_| rim_line(iris_at, iris_radii, limbus_wide, &within))
         });
-        // (Its pattern since 0.3.17: 0.3.16's fibers as they were, a
+        // (Its pattern since 0.4.0: 0.3.16's fibers as they were, a
         // collar the same way in the second thread, and the rest as a Flow
         // Run in it, each sewn where the fibers were, and as large an eye.)
         let pattern = self.iris_pattern_sewn();
@@ -2348,7 +2348,7 @@ impl Eye {
             }
         }
         // A line round the pupil, a little way out of it, in the second
-        // thread three times over, where the iris shows (since 0.3.17).
+        // thread three times over, where the iris shows (since 0.4.0).
         if self.inner_ring && self.iris {
             let room = detail >= EyeDetail::Detailed && ring_wide >= INNER_RING_ROOM;
             let sewn = iris
@@ -2391,7 +2391,7 @@ impl Eye {
         } else if let Some(pupil) = &pupil
             // (A bar too thick for a satin's ends to be clean, its ends
             // blunt, is a fill, as a round pupil too large for a satin is.
-            // Since 0.3.17.)
+            // Since 0.4.0.)
             && let Some(mut object) = lit_cover(
                 pupil,
                 &self.pupil_thread,
@@ -2403,7 +2403,7 @@ impl Eye {
             )
         {
             // (A slit, which nothing's cut for, is sewn over the iris with
-            // no underlay of its own, since 0.3.17: the iris under it holds
+            // no underlay of its own, since 0.4.0: the iris under it holds
             // it, and an underlay would be a layer more over the iris's
             // own and its fibers'. Nor is a level one's satin made wider for
             // the pull, as a light's isn't: it isn't drawn in as bare cloth
@@ -2422,7 +2422,7 @@ impl Eye {
             made.parts.push((EyePart::Pupil, object));
         }
         // The shadow under its upper lid, where its line is sewn and the
-        // eye's large enough for it (since 0.3.17): strokes down from the
+        // eye's large enough for it (since 0.4.0): strokes down from the
         // lid, from one to the next along it under the line, which is
         // sewn after.
         if self.lid_shading && self.outline {
@@ -2514,7 +2514,7 @@ impl Eye {
             }
         }
         // Its eyebrow, over it, where it has one and it's large enough
-        // for one (since 0.3.17).
+        // for one (since 0.4.0).
         let brow = self.eyebrow_sewn();
         if brow.on {
             match (!small).then(|| self.brow(a, b, &brow)).flatten() {
@@ -2524,11 +2524,11 @@ impl Eye {
         }
         // The highlights last, over everything. (A light sewn as a satin
         // has no underlay of its own and isn't made wider for the pull,
-        // since 0.3.17: it's sewn over what it's on, which holds it and
+        // since 0.4.0: it's sewn over what it's on, which holds it and
         // isn't drawn in as bare cloth is, and an underlay would be one
         // layer more where the satin's ends already gather.)
         // (Nor one sewn as a fill where nothing was cut for it, since
-        // 0.3.17: it's all sewn over what it's on, as a satin is. Where
+        // 0.4.0: it's all sewn over what it's on, as a satin is. Where
         // something was, its underlay is held to its middle, which is bare,
         // and not by its edge, where it's over what's round it.)
         let bared = bared.into_inner();
@@ -2536,7 +2536,7 @@ impl Eye {
             let on_bare = (bared.iter()).any(|gone| gone.intersection(light).area() > 1e-6);
             // (A light the opening cuts into a fill too small to sew, as a
             // lid an expression raises can, is left out and said: since
-            // 0.3.17.)
+            // 0.4.0.)
             match cover(light, &self.highlight_thread, 0.0).filter(|object| !narrow_fill(object)) {
                 Some(mut object) => {
                     match &mut object.stitch {
@@ -3063,7 +3063,7 @@ impl EyePreset {
     /// it is, wherever it is.
     pub fn of(eye: &Eye) -> Option<EyePreset> {
         // (What its face says and its eyebrow are set over a preset, and
-        // it's that preset still: since 0.3.17.)
+        // it's that preset still: since 0.4.0.)
         let bare = Eye {
             expression: None,
             expression_intensity: None,
@@ -3145,7 +3145,7 @@ struct Lids {
     outer: f64,
     upper: (f64, f64),
     lower: (f64, f64),
-    /// How an expression moves them (since 0.3.17).
+    /// How an expression moves them (since 0.4.0).
     warp: Option<Warp>,
 }
 
@@ -3355,7 +3355,7 @@ fn slit(at: Point, (wide, tall): (f64, f64)) -> Area {
 
 /// What a level slit about `at` covers, half as long as `radii.0` and
 /// half as thick as `radii.1`: a goat's, an upright slit laid on its
-/// side (since 0.3.17), on the grain (see [`grained`]), so it's the same
+/// side (since 0.4.0), on the grain (see [`grained`]), so it's the same
 /// on every system.
 fn level_slit(at: Point, (long, thick): (f64, f64)) -> Area {
     let upright = slit(Point::ZERO, (thick, long));
@@ -3367,7 +3367,7 @@ fn level_slit(at: Point, (long, thick): (f64, f64)) -> Area {
 
 /// What a bar about `at` covers, half as wide as `radii.0` and half as
 /// tall as `radii.1`, its corners rounded by [`BAR_ROUND`] of its
-/// smaller half (since 0.3.17), on the grain.
+/// smaller half (since 0.4.0), on the grain.
 fn rounded_bar(at: Point, (wide, tall): (f64, f64)) -> Area {
     let (wide, tall) = (wide.max(1e-3), tall.max(1e-3));
     let r = BAR_ROUND * wide.min(tall);
@@ -3389,7 +3389,7 @@ fn rounded_bar(at: Point, (wide, tall): (f64, f64)) -> Area {
 /// its line is inside what it's in: one every twentieth of a millimetre,
 /// and one more where that isn't a whole number of them. (As many as go
 /// into it to a part in a thousand million is that many: a slit 5.4 mm
-/// long is tried in 108, and so is one a hair longer, which until 0.3.17
+/// long is tried in 108, and so is one a hair longer, which until 0.4.0
 /// was tried in 109, each a little shorter, its line ending 0.002 mm
 /// further on.)
 fn slit_steps(long: f64) -> usize {
@@ -3400,7 +3400,7 @@ fn slit_steps(long: f64) -> usize {
 /// A level slit too narrow for a satin, as a line along its middle, as
 /// [`slit_line`] has an upright one: from near one end to near the other,
 /// the longest stretch of that inside `within` by [`SLIT_IN`] (since
-/// 0.3.17). None, where less than [`FEATURE`] of it is.
+/// 0.4.0). None, where less than [`FEATURE`] of it is.
 fn level_slit_line(at: Point, long: f64, within: &Area) -> Option<Path> {
     let inside = within.offset(-SLIT_IN);
     let steps = slit_steps(2.0 * long);
@@ -3474,7 +3474,7 @@ fn rim_line(at: Point, radii: (f64, f64), wide: f64, within: &Area) -> Option<Pa
 /// that are, each at least 2 mm long. None, where none of it is.
 /// (A round and an arc of one are their own mirror images, and their
 /// curves are cut where they're cut on every system: see
-/// [`Fit::line_steady`]. Until 0.3.17 an arc that had to be cut in two
+/// [`Fit::line_steady`]. Until 0.4.0 an arc that had to be cut in two
 /// was cut near one of its ends or near the other as the last place of
 /// its points' sines fell, and the handles of the rim's curves reached
 /// a tenth of a millimetre and more another way from one system to
@@ -3677,7 +3677,7 @@ fn flowed(
     Some(spooled(object, thread))
 }
 
-/// The white of an eye whose expression moves its lids (since 0.3.17):
+/// The white of an eye whose expression moves its lids (since 0.4.0):
 /// a piece of it too narrow for a part, or for anything but a fill too
 /// narrow, is left out, and so is the dust going in and out again leaves;
 /// and where what's left would be a fill too narrow all the same, its
@@ -3812,7 +3812,7 @@ fn narrow_fill(object: &Object) -> bool {
 /// How narrow a piece of a fill cut under a light may be, either side of
 /// its middle, mm, and how much of the fill all such pieces may be, mm²:
 /// a narrower piece is a row or two, in stitches too short to sew cleanly
-/// (since 0.3.17).
+/// (since 0.4.0).
 const SLIVER: f64 = 0.5;
 const SLIVERS: f64 = 0.5;
 
@@ -3825,11 +3825,11 @@ fn unsplintered(area: &Area) -> bool {
 
 /// How far inside a light's edge its underlay keeps, mm, where something
 /// was cut away under it: by its edge it's over what's round it, which
-/// holds it (since 0.3.17).
+/// holds it (since 0.4.0).
 const LIGHT_UNDERLAY_INSET: f64 = 1.0;
 
 /// How far clear of the opening's edge a light stays where an expression
-/// brings a lid near it, mm (since 0.3.17).
+/// brings a lid near it, mm (since 0.4.0).
 const LIGHT_CLEAR: f64 = 1.2;
 
 /// Where a light of radius r about `middle` goes where an expression
@@ -3854,7 +3854,7 @@ fn clear_of_edge(middle: Point, r: f64, toward: Point, opening: &Area) -> Point 
 /// How near a bar's edge a light of radius r about its middle
 /// may come from outside it and stay where it is, in radii, and how far
 /// over its edge one nearer is drawn, its middle that far from the edge
-/// (since 0.3.17).
+/// (since 0.4.0).
 const LIGHT_NEAR: f64 = 1.6;
 const LIGHT_ONTO: f64 = 0.7;
 
@@ -3996,7 +3996,7 @@ pub(super) fn cover(area: &Area, thread: &Strand, angle: f64) -> Option<Object> 
         return None;
     }
     let solid = round_and_large(area) && area.polygons.iter().all(|piece| piece.holes.is_empty());
-    // (A satin round a ring is spaced along its middle, since 0.3.17:
+    // (A satin round a ring is spaced along its middle, since 0.4.0:
     // spaced along its outside, its stitches would crowd on its inside,
     // which is shorter, and too densely where a light is sewn over it.)
     let sides = (!solid)
@@ -4035,7 +4035,7 @@ fn fill_of(area: &Area, thread: &Strand, angle: f64) -> Object {
 /// A fill a light is sewn over, stopped where what's sewn over it next
 /// begins, under the light (`lit`), and not reaching under it there: the
 /// light covers the seam, and three layers would be too dense (since
-/// 0.3.17; a shaded iris's bands since 0.3.16). Where that would leave it
+/// 0.4.0; a shaded iris's bands since 0.3.16). Where that would leave it
 /// too narrow a fill, and anything but a fill, as it is.
 fn stopped_under(
     object: Object,
@@ -5750,7 +5750,7 @@ mod tests {
         }
     }
 
-    // Since 0.3.17: a pupil's level slit and rounded bar (item 84).
+    // Since 0.4.0: a pupil's level slit and rounded bar (item 84).
 
     /// An eye of a style the smaller way `across` mm, its pupil in a shape.
     fn pupilled(style: EyeStyle, across: f64, shape: PupilShape) -> Eye {
@@ -5893,7 +5893,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pupils_shape_since_0_3_17_is_kept_in_the_file_and_the_others_as_they_were() {
+    fn a_pupils_shape_since_0_4_0_is_kept_in_the_file_and_the_others_as_they_were() {
         for (shape, key) in [
             (PupilShape::HorizontalSlit, "horizontal_slit"),
             (PupilShape::RoundedRectangle, "rounded_rectangle"),
@@ -5959,7 +5959,7 @@ mod tests {
         }
     }
 
-    // Since 0.3.17: an iris's patterns, its inner ring and how wide its
+    // Since 0.4.0: an iris's patterns, its inner ring and how wide its
     // rim is (item 82), the Flow Run's among them (item 85).
 
     /// An eye of a style the smaller way `across` mm, its iris in a
@@ -5986,7 +5986,7 @@ mod tests {
     ];
 
     #[test]
-    fn an_iris_pattern_since_0_3_17_is_kept_in_the_file_and_0_3_16s_fibers_as_they_were() {
+    fn an_iris_pattern_since_0_4_0_is_kept_in_the_file_and_0_3_16s_fibers_as_they_were() {
         // Radial is 0.3.16's fibers, kept as they were; the others in
         // their own field.
         let radial = patterned(EyeStyle::Cartoon, 24.0, IrisPattern::Radial);
@@ -6482,7 +6482,7 @@ mod tests {
     /// place: a hair larger it was tried in 109, each a little shorter,
     /// and its line ended 0.002 mm further on. As many steps as go into
     /// it to a part in a thousand million is that many, a hair larger or
-    /// smaller: the same line. (A level slit as long, since 0.3.17, too.)
+    /// smaller: the same line. (A level slit as long, since 0.4.0, too.)
     #[test]
     fn a_slit_sewn_as_a_line_is_the_same_a_hair_larger_or_smaller() {
         let cat = Eye::of(EyeStyle::Cat);
@@ -6540,7 +6540,7 @@ mod tests {
         }
     }
 
-    // Since 0.3.17: an eye's expression (item 80) and its eyebrow (item
+    // Since 0.4.0: an eye's expression (item 80) and its eyebrow (item
     // 81).
 
     /// An eye of a style the smaller way `across` mm, with five lashes,
@@ -6894,7 +6894,7 @@ mod tests {
         assert!(moved.is_empty(), "{} moved:\n{}", moved.len(), moved.join("\n"));
     }
 
-    // Since 0.3.17: the shading under the upper lid (item 83).
+    // Since 0.4.0: the shading under the upper lid (item 83).
 
     #[test]
     fn a_persons_eye_comes_with_its_upper_lid_shaded_and_the_others_dont() {

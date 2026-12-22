@@ -95,7 +95,7 @@ const ROUND_LONG: f64 = 1.5;
 const SMALL: f64 = 8.0;
 const LARGE: f64 = 40.0;
 /// Under this size across, mm, a rose, or a flower with rings inside
-/// rings, is made with the least detail (since 0.3.17).
+/// rings, is made with the least detail (since 0.4.0).
 const CROWDED_SMALL: f64 = 20.0;
 /// How many petals a flower made with the least detail has, at most.
 const MINIMAL_PETALS: u32 = 6;
@@ -115,7 +115,7 @@ const LEAF_ROOT: f64 = 0.2;
 /// A piece of a part left this small by what's over it, mm², isn't
 /// sewn.
 const SCRAP: f64 = 0.3;
-/// How many rings of petals a flower has, at the most (since 0.3.17);
+/// How many rings of petals a flower has, at the most (since 0.4.0);
 /// how far out an inner ring reaches, as a share of the ring round it;
 /// how many petals a cup has; how many seeds or stamens a center has
 /// where they're counted; how many times round a spiral center goes; how
@@ -166,12 +166,12 @@ pub enum FlowerStyle {
     /// Many pointed petals round a large dark center with a border.
     Sunflower,
     /// Petals curled round each other in a spiral, in from the outside,
-    /// round a spiral center (since 0.3.17).
+    /// round a spiral center (since 0.4.0).
     Rose,
-    /// Three rings of broad, waved petals round stamens (since 0.3.17).
+    /// Three rings of broad, waved petals round stamens (since 0.4.0).
     Peony,
     /// A cup of three petals seen from the side, the front one over the
-    /// two behind it (since 0.3.17).
+    /// two behind it (since 0.4.0).
     Tulip,
 }
 
@@ -199,7 +199,7 @@ impl FlowerStyle {
     }
 }
 
-/// How a flower's petals stand (since 0.3.17).
+/// How a flower's petals stand (since 0.4.0).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FlowerArrangement {
@@ -293,7 +293,7 @@ pub enum FlowerMode {
     Satin,
     /// A fill, its rows as the direction says.
     Fill,
-    /// Open texture (since 0.3.17): strokes of Flow Run along each, the
+    /// Open texture (since 0.4.0): strokes of Flow Run along each, the
     /// cloth showing between them; one too narrow for them, as Auto has
     /// it.
     Texture,
@@ -364,14 +364,14 @@ pub enum FlowerPart {
     Center,
     Border,
     /// A petal of the ring inside the outer one, and of the one inside
-    /// that (since 0.3.17).
+    /// that (since 0.4.0).
     InnerPetal,
     InnermostPetal,
-    /// Strokes out from the petals' roots, shading them (since 0.3.17).
+    /// Strokes out from the petals' roots, shading them (since 0.4.0).
     Fibres,
-    /// The center's seeds, stamens or texture (since 0.3.17).
+    /// The center's seeds, stamens or texture (since 0.4.0).
     Detail,
-    /// A leaf's veins, numbered as its leaf is (since 0.3.17).
+    /// A leaf's veins, numbered as its leaf is (since 0.4.0).
     Vein,
 }
 
@@ -477,20 +477,20 @@ pub enum FlowerLeft {
     /// Satin, of petals too wide or too round for it: they're filled.
     Satin,
     /// Some of its rings of petals: as many are made as this (since
-    /// 0.3.17).
+    /// 0.4.0).
     Rings(u32),
     /// A petal set by itself, of the ring and the number, that isn't made
     /// at this size or with as few petals: its settings are kept for when
-    /// it is (since 0.3.17).
+    /// it is (since 0.4.0).
     PetalSet(u32, u32),
     /// The wave and the scallop of its petals' edges, too small to show
-    /// (since 0.3.17).
+    /// (since 0.4.0).
     Edges,
     /// Flow Run strokes, of petals too narrow for them: they're sewn as
-    /// Auto has it (since 0.3.17).
+    /// Auto has it (since 0.4.0).
     Texture,
     /// The veins that branch from a leaf's middle, of leaves too small
-    /// for them (since 0.3.17).
+    /// for them (since 0.4.0).
     Branches,
 }
 
@@ -602,7 +602,7 @@ pub struct Flower {
     /// part is sewn whole, as it's drawn.
     pub optimize: bool,
     pub margin: f64,
-    // Since 0.3.17, each kept in a file only where it's set otherwise
+    // Since 0.4.0, each kept in a file only where it's set otherwise
     // than it comes: a flower with none of them set is kept as 0.3.16
     // kept it.
     /// How its petals stand.
@@ -881,7 +881,7 @@ impl Flower {
         flower.center_offset = Point::ZERO;
         // Its petals all alike, in one ring round the middle, their edges
         // plain, and its center solid, as the styles of 0.3.16 have them
-        // (since 0.3.17): its stem and leaves as they are.
+        // (since 0.4.0): its stem and leaves as they are.
         flower.arrangement = FlowerArrangement::Radial;
         (flower.rings, flower.ring_reach, flower.ring_stagger) = (1, 0.7, 0.5);
         (flower.curvature, flower.wave, flower.scallop) = (0.0, 0.0, 0.0);
@@ -1108,7 +1108,7 @@ impl Flower {
         // large, and as a line hidden where anything is.
         let outlined = self.mode == FlowerMode::Outline;
         let large = |area: &Area| outlined || thick(area, CUT_LEAST);
-        // (Of a rose, and a flower with rings inside rings, since 0.3.17,
+        // (Of a rose, and a flower with rings inside rings, since 0.4.0,
         // cut back under the center however small it is, to reach half the
         // margin under it; and under a satin border, the margin under its
         // outer edge, not the center's: so many roots piled up under it
@@ -1563,7 +1563,7 @@ impl Flower {
     }
 
     /// A point of the stem worked out as if it went straight down, where
-    /// it is as the stem leans (since 0.3.17); and back.
+    /// it is as the stem leans (since 0.4.0); and back.
     fn leaned(&self, p: Point) -> Point {
         match self.stem_angle {
             0.0 => p,
@@ -1641,7 +1641,7 @@ impl Flower {
         let most = match self.mode {
             _ if blade.notched => NOTCHED_SATIN_MOST,
             FlowerMode::Satin if !round => SATIN_WIDEST,
-            // (Of a flower with something set since 0.3.17, a round one
+            // (Of a flower with something set since 0.4.0, a round one
             // as narrow as a notched one's strokes: its round end piles
             // up less.)
             _ if round && self.newer() => NOTCHED_SATIN_MOST,
@@ -1677,7 +1677,7 @@ impl Flower {
         let spine = || spine(&middles, thread);
         // (A fill, where it's wide enough to be sewn well as one.)
         let fill = || Some(filled()).filter(fills_well);
-        // (Of a flower with something set since 0.3.17, what shows of it
+        // (Of a flower with something set since 0.4.0, what shows of it
         // narrowing to a point along one side, the satin's stitches would
         // fan out from there and pile up: a fill, where it fills well. And
         // of a tulip's petal behind another, what shows is a strip beside
@@ -1700,7 +1700,7 @@ impl Flower {
             // it had no notch.
             _ if blade.notched => auto_satin(&shown, thread, most).or_else(fill).unwrap_or_else(rails),
             // (Too wide for satin: a fill. Of a flower with something set
-            // since 0.3.17, a satin after all where a fill wouldn't be
+            // since 0.4.0, a satin after all where a fill wouldn't be
             // sewn well, as narrow as what shows of it is; a flower set as
             // 0.3.16 could be is sewn as it was.)
             _ if widest > most && self.newer() => fill().unwrap_or_else(rails),
@@ -1717,7 +1717,7 @@ impl Flower {
         })
     }
 
-    /// A petal or a leaf in open texture (since 0.3.17): strokes of Flow
+    /// A petal or a leaf in open texture (since 0.4.0): strokes of Flow
     /// Run in it, along its middle line from its root out, the cloth
     /// showing between them, where it shows from under `over` (cut back
     /// to the margin under it). None, where it's too narrow for them.
@@ -1934,7 +1934,7 @@ impl Flower {
         match self.detail {
             FlowerDetail::Auto => {
                 let across = self.width.min(self.height);
-                // (A rose, and a flower with rings inside rings, since 0.3.17,
+                // (A rose, and a flower with rings inside rings, since 0.4.0,
                 // is sewn simpler up to a larger size: its petals crowd its
                 // middle.)
                 let crowded = self.arrangement == FlowerArrangement::Spiral || self.rings > 1;
@@ -2174,7 +2174,7 @@ impl Blade {
     }
 
     /// As [`Blade::new`] makes it, its middle line bent and its edges
-    /// waved and scalloped as `edges` says (since 0.3.17): plain, as it
+    /// waved and scalloped as `edges` says (since 0.4.0): plain, as it
     /// was.
     #[allow(clippy::too_many_arguments)]
     fn shaped(
@@ -2241,7 +2241,7 @@ const WAVE: f64 = 0.3;
 const SCALLOP: f64 = 0.35;
 const LOBES: f64 = 3.0;
 
-/// How a petal's middle line bends and its edges go (since 0.3.17).
+/// How a petal's middle line bends and its edges go (since 0.4.0).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Edges {
     /// -1 to 1: to the left, to the right, looking out along it.
@@ -2508,7 +2508,7 @@ fn without_scraps(area: Area) -> Area {
 }
 
 /// The least a piece of a rose's petal, mm², is sewn where it's one of
-/// several (since 0.3.17).
+/// several (since 0.4.0).
 const ISLAND_LEAST: f64 = 3.0;
 
 /// How far in from its edges a sliver is wider than two edges touching
@@ -2566,7 +2566,7 @@ fn rails_satin(sections: &[(Point, Point)], thread: &Strand, widest: f64, even: 
 /// Whether a Flow Run sews in an object as the planner sews it, each
 /// length of it long enough to hold (as many stitches, and as long, as a
 /// run between two cuts should be): where it's too small for one, an
-/// object is sewn otherwise or left out (since 0.3.17).
+/// object is sewn otherwise or left out (since 0.4.0).
 pub(super) fn flows_well(object: &Object) -> bool {
     let Stitch::Flow(flow) = &object.stitch else {
         return true;
@@ -2580,7 +2580,7 @@ pub(super) fn flows_well(object: &Object) -> bool {
 }
 
 /// Whether one side of a blade's sections is much shorter than the
-/// other, so a satin between them fans out from it (since 0.3.17).
+/// other, so a satin between them fans out from it (since 0.4.0).
 fn fans(sections: &[(Point, Point)]) -> bool {
     let one: Vec<Point> = sections.iter().map(|section| section.0).collect();
     let other: Vec<Point> = sections.iter().map(|section| section.1).collect();
@@ -2739,7 +2739,7 @@ fn colored(flower: &Flower, [petals, center, border, green]: [u32; 4]) -> Flower
 /// A deeper shade of a thread, or a lighter one of a dark thread, as far
 /// from it to the eye either way: what fibres, a center's seeds, stamens
 /// and texture, and a leaf's veins are sewn in where they have no thread
-/// of their own (since 0.3.17).
+/// of their own (since 0.4.0).
 fn shade(thread: &Strand) -> Strand {
     let [light, a, b] = thread.color.lab();
     let light = if light >= 45.0 { light - 22.0 } else { light + 22.0 };
@@ -2748,25 +2748,25 @@ fn shade(thread: &Strand) -> Strand {
 
 impl Flower {
     /// The thread its inner rings of petals are sewn in: their own, where
-    /// they have one, else the petals' (since 0.3.17).
+    /// they have one, else the petals' (since 0.4.0).
     pub fn inner_strand(&self) -> Strand {
         (self.inner_thread.as_deref().cloned()).unwrap_or_else(|| self.petal_thread.clone())
     }
 
     /// The thread its fibres are sewn in: their own, else a shade of the
-    /// petals' (since 0.3.17).
+    /// petals' (since 0.4.0).
     pub fn fibre_strand(&self) -> Strand {
         (self.fibre_thread.as_deref().cloned()).unwrap_or_else(|| shade(&self.petal_thread))
     }
 
     /// The thread its center's seeds, stamens or texture are sewn in:
-    /// their own, else a shade of the center's (since 0.3.17).
+    /// their own, else a shade of the center's (since 0.4.0).
     pub fn detail_strand(&self) -> Strand {
         (self.detail_thread.as_deref().cloned()).unwrap_or_else(|| shade(&self.center_thread))
     }
 
     /// The thread its leaves' veins are sewn in: their own, else a shade
-    /// of the leaves' (since 0.3.17).
+    /// of the leaves' (since 0.4.0).
     pub fn vein_strand(&self) -> Strand {
         (self.vein_thread.as_deref().cloned()).unwrap_or_else(|| shade(&self.leaf_thread))
     }
@@ -2839,7 +2839,7 @@ pub enum FlowerPreset {
     ForgetMeNot,
     CherryBlossom,
     Sunflower,
-    /// Since 0.3.17.
+    /// Since 0.4.0.
     BotanicalCosmos,
     SoftPoppy,
     GardenRose,
@@ -3525,7 +3525,7 @@ mod tests {
             }
             seen.push(flower.clone());
             let made = flower.made();
-            // (Since 0.3.17: a poppy has four petals, and a tulip's cup
+            // (Since 0.4.0: a poppy has four petals, and a tulip's cup
             // three and no center.)
             let (fewest, centered) = match preset {
                 FlowerPreset::SoftPoppy => (4, true),

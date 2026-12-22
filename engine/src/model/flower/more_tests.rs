@@ -1,7 +1,7 @@
 //! A petal set by itself (the user's item 12) and the flower's second
 //! phase (item 13): rings, a rose's spiral and a tulip's cup, a petal's
 //! curve, wave and scallop, Flow Run textures and fibres, the center's
-//! styles, an angled stem, leaves placed and veined (since 0.3.17).
+//! styles, an angled stem, leaves placed and veined (since 0.4.0).
 
 use super::*;
 use crate::model::{Color, Design, FlowStitch};

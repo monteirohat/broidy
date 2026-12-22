@@ -31,7 +31,7 @@ struct TemplateKept {
     pages: Option<String>,
 }
 
-/// An eye kept as a preset of the person's own (since 0.3.17): what
+/// An eye kept as a preset of the person's own (since 0.4.0): what
 /// they called it, and the eye as it was set. Put on an eye, it's that
 /// eye's settings where the eye is and as large (see [`Eye::set_as`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -96,7 +96,7 @@ pub struct Settings {
     /// it was kept in, the latest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub downloaded_designs: Vec<DownloadedDesign>,
-    /// The eyes kept as presets of the person's own (since 0.3.17), in
+    /// The eyes kept as presets of the person's own (since 0.4.0), in
     /// the order they were kept: the Stitch panel offers them after the
     /// app's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -113,17 +113,17 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub panels_hidden: bool,
     /// How fast a lesson is shown: one of [`crate::teacher::SPEEDS`],
-    /// 1 until another is chosen in the lesson's bar (since 0.3.17).
+    /// 1 until another is chosen in the lesson's bar (since 0.4.0).
     /// (0 where none was: 1.)
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub lesson_speed: f32,
     /// The shape a lesson's video was last made in: as the window,
-    /// until another is chosen from Video… (since 0.3.17).
+    /// until another is chosen from Video… (since 0.4.0).
     #[serde(default, skip_serializing_if = "crate::film::Shape::is_window")]
     pub video_shape: crate::film::Shape,
     /// Whether the pointer of a lesson's video goes the whole way from
     /// one place to the next: Quick Cuts, which is on until it's
-    /// unticked under Video…, off (since 0.3.17).
+    /// unticked under Video…, off (since 0.4.0).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub video_whole_trips: bool,
     /// Where each panel is, by the panel's name: docked down a side
@@ -1237,7 +1237,7 @@ impl Settings {
     }
 
     /// An eye as it's set, kept as a preset of the person's own (since
-    /// 0.3.17), after those there are: called as a new one is, `named`
+    /// 0.4.0), after those there are: called as a new one is, `named`
     /// with the first number none of them has in place of its `{}`
     /// ("Preset 2"). Its place among them.
     pub fn keep_eye_preset(&mut self, named: &str, eye: Eye) -> usize {

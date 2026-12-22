@@ -1,5 +1,5 @@
 //! A rose's petals curled round each other in a spiral, and a tulip's
-//! cup of petals seen from the side (since 0.3.17).
+//! cup of petals seen from the side (since 0.4.0).
 
 use std::f64::consts::{FRAC_PI_2, TAU};
 

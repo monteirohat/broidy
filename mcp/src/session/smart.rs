@@ -1,5 +1,5 @@
 //! Smart objects for an agent: a flower, and an eye or a pair of eyes
-//! (since 0.3.17), made, read, set otherwise and made an ordinary group,
+//! (since 0.4.0), made, read, set otherwise and made an ordinary group,
 //! as the app's Flower and Eye Generators and their Stitch panel do each;
 //! and a pair unlinked into two eyes, as its Unlink Pair does.
 //!
@@ -88,7 +88,7 @@ fn eye_in_pair_said(pair: &EyePair, side: EyeSide) -> Value {
 /// them, and its pupil's shape and its iris's pattern as they're sewn
 /// (kept, where they're 0.3.16's, as `pupil_round`, `pupil_slit` and
 /// `fibers` say), so each is said by one name; a switch that's off, not
-/// kept where it's one since 0.3.17 (`inner_ring`, `lid_shading`), said
+/// kept where it's one since 0.4.0 (`inner_ring`, `lid_shading`), said
 /// as false, so what's said is every switch.
 fn eye_said(eye: &Eye) -> Value {
     let mut said = settings_said(serde_json::to_value(eye), &smart::EYE);

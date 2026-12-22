@@ -1,4 +1,4 @@
-//! A flower's center as its style has it (since 0.3.17): seeds in
+//! A flower's center as its style has it (since 0.4.0): seeds in
 //! spirals over it, stamens out from under it, Flow Run curls over it, or
 //! a spiral line over it; and fibres out from the petals' roots, shading
 //! them.

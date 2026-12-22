@@ -195,7 +195,7 @@ pub enum SatinCorners {
     /// same however the column is turned on the cloth. A piece that
     /// comes to the outline where that's cut a
     /// little aslant to its stitches ends on it, its last stitches
-    /// turned to lie along it (since 0.3.17). No stitch of the turn
+    /// turned to lie along it (since 0.4.0). No stitch of the turn
     /// shares a hole with the next, as they all do at the inside of a
     /// corner turned round.
     Divided,

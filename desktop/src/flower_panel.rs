@@ -15,7 +15,7 @@
 //! its size, and Convert to Editable Paths, which leaves its parts
 //! ordinary objects in an ordinary group.
 //!
-//! Since 0.3.17: how its petals stand (round the middle in rings, in a
+//! Since 0.4.0: how its petals stand (round the middle in rings, in a
 //! spiral, a cup), how they bend and their edges, in the Petals section;
 //! One Petal, after it, which sets a petal picked from a list by itself
 //! (its length, width, turn, shape and thread), outlined on the cloth
@@ -48,7 +48,7 @@ const STEM_WIDTHS: (f64, f64) = (0.2, 5.0);
 const LEAF_LENGTHS: (f64, f64) = (1.0, 40.0);
 const SEEDS: f64 = 999.0;
 
-/// Which of a flower's threads: since 0.3.17, its inner rings', its
+/// Which of a flower's threads: since 0.4.0, its inner rings', its
 /// fibers', its center's detail's, its leaves' veins' (each, where it
 /// has none of its own, as the flower has it: the shade it's sewn in is
 /// the one shown), and a petal's set by itself, by its ring and number.
@@ -136,7 +136,7 @@ pub struct FlowerPanel {
     /// size.
     left_out: Option<(Flower, Vec<FlowerLeft>)>,
     /// The petal One Petal sets by itself, of the flower it's of: its
-    /// ring and number (since 0.3.17). Another flower's, the first petal.
+    /// ring and number (since 0.4.0). Another flower's, the first petal.
     petal: Option<(GroupId, u32, u32)>,
     /// The petal to outline on the cloth, as the panel was last shown:
     /// whose it is and its part's key. None, with One Petal shut, or the
@@ -255,7 +255,7 @@ impl FlowerPanel {
             }
         }
 
-        // Its petals: how they stand (since 0.3.17), how many, their
+        // Its petals: how they stand (since 0.4.0), how many, their
         // shape, how long, how wide, how wide at the root, a notch's
         // depth, and how far round they're turned; round the middle, in
         // how many rings, how far out an inner one reaches, how far it's
@@ -403,14 +403,14 @@ impl FlowerPanel {
             }
         }
 
-        // One petal set by itself (since 0.3.17).
+        // One petal set by itself (since 0.4.0).
         self.one_petal(ui, document, settings, group, flower, coloring, &mut wanted);
 
         // The center: its thread, how large and how far off the head's
         // middle (since 0.3.16: across and down, a share of the head's
         // half width and height); how it's sewn, how many seeds or
         // stamens or how many times round, and their thread (since
-        // 0.3.17); and the line round it. (A cup has none.)
+        // 0.4.0); and the line round it. (A cup has none.)
         let cup = flower.arrangement == FlowerArrangement::Cup;
         let (shown, on) = match cup {
             true => (false, None),
@@ -511,7 +511,7 @@ impl FlowerPanel {
             }
         }
 
-        // Fibers out from the petals' roots over them (since 0.3.17): how
+        // Fibers out from the petals' roots over them (since 0.4.0): how
         // far out, and their thread. (A cup has no middle for them.)
         if !cup {
             let (shown, on) = self.section(ui, "fibres", part(FlowerPart::Fibres), Some(flower.fibres));
@@ -581,7 +581,7 @@ impl FlowerPanel {
                     ..flower.clone()
                 }));
             }
-            // How far it leans (since 0.3.17).
+            // How far it leans (since 0.4.0).
             let (least, most) = STEM_ANGLES;
             let lean = flower.stem_angle;
             let row = ui.push_id("stem-angle", |ui| {
@@ -835,7 +835,7 @@ impl FlowerPanel {
         }
     }
 
-    /// One Petal (since 0.3.17): a petal picked from a list, the flower's
+    /// One Petal (since 0.4.0): a petal picked from a list, the flower's
     /// first to begin with, outlined on the cloth while the section's
     /// open, set by itself: how long and how wide, as a share of what the
     /// flower gives it, how far it's turned about its root, its shape and
@@ -940,7 +940,7 @@ impl FlowerPanel {
     /// How its leaves stand on the stem, how far they lean out from it,
     /// where the first is and how far down they spread; and their veins,
     /// switched on, how many pairs branch from each one's middle and
-    /// their thread (since 0.3.17).
+    /// their thread (since 0.4.0).
     fn leaves_placed(
         &mut self,
         ui: &mut Ui,
@@ -1015,7 +1015,7 @@ impl FlowerPanel {
 }
 
 /// What a petal is called, by its ring and number, in the language the
-/// app speaks: "Petal 3", "Inner Petal 3" (since 0.3.17).
+/// app speaks: "Petal 3", "Inner Petal 3" (since 0.4.0).
 fn petal_name(ring: u32, petal: u32) -> String {
     let key = petal_key(ring, petal);
     let names = part_names();

@@ -28,7 +28,7 @@
 //! A flower set by its handles is a flower still: it's set as the panel
 //! sets it, never changed part by part.
 //!
-//! The petal the Stitch panel's One Petal sets by itself (since 0.3.17)
+//! The petal the Stitch panel's One Petal sets by itself (since 0.4.0)
 //! is outlined, under the handles: its line, 1 wide, in the blue that's
 //! told from its thread, with the arrow in hand and the flower picked
 //! whole, the section open and the petal made.
@@ -264,7 +264,7 @@ impl Canvas {
     /// The petal of the flower picked that the Stitch panel sets by
     /// itself, outlined: its object. None, with no flower picked whole,
     /// another tool in hand, the nodes showing or words typed, or the
-    /// petal not made (since 0.3.17).
+    /// petal not made (since 0.4.0).
     pub(crate) fn petal_outlined(&self, document: &Document, tool: Tool) -> Option<ObjectId> {
         let (group, key) = self.work.petal.as_ref()?;
         if tool != Tool::Select || self.work.shown.is_some() || self.work.typing.is_some() {

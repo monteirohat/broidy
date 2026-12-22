@@ -1,6 +1,6 @@
 //! The lessons that are kept: each one the Agent panel's teacher gave,
 //! as it was given, with the design it began from, to be opened again
-//! from its card in the chat (since 0.3.17).
+//! from its card in the chat (since 0.4.0).
 //!
 //! They're kept in the app's own folder, beside the settings and the
 //! chats (`lessons`, a folder for each by the lesson's id: `lesson.json`

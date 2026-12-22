@@ -1,5 +1,5 @@
 //! Smart objects as an agent sets them: each setting of a flower, and of
-//! an eye and a pair of eyes (since 0.3.17), by the name the engine keeps
+//! an eye and a pair of eyes (since 0.4.0), by the name the engine keeps
 //! it under, and what it takes, for the tools to be told of (their
 //! schema) and for what's asked to be read.
 //!
@@ -46,7 +46,7 @@ pub enum Takes {
     /// object of any of them, the rest kept as they are; or true or false
     /// alone, for whether it's sewn (its `on`).
     Fields(&'static [Setting]),
-    /// A list of petals each set by itself (since 0.3.17), each an object
+    /// A list of petals each set by itself (since 0.4.0), each an object
     /// of its own settings as [`Takes::Fields`] is: `petal`, its number,
     /// and `ring`, `length`, `width`, `turn`, `profile` and `thread` as
     /// [`PETAL`] says.
@@ -708,7 +708,7 @@ pub const EYE: [Setting; 52] = [
     Setting {
         key: "fibers",
         takes: Takes::Switch,
-        about: "The iris's fibers, from the pupil out (from 18 mm across the smaller way): `iris_pattern` radial. (`iris_pattern` says the same, with the patterns since 0.3.17.)",
+        about: "The iris's fibers, from the pupil out (from 18 mm across the smaller way): `iris_pattern` radial. (`iris_pattern` says the same, with the patterns since 0.4.0.)",
     },
     Setting {
         key: "look",
@@ -733,12 +733,12 @@ pub const EYE: [Setting; 52] = [
     Setting {
         key: "pupil_round",
         takes: Takes::Switch,
-        about: "The pupil round; else an oval, as the iris is. (`pupil_shape` says the same, with the shapes since 0.3.17.)",
+        about: "The pupil round; else an oval, as the iris is. (`pupil_shape` says the same, with the shapes since 0.4.0.)",
     },
     Setting {
         key: "pupil_slit",
         takes: Takes::Switch,
-        about: "The pupil an upright slit, a cat's or a snake's (one too narrow for a satin is sewn as a line). (`pupil_shape` says the same, with the shapes since 0.3.17.)",
+        about: "The pupil an upright slit, a cat's or a snake's (one too narrow for a satin is sewn as a line). (`pupil_shape` says the same, with the shapes since 0.4.0.)",
     },
     Setting {
         key: "highlights",

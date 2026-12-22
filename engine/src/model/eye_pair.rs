@@ -1,4 +1,4 @@
-//! A pair of eyes (since 0.3.17): one smart object (see
+//! A pair of eyes (since 0.4.0): one smart object (see
 //! [`super::smart`]), two eyes made as one, picked, moved, turned and
 //! resized as one and set as one.
 //!
@@ -1004,11 +1004,11 @@ mod tests {
         );
     }
 
-    // What 0.3.17 brought to an eye, on a pair: the new pupils, the
+    // What 0.4.0 brought to an eye, on a pair: the new pupils, the
     // iris's patterns and inner ring, expressions, an eyebrow and the
     // lid's shading (items 80 to 85 with item 9).
 
-    /// An eye of `style` `across` the smaller way with all 0.3.17
+    /// An eye of `style` `across` the smaller way with all 0.4.0
     /// brought to one set: its pupil, its iris's pattern and inner ring,
     /// an expression as strongly as it goes, an eyebrow and the lid's
     /// shading.
@@ -1071,7 +1071,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mirrored_pair_has_all_0_3_17_brought_on_both_eyes_the_left_turned_over_and_lit_alike() {
+    fn a_mirrored_pair_has_all_0_4_0_brought_on_both_eyes_the_left_turned_over_and_lit_alike() {
         for (said, eye) in all_dressed() {
             let pair = EyePair::of(&eye);
             let [left, right] = pair.placed();
@@ -1213,7 +1213,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pair_unlinked_keeps_all_0_3_17_brought_on_both_eyes() {
+    fn a_pair_unlinked_keeps_all_0_4_0_brought_on_both_eyes() {
         for (said, eye) in all_dressed() {
             let mut d = Design::new("eyes");
             (d.hoop.width, d.hoop.height) = (400.0, 400.0);
@@ -1249,7 +1249,7 @@ mod tests {
     }
 
     #[test]
-    fn an_eye_set_as_one_kept_with_all_0_3_17_brought_has_it_all() {
+    fn an_eye_set_as_one_kept_with_all_0_4_0_brought_has_it_all() {
         // A preset of one's own is an eye as it was set: put on another
         // eye, all of it comes with it.
         for (said, kept) in all_dressed() {

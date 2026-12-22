@@ -238,7 +238,7 @@ pub(crate) enum JoinPart {
 }
 
 /// What a handle an eye is made to look by is of (see
-/// [`Canvas::gaze_handles`]): an eye; or (since 0.3.17) one eye of a
+/// [`Canvas::gaze_handles`]): an eye; or (since 0.4.0) one eye of a
 /// pair of eyes, the pair and which.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Gazed {
@@ -382,7 +382,7 @@ enum Gesture {
         dragged: bool,
     },
     /// Making the eye picked look elsewhere, by the handle where its
-    /// iris is (since 0.3.16; an eye of a pair, since 0.3.17, and the
+    /// iris is (since 0.3.16; an eye of a pair, since 0.4.0, and the
     /// other with it): whose eye it is and how it was set when the
     /// handle was pressed, how far from the press the handle was, where
     /// it was pressed on the screen and where the pointer is on the
@@ -1254,7 +1254,7 @@ pub(crate) struct Work {
     /// The handle of the flower picked the pointer's over.
     flower_hover: Option<broidy_engine::model::FlowerHandle>,
     /// The petal the Stitch panel sets by itself, to outline: its
-    /// flower's group and its part's key (since 0.3.17).
+    /// flower's group and its part's key (since 0.4.0).
     petal: Option<(GroupId, String)>,
     /// The joins of the satin picked as they were last found, with
     /// whether they're set by hand: see [`JoinsSeen`]. (Found where none are set, they're worked
@@ -3841,7 +3841,7 @@ impl Canvas {
     }
 
     /// Told which petal the Stitch panel sets by itself, of the flower
-    /// picked: it's outlined (since 0.3.17).
+    /// picked: it's outlined (since 0.4.0).
     pub(crate) fn set_petal(&mut self, petal: Option<(GroupId, String)>) {
         self.work.petal = petal;
     }
@@ -4624,7 +4624,7 @@ impl Canvas {
     /// outline or go past it, each as far as chance has it.
     /// None while the nodes of what's picked show, which have the line
     /// through them, or while words are typed. None of the parts of a
-    /// smart object picked whole (since 0.3.17: a flower's fibres are a
+    /// smart object picked whole (since 0.4.0: a flower's fibres are a
     /// flow, its petals a texture), which is set as itself.
     pub(crate) fn shape_lines<'a>(&self, document: &'a Document) -> impl Iterator<Item = &'a Flat> {
         let shows = self.work.shown.is_none() && self.work.typing.is_none();
@@ -4673,7 +4673,7 @@ impl Canvas {
     }
 
     /// The handles an eye picked is made to look by (since 0.3.16), and
-    /// a pair of eyes picked (since 0.3.17), one on each of its eyes:
+    /// a pair of eyes picked (since 0.4.0), one on each of its eyes:
     /// with the arrow in hand, an eye or a pair picked whole and nothing
     /// else, each eye open and large enough on the screen, nothing else
     /// held, no nodes showing, no words typed and no stitches open to set

@@ -1,4 +1,4 @@
-//! A petal set by itself (since 0.3.17, the user's item 12): one petal
+//! A petal set by itself (since 0.4.0, the user's item 12): one petal
 //! longer or shorter than the rest, wider or narrower, turned about its
 //! root, of another shape or in a thread of its own, the flower still a
 //! flower made from how it's set.

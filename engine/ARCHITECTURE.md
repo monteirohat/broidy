@@ -47,7 +47,7 @@ of the ones below.
 | `raster`  | `Raster` (PNG, JPEG, BMP and GIF read into pixels, EXIF orientation applied; the last two by readers of the engine's own), `Picture` (a picture as stitches read it), `Tone` (how dark, at the size it's sewn), `Mask` (which of it is the subject), `Matte` (a segmentation model's answer, how much of each place is the subject: read between its cells, cleaned for sewing, and a picture cut out by it, see Photo), `model_input` (a picture as such a model is given it), a picture resized, fitted within a size and written as a PNG, and the lines in a picture's pixels (`strands`: what's darker than so much, or a border between colors, thinned to chains a cell wide, with how wide the stroke is at each cell) |
 | `model`   | `Design` (with who made it, its notes, and the `View` it's shown in), `Object`, `Stitch` and each kind's settings, `Color` and the `Spool` a thread is, `Fabric` and its presets, a tartan's ready-made `Sett`s, `Hoop`, `Lock`, `Settings`, `Image`, `Lettering`, layers and groups (`arrange`); smart objects, groups made
 from what they're set as and made again when that changes or they're
-moved, turned or resized (`smart`), the first of them an `Eye` (`eye`), a `Flower` (`flower`) and, since 0.3.17, an `EyePair` (`eye_pair`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), a picture made shapes to fill and lines to sew (`trace`), and a picture made lines alone, down its drawn strokes or along the borders between its colors (`line_trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
+moved, turned or resized (`smart`), the first of them an `Eye` (`eye`), a `Flower` (`flower`) and, since 0.4.0, an `EyePair` (`eye_pair`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), a picture made shapes to fill and lines to sew (`trace`), and a picture made lines alone, down its drawn strokes or along the borders between its colors (`line_trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
 | `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
 | `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
@@ -431,7 +431,7 @@ a section of rows starts and ends on its edge.
 With overlaps removed, the planner hands a fill what's left of its area
 once the fills sewn over it are taken away (`plan::uncovered`), less
 the little kept under their edge. The ends of rows at such a cut are no
-ends of the fill: they're under what covers it. So, since 0.3.17, a
+ends of the fill: they're under what covers it. So, since 0.4.0, a
 fill feathered short of its outline is handed its whole outline too
 (`FillParams::own`, from `plan::sew` where the area was cut), and a
 row's end is feathered only where it's on that outline, within 0.05 mm
@@ -467,7 +467,7 @@ it and shorter and shorter. `Rails::legs` makes them of a centerline
 and `Rails::cornered` of a column drawn by its sides, or found in a
 shape, where both sides turn sharply facing each other.
 
-`Divided` (since 0.3.17, `stitch::satin::divide`) is how letters are
+`Divided` (since 0.4.0, `stitch::satin::divide`) is how letters are
 sewn: straight pieces that butt and lap, nothing mitred and nothing
 fanned. At a corner one piece runs straight on to the outline, its
 inside edge continued past the corner, and the other ends on that
@@ -552,13 +552,13 @@ diagonals that end in points on them and on each other. Everything
 that decides this is worked out on the columns' points put on a grain
 of a 2048th of a millimetre, with the thresholds as written cosines,
 so a letter a hair larger or smaller, or on another system, is divided
-the same. A design saved before 0.3.17 has no `Divided` in it and sews
+the same. A design saved before 0.4.0 has no `Divided` in it and sews
 as it did: lettering is given it where it's newly sewn in satin
 (`Object::resewn`), and any satin can be set to it.
 
 Round a bend the two sides of a column aren't as long, and its
 stitches can be `spacing` apart on one line across it only.
-`SatinStitch::spacing_at` (since 0.3.17, fractional spacing) says on
+`SatinStitch::spacing_at` (since 0.4.0, fractional spacing) says on
 which, as a share of the way from the outside of each bend to the
 inside: 0, where it isn't said, the outside, so the stitches are never
 further apart than asked and are closer on the inside, where round a
@@ -1149,7 +1149,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   or left out where it was thinner than a part is sewn. A cat's
   iris, the whole opening with no white, grows as far as it looks aside,
   so none of the opening is left bare.
-- **The pupil's shape** (since 0.3.17, item 84: `PupilShape`, Round,
+- **The pupil's shape** (since 0.4.0, item 84: `PupilShape`, Round,
   Oval, Slit, HorizontalSlit and RoundedRectangle; `pupil_shape`, kept
   only for the two new ones, the others by `pupil_round` and
   `pupil_slit` as 0.3.16 kept them, so `Eye::pupil_shape_sewn` reads
@@ -1175,7 +1175,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   `ROUND_SATIN_MOST`) whose round would come within `LIGHT_NEAR` of its
   radius of a bar without reaching over its edge is drawn onto it, its middle `LIGHT_ONTO` radii outside it (`onto_edge`): a sliver
   of iris between two fills reads as a gap.
-- **Sewn clean at every size** (since 0.3.17, item 52):
+- **Sewn clean at every size** (since 0.4.0, item 52):
   `engine/tests/eye_sweep.rs` makes every style (in one thread and
   shaded each way, with fibers, lashes under it and a crease where it
   has them, and an open one with each new pupil) and every preset from
@@ -1200,7 +1200,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   fill none of it is under has no underlay, one some of it is under
   keeping its underlay `LIGHT_UNDERLAY_INSET` inside its edge, over the
   bare middle; and a bar thicker than a satin's round is a fill.
-- **The iris's pattern** (since 0.3.17, item 82: `IrisPattern`, Solid,
+- **The iris's pattern** (since 0.4.0, item 82: `IrisPattern`, Solid,
   Radial, NaturalFibres, Spiral, TwoTone and IrregularFibres; Solid and
   Radial kept by `fibers` as 0.3.16 kept them, the rest in
   `iris_pattern`, so `Eye::iris_pattern_sewn` reads either and
@@ -1240,7 +1240,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   with `--ignored`), and a person's and a cartoon's in each with its texture at both ends
   of what it can be set to, every 3 mm from 3 to 60, wanting nothing
   told.
-- **The expression** (since 0.3.17, item 80: `Expression`, Neutral,
+- **The expression** (since 0.4.0, item 80: `Expression`, Neutral,
   Happy, Sad, Angry, Surprised, Sleepy, Curious and Friendly, in
   `expression`, and `expression_intensity`, 0 to 1, `EXPRESSION_USUAL`
   where it isn't set; `Eye::expression_sewn`) is a `Warp`: how far each
@@ -1269,7 +1269,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   white is a fill wherever one isn't too narrow, its pieces and holes
   under `WHITE_LEAST` and pieces too thin to sew left out
   (`expressed_white`).
-- **The eyebrow** (since 0.3.17, item 81: `Eyebrow` in `eyebrow`, None
+- **The eyebrow** (since 0.4.0, item 81: `Eyebrow` in `eyebrow`, None
   where none was set, `Eye::eyebrow_sewn` one as it comes in the line's
   thread, off; `BrowShape` Arched, Soft, Straight, Angled; `thickness`
   in `BROW_THICK`, `rise` over the eye as a share of its height in
@@ -1281,7 +1281,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   outer end, where it's Satin and `SATIN_LINE` thick or more, else a
   triple run. Sewn after the line round the eye, from
   `EyeDetail::Standard`, left out and said under it.
-- **The lid's shading** (since 0.3.17, item 83: `lid_shading`, on as
+- **The lid's shading** (since 0.4.0, item 83: `lid_shading`, on as
   `EyeStyle::Realistic` comes, written only where it's on so an eye of
   0.3.16 is read without it; `lid_shade_thread`, None for the line's,
   `Eye::lid_shade_thread_sewn`) is `EyePart::LidShading`
@@ -1297,7 +1297,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   sewn before the line, which covers that; from `EyeDetail::Standard`,
   with the outline on and `LID_SHADE_LEAST` strokes or more, left out
   and said otherwise.
-- **Swept with an expression** (since 0.3.17): `eye_sweep.rs` makes each
+- **Swept with an expression** (since 0.4.0): `eye_sweep.rs` makes each
   open style with each expression but Neutral, as strongly as it goes,
   its eyebrow on, every 3 mm from 3 to 60, wanting nothing told; with
   `--ignored`, at full and half intensity every half millimetre (9,660
@@ -1305,7 +1305,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   (a stitch alone at a corner of the white or of an iris a lid
   narrows, a hair over the density, two lights a little under 1 mm
   apart).
-- **The eye sampler** (since 0.3.17, item 51): `engine/tests/eye_sampler.rs`
+- **The eye sampler** (since 0.4.0, item 51): `engine/tests/eye_sampler.rs`
   keeps `docs/samples/eye-sampler.svg`, 65 eyes and a pair in a hoop of
   200 by 300 mm (160 by 260 doesn't hold them): every style at 3.5, 6,
   10, 14 and 18 mm the smaller way, one at each `EyeDetail`; every
@@ -1321,7 +1321,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   written, each part within 0.02 mm of where it's made now and each
   eye's stitches within 3% of `STITCHES` (the pair's, both eyes'),
   sewing with nothing to tell of; `BROIDY_SAMPLES=write` writes it anew.
-- **The same eye on every system** (since 0.3.17): the line round an
+- **The same eye on every system** (since 0.4.0): the line round an
   iris's rim, and the ring round its pupil, is a round or arcs of one
   (`arcs_within`), its points worked out from sines and not on the
   grain. An arc is its own mirror image: the one curve first fitted to
@@ -1345,7 +1345,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   `slit_steps` steps, as many twentieths of a millimetre as go into it
   to a part in a thousand million, where a hair over a whole number of
   them made it one more.
-- **A bar's inmost band** (since 0.3.17): a shaded iris's band round a
+- **A bar's inmost band** (since 0.4.0): a shaded iris's band round a
   rounded rectangle, cut for it, is a fill (`fill_of`) wherever one
   isn't too narrow and it keeps `checks::GAP` clear of the opening's
   edge, as an iris in one thread round a bar is: a satin round it
@@ -1369,7 +1369,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
   there where there isn't; `Eye::gaze` is where it looks from and
   `Eye::gaze_reach` the line round where it can, both on the cloth,
   turned and flipped as the eye is. The app's handle is these.
-- **What it's kept between** (since 0.3.17) is named, for what an agent
+- **What it's kept between** (since 0.4.0) is named, for what an agent
   asks of an eye to be held to what `Eye::sound` brings it within:
   `EYE_LEAST` and `EYE_MOST` across, `EYE_TURNS`, `IRIS_SIZES`,
   `PUPIL_SIZES`, `LIGHTS`, `HIGHLIGHT_SIZES`, `HIGHLIGHT_2_SIZES`,
@@ -1380,7 +1380,7 @@ was (`engine/tests/eye_0_3_15.rs`, against a file written by 0.3.15).
 
 ### A pair of eyes
 
-Since 0.3.17, `model::eye_pair` makes two eyes as one smart object,
+Since 0.4.0, `model::eye_pair` makes two eyes as one smart object,
 `SmartKind::EyePair` (an `EyePair`): picked, moved, turned, resized and
 set as one through what any smart object goes through
 (`follow_smart`, `set_smart`), with nothing kept in step between two
@@ -1426,7 +1426,7 @@ kept as the right would be before it's turned over.
   group of its own, set as it was in the pair and where it was, its parts
   the same members keyed within their eye: the left in the pair's group,
   the right in a new one beside it.
-- **What else 0.3.17 brought to an eye** is on both of a pair's, through
+- **What else 0.4.0 brought to an eye** is on both of a pair's, through
   the one eye it keeps: its pupil's shape, its iris's pattern and inner
   ring, its expression, its eyebrow and the shading under its lid.
   Mirrored, the left's are turned over with it, so an expression, which
@@ -1529,7 +1529,7 @@ a handle taken to a place, as far as it's gone along its line, held to
 its range. The ranges are the Stitch panel's: the engine's constants
 are what both hold to.
 
-Since 0.3.17 (the Flower Generator's Phase 2, and a petal set by
+Since 0.4.0 (the Flower Generator's Phase 2, and a petal set by
 itself) the flower is in five files, `flower.rs` and, beside it in
 `flower/`, `arranged.rs` (a rose's spiral and a tulip's cup),
 `center.rs` (the center's styles and the fibers), `leaves.rs` (where

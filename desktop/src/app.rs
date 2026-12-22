@@ -1593,7 +1593,7 @@ impl App {
 
     /// Where the handles are that the eye or the pair of eyes picked is
     /// made to look by, on the cloth of the design that's showing: an
-    /// eye's one; a pair's two (since 0.3.17), its left eye's first.
+    /// eye's one; a pair's two (since 0.4.0), its left eye's first.
     pub fn gaze_handles(&self) -> Vec<Point> {
         let tab = &self.tabs[self.current];
         (tab.canvas.gaze_handles(&tab.document, self.tools.in_hand()).into_iter())
@@ -1644,7 +1644,7 @@ impl App {
 
     /// The petal of the flower picked that the Stitch panel sets by
     /// itself, outlined on the cloth of the design that's showing (since
-    /// 0.3.17): its object. None, with none outlined.
+    /// 0.4.0): its object. None, with none outlined.
     pub fn petal_outlined(&self) -> Option<ObjectId> {
         let tab = &self.tabs[self.current];
         tab.canvas.petal_outlined(&tab.document, self.tools.in_hand())
@@ -3335,7 +3335,7 @@ impl App {
                 self.panels.stitch.ordering = false;
             }
             // The petal the Stitch panel sets by itself, to outline on
-            // the cloth, while the panel shows (since 0.3.17).
+            // the cloth, while the panel shows (since 0.4.0).
             let petal = (!self.clean && self.panel_shown(Panel::Stitch))
                 .then(|| self.panels.stitch.petal_outlined())
                 .flatten();

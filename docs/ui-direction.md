@@ -205,7 +205,7 @@ never used for the interface).
   - **Broidy's own**, drawn in the iPad app's code. They carry over as SVG
     drawn from the same points:
     - the tool icons: Run, Line, Border, Satin, Fill, Pen, Curvature, and
-      Satin Column until 0.3.17 (the desktop's has its own since: see
+      Satin Column until 0.4.0 (the desktop's has its own since: see
       Tools below);
     - the needle (Stitches), the 12 stitch kinds, the fill rows (straight,
       arc, peak, wave), the sashiko star, the after-object marks, the zigzag
@@ -222,7 +222,7 @@ never used for the interface).
   | Editor, left bar | Designs `chevron.left` · Undo `arrow.uturn.backward` (Lucide `undo-2`) · Redo `arrow.uturn.forward` (Lucide `redo-2`) · Clear design `circle.slash` |
   | Editor, right bar | Layers `square.3.layers.3d` · Sequence `list.number` · Stitches (own needle) · Design `gearshape` · Export `square.and.arrow.up` |
   | View bar | Shapes `seal.fill` (Lucide `badge`) · Thread `scribble.variable` (Lucide `line-squiggle`) · Stitch Lines `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Player `play.circle` (Lucide `circle-play`) |
-  | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Satin Column (the desktop's own since 0.3.17, the user's item 77, `tool-satin-column.svg`, drawn as Lucide's are: a column as wide all along, bending one way and back from the foot's left to the top's right, closed at its ends, with two rungs across between them, so it's the same turned end for end; until then the iPad's, two sides drawing apart from one upright end to the other with rungs across, which in the bar read as a loudspeaker) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the Eyedropper, a tool of its own and the brushes' with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Smart Objects (the desktop's alone, since 0.3.15, and Broidy's own, `smart-objects.svg`: Lucide's `shapes`, Shapes' own triangle, square and circle, drawn smaller towards the foot's left, with a spark at the top's right, so the two aren't taken one for the other; the user's picture of it had Shapes' own, which Shapes has here) · Eye Generator (the desktop's alone, since 0.3.15, its picture in the Smart Objects list, and Broidy's own: an eye's opening, pointed at its corners, round an iris with its pupil filled in, and three short lashes over it; the eye's sections in the Stitch panel fold with the panels' own chevrons) · Flower Generator (the desktop's alone, since 0.3.15, its picture in the Smart Objects list under the eye's, and Broidy's own: five round petals in one line round a small round middle; the flower's sections fold as the eye's do) · Repeat (the desktop's alone, and Broidy's own: a row of three small squares, the first inked in and the two after it in outline, the copies of it, under an arrow that arcs from the first over to the last; until 0.3.14 one square and two more in broken lines round a middle point, three things in a triangle as Shapes' triangle, square and circle are, which the user took one for the other on 2026-12-16; its bar's Mirror both ways is Broidy's own too, a square in one corner of two broken lines that cross, and a point in each of the other three) · Rotate (the desktop's alone, since 0.3.14, and Broidy's own: an arrow going most of the way round a point, its head at the top, the point a dot in the middle) · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · by the pen the pointer is with Satin Column in hand (the desktop's alone, since 0.3.16), Broidy's own `bending-column`: a quarter of a ring, its two sides with four rungs across (Curvature's is its button's own; Satin Column's button, since 0.3.17, is a column in the same lines that bends one way and back) · by the pen, in that place, what a press would do (the desktop's alone, since 0.3.16), Broidy's own: `pen-close` a ring, `pen-end` a tick, `pen-go-on` an arrow on from a bar, `pen-corner` a square corner and `pen-smooth` the same corner rounded · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
+  | Tools | Select `cursorarrow` · Nodes `point.3.connected.trianglepath.dotted` (Lucide `waypoints`; a tool on the desktop, in the tools' bar) · Hand `hand.raised` (Lucide `hand`; the desktop's alone) · Satin Column (the desktop's own since 0.4.0, the user's item 77, `tool-satin-column.svg`, drawn as Lucide's are: a column as wide all along, bending one way and back from the foot's left to the top's right, closed at its ends, with two rungs across between them, so it's the same turned end for end; until then the iPad's, two sides drawing apart from one upright end to the other with rungs across, which in the bar read as a loudspeaker) · Blob Brush `paintbrush` · Brush (the desktop's alone, Lucide `brush`), and the Eyedropper, a tool of its own and the brushes' with Alt held (the desktop's alone, Lucide `pipette`) · Eraser `eraser` · Scissors `scissors` · Shapes `square.on.circle` · Smart Objects (the desktop's alone, since 0.3.15, and Broidy's own, `smart-objects.svg`: Lucide's `shapes`, Shapes' own triangle, square and circle, drawn smaller towards the foot's left, with a spark at the top's right, so the two aren't taken one for the other; the user's picture of it had Shapes' own, which Shapes has here) · Eye Generator (the desktop's alone, since 0.3.15, its picture in the Smart Objects list, and Broidy's own: an eye's opening, pointed at its corners, round an iris with its pupil filled in, and three short lashes over it; the eye's sections in the Stitch panel fold with the panels' own chevrons) · Flower Generator (the desktop's alone, since 0.3.15, its picture in the Smart Objects list under the eye's, and Broidy's own: five round petals in one line round a small round middle; the flower's sections fold as the eye's do) · Repeat (the desktop's alone, and Broidy's own: a row of three small squares, the first inked in and the two after it in outline, the copies of it, under an arrow that arcs from the first over to the last; until 0.3.14 one square and two more in broken lines round a middle point, three things in a triangle as Shapes' triangle, square and circle are, which the user took one for the other on 2026-12-16; its bar's Mirror both ways is Broidy's own too, a square in one corner of two broken lines that cross, and a point in each of the other three) · Rotate (the desktop's alone, since 0.3.14, and Broidy's own: an arrow going most of the way round a point, its head at the top, the point a dot in the middle) · Type `textformat` · Measure (the desktop's alone, and Broidy's own, Lucide having no tape measure: drawn in its lines, a case with round corners and its hub, the tape out of its foot and the hook at the tape's end) · by the pen the pointer is with Satin Column in hand (the desktop's alone, since 0.3.16), Broidy's own `bending-column`: a quarter of a ring, its two sides with four rungs across (Curvature's is its button's own; Satin Column's button, since 0.4.0, is a column in the same lines that bends one way and back) · by the pen, in that place, what a press would do (the desktop's alone, since 0.3.16), Broidy's own: `pen-close` a ring, `pen-end` a tick, `pen-go-on` an arrow on from a bar, `pen-corner` a square corner and `pen-smooth` the same corner rounded · on the desktop, at the bar's end, Agent `sparkles` (Lucide `sparkles`) and under it MCP Server `powerplug` (Lucide `plug`) · in the threads' popover, Add color table `plus` (Lucide `plus`) |
   | Zoom | In `plus.magnifyingglass` · Out `minus.magnifyingglass` · Fit hoop `arrow.up.left.and.arrow.down.right` · Fit between panels `arrow.right.and.line.vertical.and.arrow.left` · Rulers `ruler` |
   | Look | Open `eye` (Lucide `eye`) · Grid `grid` (Lucide `grid-3x3`) · Rulers (the desktop's alone, Lucide `ruler`) · Needle points `circle.dotted` (Lucide `circle-dot-dashed`) · Jump stitches `point.topleft.down.to.point.bottomright.curvepath` (Lucide `spline`) · Realistic thread `wand.and.sparkles` (Lucide `wand-sparkles`) · Sewing order (the desktop's alone, Lucide `arrow-down-0-1`) · Embroidery area (the desktop's alone, Lucide `square-dashed`) · Density heatmap (the desktop's alone, Lucide `flame`) |
   | Selection | Split `arrow.triangle.branch` (Lucide `split`; on the desktop in the Nodes tool's bar) · Round Corners (the desktop's alone, Lucide `square-round-corner`) · Sides and Points (the desktop's alone, Broidy's own `sides-points`) · Copy `doc.on.doc` (Lucide `copy`) · Center `scope` (Lucide `crosshair`) · Group / Ungroup (the desktop's alone, Lucide `group` / `ungroup`; a group's row in the layers has `group` too, and a folder's `folder`) · Flip ⟷ / ↕ (Lucide `flip-vertical-2` / `flip-horizontal-2`: Lucide names them by the line they mirror across, so the one with a shape either side of an upright line is the flip left to right) · Turn `rotate.left` / `rotate.right` (Lucide `rotate-ccw-square` / `rotate-cw-square`) · Delete `trash` (Lucide `trash-2`; red) |
@@ -230,7 +230,7 @@ never used for the interface).
   | Lettering | Align Left / Center / Right `text.alignleft` / `text.aligncenter` / `text.alignright` (Lucide `text-align-start` / `text-align-center` / `text-align-end`) · Previous / next pair `chevron.left` / `chevron.right` (Lucide the same) · the font's box `chevron.up.chevron.down` (on the desktop, Lucide `chevron-down`) · the font in use `checkmark` (Lucide `check`) |
   | Transform (the desktop's alone) | Keep proportions: Lucide `link-2`, and `unlink-2` while it's off · Fit to hoop `expand` · Unite `squares-unite` · Minus Front `squares-subtract` · Intersect `squares-intersect` · Exclude `squares-exclude` · Merge `merge` · Crop `crop` · Minus Back: `squares-subtract` turned half round, made from it · Broidy's own, drawn in the same lines as two squares with round corners, one over the other: Divide (both whole), Trim (the one in front whole, and what's left of the other a little apart from it), Outline (both in dashes) · Flip, Center, Turn and Copy as in Selection |
   | Path (the desktop's alone) | The panel: Lucide `vector-square` · Union, Difference, Intersection and Exclusion: `squares-unite`, `squares-subtract`, `squares-intersect`, `squares-exclude`, as Transform has them · Division `slice` · Cut Path `scissors-line-dashed` · Combine `combine` · Break Apart `component` · Split Path `square-split-horizontal` · Split into Columns: Broidy's own, a letter's three columns, apart · Fracture and Flatten: Broidy's own Divide and Trim, as Transform has them · Create Outlines: Broidy's own, a letter that's its outline · Restore Lettering: the Type tool's `type` |
-  | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · Annotate (since 0.3.16), Broidy's own `annotate`: a speech bubble with a pin in it · Teaching Mode (since 0.3.17), Broidy's own `cap`: a graduation cap, also on a lesson's card · Ask the Teacher (since 0.3.17, on a lesson's bar), Broidy's own `ask-teacher`: a speech bubble with a question mark · Split (since 0.3.17, on a lesson's bar), Broidy's own `split-view`: a rounded rectangle with an upright line through its middle · the model and effort's arrow `chevron-down` · the guide `book-open` |
+  | Agent (the desktop's alone) | Agent `sparkles` (in the tools' bar, and where the chat is empty) · Chat History: Lucide `history` · New Chat `plus` · Send `arrow-up` · Stop `square` · Attach a Picture `plus` · What You Can Ask For `square-slash` · Annotate (since 0.3.16), Broidy's own `annotate`: a speech bubble with a pin in it · Teaching Mode (since 0.4.0), Broidy's own `cap`: a graduation cap, also on a lesson's card · Ask the Teacher (since 0.4.0, on a lesson's bar), Broidy's own `ask-teacher`: a speech bubble with a question mark · Split (since 0.4.0, on a lesson's bar), Broidy's own `split-view`: a rounded rectangle with an upright line through its middle · the model and effort's arrow `chevron-down` · the guide `book-open` |
   | Settings (the desktop's alone) | Settings, on the start screen: Lucide `settings` · in the window's list of parts: General `sliders-horizontal` · Appearance `palette` · Agent `sparkles` · Machines `spool` · on a machine's line: Duplicate `copy` · Delete `trash-2`, in the error color · on a hoop's line: Move Up `arrow-up` · Remove Hoop `x` |
   | Panels (the desktop's alone) | Hide / show the panels down the side: Lucide `panel-right-close` / `panel-right-open`, or `panel-left-close` / `panel-left-open` where they're docked at the left · Clean view `scan` · Pin `pin` while the panel floats, and while it's docked Broidy's own filled pin, made from it (the same drawing, its body filled) · Layers `layers` and Sequence `list-ordered` (each in its panel's head, and in the bar of icons) · List in Sewing Order `arrow-down-0-1` · Gantt Chart `chart-gantt` (in the Sequence panel's head, and in the chart's own) · Fit the whole sewing `maximize-2` (in the Gantt chart's head while its time is zoomed, since 0.3.16) · Add `plus` · how strongly a reference picture shows `blend` · Panel options `menu` · the handle a row of the sequence is dragged by `grip-vertical` · after an object: left to the plan `circle-dashed`, a cut `scissors`, and drawn in lines of 1.7: an arc with a dot at each end (carried over), three dashes (sewn along), a square of 10 with corners of 2 (a stop) · in the Stitch panel's Start and End, the same, and a ring of 6.5 (in lines of 1.5) with a triangle in it, where sewing starts, or a square, where it ends · after a letter of a text, in the Layers panel: the same cut, arc and dashes, and `circle-dashed` where it's left to Broidy · Fold / open a panel, the arrow in its head: Lucide `chevron-down` while it's open, `chevron-right` while it's folded |
   | Player | Previous/next color `backward.end.fill` / `forward.end.fill` (Lucide `skip-back` / `skip-forward`) · Previous/next stitch `minus` / `plus` (Lucide the same) · Play `play.fill` / `pause.fill` (Lucide `play` / `pause`) · Speed `tortoise.fill` / `hare.fill` (Lucide `turtle` / `rabbit`) · Jump stitches as in Look · Trims `scissors` (Lucide `scissors`) · Stops `pause.circle` (Lucide `circle-pause`) · Color changes `paintpalette` (Lucide `palette`) · Close `xmark` (Lucide `x`) · on the desktop alone, Back to start (Lucide `rotate-ccw`) and Hide panels (the clean view's `scan`) · over the timeline: a cut `scissors`, a stop `pause.fill` (Lucide `pause`), another thread `drop.fill` (Lucide `droplet`) |
@@ -369,7 +369,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     app newer than this one: **Update**, a solid accent capsule, with
     "Broidy 1.0.1 is available" to hover for. Pressed, the app downloads
     the new version, puts it in its own place and starts it. Since
-    0.3.17, once the new version has been downloaded by itself, it's
+    0.4.0, once the new version has been downloaded by itself, it's
     **Relaunch to Update** there instead, the same capsule, with "Broidy
     1.0.1 is ready. Your designs open again as they are." to hover for.
     The start screen's bar and the gallery's have it as
@@ -582,7 +582,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     and makes again as the person does). A design an agent starts is a
     new tab beside the rest; the one showing stays showing.
     The app tells the server what its designs hold, and the server
-    offers its tools by that (78 of them since 0.3.17, 72 before): the whole of a design (its
+    offers its tools by that (78 of them since 0.4.0, 72 before): the whole of a design (its
     name, notes, cloth and machine; stitches set by hand; a picture
     laid to draw over and made shapes; a swatch; besides what any
     program's designs have: shapes made of shapes, cut with a knife
@@ -605,7 +605,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     set and made ordinary as the Flower Generator and the Stitch panel
     do (since 0.3.16; see A flower), and eyes and pairs of eyes made,
     set, unlinked and made ordinary as the Eye Generator and the Stitch
-    panel do (since 0.3.17; see An eye).
+    panel do (since 0.4.0; see An eye).
     What couldn't be read of a file an agent opens is said to the
     agent, not in a window here.
   - **The Agent panel** is an AI agent asked from inside the app: one of
@@ -696,7 +696,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       Picture (`plus`, 28 × 28) and What You Can Ask For
       (`square-slash`, 28 × 28), then the conversation's size once the
       agent has said it; at its right the model and the effort,
-      Teaching Mode (the cap, 28 × 28, since 0.3.17: see Teaching
+      Teaching Mode (the cap, 28 × 28, since 0.4.0: see Teaching
       Mode), Annotate (28 × 28, since 0.3.16), and last a round button 30
       across: Send (`arrow-up`), in the accent once there's something
       to send; while the agent works it's Stop (`square`), which stops
@@ -1744,7 +1744,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     group." Then sections, each under a rule with a head 30 tall that
     folds it shut and open again (a chevron, its name in 12.5
     semibold; shut sections are remembered while the app is open):
-    - **Eye Pair** (since 0.3.17; item 9 of the user's list for it,
+    - **Eye Pair** (since 0.4.0; item 9 of the user's list for it,
       "Eye: a pair of eyes", from §15 of their specification), the
       first section. Of one eye, a switch alone, **Generate Pair**: on,
       the eye is made a pair, one change: two eyes made as one smart
@@ -1779,7 +1779,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       the pair and where they were, their parts the same objects: the
       left in the pair's group, with its name, the right in a new one
       beside it named as a new eye is ("Eye 2"); one change. All an
-      eye is set to since 0.3.17 is on both eyes (the pupil's shape,
+      eye is set to since 0.4.0 is on both eyes (the pupil's shape,
       the pattern and inner ring, the expression, the eyebrow and the
       lid's shading), the left's turned over with it where it's
       mirrored, so an expression reads the same on both: a happy pair
@@ -1807,7 +1807,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       that preset where it is and at its size; Width and Height, 2 to
       60 mm by 0.5; Rotation, −180° to 180°; Flip horizontal and Flip
       vertical, switches.
-      **Presets of one's own** (since 0.3.17; item 9 of the user's list
+      **Presets of one's own** (since 0.4.0; item 9 of the user's list
       for it): the Preset box's list (a menu, in the look of the app's
       menus, open till one's chosen, a press is away from it or Escape
       is pressed, which leaves the eye picked) has after the sixteen,
@@ -1837,7 +1837,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       "12,5"; Enter or the keys leaving it, one change; Escape leaves
       it), over its slider. The handle on the cloth sets them too (see
       the cloth's overlays), the fields and sliders going with it.
-    - Open, since 0.3.17 (item 80 of the Eye Generator's list),
+    - Open, since 0.4.0 (item 80 of the Eye Generator's list),
       **Expression**, a section of its own with no switch: Expression,
       a box saying the one chosen that opens on eight (a screen reader
       hears "Expression: Neutral"), Neutral, Happy, Sad, Angry,
@@ -1847,7 +1847,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       what's set elsewhere in the panel is kept, the expression moving
       what's made and not what's set. How it's made is in the Eye
       Generator's row of the work area's table.
-    - Open, since 0.3.17 (item 81), **Eyebrow**, a section of its own
+    - Open, since 0.4.0 (item 81), **Eyebrow**, a section of its own
       with a switch at the right of its head, off as an eye comes; on:
       its Color (a part's, the line's thread until another's chosen),
       Shape (Arched, Soft, Straight, Angled, a segmented row), Thickness
@@ -1868,7 +1868,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       widest, and narrower, since 0.3.16, item 54 of its list, a line
       down its middle in the pupil's thread, a running stitch sewn three
       times, where until then it was made 1.7 mm wide, wider than it
-      was set, or, thinner still, left out). Since 0.3.17 (item 84 of
+      was set, or, thinner still, left out). Since 0.4.0 (item 84 of
       the Eye Generator's list) the pupil's Shape has five: Round,
       Oval, Slit, **Horizontal Slit** and **Rounded Rectangle**; five
       don't fit the panel's width as a segmented row, so it's a box
@@ -1908,7 +1908,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       Fibers**, switches: a line round the iris's rim in the pupil's
       thread, and fibers from the pupil out in a shade of the iris's
       thread, each sewn where the eye is large enough for it (below,
-      said as not sewn at this size). Since 0.3.17 (item 82 of the Eye
+      said as not sewn at this size). Since 0.4.0 (item 82 of the Eye
       Generator's list) the fibers' switch is gone, and under Iris Rim
       are: **Rim Width**, while the rim is on, a slider 0.1 to 3 mm in
       the unit in use (until it's set, as wide as 0.3.16 made it by the
@@ -1936,7 +1936,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       over its middle, sewn with the line (none with the Outline off)
       and from 8 mm the smaller way across (under that it's said as not
       sewn at this size). The other styles have no row for it. Since
-      0.3.17 (item 83), on an open eye, **Lid Shading**, a switch
+      0.4.0 (item 83), on an open eye, **Lid Shading**, a switch
       under them, on as a person's eye comes and off as the others do
       (and off on an eye kept before it): the shadow under the upper
       lid, sewn with the line (none with the Outline off); on, **Shading Color** under it, a
@@ -1968,7 +1968,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     the eye made again as it goes, and is one change when it's let go;
     a switch, a choice or a thread is one change. The eye stays picked
     whole as it's made again, through a change gone back over too.
-    **Agents** (since 0.3.17; item 9 of the user's list for it, "Eye:
+    **Agents** (since 0.4.0; item 9 of the user's list for it, "Eye:
     tools for agents", as the flower's are) make and set eyes and pairs
     as the tool and this panel do, through the MCP server, here and on
     its own: `add_eye` makes one from a preset or a style (a Cute one at
@@ -2077,7 +2077,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     first (Leaf 1, Leaf 2, from the top down, the thread run on from
     one to the next along the stem, sewn over it), then the stem, the
     petals, the Center and its Border.
-    **Since 0.3.17** (items 12 and 13 of the user's list for it, "one
+    **Since 0.4.0** (items 12 and 13 of the user's list for it, "one
     petal set by itself" and their specification's Phase 2): three styles
     more, after Sunflower, **Rose** (13 round petals curled round each
     other in a spiral, 30 mm), **Peony** (two rings of eight broad waved
@@ -2195,7 +2195,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     or a part says it's a flower and gives all it's set as in the same
     names, to give back whole, a center dragged off the middle with it;
     the design's groups say which are flowers. They're offered where a design is held whole and shows its
-    groups, as here, and not to the iPad app's server. Since 0.3.17 the
+    groups, as here, and not to the iPad app's server. Since 0.4.0 the
     styles Rose, Peony and Tulip, the four presets after Sunflower and
     every setting above are theirs too, by the names the flower keeps
     them under (`arrangement`, `rings`, `ring_reach`, `ring_stagger`,
@@ -2247,7 +2247,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       **Fill Angle** tool (below); Angle (−90° to 90°), Spacing (0.15
       to 0.8 mm), Fade (0 to 100%, with **Flip** under it while it
       fades, for the side it thins toward; a fill flipped or turned
-      keeps its fade on the part of the shape it was on, since 0.3.17:
+      keeps its fade on the part of the shape it was on, since 0.4.0:
       before, one flipped, or a mirrored copy of one, thinned toward
       the other side of the shape), Length (1.5 to 7 mm),
       Pull comp. (0 to 0.6 mm), Underlay (Automatic, or Edge walk and
@@ -2317,7 +2317,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         from the underlay without a cut.
       - Under another fill sewn over it (with Remove overlaps on, as
         in a new design), a fill feathered Inside is ragged at its own
-        outline alone, since 0.3.17: where the fill on top covers part
+        outline alone, since 0.4.0: where the fill on top covers part
         of it, its rows go on under that fill's edge as far as a fill
         with no feather goes, and its underlay with them. Before, it
         was ragged round the shape on top as at its own edge, its rows
@@ -2393,7 +2393,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       shorter and shorter into its point; **Square**, the first column
       run square right out to the corner and the second begun against
       its side; **Overlap**, both run square out to the corner, the
-      second over the first; **Divided**, since 0.3.17, how letters
+      second over the first; **Divided**, since 0.4.0, how letters
       are sewn: straight pieces, one run through to the outline and
       the other ended on its side, 0.4 mm under it, as a point where
       it meets it at a slant, each piece's stitches keeping their own
@@ -2407,13 +2407,13 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       runs through is the letter's own and the same however it's
       turned on the cloth: the wider, of two as wide the longer, of
       two as long the one the other lies clockwise of; five choices, since
-      0.3.17 more than the panel holds side by side, so in a box that
+      0.4.0 more than the panel holds side by side, so in a box that
       says the one chosen and opens on them all, as a satin's Pattern
       is; four were side by side, in a row of
       their own under the name where the panel was too narrow for them
       beside it; lettering newly sewn in satin is Divided, since
-      0.3.17, and a design saved before sews as it did), Density (0.2 to 1 mm),
-      **Fractional spacing** (since 0.3.17, the row under Density: where
+      0.4.0, and a design saved before sews as it did), Density (0.2 to 1 mm),
+      **Fractional spacing** (since 0.4.0, the row under Density: where
       across the column the density is measured round a bend, as a
       share of the way from the outside of the bend to the inside; 0%
       until it's set, the outside, where the stitches are as far apart
@@ -2515,7 +2515,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       Spacing and Length. **Blanket:** Spacing and Prong. **Appliqué:** Cover,
       Position, Density and Underlay: Under the cover (a stitch of the
       cover longer than 7 mm, as a wide cover's are and a narrower one's
-      across a corner, is sewn in parts as a satin's is, since 0.3.17:
+      across a corner, is sewn in parts as a satin's is, since 0.4.0:
       before, it was sewn whole, 8.7 mm across the corner of a cover
       6 mm wide). **Meander:** Pattern,
       Scale, Spacing, Stitch length, Smoothness, Randomness, Rotation,
@@ -3372,7 +3372,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       a new line shows as ⏎ and a space as ␣). At nothing, the pair
       has no room of its own. Only of words with two characters or
       more. A pair's room stays with the pair as the words change
-      (since 0.3.17; before, it stayed at its place in the words, so
+      (since 0.4.0; before, it stayed at its place in the words, so
       with the V and A of "AVA" brought together, an L typed in front
       left the room between the A and V of "LAVA"): typed before the
       two, or taken away before them, in the panel's field, on the
@@ -3445,7 +3445,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       lines, and Fill is the running stitch along them, with nothing
       there to fill. Changed to such a font, a satin or a fill becomes
       that running stitch; changed back to a font of outlines, the
-      running stitch becomes a satin. Since 0.3.17 a satin of
+      running stitch becomes a satin. Since 0.4.0 a satin of
       outlined letters is made with its Corners **Divided** (the
       Stitch panel, below): every stroke a straight piece, or one that
       turns only as a curve does, one run through where two meet and
@@ -3834,7 +3834,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     size, and takes the usual one where it hasn't; and its shortest
     stitch is the machine's, where the machine asks for one. Nothing
     sewn is moved. A press away from it, or the box again, puts it
-    away. The makers' machines are a hundred and two (since 0.3.17:
+    away. The makers' machines are a hundred and two (since 0.4.0:
     the list was taken again as its makers have it at their 0.1.27,
     which brought the **Brother Innov-is BP2100** (180 × 300 with the
     130 × 180, 100 × 100 and 60 × 20 frames, PES, on a USB stick or
@@ -3868,7 +3868,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     `engine/src/machines/more.json`); a design that names it by the
     list's word finds Broidy's. Its hoops and its file are the same in
     both; how fast it sews, 850 stitches a minute, Broidy's says since
-    0.3.17 as the list's does (its figure, not timed on the machine).
+    0.4.0 as the list's does (its figure, not timed on the machine).
   - **Fabric:** a box beside its name (names are 76 wide here, and a
     row 34 tall) with a menu of the eight kinds of cloth the design is
     worked out for: Woven, Light woven, Knit, Stretch knit, Cap, Soft
@@ -3925,7 +3925,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   | Brush | Drawn by hand with the button down, sewn as it's drawn in the style its bar is set to, 4 mm wide to begin with: a new object each stroke, a satin or a running stitch, set and reshaped afterwards as any other. A ring round the pointer shows how wide it is. A tap leaves one figure, with a style that stamps them, and nothing with another. Grass stands to the left of the way the stroke goes: up, of one drawn left to right. With Alt (Option) held, and nothing being drawn, the pointer is an eyedropper (Lucide `pipette`, 22 px, its tip where the pointer is, near black with a white edge round it, in place of the system's pointer and the ring): a click takes the thread in front there, of whatever object, locked too, the spool the design says it is with it, for what's drawn from now on, the latest of the threads used lately; nothing's drawn, and what's picked stays as it is. On the cloth alone it takes nothing. Let go of Alt, it's the brush again. |
   | Eraser | Rubs out 3 mm wide, from what's picked or, with nothing picked, from everything. **A satin column sewn between two sides** (drawn with Satin Column, or made by Split into Columns) is rubbed across too (since 0.3.16; item 44 of its list, the user, 2026-12-18: "coloque outro agente para fazer o 44"; until then it was left as it was): where the eraser goes right across it, from one side to the other, at any slant, the stretch it went over goes from both sides at once, every stitch across there that it touched, and what's either side is a column of its own, sewn between its own two sides as the column was, in its thread and stitch, with its name, in its place in the sewing order, the thread trimmed after the last as it was after the column. A rung (a line drawn across the two) goes with the piece it crosses, sewn as it was; one within 0.1 mm of where the stretch went, or in it, goes. A graze of one side, a bite into it, a dab narrower than the column, or a rub along it that doesn't come out of it, leaves the column as it was: nothing is narrowed, a side alone never cut. Rubbed along from end to end it goes whole, as a line does; a stretch left shorter than the eraser keeps (0.1 mm at least) goes too. A ring (a column between two closed sides) rubbed across once is opened there, one column; twice, two. It's one change to go back over, with whatever else the stroke rubbed. A shape sewn in satin columns found in it, rubbed into pieces as before, keeps each join set by hand with the piece its middle is in, an end bitten off taken in to the piece's edge and one rubbed out gone with what's rubbed; those found are found again in each piece. Lettering in satin stays as it is, as all lettering does. |
   | Scissors | Pointed at a line, shows where they'd cut; a click cuts it in two there (a closed line is opened), the pieces picked. **A satin column sewn between two sides** (since 0.3.16, item 44, as the Eraser's; until then the scissors left it alone, showing nothing over it, and a click did nothing): pointed at anywhere between its sides, or on them, they show the cut right across it over the column's own lines, a line (the cloth's blue, 1.5) from one side to the other the way a rung would lie there, that is, the way its stitches go there (along its rungs where it has them), with the disc that marks a line's cut (white, 12 across, ringed in the cloth's blue) at each side in place of the one; a click cuts it there into two columns, each with both sides cut at that place, sewn as it was (its stitch and all that's set of it, its thread, its name), the first sewn straight on into the second, its start the first's and its end the second's, and both picked; one change to go back over. A rung goes with the piece it crosses; one within 0.1 mm of the cut goes, the pieces' ends being a rung there of their own. A ring is opened where it's cut, one column, its two sides going round the same way. Not within 0.1 mm of an open column's end. A shape sewn in satin (its columns found in it) is still opened at its outline, and lettering isn't cut. |
-  | Eye Generator (since 0.3.15) | Makes an eye, in the style or the preset its bar is set to. **Drawn out** from the press to the release, it's as large as the box drawn, the two its opposite corners, as the Rectangle's is (Shift keeps it as wide as high, Option, or Alt, draws it about the press), shown sewn while it's drawn, as it will be. **A click** makes one at its usual size with its middle there: 12 × 10 mm, a closed eye 12 × 4.5, or the preset's own (a Tiny Teddy Bear's 4 × 5). Let go, it's a new group of the eye's parts, each an object named in the app's language (Sclera, Iris, Pupil, Outline, Highlight, Highlight 2; a closed eye's Lashes and Lid), sewn in that order, the group named "Eye 1", "Eye 2" and so on, last in the order sewn; one change; all of it picked, so the Stitch panel shows what it's set as, and the tool stays in hand. **It's a smart object**: the group keeps what the eye is set as (in the design's file, with the group), and its parts are made from that. Set otherwise in the Stitch panel, it's made again; moved, turned or resized, all of it alike (its frame dragged, among the ways), it's made again there at its new size, so a larger eye has its details back and a smaller one is sewn simpler, not stretched; its parts' names, or one hidden or locked, change nothing of that. One of its parts changed by itself (a node moved, another thread or stitch, one part moved alone) makes it an ordinary group of the parts as they are. What's made at each size, the smaller way across: under 4 mm, its dark part alone (no light, line round it or lashes); under 8, no white and one highlight at most; a part too thin to sew left out (each said in the panel as not sewn at this size). Since 0.3.16 (item 8 of its list, the Eye Generator's Phase 2) two sizes more: from 12 mm, **Detailed**, the line round the iris's rim where it's asked for, and a shaded iris in three bands; from 18, **Advanced**, the iris's fibers too, and four bands (from 8, two; under 8 a shaded iris is sewn in one thread). At 12 mm a usual iris has a ring 2 mm or more wide round its pupil, room for a rim line of half a millimetre and the band inside it; at 18 the ring is 3 mm or more, room for fibers two stitches long. What's asked for is kept, never changed by the size: a small eye made large again has all of it back. A **shaded iris** is sewn as nested rings from its rim in, each a satin round where it fits and a fill or satin in strokes where it doesn't, in threads between its own and the one it shades to (blends with no spool between them), each over the one before and the lights over them all; fewer bands where one of them would be too narrow to sew. **Its bands meet in long and short stitches** (since 0.3.16, item 48 of its list, the Eye Phase 2 offers): each band's edge over the one before goes out 0.3 mm and in as much by turns, a tooth every 2.4 mm halfway round the ring, in straight slopes (each band toothed alike, so it's as wide all the way round), its satin's stitches long and short there as a shade is blended by hand, on the 1/2048 mm grain a flower's points are on, so it's the same on every system; under a light and a little way round it the edge is smooth and the band stops where the next begins (the light covers it, and three layers there would be too dense); where the teeth would have a band sewn otherwise than with none (a narrow lens in strokes, not a satin round), the edges are smooth, as before. Always so, no switch: it's how a shaded iris is sewn, not a look to choose. What's under a part 2.5 mm or more across is cut back to 0.25 under it, so thread isn't piled up; a part up to 6 mm across is satin (between its sides, or round a ring; a round one up to 3.5 mm), a larger one a fill; the line round it a satin from 1 mm wide, under that a running stitch sewn three times or once (a person's and an anime eye's, its upper lid's, thicker at its middle and thin to its ends, with a thin line under the eye, its Lower Lid; and over a person's upper lid, since 0.3.16, its Lid Crease, a running stitch once, from 8 mm the smaller way). A slit too narrow for a satin (under 1.7 mm across at its widest) is a line down its middle, sewn three times (since 0.3.16). Since 0.3.17 (item 84 of its list) a pupil can be a **horizontal slit**, a goat's, sewn as the upright one is (a level line where it's too thin for a satin), or a **rounded rectangle**, a bar wider than tall, a satin up to 3.5 mm tall and a fill taller (a level line under 1.7 mm); both inside the iris and going with it where the eye looks. Since 0.3.17 (item 82 of its list) **an iris has a pattern**, from 18 mm where the ring round its pupil is 2.8 mm or more (left out and said otherwise), over its satin or bands and under the pupil: **Radial** is 0.3.16's fibers, as they were, each out from under the pupil toward the rim and back in a shade of the iris's thread; **Two-Tone** a collar the same way, in the second thread (Pattern Color, or Shades to), its fibers nearer one another and reaching 0.4 of the way out; and **Natural Fibres** (long, alike), **Spiral** (natural fibres turned about the pupil, 35° as it comes) and **Irregular Fibres** (short and unlike, begun and ended all over) a Flow Run in the second thread (item 85: its Radial pattern centred on the pupil, connected, its strokes sewn across to the next within 5 mm, on the 1/2048 mm grain), kept 0.3 mm clear of the pupil, inside the ring (inside the rim line where it has one) and clear of the lights, any piece of that room too narrow (under 0.8 mm) or too small (under 4 mm²) for one stroke to be sewn across to the next left out. Radial and Two-Tone aren't a Flow Run: each fiber goes out from under the pupil and back, and the pupil, sewn after, covers the thread from one to the next, which a Flow Run's strokes, all clear of the pupil, don't do. What's set of a texture is held to what sews cleanly: fibers out from under the pupil come no nearer one another at its edge than 0.7 mm where they'd be nearer than 0.3.16's are; a Flow Run's strokes are never farther apart than 2 mm, an Amount under 100% setting them farther apart up to that, so none is left alone a run too short. **Inner Ring**, from 12 mm where the ring round the pupil is 2 mm or more: a line round the pupil in the second thread, sewn three times, 0.8 mm out of it or a tenth of the ring, the farther, broken where a light is. An eye of 0.3.15 or 0.3.16 is opened and sewn as it was; Solid and Radial are kept in the file as 0.3.16 kept them (`fibers`), the rest as `iris_pattern`, and what's set of a texture, the inner ring and a rim width are written only where they're set. **Every style and preset sews with nothing the checks tell of** from 3 to 60 mm the smaller way (since 0.3.17, item 52 of its list: swept every half millimetre, 0.3.16 had 159 eyes too dense, with a run too short or, one, a fill too narrow, and none has now): a satin a large light is cut from isn't cut, and the light's sewn over it (its stitches piled into the notch or round the hole), where a fill still is, its rows stopping at the hole where what's left is wide enough; a light's satin has no underlay and pulls in nothing, and a slit, which nothing's cut for, has no underlay of its own over the iris; a satin round a ring is spaced along its middle, not its outside, so its inside isn't crowded; a band's satin stops under a light only where the pupil begins (stopped where the next band begins, its stitches twisted); a band's edge is toothed only between two bands sewn as satin (a band sewn as a fill meets the next smoothly); a band sewn as a fill is cut under a large light by the generator only where what's left has no sliver a row or two wide, and otherwise kept whole under it, never cut back by the planner into rows too short to sew; and a light sewn as a fill has no underlay where nothing was cut away under it, and where something was, its underlay keeps 1 mm inside its edge, over the bare cloth in its middle. What a visible change that is: the lights a hair smaller (no pull), a ring's outer edge a little more open, a fill band's edge smooth where it was toothed. Since 0.3.17 (item 80 of its list) **an open eye has an expression**, Neutral as it comes, with an intensity, half way as it comes: it moves what's made and not what's set, so Neutral, or any at 0%, is the eye exactly as it is, and an eye under 8 mm the smaller way is made as it is. Happy pushes the lower lid up into a smile (18% of the way at its middle at full intensity) and makes the pupil 10% and the lights 20% larger; Sad droops the upper lid toward the outer corner and makes the lights larger; Angry brings the upper lid down at the inner corner and the lower up, the pupil and lights smaller; Surprised opens it 20% wider above and a little below, the pupil 35% smaller and the lashes longer; Sleepy brings the upper lid 30% lower all along, the lights smaller and the lashes shorter; Curious opens it a little more above and less below, the pupil larger; Friendly pushes the lower lid up a little at its middle, the lights larger. A lid is never brought over a round, oval or bar pupil: it stops 0.6 mm clear of it or three tenths of the ring round it, the farther, and past the upper lid's line, moving less than the intensity asks where it must (an upright slit is made shorter instead), and a pupil made smaller is no smaller than 2.6 mm across. Where the lids move, a shaded iris's bands each stop 0.5 mm farther short of them than the one before, the lights keep their place on the pupil, and the white is a fill wherever one isn't too narrow, its specks left out. Since 0.3.17 (item 81) **an eyebrow** can be switched on, off as an eye comes: a line from over the inner corner to a little past the outer, Arched, Soft, Straight or Angled, as high over the eye as its Height Above's share of the eye's height (30% as it comes), a satin as thick as it's set (1.6 mm as it comes), thickest a third of the way along and three tenths of that at its outer end, or a line sewn three times where it's set to Running or under 1 mm thick, in its own thread (the line's until another's chosen), sewn after the line round the eye, from 8 mm (left out and said under that). It follows the expression: up 15% of half the eye's height for Happy, its inner end up for Sad and down for Angry, raised and more arched for Surprised, lower and flatter for Sleepy, its outer end up for Curious. Since 0.3.17 (item 83) **the shadow under the upper lid** (Lid Shading), on as a person's eye comes: strokes straight down from the lid, 1.5 mm apart over the middle 72% of it, long and short by turns (the long ones 22% of the way across the opening, 3 mm at most, the short ones 55% of that), begun 1 mm under the lid's line, none within 0.6 mm of the iris's edge, sewn as one running line in the line's thread (or Shading Color) before the line round the eye, which covers it where it goes from one stroke to the next; with the outline on, from 8 mm, and where the lid has room for six strokes or more (left out and said otherwise). An eye of 0.3.16 is read with none. A sampler to sew (since 0.3.17, item 51 of its list), every style at 3.5, 6, 10, 14 and 18 mm the smaller way, every preset, a cartoon's iris in each pattern with its inner ring, the two new pupils each expression with an eyebrow, and a cartoon pair, happy, with eyebrows, natural fibres and an inner ring, in a hoop of 200 × 300 mm, is docs/samples/eye-sampler.svg, kept in step with the engine by its test. Copied and pasted, it's an eye still. |
+  | Eye Generator (since 0.3.15) | Makes an eye, in the style or the preset its bar is set to. **Drawn out** from the press to the release, it's as large as the box drawn, the two its opposite corners, as the Rectangle's is (Shift keeps it as wide as high, Option, or Alt, draws it about the press), shown sewn while it's drawn, as it will be. **A click** makes one at its usual size with its middle there: 12 × 10 mm, a closed eye 12 × 4.5, or the preset's own (a Tiny Teddy Bear's 4 × 5). Let go, it's a new group of the eye's parts, each an object named in the app's language (Sclera, Iris, Pupil, Outline, Highlight, Highlight 2; a closed eye's Lashes and Lid), sewn in that order, the group named "Eye 1", "Eye 2" and so on, last in the order sewn; one change; all of it picked, so the Stitch panel shows what it's set as, and the tool stays in hand. **It's a smart object**: the group keeps what the eye is set as (in the design's file, with the group), and its parts are made from that. Set otherwise in the Stitch panel, it's made again; moved, turned or resized, all of it alike (its frame dragged, among the ways), it's made again there at its new size, so a larger eye has its details back and a smaller one is sewn simpler, not stretched; its parts' names, or one hidden or locked, change nothing of that. One of its parts changed by itself (a node moved, another thread or stitch, one part moved alone) makes it an ordinary group of the parts as they are. What's made at each size, the smaller way across: under 4 mm, its dark part alone (no light, line round it or lashes); under 8, no white and one highlight at most; a part too thin to sew left out (each said in the panel as not sewn at this size). Since 0.3.16 (item 8 of its list, the Eye Generator's Phase 2) two sizes more: from 12 mm, **Detailed**, the line round the iris's rim where it's asked for, and a shaded iris in three bands; from 18, **Advanced**, the iris's fibers too, and four bands (from 8, two; under 8 a shaded iris is sewn in one thread). At 12 mm a usual iris has a ring 2 mm or more wide round its pupil, room for a rim line of half a millimetre and the band inside it; at 18 the ring is 3 mm or more, room for fibers two stitches long. What's asked for is kept, never changed by the size: a small eye made large again has all of it back. A **shaded iris** is sewn as nested rings from its rim in, each a satin round where it fits and a fill or satin in strokes where it doesn't, in threads between its own and the one it shades to (blends with no spool between them), each over the one before and the lights over them all; fewer bands where one of them would be too narrow to sew. **Its bands meet in long and short stitches** (since 0.3.16, item 48 of its list, the Eye Phase 2 offers): each band's edge over the one before goes out 0.3 mm and in as much by turns, a tooth every 2.4 mm halfway round the ring, in straight slopes (each band toothed alike, so it's as wide all the way round), its satin's stitches long and short there as a shade is blended by hand, on the 1/2048 mm grain a flower's points are on, so it's the same on every system; under a light and a little way round it the edge is smooth and the band stops where the next begins (the light covers it, and three layers there would be too dense); where the teeth would have a band sewn otherwise than with none (a narrow lens in strokes, not a satin round), the edges are smooth, as before. Always so, no switch: it's how a shaded iris is sewn, not a look to choose. What's under a part 2.5 mm or more across is cut back to 0.25 under it, so thread isn't piled up; a part up to 6 mm across is satin (between its sides, or round a ring; a round one up to 3.5 mm), a larger one a fill; the line round it a satin from 1 mm wide, under that a running stitch sewn three times or once (a person's and an anime eye's, its upper lid's, thicker at its middle and thin to its ends, with a thin line under the eye, its Lower Lid; and over a person's upper lid, since 0.3.16, its Lid Crease, a running stitch once, from 8 mm the smaller way). A slit too narrow for a satin (under 1.7 mm across at its widest) is a line down its middle, sewn three times (since 0.3.16). Since 0.4.0 (item 84 of its list) a pupil can be a **horizontal slit**, a goat's, sewn as the upright one is (a level line where it's too thin for a satin), or a **rounded rectangle**, a bar wider than tall, a satin up to 3.5 mm tall and a fill taller (a level line under 1.7 mm); both inside the iris and going with it where the eye looks. Since 0.4.0 (item 82 of its list) **an iris has a pattern**, from 18 mm where the ring round its pupil is 2.8 mm or more (left out and said otherwise), over its satin or bands and under the pupil: **Radial** is 0.3.16's fibers, as they were, each out from under the pupil toward the rim and back in a shade of the iris's thread; **Two-Tone** a collar the same way, in the second thread (Pattern Color, or Shades to), its fibers nearer one another and reaching 0.4 of the way out; and **Natural Fibres** (long, alike), **Spiral** (natural fibres turned about the pupil, 35° as it comes) and **Irregular Fibres** (short and unlike, begun and ended all over) a Flow Run in the second thread (item 85: its Radial pattern centred on the pupil, connected, its strokes sewn across to the next within 5 mm, on the 1/2048 mm grain), kept 0.3 mm clear of the pupil, inside the ring (inside the rim line where it has one) and clear of the lights, any piece of that room too narrow (under 0.8 mm) or too small (under 4 mm²) for one stroke to be sewn across to the next left out. Radial and Two-Tone aren't a Flow Run: each fiber goes out from under the pupil and back, and the pupil, sewn after, covers the thread from one to the next, which a Flow Run's strokes, all clear of the pupil, don't do. What's set of a texture is held to what sews cleanly: fibers out from under the pupil come no nearer one another at its edge than 0.7 mm where they'd be nearer than 0.3.16's are; a Flow Run's strokes are never farther apart than 2 mm, an Amount under 100% setting them farther apart up to that, so none is left alone a run too short. **Inner Ring**, from 12 mm where the ring round the pupil is 2 mm or more: a line round the pupil in the second thread, sewn three times, 0.8 mm out of it or a tenth of the ring, the farther, broken where a light is. An eye of 0.3.15 or 0.3.16 is opened and sewn as it was; Solid and Radial are kept in the file as 0.3.16 kept them (`fibers`), the rest as `iris_pattern`, and what's set of a texture, the inner ring and a rim width are written only where they're set. **Every style and preset sews with nothing the checks tell of** from 3 to 60 mm the smaller way (since 0.4.0, item 52 of its list: swept every half millimetre, 0.3.16 had 159 eyes too dense, with a run too short or, one, a fill too narrow, and none has now): a satin a large light is cut from isn't cut, and the light's sewn over it (its stitches piled into the notch or round the hole), where a fill still is, its rows stopping at the hole where what's left is wide enough; a light's satin has no underlay and pulls in nothing, and a slit, which nothing's cut for, has no underlay of its own over the iris; a satin round a ring is spaced along its middle, not its outside, so its inside isn't crowded; a band's satin stops under a light only where the pupil begins (stopped where the next band begins, its stitches twisted); a band's edge is toothed only between two bands sewn as satin (a band sewn as a fill meets the next smoothly); a band sewn as a fill is cut under a large light by the generator only where what's left has no sliver a row or two wide, and otherwise kept whole under it, never cut back by the planner into rows too short to sew; and a light sewn as a fill has no underlay where nothing was cut away under it, and where something was, its underlay keeps 1 mm inside its edge, over the bare cloth in its middle. What a visible change that is: the lights a hair smaller (no pull), a ring's outer edge a little more open, a fill band's edge smooth where it was toothed. Since 0.4.0 (item 80 of its list) **an open eye has an expression**, Neutral as it comes, with an intensity, half way as it comes: it moves what's made and not what's set, so Neutral, or any at 0%, is the eye exactly as it is, and an eye under 8 mm the smaller way is made as it is. Happy pushes the lower lid up into a smile (18% of the way at its middle at full intensity) and makes the pupil 10% and the lights 20% larger; Sad droops the upper lid toward the outer corner and makes the lights larger; Angry brings the upper lid down at the inner corner and the lower up, the pupil and lights smaller; Surprised opens it 20% wider above and a little below, the pupil 35% smaller and the lashes longer; Sleepy brings the upper lid 30% lower all along, the lights smaller and the lashes shorter; Curious opens it a little more above and less below, the pupil larger; Friendly pushes the lower lid up a little at its middle, the lights larger. A lid is never brought over a round, oval or bar pupil: it stops 0.6 mm clear of it or three tenths of the ring round it, the farther, and past the upper lid's line, moving less than the intensity asks where it must (an upright slit is made shorter instead), and a pupil made smaller is no smaller than 2.6 mm across. Where the lids move, a shaded iris's bands each stop 0.5 mm farther short of them than the one before, the lights keep their place on the pupil, and the white is a fill wherever one isn't too narrow, its specks left out. Since 0.4.0 (item 81) **an eyebrow** can be switched on, off as an eye comes: a line from over the inner corner to a little past the outer, Arched, Soft, Straight or Angled, as high over the eye as its Height Above's share of the eye's height (30% as it comes), a satin as thick as it's set (1.6 mm as it comes), thickest a third of the way along and three tenths of that at its outer end, or a line sewn three times where it's set to Running or under 1 mm thick, in its own thread (the line's until another's chosen), sewn after the line round the eye, from 8 mm (left out and said under that). It follows the expression: up 15% of half the eye's height for Happy, its inner end up for Sad and down for Angry, raised and more arched for Surprised, lower and flatter for Sleepy, its outer end up for Curious. Since 0.4.0 (item 83) **the shadow under the upper lid** (Lid Shading), on as a person's eye comes: strokes straight down from the lid, 1.5 mm apart over the middle 72% of it, long and short by turns (the long ones 22% of the way across the opening, 3 mm at most, the short ones 55% of that), begun 1 mm under the lid's line, none within 0.6 mm of the iris's edge, sewn as one running line in the line's thread (or Shading Color) before the line round the eye, which covers it where it goes from one stroke to the next; with the outline on, from 8 mm, and where the lid has room for six strokes or more (left out and said otherwise). An eye of 0.3.16 is read with none. A sampler to sew (since 0.4.0, item 51 of its list), every style at 3.5, 6, 10, 14 and 18 mm the smaller way, every preset, a cartoon's iris in each pattern with its inner ring, the two new pupils each expression with an eyebrow, and a cartoon pair, happy, with eyebrows, natural fibres and an inner ring, in a hoop of 200 × 300 mm, is docs/samples/eye-sampler.svg, kept in step with the engine by its test. Copied and pasted, it's an eye still. |
   | Flower Generator (since 0.3.15) | Makes a flower, in the style or the preset its bar is set to (the user's specification, 2026-12-17, its Phase 1). **Drawn out** from the press to the release, its head is as large as the box drawn, as the eye's is (Shift keeps it as wide as high, Option, or Alt, draws it about the press), shown sewn while it's drawn. **A click** makes one at its usual size with its head's middle there: a Daisy or a Cherry Blossom 18 × 18 mm, a Wildflower 12, a Forget-me-not 10, a Sunflower 30, or the preset's own. Let go, it's a new group of the flower's parts, **each petal an object of its own** (the user's choice, 2026-12-17), each named in the app's language (Leaf 1, Leaf 2…, Stem, Petal 1, Petal 2…, Center, Border; a flower comes with no stem, its stem and leaves switched on in the Stitch panel), sewn in that order, the group named "Flower 1", "Flower 2" and so on, last in the order sewn; one change; all of it picked, and the tool stays in hand. **It's a smart object**, as an eye is: set otherwise in the Stitch panel, moved, turned or resized as a whole, it's made again there at its size; one of its parts changed by itself makes it an ordinary group; copied and pasted, it's a flower still. What's made at each size, as the specification has it: petals too many for the room round the head are fewer, a notch too small to show isn't cut, under 8 mm across a flower is made with the least detail (six petals at most, regular, a center with no border), a center under a millimetre isn't sewn and one under 1.5 mm is a dot (a star of stitches across it, twice round), a petal too narrow for satin is a running stitch out along it and back. What's under a part sewn over it 2.5 mm or more across is cut back to reach only the Overlap under it (each petal under the next, all of them under the center, the stem under the head); a petal is a satin from its root to its tip where it's up to 6 mm wide (a notched one along the columns the engine finds in it, up to 3.5 mm), a fill where it's wider; each begins and ends at its root, so the thread runs on from petal to petal under the center with no cut, and from leaf to leaf along the stem, under it. Every style at 5, 8, 12, 18, 25 and 35 mm sews with nothing to tell of: `docs/samples/flower-sampler.svg`, a sheet of the thirty in the 160 × 260 hoop (18,280 stitches, 65 thread changes, each flower in its own threads), to sew on a machine. |
   | Repeat | Makes copies of what's picked (since 0.3.10), laid out as its bar has it: in a row, round a circle, round one as a kaleidoscope has them, or reflected. A press on an object that isn't picked picks it first, with all it's grouped with; a click on nothing lets go of what's picked. The pointer, with something picked, is the one that copies. **Line**: dragged, copies are drawn out the way of the drag, one for each step gone: a step is as far as what's picked reaches that way, and the gap its bar is set to; the first copy comes half a step out, so a short drag makes none. With Shift held the row keeps to the angles an eighth of a turn apart, as a line does. With the bar's Turn set, each copy is turned that much more than the one before it, about its own middle, the way a clock's hands go (at 90° the first lies on its side, the second is upside down, the fourth as what's picked is again; at 180° every other one is upside down); a step is then as far as the two copies reach toward each other, each taken as its box turned with it, and the gap, so one turned is no nearer the next than the gap. **Circle**: where it's dragged to is the circle's middle, and the copies go round it from what's picked, evenly: as many as go round with none over the next and the bar's gap between them (Automatic), so the ring closes back on the first, or as many as the bar's Count says, what's picked counted among them; each turned round the middle as it goes (Turn, on to begin with), or kept upright. **Kaleidoscope**: as Circle, its copies turned as they go, but every other one turned over, so each is the reflection of the one before it and of the one after, about the line from the middle that runs half way between the two; they go in pairs, so there's an even number of them with what's picked (a Count that's odd is one less), and Automatic fits as many pairs as go round. While it's dragged the copies show as their shapes, faint, in their own thread (filled at 35%, their lines at 80%), with what they're laid out by, 1 px in the accent at 60%: the row's line, or the circle with its middle a dot (6 across, accent); and the bar says how many they are and the stitches they add. Let go, they're made, one change: sewn right after what they're of, copy by copy; what was picked and its copies in one group, named as a new group is (copies of a group are in that group, and no new one is made), all picked. **Mirror** isn't dragged: its bar's buttons reflect what's picked there and then. Nothing dragged out, nothing changes; no more than 1000 copies at once (the engine's own most). **A copy follows what it's a copy of**: whenever that object is reshaped (its outline, its nodes, its words where it's lettering), sewn some other way (its stitch and all that's set of it, where it starts and ends) or in another thread, each of its copies is made of it again where the copy lies, turned or turned over as it is, in the same change, and as it's tried out while a slider is dragged. Where each one is is its own: a copy moved, turned or resized stays as it's put, and follows from there; the object moved, turned or resized by itself leaves its copies where they are; all of them moved together are each moved as far. So are its name, its group and layer, whether it's hidden or locked, and what the thread does on its way to the next. A copy that's changed by itself some other way (another thread, another stitch, a node moved, rubbed by the eraser) is its own from then on, as it is, and so are the copies of an object that's deleted; changed alike with their object, as what's picked together is, they're its copies still. A copy of a copy follows the first object; one made again beside itself (Duplicate, Paste where its object is pasted with it) is one more copy of it, and pasted without its object it's its own. It's kept in the design's file (the object's `copy_of`: the id it follows and what takes that object to it), so copies follow when the design is opened again. Nothing on the screen marks a copy. |
   | Rotate | Turns what's picked about a point of the cloth (since 0.3.14). With the tool in hand and something picked, the point shows as a small target: a ring 10 across with a cross through it reaching 3 past the ring each way, lines of 1.5 in the cloth's blue, on a white disc 13 across. It starts at the middle of what's picked (of the box round all of it, objects and pictures). **A click puts the point** where it's clicked, on what's picked or off it: nothing of the design changes, nothing else is picked and there's nothing to undo. **Pressed anywhere and dragged**, what's picked goes round the point as the pointer does, as far round as the pointer has gone since the press, either way and any number of times: a dashed line (1 wide, dashes of 6 with 4 between, the cloth's blue, nothing round it) goes from the middle of the target to the pointer, and what's picked is shown sewn as it turns, with its frame and its own line, as the frame's knob shows it; the Transform panel follows. Pressed on the point itself, where there's no telling which way, the turn is measured from where the pointer first goes. **How far it's turned is said beside the pointer** (since 0.3.16): in degrees to a tenth, from −180° to 180°, the way a clock's hands go and the other way with a minus, as the Transform panel says a turn ("55°", "-90°"), in white (12 medium) on a capsule of the cloth's blue, 16 wider and 6 taller than its words, its foot's left 14 right of the pointer and 10 over it, light and dark, as a corner's radius is said while its ball is dragged; nothing while the pointer is on the point. **Shift held** (since 0.3.16) keeps the turn to steps of 45° from where it began (as a line drawn with Shift is kept to eighths of a turn), the nearest to where the pointer is: pressed or let go while it's dragged, it takes effect at once, without the pointer moving, and what's said goes with it. Let go, it's one change to go back over. **Option (Alt) held as it's let go** (since 0.3.16) turns a copy: what was picked stays where it was, and a copy of it is turned that far about the point and is what's picked, one change to go back over. The copy is made as Duplicate makes one (in the menu over the cloth): each object its own copy over the one it's of, not grouped, a Repeat copy's copy still following what it's of, a picture copied too, and a locked object's copy free; it's named as Duplicate names it. While Option is held as it's dragged, a plus is beside the pointer on the white plate the shape tools' figure has (18 × 18, 10 right of the pointer and 10 under it), and what's picked is shown turning as without it; Option let go before the pointer is, the plus goes and it's what's picked that's turned. The point stays where it was, now the copy's, so another drag with Option turns a copy of the copy as far again. **The point is what's picked's own**: it stays where it was put (and where it was turned about, so it isn't taken to the new middle of what's been turned) while the same things are picked, through a change gone back over too, and it's the middle again of anything else picked (one point is kept, the last put). It isn't kept in the design's file. What's locked isn't turned, with the rest picked going round without it; with everything picked locked there's no point, and neither a click nor a drag does anything. **With nothing picked** there's no point: a press on an object picks it, with all it's grouped with, and does no more (the next click puts the point, the next drag turns it); a press on nothing does nothing. Escape lets go of what's picked, as with any tool. The pointer over the cloth is the crosshair with something picked and the arrow with nothing. **The tool's bar** (since 0.3.16; until then the tool had nothing to set and no bar) has an angle typed to turn by, which Enter turns what's picked by about the point, and Copy, which turns a copy by it (see The tool's bar). With another tool in hand the target isn't shown; the point is kept. |
@@ -4070,7 +4070,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       change to go back over (going back over a move leaves them where
       they are). Not while the player sews. Each tab has its design's.
     - **Shown or hidden** by **View › Guides** (Ctrl+;, ⌘; on the Mac;
-      §12), apart from the rulers (since 0.3.17, the user's item 74;
+      §12), apart from the rulers (since 0.4.0, the user's item 74;
       until then they were there while the rulers were, and hidden
       with them). It's on to begin with, and the app remembers it as it
       does the rulers, whatever the design. Off, they aren't drawn,
@@ -4639,7 +4639,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       left of the work area, shown to begin with; off, the table has
       their room. It's what Rulers in the View menu turns on and off
       (§12), and the app's to remember. The guides aren't hidden with
-      them: View › Guides hides those (since 0.3.17).
+      them: View › Guides hides those (since 0.4.0).
     - **Needle points**: in the Thread view, a dot at each needle point
       as the Stitch Lines view has them (§8).
     - **Jump stitches**: the way the needle goes without sewing, from the
@@ -4701,7 +4701,7 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       shown while the player sews, and is never sewn or exported.
     All of these but the grid are the app's, the same for every design,
     and remembered between runs.
-  - A line, then **Thread** (since 0.3.17; 11 medium, secondary): how
+  - A line, then **Thread** (since 0.4.0; 11 medium, secondary): how
     thread is drawn on the cloth, over two rows:
     - **Thickness**, with what it's at at its right (12, secondary, in
       the unit in use: "0.4 mm"), over a slider across the popover:
@@ -5003,7 +5003,7 @@ Tab puts the keys on a question's buttons in turn, the one that has them
 ringed in the accent, and Enter then presses that button and does nothing
 more: with the keys on Cancel it cancels, on Don't save it closes the tab
 unsaved; only while no button has them is Enter the question's own answer
-(since 0.3.17; before, Enter was taken for the question's own answer as
+(since 0.4.0; before, Enter was taken for the question's own answer as
 well, whichever button had the keys, so Enter on Cancel saved, replaced
 the files or deleted the design). It's so in every question (Save the
 changes, Replace the files, Delete the design, an update to install) and
@@ -5040,7 +5040,7 @@ question that's up as the app's quit goes on as the quitting's, its
 design asked about first. The window down in the Dock or the taskbar is
 brought back up for the question to be seen. A newer version being
 started (Update) closes this one without asking: Update downloads
-nothing while a design's changes aren't saved (since 0.3.17 only a
+nothing while a design's changes aren't saved (since 0.4.0 only a
 pattern's drawing's, or any where the settings are kept nowhere: the
 others are kept, saved or not, for the newer version to open again;
 "Versions and updates", below).
@@ -5367,7 +5367,7 @@ above it.
     fill's shape shows while it's picked, which is that same line; with
     another tool in hand those four keep the solid one. The parts of a
     smart object picked whole don't have the solid line either, with
-    any tool in hand (since 0.3.17: a flower's fibers are a flow of
+    any tool in hand (since 0.4.0: a flower's fibers are a flow of
     strokes, its petals sewn as a texture a pattern, and they're set as
     the flower).
   - **Balls in the corners** (since 0.3.14; the user, 2026-12-16, with
@@ -5482,7 +5482,7 @@ above it.
     36 across the smaller way on the screen, with another tool in hand,
     while nodes show, words are typed or stitches are open to set by
     hand, nor while what's picked is moved or resized.
-    **A pair of eyes** (since 0.3.17) picked whole has a sight on each
+    **A pair of eyes** (since 0.4.0) picked whole has a sight on each
     eye, each as one eye's is; a press takes the nearer. Dragged, that
     eye looks where it's dragged and the other with it: the same way on
     the cloth where they share where they look, the mirror way where
@@ -6054,8 +6054,8 @@ above it.
     button's own curve through three points; for Satin Column, a
     column bending, its two sides with four rungs across: Broidy's own
     `bending-column.svg`, drawn as Lucide's are, a quarter of a ring
-    closed at its ends (the button's own column, until 0.3.17, read as
-    a loudspeaker at that size; since 0.3.17 the button has a column of
+    closed at its ends (the button's own column, until 0.4.0, read as
+    a loudspeaker at that size; since 0.4.0 the button has a column of
     its own in the same lines, as wide, closed at its ends and with
     four rungs across, that bends one way and back, and the pointer
     keeps the quarter ring, which bends the once and reads better at 15
@@ -6143,7 +6143,7 @@ above it.
     pattern of lines, a photo's frame) is its outline as a line 1.5
     wide.
   - **Thread:** each stitch a line of thread 0.4 mm wide with a lighter shine
-    along it (since 0.3.17, on the cloth, as thick as the eye's
+    along it (since 0.4.0, on the cloth, as thick as the eye's
     Thickness says, and the shine along its middle or moved toward
     where the eye's Light is from; §7). That width is the engine's, the one there is
     (`plan::THREAD_WIDTH`): the design's pictures (the home's and the
@@ -6154,7 +6154,7 @@ above it.
     written with a design's files, and the worksheet's, the proof's and
     the placement template's. On the desktop's cloth a thread's line is
     ended and begun again wherever it turns straight back along itself
-    (since 0.3.17: drawn as one line, such a turn could throw the
+    (since 0.4.0: drawn as one line, such a turn could throw the
     thread's color far out along the stitch, by how its places on the
     screen happened to round at that zoom, a thin line across the cloth
     that nothing sews; `canvas::lines`). Or, with Realistic thread on, twisted two-ply yarn, darker
@@ -6164,7 +6164,7 @@ above it.
     color along its middle, with no shine whitening it, darker to its
     edges and darkest in a thin rim at each, which tells a fill's rows
     apart; the furrow between its plies slants across it. Lit from a
-    side (the eye's Light, since 0.3.17), it's lightest off its middle
+    side (the eye's Light, since 0.4.0), it's lightest off its middle
     toward the light and darkens from there to each edge, quickly on
     the light's side and slowly over the rest; its two edges stay as
     dark as each other, since a fill's rows lie over each other's
@@ -6280,8 +6280,8 @@ and Linux. The File menu (⌘ in place of Ctrl on the Mac):
 |---|---|---|
 | New | Ctrl+N | A new design, in a tab of its own |
 | Open | Ctrl+O | The system's dialog, to open a design or a machine file, in a tab of its own. A machine file opens as a design of its stitches, in the smallest hoop that holds them: of the hoops of the machine new designs are made for (Settings), where one's chosen and one of its hoops holds them, and of the usual sizes otherwise (since 0.3.14, wherever a machine file is opened: here, from the start screen, dropped on the window, by an agent in the app; before, the usual sizes alone, so a 120 × 140 mm design opened in 130 × 180 on a machine whose hoops are 150 × 150 and 200 × 200). The design is made for no machine still: it's the hoop that's taken. An EXP, which has no colors in it, opens in the colors of the thread list beside it, `Name.inf` next to `Name.exp` (what Export writes with an EXP, and what a BERNINA reads), a color for each change of thread in the order they're sewn (since 0.3.14; before, in stand-in colors); with no list there, or one that can't be read, in the stand-in colors as before. Each thread is the spool the list names it as, too: its chart where that's known, and its name, the number before it apart where there's one ("1990 Pink Rose" of "Madeira Polyneon" is number 1990, Pink Rose); one the list only counts ("Color 3", of no chart) is a color and no spool. The list is looked for as `Name.inf`, or in the capitals a machine's stick has, `Name.INF`; it's the same opened by an agent in the app (`open_design`) and made a design by an agent of the MCP server on its own (`import_design`, since 0.3.16; before, an EXP an agent exported and made a design of again came back in the stand-in colors, the list beside it unread), and an agent is told nothing of a list that isn't there or can't be read, as the notice says nothing of it here. A ZHS, the file of the machines Zeng Hsing makes (sold under other makers' names: the Necchi Logica NCH01AX reads it), opens too, as the other machine files do, here, in the Gallery, from the start screen, from the system's Open With and by an agent (since 0.3.16; before, it wasn't among the files offered, and couldn't be opened): in the colors it lists, a color for each change of thread in the order they're sewn (one it doesn't list in the stand-in colors), each thread the spool the file names it as, its chart, name and number; each move in it ends a stretch of stitches, the thread cut there, as in a DST. It's opened and not written: Export doesn't offer it, nor does Settings as a machine's file, and one added to Send to Machine's list is sent in the machine's own format. A VP3 opens with each thread the spool its block names it as, the thread's catalog number, description and maker there being the spool's number, name and chart (what Export writes there, and what a Husqvarna Viking or Pfaff machine's software writes); and a PES of version 5 or later, which Brother's own software saves with a list of its threads, opens with each thread the spool the list names it as, its catalog number, its description, and its maker and chart said as one chart ("Madeira" and "Rayon 40" are the chart Madeira Rayon 40, "Madeira" and "Madeira Polyneon" Madeira Polyneon), going with the parts the list's color goes with; wherever a machine file is opened: here, in the Gallery, from the start screen, from the system's Open With, and by an agent (since 0.3.16; before, both opened in their colors alone, no thread a spool). Every design of a VP3 that holds several is in its own threads' spools. A thread the file names nothing for, or names only by its color's code ("#c81e28", as Broidy wrote a VP3 before), is a color and no spool, as is every thread of a PES of version 1 (what Broidy writes). Words that aren't UTF-8 are read in the letters of Windows' western code page ("Gütermann", "Rosé"), and one cut short is a thread cut short. A spool opened is a spool as any chosen from a chart is: the Sequence panel's bar says it by its chart, number and name ("1 · Madeira Polyneon 1147 Red · 670 stitches"), the worksheet names it, and an EXP's list and a VP3 written from it name it again. A machine file that ends before it should (a download that stopped part way, a stick pulled out while it was being written) opens as far as it can be read, wherever a machine file is opened: here, in the Gallery, from the start screen, from the system's Open With, and by an agent (since 0.3.16; before, a VP3 or a ZHS cut short, and a PES, PEC or PEN cut part way through a stitch, couldn't be opened, "The file is cut short.", and the rest opened without a word). It has every whole stitch before the file stops and nothing made up for what's missing: a change of thread or a stitch the file stops in the middle of is left out, and the threads are those it got to. As it opens, the notice says "Opened, with something left out" and under it "The file ends early: stitches may be missing."; then it's a design as any other, saved or exported as what's there. Each kind of file says where its stitches end (a DST, JEF, PEC, PES, PEN, VP3 and ZHS by an end mark or by the length of each block; an EXP, which has no end, only where it stops part way through a record), and what's another kind of file renamed, or not embroidery, is still refused as not that kind and not read as a few stitches: a DST is told by the header's "LA:", a PEN by the marks only a PEN's stitches have, a ZHS cut short by each of its records being of a kind a ZHS has. One that stops before anything in it can be placed (in its header, its list of threads, or before its second stitch) still can't be opened, "The file is cut short.". A CSE whose archive is cut can't be opened either, its list of files being at its end. A VP3 from a program that puts its middle between two tenths of a millimetre opens with its threads as far apart as they were sewn (since 0.3.14; before, threads either side of the middle opened 0.1 mm further apart than they are). A VP3 that holds several designs (a Husqvarna Viking or Pfaff machine's software can keep several in one file, each with its own middle and threads, the file saying how many) opens with every one of them, wherever a machine file is opened: here, in the Gallery and on the start screen (their pictures), from the system's Open With, added to Send to Machine's list, and by an agent (since 0.3.16; before, only the first opened, and nothing was said of the rest). Each is where its own middle puts it among the others, they're sewn one after another in the file's order with a change of thread between them, as a machine sews them, and each is a group of its own in the Layers panel, "Design 1", "Design 2"… by its number in the file (in the app's language: "Desenho 1" in Portuguese), so a click picks one whole and it's moved apart from the others; a VP3 of one design, as nearly all are, opens as it did, with no group. One that ends part way through a later design has the designs before it whole and what's whole of that one, and says it ends early as any file cut short does. One that says it holds more designs than there are opens with those there are, and says it ends early only where the file is also shorter than it says it is; what follows a design that isn't a design's block isn't read, and a later design whose stitches can't be read (its needle sent over a metre away, a block longer than the file) is left out with what follows it, the designs before it kept, and that's said as a file that ends early is. In a drawing (an SVG opened, placed or pasted), a symbol sized in hundredths of the page, by what uses it or by itself, is the size it's drawn at (since 0.3.14; before, the hundredths were taken twice over, so half the page came in as a quarter, and a symbol's own size wasn't read); clones, and clones of clones, come in as the shapes they're of, as before. A drawing made with Ink/Stitch, the embroidery extension for Inkscape (its file has Ink/Stitch's namespace, its settings on its shapes, its commands, or the attributes its first versions wrote), opens sewn as the file says and not by how its shapes look (since 0.3.16; before, it opened as any drawing, a wide line a satin and Ink/Stitch's settings unread): each shape is the stitch here nearest to Ink/Stitch's, a running stitch with its length, repeats and bean repeats, a zigzag along a line as wide as the line, a satin column between its two rails with its rungs (two rails with as many points as each other have a rung across at each point), a fill in rows with its angle, spacing, stitch length, stagger, pull and underlay, a contour fill in rings or a spiral, a guided fill along the guide line in its group, a cross stitch in its cells, a manual stitch at its own points; its settings in millimetres whatever the drawing's scale; its thread its fill's or its line's color (a gradient's first), in the file's order, a line sewn first where the file says so; the commands Ink/Stitch joins to a shape cut the thread after it, stop the machine after it, or say where its sewing starts and ends, wherever their symbols are and whether they're shown or not, and aren't sewn themselves, nor the lines to them; a shape Ink/Stitch is told to ignore, or a layer, is there and hidden; a shape locked in Inkscape is locked; a clone is sewn as what it's of, its rows turned as it's turned unless it says its own angle. What has nothing like it here (a circular fill, sewn as a spiral; a meander's own patterns; a linear gradient fill, sewn in its first color; an E stitch, sewn as a satin; a fill's underlay under rings; a shape's own tie-off, or its expand) is sewn with the nearest there is and said, naming the shapes and the setting, under "Opened, with something left out"; one shape's setting said of many is said once, "a1, a2, a3 and 2 more". It's the same pasted, in the Gallery's tiles, and made a design by an agent (`import_design`) |
-| Open Recent | | The files opened lately, to open one again. In the Mac's menu bar a name with an "&" in it is shown whole, since 0.3.17 (before, the "&" was left out there, "Tom & Jerry.svg" as "Tom  Jerry.svg": the system's menu takes one for the mark of the letter that chooses an item from the keys), and so is an extension's name in Extensions |
-| Import… | Ctrl+Shift+I | Adds a file to the design that's showing, where Open makes a design of it in a tab of its own (since 0.3.17; before, what was in a file was brought into a design by opening it, copying it there and pasting it). The system's dialog offers what Open does but pictures: an SVG (a Broidy design, another program's drawing, a drawing made with Ink/Stitch) and every machine file Broidy reads (DST, EXP, PES, PEC, JEF, VP3, PEN, CSE, ZHS), all of them first, then Broidy designs, then machine files. It's read as Open reads it, so it comes in as it would open: a machine file in its threads, each the spool the file names it as (an EXP's from the `.inf` of its name beside it, or in stand-in colors without one); a drawing sewn as its shapes, or Ink/Stitch's settings, say. What comes is added as Paste adds it: sewn last, in the file's order, where the file has it in the hoop (a machine file's stitches and a drawing with their middle at the hoop's middle, at the size they are; a design where it lay in its own hoop), 5 mm right and down of anything it would lie exactly over (the same file imported twice), unlocked, and in a layer of the design's only where the design has one of the same name. More than one object is a group by the file's name ("Rose" of Rose.pes), the outermost, with the groups the file has inside it; a design whose objects are all in one group already comes as that group; a VP3 of several designs comes as Open has it, each design a group of its own, "Design 1", "Design 2"…; one object alone, which the file gives no name, is called by the file's. All of it is picked, with the arrow in hand, and it's one change, to go back over as one. The file's threads are the design's as they are, each object's its own: the same color and spool is the same thread in the Sequence panel, which says a spool by its chart, number and name. What doesn't fit the hoop isn't made to: it's told of among the issues as outside the hoop, as what's pasted is, and the hoop is left as it is. What was left out of the file is said as Open says it, under "Imported, with something left out" (a machine file that ends before it should: "The file ends early: stitches may be missing."; what of a drawing has nothing like it here), and so is lettering in a font the computer hasn't; a file that can't be read is said not to be, "Couldn't import “Torn.pes”", and the design is as it was. Given up in the dialog, nothing's added. It waits (35%), as Paste does, on the start screen, in the gallery and while a window is up over the work area, and so does its key there; the key was no other command's (I alone is the Eyedropper's). A picture isn't offered: Open sends one to the Picture window, to be a design of its own, and Layers › Add › Reference Image… lays one under the design to draw over |
+| Open Recent | | The files opened lately, to open one again. In the Mac's menu bar a name with an "&" in it is shown whole, since 0.4.0 (before, the "&" was left out there, "Tom & Jerry.svg" as "Tom  Jerry.svg": the system's menu takes one for the mark of the letter that chooses an item from the keys), and so is an extension's name in Extensions |
+| Import… | Ctrl+Shift+I | Adds a file to the design that's showing, where Open makes a design of it in a tab of its own (since 0.4.0; before, what was in a file was brought into a design by opening it, copying it there and pasting it). The system's dialog offers what Open does but pictures: an SVG (a Broidy design, another program's drawing, a drawing made with Ink/Stitch) and every machine file Broidy reads (DST, EXP, PES, PEC, JEF, VP3, PEN, CSE, ZHS), all of them first, then Broidy designs, then machine files. It's read as Open reads it, so it comes in as it would open: a machine file in its threads, each the spool the file names it as (an EXP's from the `.inf` of its name beside it, or in stand-in colors without one); a drawing sewn as its shapes, or Ink/Stitch's settings, say. What comes is added as Paste adds it: sewn last, in the file's order, where the file has it in the hoop (a machine file's stitches and a drawing with their middle at the hoop's middle, at the size they are; a design where it lay in its own hoop), 5 mm right and down of anything it would lie exactly over (the same file imported twice), unlocked, and in a layer of the design's only where the design has one of the same name. More than one object is a group by the file's name ("Rose" of Rose.pes), the outermost, with the groups the file has inside it; a design whose objects are all in one group already comes as that group; a VP3 of several designs comes as Open has it, each design a group of its own, "Design 1", "Design 2"…; one object alone, which the file gives no name, is called by the file's. All of it is picked, with the arrow in hand, and it's one change, to go back over as one. The file's threads are the design's as they are, each object's its own: the same color and spool is the same thread in the Sequence panel, which says a spool by its chart, number and name. What doesn't fit the hoop isn't made to: it's told of among the issues as outside the hoop, as what's pasted is, and the hoop is left as it is. What was left out of the file is said as Open says it, under "Imported, with something left out" (a machine file that ends before it should: "The file ends early: stitches may be missing."; what of a drawing has nothing like it here), and so is lettering in a font the computer hasn't; a file that can't be read is said not to be, "Couldn't import “Torn.pes”", and the design is as it was. Given up in the dialog, nothing's added. It waits (35%), as Paste does, on the start screen, in the gallery and while a window is up over the work area, and so does its key there; the key was no other command's (I alone is the Eyedropper's). A picture isn't offered: Open sends one to the Picture window, to be a design of its own, and Layers › Add › Reference Image… lays one under the design to draw over |
 | Gallery | | A screen to browse folders and see the embroidery files in each as pictures, to choose one to open |
 | Save | Ctrl+S | Saves the design to its file (asks where, the first time) |
 | Save as | Ctrl+Shift+S | Saves it to a new file |
@@ -6479,15 +6479,15 @@ The View menu, after that:
 | Actual Size | Ctrl+1 | The cloth at the size it is: 100% |
 | *(a line)* | | |
 | Grid | | With a check while the grid is ruled on the cloth of the design that's showing: chosen, it's taken off; chosen again, it's back as far apart as it was. It's the design's own, kept with it, and the item waits where no design is showing (the start screen, the gallery) |
-| Rulers | | With a check while the rulers are shown along the top and the left of the work area, as they are to begin with: chosen, they're hidden, and the table has their room; chosen again, they're back. The guides stay as Guides has them (since 0.3.17; until then they went with the rulers). The app remembers |
-| Guides | Ctrl+; | With a check while the guides ruled across the cloth are shown, as they are to begin with, the rulers shown or not (since 0.3.17, the user's item 74; until then they were shown only with the rulers): chosen, they're hidden, and chosen again they're back as they were (*Guides*, §7). Hidden, they're kept with the design, but nothing's taken to them and they aren't taken with the arrow, and none is drawn out of a ruler. The app remembers, as it does the rulers, and it isn't a change to the design. ⌘; on the Mac, as drawing programs have it; no other command's. Heard while a field has the keys too, as the menus' other keys are |
+| Rulers | | With a check while the rulers are shown along the top and the left of the work area, as they are to begin with: chosen, they're hidden, and the table has their room; chosen again, they're back. The guides stay as Guides has them (since 0.4.0; until then they went with the rulers). The app remembers |
+| Guides | Ctrl+; | With a check while the guides ruled across the cloth are shown, as they are to begin with, the rulers shown or not (since 0.4.0, the user's item 74; until then they were shown only with the rulers): chosen, they're hidden, and chosen again they're back as they were (*Guides*, §7). Hidden, they're kept with the design, but nothing's taken to them and they aren't taken with the arrow, and none is drawn out of a ruler. The app remembers, as it does the rulers, and it isn't a change to the design. ⌘; on the Mac, as drawing programs have it; no other command's. Heard while a field has the keys too, as the menus' other keys are |
 | Needle Points | | With a check while a dot shows where the needle goes down at each stitch. The app remembers |
 | Jump Stitches | | With a check while the way the needle goes without sewing, from one piece of thread to the next, shows on the cloth. The app remembers |
 | Realistic Thread | | With a check while thread is drawn as yarn. The app remembers |
 | Sewing Order | | With a check while each object has its number in the sewing order over it on the cloth: chosen, the numbers are shown; chosen again, they're gone. The app remembers |
 | Embroidery Area | | With a check while a dashed line goes round all the design sews, with its size in a tag on it. The app remembers |
 | Density Heatmap | | With a check while the cloth shows where the design is heavy with thread, over its stitches, with its legend (§7). The app remembers |
-| Clear Guides | | Takes the guides off the cloth of the design that's showing (since 0.3.14): all of them, level, upright and turned. It waits where the design has none, or none is showing; with Guides off it's still to be chosen, for the guides that are hidden (since 0.3.17). As the guides themselves, it isn't a change to go back over |
+| Clear Guides | | Takes the guides off the cloth of the design that's showing (since 0.3.14): all of them, level, upright and turned. It waits where the design has none, or none is showing; with Guides off it's still to be chosen, for the guides that are hidden (since 0.4.0). As the guides themselves, it isn't a change to go back over |
 | *(a line)* | | |
 | Gantt Chart | | With a check while the Gantt chart is shown under the cloth: chosen, it's shown; chosen again, it's closed (§7). The app remembers. The Sequence panel's head has the same |
 | *(a line)* | | |
@@ -6498,7 +6498,7 @@ The View menu, after that:
 Grid, Rulers and the six after Guides are all that the eye in the foot
 turns on and off (§7), in its order and named as it names them, in a
 menu's capitals: either turns one on and the other shows it on. Guides,
-after Rulers, is the View menu's alone (since 0.3.17). What the eye has
+after Rulers, is the View menu's alone (since 0.4.0). What the eye has
 under them, the cloth's color and its weave, are the eye's alone.
 
 The Extensions menu, after it:
@@ -6964,10 +6964,10 @@ needs saying is said under its row (12, secondary).
     pulg, po, cal, inç, or the sign ″).
   - **Updates:** a switch, "Check for updates when Broidy opens", on
     to begin with: off, the app doesn't look for a newer version as
-    it starts ("Versions and updates", below). Under it, since 0.3.17,
+    it starts ("Versions and updates", below). Under it, since 0.4.0,
     "Download updates automatically", on to begin with: off, a newer
     version found isn't downloaded until Update is pressed, as before
-    0.3.17. Under them "Version
+    0.4.0. Under them "Version
     0.1.0" and **Check Now**, a quiet capsule: Check for Updates…,
     what it finds said over the window.
 - **Appearance.**
@@ -6981,7 +6981,7 @@ needs saying is said under its row (12, secondary).
     the eye in the foot and the View menu turn on and off that the app
     remembers, in their order. Any of the three turns one on and the
     others show it on.
-  - **Thread** (since 0.3.17): the eye's Thickness, what it's at (the
+  - **Thread** (since 0.4.0): the eye's Thickness, what it's at (the
     unit in use) and its slider, and its Light, where it's from under
     its name and the nine dots at the right; a change here is the
     eye's at once, and one there is here. Under them: "Only how thread
@@ -7209,10 +7209,10 @@ Not there yet, and set out part by part after this:
   that's out (not a draft, nor a pre-release, nor one whose version isn't
   three numbers), by its numbers: 1.0.10 is after 1.0.9.
   Where that's newer than the version it is, **Update** is in the bar
-  (§7), and, since 0.3.17, **Relaunch to Update** in its place once it's
+  (§7), and, since 0.4.0, **Relaunch to Update** in its place once it's
   downloaded (below). Where there's none, or the list can't be reached
   or read, nothing is said.
-- **A newer version is downloaded by itself** (since 0.3.17, the user's
+- **A newer version is downloaded by itself** (since 0.4.0, the user's
   item 75; `Updates::tend` in `desktop/src/update.rs`), as the app is
   used, on a thread of its own so the window never waits, unless
   Settings › General's "Download updates automatically" is off; never
@@ -7243,7 +7243,7 @@ Not there yet, and set out part by part after this:
     downloaded by itself again; Update, pressed, still does.
 
   Once it's ready, **Relaunch to Update** is in the bars in Update's
-  place, the same capsule in the accent, saying to hover "Broidy 0.3.17
+  place, the same capsule in the accent, saying to hover "Broidy 0.4.0
   is ready. Your designs open again as they are."; Check for Updates…
   offers it in Update's place too. Pressed, it does what Update does
   with the file that's there (Update, pressed while it's downloading,
@@ -7266,10 +7266,10 @@ Not there yet, and set out part by part after this:
   - Windows, **Broidy.exe** from the zip: the one in the release's
     `-windows-x64.zip` takes its place; the one before stays beside it
     as `Broidy.exe.old` while it's still running, and is taken away as
-    the new one starts (since 0.3.17, once the new one has said it
+    the new one starts (since 0.4.0, once the new one has said it
     started: see below);
   - Linux, `broidy` from the `.tar.gz`: the one in the release's file
-    takes its place (since 0.3.17 the one before kept beside it as
+    takes its place (since 0.4.0 the one before kept beside it as
     `broidy.old` until the new one has said it started);
   - the Microsoft Store's copy (under `WindowsApps`): the store updates
     it. It doesn't look for releases as it starts, has no Update in its
@@ -7289,7 +7289,7 @@ Not there yet, and set out part by part after this:
   - a design with changes not saved: "Save your designs first", "Not
     saved yet: Rose, Untitled. Save or close them, then press Update
     again.", OK; nothing's downloaded, as the app closes at the end.
-    Since 0.3.17 that's only a pattern's drawing whose changes aren't
+    Since 0.4.0 that's only a pattern's drawing whose changes aren't
     kept, or any design where the settings are kept nowhere: the others
     are kept for the newer version to open (below);
   - while it downloads: "Updating to Broidy 0.2.0", "Downloading: 12.4
@@ -7300,11 +7300,11 @@ Not there yet, and set out part by part after this:
     again.", "What was downloaded isn't the file the release has.
     Nothing was changed.", "The new version isn't signed as this one
     is. Nothing was changed.", or "The new version couldn't be put in
-    this one's place: " and what the system said, or, since 0.3.17,
+    this one's place: " and what the system said, or, since 0.4.0,
     "Your designs couldn't be kept for the new version: " and why,
     "Nothing was changed."), OK and **Release
     Page**, which shows the release's page.
-- **The designs open are kept for the newer version** (since 0.3.17;
+- **The designs open are kept for the newer version** (since 0.4.0;
   `desktop/src/relaunch.rs`). As the app closes for it, every design
   open, saved or not, is kept as it is (what's being placed or typed in
   it ended first, as Save does), but a pattern's drawing and the new
@@ -7329,7 +7329,7 @@ Not there yet, and set out part by part after this:
   can't all be kept nothing is, the version before is put back, and
   that's said (above).
 - **The version before is kept until the newer one has started** (since
-  0.3.17; `install::place`, `install::watching`, `install::settle`):
+  0.4.0; `install::place`, `install::watching`, `install::settle`):
   - a Mac's Broidy.app is moved into `.broidy-before` beside it (in
     Applications: `/Applications/.broidy-before/Broidy.app`) and the
     newer one put in its place;
@@ -7355,7 +7355,7 @@ Not there yet, and set out part by part after this:
   Not said in a minute, or the newer one ended before it said it, it's
   stopped, put aside and taken away, the version before put back in
   its place and started, the designs open again as they were; it says
-  once, in the panel things are told in, "Broidy 0.3.17 didn't start",
+  once, in the panel things are told in, "Broidy 0.4.0 didn't start",
   "This version was put back, with your designs as they were.", OK;
   and that version isn't downloaded by itself again. A newer version
   that says it started after it was given up on closes at once, with
@@ -7492,7 +7492,7 @@ Not there yet, and set out part by part after this:
   an appliqué by (its material, its position, the appliqué itself),
   shown in an orange, a cream and a pale pink. A thread is written as
   the nearest of the 61 that are threads, however near one of those
-  three its color is (since 0.3.17; before, a thread of that orange,
+  three its color is (since 0.4.0; before, a thread of that orange,
   cream or pale pink, or near one, was written as the mark, and the
   machine would name an appliqué's step where there was none), and
   Brother's chart in the thread picker and on the worksheet has the 61
@@ -8002,7 +8002,7 @@ Not there yet, and set out part by part after this:
 
 ### Teaching Mode
 
-- **A lesson** (since 0.3.17, the user's Teaching Mode, its first part:
+- **A lesson** (since 0.4.0, the user's Teaching Mode, its first part:
   the lesson itself, shown in the window) is an agent showing how
   something is done in Broidy where it could only do it before. An
   agent on the app's MCP server gives one with `teach`: steps, each a
@@ -8128,7 +8128,7 @@ Not there yet, and set out part by part after this:
   lesson there, what the step had done taken back, and its agent is
   told which step, why, and what the screen has instead, in few words
   (see Quick to its first step).
-- **The teacher** (since 0.3.17, Teaching Mode's second part) is a
+- **The teacher** (since 0.4.0, Teaching Mode's second part) is a
   second agent behind the Agent panel's one chat. The agent that works
   has every tool but `teach`, and one more, `ask_teach_or_do`; the
   teacher has fifteen: the ones that read a design (`list_designs`,
@@ -8161,7 +8161,7 @@ Not there yet, and set out part by part after this:
   the one that answers changes the chat says so in a quiet line: "The
   teacher answers from here: it shows each step in this design." or
   "The agent answers from here: it makes the changes itself."
-- **The cap** (Teaching Mode, since 0.3.17), in the bar under the
+- **The cap** (Teaching Mode, since 0.4.0), in the bar under the
   field, just before Annotate and as large: Broidy's own `cap.svg`,
   drawn as Lucide's are. On, it's white on a disc of the teacher's
   blue, and a quiet line over the field says "Teaching Mode is on: each
@@ -8181,7 +8181,7 @@ Not there yet, and set out part by part after this:
   having it done."), as does a chat opened again. No card is put while
   the cap is on, for a message that asks to be taught, twice for one
   request, or just after one was answered: the agent is told why.
-- **A lesson's card** (since 0.3.17). A lesson the panel's teacher
+- **A lesson's card** (since 0.4.0). A lesson the panel's teacher
   gives has a card in the chat, put once as it starts: the cap, "Tutorial"
   and the lesson's title, what the person had asked in quotes (its first
   300 letters), and how it stands: **Showing now**, in the accent, while
@@ -8222,7 +8222,7 @@ Not there yet, and set out part by part after this:
   with its card. Refused with no lesson open on the design in front,
   outside 1 to one past its last step, later than a step that
   couldn't be shown, and while a video of the lesson is being made.
-- **Asking the teacher** from the bar (since 0.3.17). Where an agent
+- **Asking the teacher** from the bar (since 0.4.0). Where an agent
   is set up, the bar's controls end at the right with **Ask the
   Teacher** (`ask-teacher.svg`). It opens a band at the bar's foot with
   a field, "Ask about this step…", and a round button that sends; the
@@ -8254,7 +8254,7 @@ Not there yet, and set out part by part after this:
   promised leaves the lesson as what was given. A lesson asked for in a
   new message, with one open, is a lesson of its own.
 - **A lesson is rehearsed out of sight** before any of it is shown
-  (since 0.3.17, Teaching Mode's third part). A copy of the app with no
+  (since 0.4.0, Teaching Mode's third part). A copy of the app with no
   window plays it through on a copy of the design: a second app in the
   same program, on a thread and a clock of its own, given the window as
   it is (the design with what isn't saved of it, what's picked, the
@@ -8301,7 +8301,7 @@ Not there yet, and set out part by part after this:
   told what's there; with up to fourteen objects by name. None where
   only how something is sewn changed, and none with a step that
   couldn't be shown.
-- **Split** (since 0.3.17, Teaching Mode's third part) shows a lesson
+- **Split** (since 0.4.0, Teaching Mode's third part) shows a lesson
   beside the person's own design. Its control is on the lesson's bar,
   at the right of the controls' row, left of Ask the Teacher: a toggle,
   26 × 26, shown as chosen while it's on, never greyed. Every lesson
@@ -8389,7 +8389,7 @@ Not there yet, and set out part by part after this:
     back first, so the copy begins with nothing half-drawn; the bars
     under the cloth stay with the side in front; the wheel pans, as it
     does on the cloth.
-- **Quick to its first step** (since 0.3.17). The person waits, at a
+- **Quick to its first step** (since 0.4.0). The person waits, at a
   window where nothing moves, until a lesson's first step is on the
   screen, so the teacher is given what it would otherwise call for:
   - **The window, in its brief.** What the panel's teacher is told first
@@ -8453,7 +8453,7 @@ Not there yet, and set out part by part after this:
   - Seen in the screens pictures, light and dark: the teacher's pointer
     on a thread of the app's own colors with its note, and on a thread
     of a maker's chart found by its number typed in the search field.
-- **Drawing well** (since 0.3.17). A lesson the teacher writes itself
+- **Drawing well** (since 0.4.0). A lesson the teacher writes itself
   draws as someone who digitizes would, and the guide (`gui_guide`, and
   the window's part of the teacher's brief), the brief and `teach`'s
   description say how, in a few lines that cost no call:
@@ -8501,7 +8501,7 @@ Not there yet, and set out part by part after this:
   `mm` is (a real teacher, putting a roof back over its wall, took X
   for the left edge and left the roof a wall's half to the left).
 - **A thing is pictured before it's drawn, and seen cold after** (since
-  0.3.17). A real teacher asked for a beach ball went from the name to
+  0.4.0). A real teacher asked for a beach ball went from the name to
   a circle cut in six wedges: every part where its steps put it, sewn
   clean, and a pie. Nothing had it picture the thing first, and shown
   the result it compared it with its own steps and said it was as
@@ -8534,13 +8534,13 @@ Not there yet, and set out part by part after this:
     `from`, the parts side by side; the look's note lists them
     ("Laid over one another now: …") and says the picture doesn't
     show it.
-- **A slider is set to a number** (since 0.3.17) by how far along its
+- **A slider is set to a number** (since 0.4.0) by how far along its
   range the number is: a step's `at` across a slider is taken along its
   rail, which its knob goes along (the slider less half the knob's
   width at each end), so [(7 − 3) / 27, 0.5] on a star's Points, 3 to
   30, makes them seven. (Taken across the whole slider, as it was, 0.1
   made four points, 0.16 six and 0.13 five in a real teacher's lesson.)
-- **The bar under the cloth, in `screen`** (since 0.3.17). What
+- **The bar under the cloth, in `screen`** (since 0.4.0). What
   `gui_guide`'s `screen` lists had the tools' bar, the panels and what's
   open over the rest, and never the bar under the cloth, where the tool
   in hand keeps how the next thing is drawn: a teacher asked for a star
@@ -8560,7 +8560,7 @@ Not there yet, and set out part by part after this:
   to (the app's slider tells the window so), in every part of the
   list: a place along it is that share of the way (A slider is set to
   a number).
-- **A step checks that it took** (since 0.3.17). Before a step is said
+- **A step checks that it took** (since 0.4.0). Before a step is said
   to be shown, the lesson looks at what it has just done, where that
   can be known from the design and from what the window says is in it;
   where it didn't take, the lesson stops there as it does for a control
@@ -8599,7 +8599,7 @@ Not there yet, and set out part by part after this:
     or Cmd, a double or a right click on an object, a drag with Select
     or Nodes, a menu's command, a slider, a checkbox, and any field
     whose Enter leaves it holding something new.
-- **The teacher sees how a long lesson came out** (since 0.3.17). A
+- **The teacher sees how a long lesson came out** (since 0.4.0). A
   lesson that's over while its call is held is answered in that call,
   with the picture, as before. One that outlasts its call (45 seconds)
   was never seen by its teacher: the call had been let go and the
@@ -8646,7 +8646,7 @@ Not there yet, and set out part by part after this:
   - Not built: a call kept alive past the minute an agent's program
     gives it (a note of progress sent while it's held), which the three
     programs couldn't each be checked to take.
-- **A lesson that draws a picture** (since 0.3.17, Teaching Mode's
+- **A lesson that draws a picture** (since 0.4.0, Teaching Mode's
   fourth part, its first half) is drawn over the picture, part by part,
   as someone who digitizes would: the picture laid on the cloth, then
   each of its parts drawn over it with its own tool, in its own thread.
@@ -8756,7 +8756,7 @@ Not there yet, and set out part by part after this:
     before as long as the window takes two clicks for a double click
     (half a second) and a tenth more, so that the two aren't one, which
     would end the line.
-- **A lesson saved as a video** (since 0.3.17). A lesson that's been
+- **A lesson saved as a video** (since 0.4.0). A lesson that's been
   shown is saved as a video from its bar, and the window stays the
   person's while it's made.
   - **Video…**, a button of words at the right of the bar's controls,
@@ -8916,7 +8916,7 @@ Not there yet, and set out part by part after this:
     "The video couldn't be saved: step 2 couldn't be shown". Given up
     after fifteen minutes. Then the row says "Saved as a-square.mp4",
     or why not, until the lesson closes or another is made.
-  - **Recorded in the window** (since 0.3.17) where the copy finds,
+  - **Recorded in the window** (since 0.4.0) where the copy finds,
     within ten seconds of being asked, that it can't make the video
     out of sight: the lesson reaches for something a copy never does (a
     picture read from its file, an extension's program, a command that

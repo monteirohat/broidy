@@ -5374,7 +5374,7 @@ fn a_flower_made_by_an_agent_is_checked_with_nothing_to_tell_of() {
 #[test]
 fn an_agent_sets_a_flowers_rings_edges_center_leaves_and_one_petal_by_itself() {
     // The Flower Generator's second phase and a petal set by itself
-    // (since 0.3.17), each by the name the flower keeps it under, checked
+    // (since 0.4.0), each by the name the flower keeps it under, checked
     // against what the engine takes.
     let mut agent = Agent::new("flower-more");
     agent.start("more.svg", json!({"hoop": {"width": 130, "height": 180}}));
@@ -6288,7 +6288,7 @@ fn an_eyes_pupil_pattern_expression_eyebrow_and_lids_shading_are_set_read_back_a
     };
 
     // An eye as it comes says its pupil's shape and its iris's pattern by
-    // their names, and its switches since 0.3.17 off; what isn't set of
+    // their names, and its switches since 0.4.0 off; what isn't set of
     // the rest isn't said.
     let plain = agent.said("add_eye", json!({"style": "cartoon", "at": [-35, -40]}));
     let first = plain["group"].as_u64().expect("its group");
@@ -6687,7 +6687,7 @@ fn an_agent_learns_the_eyes_there_are_from_the_tools_themselves() {
         );
     }
     assert_eq!(properties["look"]["items"]["minimum"], json!(-1.0));
-    // The settings 0.3.17 brought, each with the engine's own range.
+    // The settings 0.4.0 brought, each with the engine's own range.
     for (key, least, most) in [
         ("texture_amount", 0.1, 1.0),
         ("texture_variation", 0.0, 1.0),

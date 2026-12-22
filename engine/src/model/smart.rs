@@ -46,7 +46,7 @@ use crate::geom::{Path, Transform};
 pub const SMART_VERSION: u32 = 1;
 
 /// What a smart object is made from. (An eye is larger than a flower
-/// by all it can be set to, since 0.3.17: a design has a few of them,
+/// by all it can be set to, since 0.4.0: a design has a few of them,
 /// and a box round it would be one more step to every one of its uses.)
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -54,7 +54,7 @@ pub const SMART_VERSION: u32 = 1;
 pub enum SmartKind {
     Eye(Eye),
     Flower(Flower),
-    /// Two eyes made as one (since 0.3.17).
+    /// Two eyes made as one (since 0.4.0).
     EyePair(EyePair),
 }
 
@@ -307,7 +307,7 @@ impl Design {
         true
     }
 
-    /// Unlinks a pair of eyes (since 0.3.17): its two eyes, each a smart
+    /// Unlinks a pair of eyes (since 0.4.0): its two eyes, each a smart
     /// object of its own, set as it was in the pair and where it was. The
     /// pair's group is its left eye's from then on, called `names[0]`;
     /// a new one beside it, called `names[1]`, is the right's. Their parts

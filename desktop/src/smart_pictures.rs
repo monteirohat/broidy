@@ -271,7 +271,7 @@ mod tests {
             assert_eq!(image.size, [104, 72]);
             // Thread in it, cloth round it; a head as tall as it's wide.
             // (A tulip's cup, seen from the side, as tall for how wide as
-            // it's sewn: since 0.3.17.)
+            // it's sewn: since 0.4.0.)
             let share = inked(image) as f64 / (104.0 * 72.0);
             assert!(share > 0.05 && share < 0.9, "{which:?} {share}");
             let cupped =

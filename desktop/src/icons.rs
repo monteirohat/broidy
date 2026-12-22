@@ -854,7 +854,7 @@ mod tests {
     fn the_satin_columns_icon_is_a_column_alike_at_both_ends_not_a_horn() {
         // A column as wide all along, bending one way and back, closed
         // at both ends: turned end for end (a half turn about its middle)
-        // it's the same drawing. (Until 0.3.17 its two sides drew apart
+        // it's the same drawing. (Until 0.4.0 its two sides drew apart
         // from one upright end to the other, and in the bar it read as
         // a loudspeaker.) How much of an icon's ink is otherwise so
         // turned, in fiftieths:

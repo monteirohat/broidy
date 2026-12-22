@@ -1,4 +1,4 @@
-//! The second flower sampler (since 0.3.17): a design to sew on a
+//! The second flower sampler (since 0.4.0): a design to sew on a
 //! machine, with a flower of each of the styles of the Flower Generator's
 //! second phase (a rose, a peony and a tulip) at each of the first
 //! sampler's six sizes, from 5 to 35 mm across. It's kept in

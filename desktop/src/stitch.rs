@@ -208,7 +208,7 @@ impl StitchPanel {
     }
 
     /// The petal of the flower picked that the panel sets by itself, to
-    /// outline on the cloth (since 0.3.17): the flower's group and the
+    /// outline on the cloth (since 0.4.0): the flower's group and the
     /// petal's key, as the panel was last shown.
     pub fn petal_outlined(&self) -> Option<(broidy_engine::model::GroupId, String)> {
         self.flower.outlined()

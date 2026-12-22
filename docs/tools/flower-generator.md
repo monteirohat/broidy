@@ -6,7 +6,7 @@
 0.3.15
 
 Makes a flower, in one of eight styles or eleven presets (three styles
-and four presets since 0.3.17), each petal a layer of its own, made to
+and four presets since 0.4.0), each petal a layer of its own, made to
 sew cleanly at its size, from 5 mm to 35 mm and
 more. Like the eye, it's a **Smart Object**: it stays a flower, made
 again whenever it's set otherwise or resized.
@@ -40,14 +40,14 @@ again whenever it's set otherwise or resized.
   **Forget-me-not** (five round blue petals, a yellow center), **Cherry
   Blossom** (five pink petals notched at their tips), **Sunflower**
   (eighteen pointed yellow petals round a large brown center with its
-  border), and since 0.3.17 **Rose** (thirteen round petals curled round
+  border), and since 0.4.0 **Rose** (thirteen round petals curled round
   each other in a spiral, round a spiral center), **Peony** (two rings of
   eight broad waved petals round stamens) and **Tulip** (a cup of three
   pointed petals seen from the side, the front one over the two behind).
 - **Preset**: a button with the flower it makes drawn in it. Pressed, it
   shows them all drawn: None, and Tiny Baby Flower (6 mm), Classic Daisy
   (20), Delicate Wildflower (12), Chamomile (15), Forget-me-not (10),
-  Cherry Blossom (18), Sunflower (35), and since 0.3.17 Botanical Cosmos
+  Cherry Blossom (18), Sunflower (35), and since 0.4.0 Botanical Cosmos
   (25, eight round pink petals in Flow Run strokes round a textured
   center), Soft Poppy (28 × 26, four broad waved coral petals round a
   dark center), Garden Rose (30, a rose in deep pink) and Minimalist
@@ -73,7 +73,7 @@ Variation (a seed that varies the petals). What's left out or simplified
 at its size is said there. **Convert to Editable Paths** leaves the
 flower as its parts, an ordinary group.
 
-Since 0.3.17:
+Since 0.4.0:
 
 - **Petals**: **Arrangement**, Radial, Spiral or Cup. Radial petals
   stand round the middle in 1 to 3 **Rings**, each inner ring reaching
@@ -139,7 +139,7 @@ else on the flower moves it, as before.
 - **Made again to suit its size**: moved, turned or resized as a whole,
   it's made again there. Petals too many for the room are fewer, a notch
   too small to show isn't cut; under 8 mm across a flower has the least
-  detail (a rose, or a flower with rings, under 20 mm since 0.3.17); a
+  detail (a rose, or a flower with rings, under 20 mm since 0.4.0); a
   center under a millimetre isn't sewn, and one under 1.5 mm is a star
   of stitches across it, twice round, so it holds.
 - **Sewn to sew cleanly**: what's under a part is cut back to the
@@ -156,5 +156,5 @@ else on the flower moves it, as before.
 - A sampler of every style at 5, 8, 12, 18, 25 and 35 mm, to sew on a
   machine, is in
   [`docs/samples/flower-sampler.svg`](../samples/flower-sampler.svg), and
-  the rose, the peony and the tulip at the same sizes (since 0.3.17) in
+  the rose, the peony and the tulip at the same sizes (since 0.4.0) in
   [`docs/samples/flower-sampler-more.svg`](../samples/flower-sampler-more.svg).

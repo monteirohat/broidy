@@ -1,5 +1,5 @@
 //! Where a flower's leaves stand on its stem, and the veins on them
-//! (since 0.3.17). (The leaves themselves are the flower's own, made as
+//! (since 0.4.0). (The leaves themselves are the flower's own, made as
 //! its petals are; a leaf generator of its own is for later.)
 
 use serde::{Deserialize, Serialize};

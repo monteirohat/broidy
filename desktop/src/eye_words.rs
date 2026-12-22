@@ -59,7 +59,7 @@ pub struct EyeWords {
     /// At the head of its settings: what an eye does.
     pub about: &'static str,
     /// The section that makes an eye a pair of eyes and sets the pair
-    /// (since 0.3.17): its title, the switch that makes it one, how far
+    /// (since 0.4.0): its title, the switch that makes it one, how far
     /// apart its eyes are, how far it's turned, and its switches.
     pub pair: &'static str,
     pub generate_pair: &'static str,
@@ -78,18 +78,18 @@ pub struct EyeWords {
     /// What leaves a pair two eyes, and what it does.
     pub unlink: &'static str,
     pub unlink_note: &'static str,
-    /// The presets of the person's own (since 0.3.17): their heading in
+    /// The presets of the person's own (since 0.4.0): their heading in
     /// the list of presets, what keeps the eye as it's set as one, and
     /// what a new one is called, numbered (`{}`).
     pub my_presets: &'static str,
     pub save_preset: &'static str,
     pub new_preset: &'static str,
-    // Since 0.3.17.
+    // Since 0.4.0.
     /// A pupil's shapes after a slit: a goat's, lying level, and a bar
     /// with its corners rounded.
     pub pupil_shapes: [&'static str; 2],
     /// An iris's pattern, and its patterns in the engine's order: none,
-    /// 0.3.16's fibers, and the four since 0.3.17 (item 82).
+    /// 0.3.16's fibers, and the four since 0.4.0 (item 82).
     pub pattern: &'static str,
     pub patterns: [&'static str; 6],
     /// How much of a pattern there is, and how unlike its fibers are.
