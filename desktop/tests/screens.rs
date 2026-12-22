@@ -24107,6 +24107,62 @@ fn the_document_panel_says_what_the_design_is_made_for_and_chooses_its_machine()
     harness.run_steps(3);
     assert_eq!(made_for(&mut harness), (None, Hoop::new(200.0, 360.0)));
     assert_eq!(in_document(&harness, "200 × 360 mm").len(), 1);
+
+    // The machines the list came to have are there as any other.
+    // Searched by their maker's name, BAi's three are under it, by
+    // their names; and one chosen is the machine, in its usual hoop,
+    // its foot saying the file it reads.
+    tap_document(&mut harness, "Machine: Any machine");
+    machine_search(&harness).click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("bai".into()));
+    harness.run_steps(3);
+    let down: Vec<f32> = [
+        "BAi",
+        "BAi The Mirror (15-needle)",
+        "BAi The Vision (15-needle)",
+        "BAi The Vision 2-Head (15-needle)",
+    ]
+    .iter()
+    .map(|name| {
+        let found = in_document(&harness, name);
+        found.first().unwrap_or_else(|| panic!("{name}")).rect().top()
+    })
+    .collect();
+    assert!(down.windows(2).all(|two| two[0] < two[1]), "{down:?}");
+    assert!(harness.query_by_label("Baby Lock").is_none() && harness.query_by_label("bernette").is_none());
+    keep(&mut harness, "document-machines-bai");
+    in_document(&harness, "BAi The Mirror (15-needle)")[0].click();
+    harness.run_steps(3);
+    assert_eq!(
+        made_for(&mut harness),
+        (Some("bai-the-mirror".to_string()), Hoop::new(500.0, 350.0))
+    );
+    assert_eq!(in_document(&harness, "Machine: BAi The Mirror (15-needle)").len(), 1);
+    assert_eq!(in_document(&harness, "Hoop: 500 × 350 mm").len(), 1);
+    assert_eq!(in_document(&harness, "DST · shortest stitch 0.3 mm").len(), 1);
+    keep(&mut harness, "document-machine-bai");
+    // And Brother's Innov-is BP2100, found by some of its name, under
+    // its maker.
+    tap_document(&mut harness, "Machine: BAi The Mirror (15-needle)");
+    machine_search(&harness).click();
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("bp2100".into()));
+    harness.run_steps(3);
+    assert!(
+        in_document(&harness, "Brother")[0].rect().bottom()
+            <= in_document(&harness, "Brother Innov-is BP2100")[0].rect().top() + 0.5
+    );
+    assert!(harness.query_by_label("BAi The Mirror (15-needle)").is_none());
+    keep(&mut harness, "document-machines-bp2100");
+    in_document(&harness, "Brother Innov-is BP2100")[0].click();
+    harness.run_steps(3);
+    assert_eq!(
+        made_for(&mut harness),
+        (Some("brother-bp2100".to_string()), Hoop::new(180.0, 300.0))
+    );
+    assert_eq!(in_document(&harness, "Hoop: 180 × 300 mm").len(), 1);
+    assert_eq!(in_document(&harness, "PES · shortest stitch 0.3 mm").len(), 1);
 }
 
 #[test]

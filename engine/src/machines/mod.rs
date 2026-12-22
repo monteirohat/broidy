@@ -6,7 +6,8 @@
 //! each entry the engine reads what the machine is and no more: what it
 //! goes by, its maker, its name, its hoops' sewing fields (the usual
 //! one first), the file it reads, where it asks for one its shortest
-//! stitch, and how a file reaches it beyond a USB stick (`link`). What
+//! stitch, how a file reaches it beyond a USB stick (`link`), and,
+//! where it's said, how fast it sews (`spm`, stitches a minute). What
 //! else the file says of a machine isn't read.
 //!
 //! The machines that list hasn't are in `machines/more.json`, Broidy's
@@ -27,9 +28,10 @@
 //! (lowercase letters, digits and dashes, no two alike), `brand`,
 //! `name`, `hoops` (each `"130x180"`: across and down, mm),
 //! `default_hoop` (one of them), `format` (a file extension the engine
-//! writes, or none) and optionally `min_stitch_mm` and `link`
+//! writes, or none) and optionally `min_stitch_mm`, `link`
 //! (`"brother-wlan"`: Brother's Wireless LAN, which the desktop app
-//! sends over; `"brother-usb"`: its USB cable, on which it's a drive);
+//! sends over; `"brother-usb"`: its USB cable, on which it's a drive)
+//! and `spm` (the most stitches a minute it sews);
 //! `replaces`, where it stands for one of the list's; and `source`,
 //! where what's said of it is from.
 
@@ -57,6 +59,9 @@ pub struct Machine {
     /// How a file reaches it, beyond a USB stick carried to it, where
     /// that's known.
     pub link: Option<Link>,
+    /// How fast it sews at its fastest, stitches a minute, where that's
+    /// said.
+    pub speed: Option<u32>,
 }
 
 /// How a file reaches a machine from the computer.
@@ -105,6 +110,8 @@ struct Entry {
     min_stitch_mm: Option<f64>,
     #[serde(default)]
     link: Option<String>,
+    #[serde(default)]
+    spm: Option<f64>,
     /// Of one of Broidy's own: what the machine of the list it stands
     /// in the place of goes by.
     #[serde(default)]
@@ -143,6 +150,11 @@ fn read_own(list: &str) -> Result<Vec<Own>, serde_json::Error> {
                         .and_then(|read| Format::ALL.into_iter().find(|format| format.extension() == read)),
                     min_stitch: entry.min_stitch_mm.filter(|least| least.is_finite() && *least > 0.0),
                     link: entry.link.as_deref().and_then(Link::read),
+                    // (A whole number of stitches a minute, and none of
+                    // a speed that isn't one.)
+                    speed: (entry.spm.map(f64::round))
+                        .filter(|fastest| fastest.is_finite() && *fastest >= 1.0 && *fastest <= f64::from(u32::MAX))
+                        .map(|fastest| fastest as u32),
                     id: entry.id,
                     brand: entry.brand,
                     name: entry.name,
@@ -383,13 +395,16 @@ mod tests {
         // Broidy's own among them, whatever order they're given in.
         // (But the one of the list that one of Broidy's own stands in
         // the place of.)
-        assert_eq!((kept.machines.len(), more.machines.len(), machines.len()), (98, 1, 98));
+        assert_eq!(
+            (kept.machines.len(), more.machines.len(), machines.len()),
+            (102, 1, 102)
+        );
         let stood_for = |entry: &&Entry| more.machines.iter().any(|own| own.replaces.as_ref() == Some(&entry.id));
         assert_eq!(kept.machines.iter().filter(stood_for).count(), 1);
         let listed: Vec<&Machine> = (machines.iter())
             .filter(|machine| kept.machines.iter().any(|entry| entry.id == machine.id))
             .collect();
-        assert_eq!(listed.len(), 97);
+        assert_eq!(listed.len(), 101);
         let standing = kept.machines.iter().filter(|entry| !stood_for(entry));
         for entry in standing.clone() {
             assert_eq!(
@@ -444,6 +459,13 @@ mod tests {
                 machine.min_stitch.is_none_or(|least| (0.05..=2.0).contains(&least)),
                 "{id}"
             );
+            // How fast it sews is read where it's said, and is a speed
+            // a machine sews at.
+            assert_eq!(entry.spm.is_some(), machine.speed.is_some(), "{id}");
+            assert!(
+                machine.speed.is_none_or(|fastest| (100..=3000).contains(&fastest)),
+                "{id}"
+            );
         }
         assert_eq!(find("no-such-machine"), None);
     }
@@ -467,7 +489,48 @@ mod tests {
         assert_eq!(find("brother-nv880e"), Some(named[0]));
         // The list's own file still has it: it's kept whole.
         let kept: Kept = serde_json::from_str(LIST).unwrap();
-        assert!(kept.machines.iter().any(|entry| entry.id == "brother-innov-is-nv880e"));
+        let theirs = (kept.machines.iter()).find(|entry| entry.id == "brother-innov-is-nv880e");
+        let theirs = theirs.expect("the list's NV880E");
+        // Broidy's stands in its place whole, with what it says itself
+        // and no more: its hoops and its file, which are the list's
+        // too, and how fast it sews, which Broidy's says as the list's
+        // does. (Nothing of the list's is taken for it where it's read:
+        // what Broidy's doesn't say isn't said, as how the list's is
+        // reached, which the engine doesn't know, isn't.)
+        let own: Kept = serde_json::from_str(MORE).unwrap();
+        let ours = (own.machines.iter()).find(|entry| entry.id == "brother-nv880e");
+        let ours = ours.expect("Broidy's NV880E");
+        assert_eq!(
+            (
+                ours.hoops.as_slice(),
+                ours.default_hoop.as_str(),
+                ours.format.as_deref()
+            ),
+            (
+                theirs.hoops.as_slice(),
+                theirs.default_hoop.as_str(),
+                theirs.format.as_deref()
+            )
+        );
+        assert_eq!(
+            (theirs.link.as_deref(), ours.link.as_deref(), named[0].link),
+            (Some("brother-wifi"), Some("brother-wlan"), Some(Link::Wireless))
+        );
+        assert_eq!(
+            (theirs.hoops.as_slice(), theirs.default_hoop.as_str()),
+            (
+                &["160x260".to_string(), "150x150".to_string(), "100x100".to_string()][..],
+                "160x260"
+            )
+        );
+        assert_eq!(
+            (theirs.format.as_deref(), named[0].format),
+            (Some("pes"), Some(Format::Pes))
+        );
+        assert_eq!(
+            (theirs.spm, ours.spm, named[0].speed),
+            (Some(850.0), Some(850.0), Some(850))
+        );
 
         // One that stands for a machine the list hasn't is in it as any
         // other of Broidy's own, and stands for nothing.
@@ -479,6 +542,7 @@ mod tests {
             format: None,
             min_stitch: None,
             link: None,
+            speed: None,
         };
         let list = || vec![one("a-1", "A"), one("a-2", "A"), one("b-1", "B")];
         let (joined, stands) = with(
@@ -491,6 +555,13 @@ mod tests {
         let ids: Vec<&str> = joined.iter().map(|machine| machine.id.as_str()).collect();
         assert_eq!(ids, ["a-2", "a-own", "b-1", "c-own"]);
         assert_eq!(stands, [("a-1".to_string(), "a-own".to_string())]);
+        // (What the one it stands for says and it doesn't isn't taken
+        // for it: it's as it says itself.)
+        let mut fast = list();
+        fast[0].speed = Some(900);
+        let (joined, _) = with(fast, vec![(one("a-own", "A"), Some("a-1".to_string()))]);
+        let own = joined.iter().find(|machine| machine.id == "a-own");
+        assert_eq!(own.map(|machine| machine.speed), Some(None));
         // One left out for going by what a machine of the list does
         // takes nothing out with it.
         let (joined, stands) = with(list(), vec![(one("b-1", "X"), Some("a-1".to_string()))]);
@@ -505,6 +576,7 @@ mod tests {
             brands(),
             [
                 "Baby Lock",
+                "BAi",
                 "bernette",
                 "BERNINA",
                 "Brother",
@@ -547,6 +619,8 @@ mod tests {
             "Brother 4×4 with Wi-Fi (SE700)",
             "Brother 5×7 (SE2000, PE900)",
         );
+        before("Brother", "Brother Innov-is 750E", "Brother Innov-is BP2100");
+        before("Brother", "Brother Innov-is BP2100", "Brother Innov-is F580");
         before("Brother", "Brother Innov-is NQ1700E", "Brother Innov-is NQ3550W");
         before("Brother", "Brother Innov-is NQ3550W", "Brother Innov-is NV880E");
         before("Brother", "Brother Innov-is NV880E", "Brother Innov-is V3 LE");
@@ -596,6 +670,7 @@ mod tests {
             format: None,
             min_stitch: None,
             link: None,
+            speed: None,
         };
         let mixed = vec![
             one("Zed", "Zed 2"),
@@ -629,6 +704,258 @@ mod tests {
         }
         let makers = brands();
         assert!(makers.contains(&"Necchi") && makers.contains(&"VERITAS"));
+    }
+
+    #[test]
+    fn the_list_taken_again_has_bais_machines_and_the_innov_is_bp2100() {
+        // The four it came to have: Brother's Innov-is BP2100, and the
+        // three of BAi, a maker it hadn't. Each with its hoops (the
+        // usual one first), the file it reads, how a file reaches it
+        // where that's said, and how fast it sews.
+        let has = |id: &str| find(id).unwrap_or_else(|| panic!("{id} isn't there"));
+        let vision = [(500.0, 400.0), (390.0, 390.0), (290.0, 290.0)];
+        for (id, brand, name, hoops, format, link, speed) in [
+            (
+                "brother-bp2100",
+                "Brother",
+                "Brother Innov-is BP2100",
+                &[(180.0, 300.0), (130.0, 180.0), (100.0, 100.0), (60.0, 20.0)][..],
+                Format::Pes,
+                Some(Link::Cable),
+                1050,
+            ),
+            (
+                "bai-the-vision",
+                "BAi",
+                "BAi The Vision (15-needle)",
+                &vision[..],
+                Format::Dst,
+                None,
+                1200,
+            ),
+            (
+                "bai-the-vision-2-head",
+                "BAi",
+                "BAi The Vision 2-Head (15-needle)",
+                &vision[..],
+                Format::Dst,
+                None,
+                1200,
+            ),
+            (
+                "bai-the-mirror",
+                "BAi",
+                "BAi The Mirror (15-needle)",
+                &[(500.0, 350.0), (290.0, 290.0)][..],
+                Format::Dst,
+                None,
+                1200,
+            ),
+        ] {
+            let machine = has(id);
+            let sizes: Vec<(f64, f64)> = (machine.hoops.iter()).map(|hoop| (hoop.width, hoop.height)).collect();
+            assert_eq!((machine.brand.as_str(), machine.name.as_str()), (brand, name), "{id}");
+            assert_eq!(sizes, hoops, "{id}");
+            assert_eq!(
+                (machine.format, machine.link, machine.speed, machine.min_stitch),
+                (Some(format), link, Some(speed), None),
+                "{id}"
+            );
+        }
+        // BAi is among the makers, where its name has it, with its
+        // three and no other.
+        let makers = brands();
+        let at = (makers.iter().position(|maker| *maker == "BAi")).expect("BAi among the makers");
+        assert_eq!((makers[at - 1], makers[at + 1]), ("Baby Lock", "bernette"));
+        let bais: Vec<&str> = (all().iter())
+            .filter(|machine| machine.brand == "BAi")
+            .map(|machine| machine.name.as_str())
+            .collect();
+        assert_eq!(
+            bais,
+            [
+                "BAi The Mirror (15-needle)",
+                "BAi The Vision (15-needle)",
+                "BAi The Vision 2-Head (15-needle)"
+            ]
+        );
+        // A design is made for one as for any other: in its usual hoop.
+        let mut design = Design::new("for a BAi");
+        design.set_machine(Some(has("bai-the-mirror")));
+        assert_eq!(
+            (design.machine().map(|machine| machine.id.as_str()), design.hoop),
+            (Some("bai-the-mirror"), Hoop::new(500.0, 350.0))
+        );
+    }
+
+    #[test]
+    fn no_machine_the_list_had_is_gone_or_goes_by_another_name() {
+        // A design keeps its machine by what it goes by: every one the
+        // list had when it was last taken is in it still, going by what
+        // it did, and is found by that (the NV880E as Broidy's own,
+        // which stands in its place).
+        const HAD: [&str; 98] = [
+            "brother-skitch",
+            "brother-4x4",
+            "brother-5x7",
+            "brother-4x4-wlan",
+            "brother-luminaire-xp3",
+            "brother-stellaire-xe2",
+            "brother-innov-is-f580",
+            "brother-innov-is-nv880e",
+            "brother-nq1700e",
+            "brother-innov-is-750e",
+            "brother-v3le",
+            "brother-pr",
+            "brother-pe535",
+            "brother-se630",
+            "brother-ns1850d",
+            "brother-pe800",
+            "brother-se1900",
+            "brother-nq3550w",
+            "brother-bp1530l",
+            "brother-luminaire-xp1",
+            "brother-luminaire-xp2",
+            "brother-stellaire-xj1",
+            "brother-stellaire-xj2",
+            "brother-stellaire-xe1",
+            "brother-dream-machine-2",
+            "brother-pr1055x",
+            "brother-prs100",
+            "brother-pr1x",
+            "babylock-flare",
+            "babylock-vesta",
+            "babylock-aurora",
+            "babylock-bloom",
+            "babylock-pathfinder",
+            "babylock-meridian-2",
+            "babylock-altair-2",
+            "babylock-solaris-vision",
+            "babylock-array",
+            "babylock-venture",
+            "babylock-valiant",
+            "babylock-alliance",
+            "babylock-capella",
+            "bernina-5-series",
+            "bernina-7-series",
+            "bernina-8-series",
+            "bernina-9-series",
+            "bernina-e-16",
+            "bernette-b70-deco",
+            "bernette-b79",
+            "bernette-59",
+            "janome-550e",
+            "janome-500e",
+            "janome-400e",
+            "janome-continental-m17",
+            "janome-skyline-s9",
+            "janome-mb-7",
+            "janome-mc9850",
+            "janome-hmc14000",
+            "janome-mc15000",
+            "elna-expressive-830l",
+            "viking-jade-35",
+            "viking-designer-epic-3",
+            "viking-designer-ruby-90",
+            "viking-designer-topaz-25",
+            "viking-designer-topaz-40",
+            "viking-designer-topaz-50",
+            "viking-designer-brilliance-80",
+            "viking-designer-sapphire-85",
+            "pfaff-creative-icon-2",
+            "pfaff-creative-icon-3",
+            "pfaff-creative-performance-950",
+            "pfaff-creative-expression-750",
+            "pfaff-creative-elevate-680",
+            "pfaff-creative-sensation-pro-2",
+            "pfaff-creative-4-5",
+            "pfaff-creative-icon",
+            "pfaff-creative-3-0",
+            "pfaff-creative-1-5",
+            "pfaff-creative-expect-350",
+            "singer-legacy-se300",
+            "singer-se9180",
+            "singer-se9185",
+            "necchi-nch01ax",
+            "necchi-nch05ax",
+            "necchi-c2000",
+            "veritas-florence",
+            "veritas-isabelle",
+            "w6-stickmaschine-1000",
+            "w6-eu7-exklusive",
+            "w6-eu7",
+            "melco-summit",
+            "melco-bravo",
+            "tajima-sai",
+            "tajima-tmez-sc",
+            "juki-qvp-sai",
+            "toyota-expert-esp9000",
+            "ricoma-em-1010",
+            "zsk-sprint-8",
+            "commercial-dst",
+        ];
+        let kept: Kept = serde_json::from_str(LIST).unwrap();
+        for id in HAD {
+            assert!(
+                kept.machines.iter().any(|entry| entry.id == id),
+                "{id} is gone from the list"
+            );
+            let found = find(id).unwrap_or_else(|| panic!("{id} isn't found"));
+            let goes_by = if id == "brother-innov-is-nv880e" {
+                "brother-nv880e"
+            } else {
+                id
+            };
+            assert_eq!(found.id, goes_by);
+        }
+        // In the order they were, the newer ones wherever among them.
+        let still: Vec<&str> = (kept.machines.iter())
+            .map(|entry| entry.id.as_str())
+            .filter(|id| HAD.contains(id))
+            .collect();
+        assert_eq!(still, HAD);
+    }
+
+    #[test]
+    fn a_machine_says_how_fast_it_sews_where_the_list_does() {
+        // Stitches a minute, at its fastest, as the list has it.
+        let speed = |id: &str| find(id).unwrap_or_else(|| panic!("{id} isn't there")).speed;
+        assert_eq!(speed("janome-550e"), Some(860));
+        assert_eq!(speed("brother-pe800"), Some(650));
+        assert_eq!(speed("brother-skitch"), Some(400));
+        assert_eq!(speed("brother-pr"), Some(1000));
+        // None where it isn't said: the machine for any commercial
+        // one, and some whose makers don't say.
+        assert_eq!(speed("commercial-dst"), None);
+        assert_eq!(speed("necchi-nch01ax"), None);
+        assert_eq!(speed("pfaff-creative-icon"), None);
+        // Broidy's own says its own: the NV880E's, which is the list's
+        // figure for the machine.
+        assert_eq!(speed("brother-nv880e"), Some(850));
+        let said = all().iter().filter(|machine| machine.speed.is_some()).count();
+        assert_eq!((said, all().len() - said), (88, 14));
+    }
+
+    #[test]
+    fn how_fast_a_machine_sews_is_read_as_a_whole_number_of_stitches_a_minute() {
+        // From an entry's `spm`, however the number's written; and none
+        // where it's left out, nothing, or no speed at all.
+        let entry = |id: &str, spm: &str| {
+            format!(
+                r#"{{"id": "{id}", "brand": "A", "name": "{id}", "hoops": ["100x100"], "default_hoop": "100x100"{spm}}}"#
+            )
+        };
+        let list = format!(
+            r#"{{"machines": [{}, {}, {}, {}, {}, {}]}}"#,
+            entry("a", r#", "spm": 850"#),
+            entry("b", ""),
+            entry("c", r#", "spm": 1050.0"#),
+            entry("d", r#", "spm": null"#),
+            entry("e", r#", "spm": 0"#),
+            entry("f", r#", "spm": -400"#),
+        );
+        let speeds: Vec<Option<u32>> = (read(&list).unwrap().iter()).map(|machine| machine.speed).collect();
+        assert_eq!(speeds, [Some(850), None, Some(1050), None, None, None]);
     }
 
     #[test]
@@ -679,6 +1006,7 @@ mod tests {
             format: None,
             min_stitch: None,
             link: None,
+            speed: None,
         };
         let list = vec![one("a-1", "A"), one("b-1", "B")];
         let own = |machine: Machine| (machine, None);
@@ -716,7 +1044,7 @@ mod tests {
         assert_eq!(find("brother-pe800").unwrap().link, Some(Link::Cable));
         assert_eq!(find("brother-nv880e").unwrap().link, Some(Link::Wireless));
         let by = |link: Link| all().iter().filter(|machine| machine.link == Some(link)).count();
-        assert_eq!((by(Link::Wireless), by(Link::Cable)), (22, 17));
+        assert_eq!((by(Link::Wireless), by(Link::Cable)), (22, 18));
         // The usual hoop first here too, where the list has the larger
         // one before it.
         let f580 = find("brother-innov-is-f580").unwrap();
@@ -729,7 +1057,7 @@ mod tests {
         // One whose file the engine doesn't write.
         assert_eq!(find("viking-jade-35").unwrap().format, None);
         // The makers, each once (in what order, see the test of it).
-        assert_eq!(brands().len(), 19);
+        assert_eq!(brands().len(), 20);
     }
 
     #[test]

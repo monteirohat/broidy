@@ -275,7 +275,7 @@ embroidery machines read.
 | Pictures | PNG, JPEG, BMP, GIF | PNG, transparent or on its fabric |
 | Worksheet | | a web page (HTML) or a PDF |
 
-- Broidy knows nearly a hundred machines, and their hoops. A machine file
+- Broidy knows over a hundred machines, and their hoops. A machine file
   opens in the smallest hoop of your machine that holds it.
 - Thread names come with the file: an EXP's from the thread list beside
   it, and a VP3's and a newer PES's from the file itself. A VP3 you

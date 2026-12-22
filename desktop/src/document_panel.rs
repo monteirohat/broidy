@@ -712,6 +712,26 @@ fn fabric_row(ui: &mut Ui, document: &mut Document) {
 mod tests {
     use super::*;
 
+    /// The makers' names in a list of machines, as they come.
+    fn makers_of<'a>(lines: &[Line<'a>]) -> Vec<&'a str> {
+        (lines.iter())
+            .filter_map(|line| match line {
+                Line::Maker(maker) => Some(*maker),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The machines' names in a list of them, as they come.
+    fn names_of<'a>(lines: &[Line<'a>]) -> Vec<&'a str> {
+        (lines.iter())
+            .filter_map(|line| match line {
+                Line::Machine(machine) => Some(machine.name.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
     fn the_machines_are_listed_under_their_makers_and_searched_by_either_name() {
         // Any machine first, then every maker's name over its machines.
@@ -750,6 +770,29 @@ mod tests {
         let makers = listed("pfaff", &[], true);
         assert_eq!((makers.len(), count(&makers)), (12, 11));
         assert!(listed("no such machine", &[], true).is_empty());
+        // The machines the list came to have, as any other: BAi's
+        // three under their maker, between Baby Lock's and bernette's,
+        // and Brother's Innov-is BP2100 found by some of its name.
+        let at = makers_of(&all).iter().position(|maker| *maker == "BAi");
+        let at = at.expect("BAi among the makers");
+        assert_eq!(
+            (makers_of(&all)[at - 1], makers_of(&all)[at + 1]),
+            ("Baby Lock", "bernette")
+        );
+        let bais = listed("bai", &[], true);
+        assert!(matches!(bais[0], Line::Maker("BAi")));
+        assert_eq!(
+            names_of(&bais),
+            [
+                "BAi The Mirror (15-needle)",
+                "BAi The Vision (15-needle)",
+                "BAi The Vision 2-Head (15-needle)"
+            ]
+        );
+        assert_eq!(bais.len(), 4);
+        let found = listed("bp2100", &[], true);
+        assert!(matches!(found[0], Line::Maker("Brother")));
+        assert_eq!((names_of(&found), found.len()), (vec!["Brother Innov-is BP2100"], 2));
 
         // The person's own come before the makers', under what
         // they're called together; and "any machine" only where it's

@@ -134,6 +134,8 @@ impl OwnMachine {
             // (How a file reaches one of the person's own isn't said:
             // it's sent wherever it's found.)
             link: None,
+            // (Nor how fast it sews.)
+            speed: None,
         })
     }
 }

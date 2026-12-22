@@ -576,6 +576,44 @@ fn a_design_is_made_for_a_machine_found_by_its_maker() {
         .call("list_machines", json!({"brand": "Nobody"}))
         .expect_err("no such maker");
     assert!(said.contains(maker), "{said}");
+
+    // The machines the list came to have are said as any other: BAi
+    // among the makers with its three, each with its hoops and the file
+    // it reads, and Brother's Innov-is BP2100 among Brother's.
+    let makers = agent.said("list_machines", json!({}));
+    let makers = makers["brands"].as_array().expect("the makers");
+    assert!(makers.contains(&json!({"brand": "BAi", "machines": 3})), "{makers:?}");
+    assert!(said.contains("BAi"), "{said}");
+    let bais = agent.said("list_machines", json!({"brand": "bai"}));
+    assert_eq!(
+        bais["machines"],
+        json!([
+            {"id": "bai-the-mirror", "brand": "BAi", "name": "BAi The Mirror (15-needle)", "file": "dst",
+             "hoops": [{"width": 500.0, "height": 350.0}, {"width": 290.0, "height": 290.0}]},
+            {"id": "bai-the-vision", "brand": "BAi", "name": "BAi The Vision (15-needle)", "file": "dst",
+             "hoops": [{"width": 500.0, "height": 400.0}, {"width": 390.0, "height": 390.0},
+                       {"width": 290.0, "height": 290.0}]},
+            {"id": "bai-the-vision-2-head", "brand": "BAi", "name": "BAi The Vision 2-Head (15-needle)",
+             "file": "dst",
+             "hoops": [{"width": 500.0, "height": 400.0}, {"width": 390.0, "height": 390.0},
+                       {"width": 290.0, "height": 290.0}]},
+        ])
+    );
+    let brothers = agent.said("list_machines", json!({"brand": "Brother"}));
+    let brothers = brothers["machines"].as_array().expect("Brother's");
+    let bp2100 = (brothers.iter()).find(|machine| machine["id"] == "brother-bp2100");
+    assert_eq!(
+        bp2100,
+        Some(&json!({
+            "id": "brother-bp2100", "brand": "Brother", "name": "Brother Innov-is BP2100", "file": "pes",
+            "hoops": [{"width": 180.0, "height": 300.0}, {"width": 130.0, "height": 180.0},
+                      {"width": 100.0, "height": 100.0}, {"width": 60.0, "height": 20.0}],
+        }))
+    );
+    // A design's made for one, in its usual hoop.
+    let made = agent.said("set_design", json!({"machine": "bai-the-mirror"}));
+    assert_eq!(made["machine"], "bai-the-mirror");
+    assert_eq!(made["hoop"], json!({"width": 500.0, "height": 350.0}));
 }
 
 #[test]

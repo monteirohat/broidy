@@ -110,11 +110,13 @@ threads, for matching a design to them; the makers' names are theirs.
 
 - The list of machines: `engine/src/machines/profiles.json`, the machines
   a design can be made for (each one's maker, name, hoops and the file it
-  reads), is ZigZag's `src/machine/profiles.json` as it is at ZigZag
-  0.1.25, unchanged. (Broidy's own machines are in
+  reads, and of most how fast they sew), is ZigZag's
+  `src/machine/profiles.json` as it is at ZigZag 0.1.27, unchanged.
+  (Broidy's own machines are in
   `engine/src/machines/more.json`, each with where what's said of it is
   from: the Brother Innov-is NV880E, standing in the place of the one
-  the list came to have after it, which Broidy doesn't show. The
+  the list came to have after it, which Broidy doesn't show; how fast
+  it sews, 850 stitches a minute, is that one's figure. The
   Brother Innov-is 750E, Broidy's own before, is the list's since it came
   to have it at 0.1.25.)
 - Part of the thread chart of Madeira Polyneon:

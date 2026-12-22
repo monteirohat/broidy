@@ -1458,10 +1458,12 @@ and from one object to the next nothing changes.
 makes it, the name it's sold under, its hoops' sewing fields (the usual
 one first), the machine file it reads (None, where the engine doesn't
 write what it reads), where it asks for one, the shortest stitch it
-sews, and, where it's known, how a file reaches it from a computer
+sews, where it's known, how a file reaches it from a computer
 beyond a stick carried to it (`Link`: over Brother's Wireless LAN, or
-on its USB cable, where it shows as a drive). The engine only says
-which; the sending is the app's. `all()` is every machine, a maker's
+on its USB cable, where it shows as a drive), and, where it's said,
+how fast it sews at its fastest (`speed`, stitches a minute). The
+engine only says which link; the sending is the app's. It only says
+the speed too: nothing sews or plays by it yet. `all()` is every machine, a maker's
 together; `brands()` the
 makers; `find(id)` one by what it goes by. The list is
 `src/machines/profiles.json`, kept whole and as it came, under the

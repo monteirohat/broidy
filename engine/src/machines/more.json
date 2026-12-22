@@ -6,10 +6,11 @@
       "name": "Brother Innov-is NV880E",
       "hoops": ["160x260", "150x150", "100x100"],
       "default_hoop": "160x260",
+      "spm": 850,
       "format": "pes",
       "link": "brother-wlan",
       "replaces": "brother-innov-is-nv880e",
-      "source": "Brother New Zealand's Innov-is NV880E summary sheet: embroidery area 160 × 260 mm; frames included 160 × 260, 150 × 150 and 100 × 100 mm; one USB port for a flash drive, and Wireless LAN with Design Database Transfer. It reads PES, as Brother's home machines do. Sending over its Wireless LAN was tried from Broidy, on this machine, 2026-12-13. The list came to have the machine after (brother-innov-is-nv880e, its Wi-Fi not tried there); this one stands in its place."
+      "source": "Brother New Zealand's Innov-is NV880E summary sheet: embroidery area 160 × 260 mm; frames included 160 × 260, 150 × 150 and 100 × 100 mm; one USB port for a flash drive, and Wireless LAN with Design Database Transfer. It reads PES, as Brother's home machines do. Sending over its Wireless LAN was tried from Broidy, on this machine, 2026-12-13. The list came to have the machine after (brother-innov-is-nv880e, its Wi-Fi not tried there); this one stands in its place. How fast it sews, 850 stitches a minute, is the list's figure for the machine, which it came to say after (taken from it 2026-12-22; the list names Brother New Zealand's specification sheet for what it says of the machine): not read from the sheet again here, nor timed on this machine."
     }
   ]
 }

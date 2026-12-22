@@ -3747,8 +3747,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     before, the makers and their machines were in the order the list's
     file has them, Brother first and Baby Lock after it, a Janome 550E
     over a 500E, and Broidy's own machine at the end of its maker's):
-    the makers by their names, Baby Lock, bernette, BERNINA, Brother…
-    to ZSK, and each maker's machines by theirs, whatever the letters'
+    the makers by their names, Baby Lock, BAi, bernette, BERNINA,
+    Brother… to ZSK, and each maker's machines by theirs, whatever the letters'
     case and a number in a name as the number it is (a PE535 before a
     PE800 before a PR1055X, an SE630 before an SE1900); the person's
     own machines under "My machines" the same, whatever order they
@@ -3766,8 +3766,18 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     size, and takes the usual one where it hasn't; and its shortest
     stitch is the machine's, where the machine asks for one. Nothing
     sewn is moved. A press away from it, or the box again, puts it
-    away. The makers' machines are ninety-eight (since 0.3.16: the
-    list was taken again as its makers have it at their 0.1.25, which
+    away. The makers' machines are a hundred and two (since 0.3.17:
+    the list was taken again as its makers have it at their 0.1.27,
+    which brought the **Brother Innov-is BP2100** (180 × 300 with the
+    130 × 180, 100 × 100 and 60 × 20 frames, PES, on a USB stick or
+    its USB cable) and the three of **BAi**, a maker it hadn't, The
+    Vision and The Vision 2-Head (500 × 400, 390 × 390 and 290 × 290)
+    and The Mirror (500 × 350 and 290 × 290), all DST; none gone, and
+    none going by another word than it did. It brought too how fast
+    most of them sew, in stitches a minute, which the engine reads
+    (`Machine::speed`; none where the list doesn't say, 14 of them)
+    and nothing shows or uses yet. Before, since 0.3.16, ninety-eight,
+    taken as its makers had it at their 0.1.25, which
     brought the **Brother Innov-is 750E**; the user's item 31 for
     0.3.16; before, since 0.3.14, ninety-seven, taken as the list
     stood on 2026-12-15, with Necchi's Logica NCH01AX and NCH05AX and
@@ -3788,7 +3798,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     have the machine too, and
     that one isn't shown (`replaces`, in
     `engine/src/machines/more.json`); a design that names it by the
-    list's word finds Broidy's.
+    list's word finds Broidy's. Its hoops and its file are the same in
+    both; how fast it sews, 850 stitches a minute, Broidy's says since
+    0.3.17 as the list's does (its figure, not timed on the machine).
   - **Fabric:** a box beside its name (names are 76 wide here, and a
     row 34 tall) with a menu of the eight kinds of cloth the design is
     worked out for: Woven, Light woven, Knit, Stretch knit, Cap, Soft
