@@ -2949,3 +2949,168 @@ fn nobody_looks_back_where_the_person_has_the_lesson_or_the_word() {
     assert!(!lines.contains(&Line::Said("Never said.".into())), "{lines:?}");
     let _ = std::fs::remove_dir_all(programs.parent().unwrap());
 }
+
+// --- a lesson's video: from its card, and what waits while one is made ----------------------
+
+#[cfg(unix)]
+use broidy_desktop::app::Video;
+
+#[cfg(unix)]
+thread_local! {
+    /// Where the next video is to go, as the dialog would answer; and
+    /// the name the dialog offered each time it was asked.
+    static VIDEO_TO: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+    static VIDEO_ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// In place of the system's dialog for where a video goes.
+#[cfg(unix)]
+fn video_goes(_: Option<&Path>, name: &str, _: bool) -> Option<std::path::PathBuf> {
+    VIDEO_ASKED.with(|asked| asked.borrow_mut().push(name.to_string()));
+    VIDEO_TO.with(|to| to.borrow_mut().take())
+}
+
+#[cfg(unix)]
+fn video_asked() -> Vec<String> {
+    VIDEO_ASKED.with(|asked| asked.borrow().clone())
+}
+
+/// Draws the window until the video being made is over.
+#[cfg(unix)]
+fn video_made(harness: &mut Harness<'_, App>) -> Video {
+    let since = std::time::Instant::now();
+    loop {
+        harness.step();
+        match app(harness).video() {
+            Video::Making(_) if since.elapsed() < std::time::Duration::from_secs(180) => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Video::Making(share) => panic!("still being made after three minutes, at {share}"),
+            over => return over,
+        }
+    }
+}
+
+/// A kept lesson's card has Video… beside Open: it opens the lesson as
+/// Open would, but not playing (before its first step where it would
+/// have played from there, at its end where the design is as the lesson
+/// left it), and asks where the video goes at once, in the shape used
+/// last. Nowhere chosen: the lesson stays open, and nothing is made.
+#[cfg(unix)]
+#[test]
+fn a_kept_lessons_card_has_video_which_opens_it_without_playing_and_asks_where() {
+    let (mut harness, programs) = with_agent("card-video", egui::Theme::Light);
+    let folder = programs.parent().unwrap().to_path_buf();
+    app(&mut harness).video_file = video_goes;
+    sent(&mut harness, "Teach me to draw a square");
+    // While it's the one open, its card has neither button.
+    chat(&mut harness);
+    harness.get_by_label("Showing now");
+    assert!(harness.query_by_label("Open").is_none());
+    assert_eq!(harness.query_all_by_label("Video…").count(), 1, "the bar's alone");
+    ended(&mut harness);
+    harness.get_by_label("Open");
+    // The design as the lesson left it, and nowhere chosen: it's open at
+    // its end, and no video is made.
+    harness.get_by_label("Video…").click();
+    harness.run_steps(4);
+    let standing = app(&mut harness).lesson().expect("opened by its card's Video…");
+    assert_eq!((standing.state, standing.step), (State::Done, 1));
+    assert_eq!(video_asked(), ["A square"]);
+    assert_eq!(app(&mut harness).video(), Video::None);
+    harness.get_by_label("End").click();
+    harness.run_steps(4);
+    // On a design as it was before the lesson (a new one, empty): open
+    // before its first step, not playing, and the video made from there.
+    let ctx = harness.ctx.clone();
+    app(&mut harness).run(Command::New, &ctx);
+    harness.run_steps(3);
+    chat(&mut harness);
+    VIDEO_TO.with(|to| *to.borrow_mut() = Some(folder.join("from its card.gif")));
+    harness.get_by_label("Video…").click();
+    harness.run_steps(4);
+    assert_eq!(video_asked().len(), 2);
+    let standing = app(&mut harness).lesson().expect("opened by its card's Video…");
+    assert_eq!(
+        (standing.state, standing.step, standing.acting),
+        (State::Waiting, 0, false)
+    );
+    assert!(matches!(app(&mut harness).video(), Video::Making(_)));
+    assert_eq!(video_made(&mut harness), Video::Saved(folder.join("from its card.gif")));
+    let bytes = std::fs::read(folder.join("from its card.gif")).unwrap();
+    assert!(broidy_desktop::film::gif::told(&bytes).is_some(), "a GIF, whole");
+    // The lesson is where it was, and the design untouched.
+    harness.run_steps(2);
+    let standing = app(&mut harness).lesson().expect("still open");
+    assert_eq!((standing.state, standing.step), (State::Waiting, 0));
+    assert_eq!(app(&mut harness).document().design.objects.len(), 0);
+    // And it plays from there as any lesson.
+    harness.get_by_label("Play Lesson").click();
+    waited(&mut harness, "shown through", |harness| {
+        app(harness).lesson().is_some_and(|lesson| lesson.state == State::Done)
+    });
+    assert_eq!(app(&mut harness).document().design.objects.len(), 1);
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+/// While a video is made the teacher isn't asked from the bar, the
+/// lesson isn't changed with `from`, and no kept lesson is opened in its
+/// place, by its card's Open or by its Video…; all three are back when
+/// the video is over.
+#[cfg(unix)]
+#[test]
+fn while_a_video_is_made_the_teacher_isnt_asked_the_lesson_isnt_changed_and_no_card_opens() {
+    let (mut harness, programs) = with_agent("video-meanwhile", egui::Theme::Light);
+    let folder = programs.parent().unwrap().to_path_buf();
+    app(&mut harness).video_file = video_goes;
+    // (A copy held at each of its frames, for the test to act meanwhile.)
+    app(&mut harness).film = broidy_desktop::film::Means {
+        each: Some(std::sync::Arc::new(|_, _, _| {
+            std::thread::sleep(std::time::Duration::from_millis(15))
+        })),
+        ..broidy_desktop::film::Means::default()
+    };
+    // A lesson kept, with its card; and another open, shown through.
+    sent(&mut harness, "Teach me to draw a square");
+    ended(&mut harness);
+    let kept = cards(&mut harness)[0].0.clone();
+    let take = |tool: &str| json!({"say": format!("Take the {tool} tool."), "do": [{"tool": tool}]});
+    shown(
+        &mut harness,
+        json!({"title": "Two tools", "steps": [take("Line"), take("Pen")]}),
+    );
+    harness.run_steps(2);
+    let greyed = |harness: &Harness<'_, App>, name: &str| harness.get_by_label(name).accesskit_node().is_disabled();
+    assert!(!greyed(&harness, "Ask the Teacher"));
+    // Its video, being made.
+    VIDEO_TO.with(|to| *to.borrow_mut() = Some(folder.join("meanwhile.gif")));
+    let ctx = harness.ctx.clone();
+    assert!(app(&mut harness).video_of_lesson(&ctx, broidy_desktop::film::Shape::Window));
+    harness.run_steps(3);
+    assert!(matches!(app(&mut harness).video(), Video::Making(_)));
+    // The teacher isn't asked.
+    assert!(greyed(&harness, "Ask the Teacher"));
+    assert!(harness.query_by_label("Ask about this step…").is_none());
+    // The lesson isn't changed.
+    let why = stopped(&mut harness, json!({"from": 2, "steps": [take("Polygon")]}));
+    assert!(why.contains("video") && why.contains("without `from`"), "{why}");
+    let standing = app(&mut harness).lesson().expect("still open");
+    assert_eq!((standing.state, standing.step, standing.steps), (State::Done, 2, 2));
+    // No kept lesson is opened in its place.
+    app(&mut harness).reopen_lesson(&kept);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).lesson().expect("still open").steps, 2);
+    app(&mut harness).video_of_kept_lesson(&ctx, &kept);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).lesson().expect("still open").steps, 2);
+    assert_eq!(video_asked().len(), 1);
+    assert!(matches!(app(&mut harness).video(), Video::Making(_)));
+    // Cancelled: the teacher can be asked again, and the lesson changed.
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).video(), Video::None);
+    assert!(!greyed(&harness, "Ask the Teacher"));
+    let call = teach(&mut harness, json!({"from": 2, "steps": [take("Polygon")]}));
+    answered(&mut harness, &call, 60.0).expect("changed");
+    let _ = std::fs::remove_dir_all(folder);
+}

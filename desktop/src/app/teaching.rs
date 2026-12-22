@@ -719,6 +719,14 @@ impl App {
                     .into(),
             );
         }
+        if self.teacher.filming.is_some() {
+            return said(
+                answer,
+                "A video of the open lesson is being made, so its steps can't be changed now: `from` replaces steps \
+                 of the lesson that's open. Give it again once the video is saved, or give the lesson without `from`."
+                    .into(),
+            );
+        }
         let Some(mut lesson) = self.teacher.lesson.take() else {
             return;
         };
@@ -806,17 +814,25 @@ impl App {
     /// design it began on; in a tab of its own it's shown on the design
     /// there, which is the lesson's own to change.
     pub fn reopen_lesson(&mut self, id: &str) {
-        if !self.at_work() {
-            return;
+        self.reopen(id, true);
+    }
+
+    /// Opens a kept lesson again, playing from its first step where it
+    /// begins there, or waiting before it (`playing` false: for its
+    /// video). True: it's the lesson that's open now. Nothing while a
+    /// video of the open lesson is being made.
+    pub(super) fn reopen(&mut self, id: &str, playing: bool) -> bool {
+        if !self.at_work() || self.teacher.filming.is_some() {
+            return false;
         }
         let here = self.tabs[self.current].id;
         if let Some(open) = &self.teacher.lesson
             && (open.id.as_deref() == Some(id) || open.tab != here || open.acting())
         {
-            return;
+            return false;
         }
         let Some(kept) = self.lessons.get(id) else {
-            return;
+            return false;
         };
         let title = kept.title.clone();
         // (The pictures its steps lay, kept with it: held again.)
@@ -845,7 +861,7 @@ impl App {
         });
         let Some((mut start, given)) = read else {
             self.lessons.forget(id);
-            return;
+            return false;
         };
         if let Some(open) = self.teacher.lesson.take() {
             self.close(open, Closed::Replaced);
@@ -902,12 +918,18 @@ impl App {
             self.tabs[self.current].document.select(&picked);
             self.tools.take(tool);
             lesson.practice = kept.practice;
-            if kept.practice && as_before {
-                self.split_on(&mut lesson);
+            if !playing {
+                // (Before its first step, for whoever plays it.)
+                (lesson.state, lesson.playing) = (State::Waiting, false);
+            } else {
+                if kept.practice && as_before {
+                    self.split_on(&mut lesson);
+                }
+                self.begin_step(&mut lesson);
             }
-            self.begin_step(&mut lesson);
         }
         self.teacher.lesson = Some(lesson);
+        true
     }
 
     /// The field for a question on the lesson's bar, shown or put
@@ -3564,6 +3586,9 @@ impl App {
             // The field for a question: shown, the lesson stops where
             // it is and the bar is opened out; the same again puts it
             // away, the lesson still stopped.
+            // (The teacher isn't asked while a video of the lesson is
+            // made.)
+            Some(Asked::Ask) if self.teacher.filming.is_some() => {}
             Some(Asked::Ask) => {
                 let asking = &mut self.teacher.asking;
                 asking.open = !asking.open;

@@ -1426,6 +1426,10 @@ impl App {
                     self.reopen_lesson(&id);
                     ctx.request_repaint();
                 }
+                Wanted::Film(id) => {
+                    self.video_of_kept_lesson(ctx, &id);
+                    ctx.request_repaint();
+                }
                 Wanted::Uncomment(number) => {
                     let at = (self.comments.iter().enumerate())
                         .filter(|(_, comment)| comment.sent.is_none())

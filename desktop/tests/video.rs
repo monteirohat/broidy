@@ -903,3 +903,110 @@ fn a_video_shows_a_step_as_a_later_one_put_it_right_or_else_the_lesson_as_it_was
     assert!((wide - 20.0).abs() < 0.5, "{wide}");
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+// --- asked for from the lesson's sentence, and of a lesson in Split -------------------
+
+/// A finished lesson's sentence offers Save as video after Play it
+/// again: it asks where at once, with no menu, and the video is in the
+/// shape used last. Not while the lesson is being shown, nor while a
+/// video is made.
+#[test]
+fn a_finished_lessons_sentence_offers_save_as_video_in_the_shape_used_last() {
+    let folder = folder("link");
+    let mut harness = harness_with(slowly());
+    let call = app(&mut harness).teach(json!({"title": "A square", "steps": [square()]}));
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Save as video").is_none());
+    answered(&mut harness, &call, 240.0).expect("shown");
+    harness.run_steps(2);
+    harness.get_by_label("Play it again");
+    harness.get_by_label("Save as video");
+    // (The shape used last: Square, chosen with nowhere to go.)
+    save_to(None);
+    video(&mut harness, "Square (1:1)");
+    harness.run_steps(2);
+    assert_eq!(asked().len(), 1);
+    save_to(Some(folder.join("linked.gif")));
+    harness.get_by_label("Save as video").click();
+    harness.run_steps(2);
+    assert_eq!(asked().len(), 2, "where is asked at once");
+    assert!(harness.query_by_label("Square (1:1)").is_none(), "with no menu");
+    assert!(matches!(app(&mut harness).video(), Video::Making(_)));
+    assert!(harness.query_by_label("Save as video").is_none());
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("linked.gif")));
+    let bytes = std::fs::read(folder.join("linked.gif")).unwrap();
+    assert_eq!(film::gif::told(&bytes).expect("a GIF, whole").size, (540, 540));
+    harness.run_steps(2);
+    harness.get_by_label("Save as video");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A lesson taken in Split is made a video too: of the lesson alone,
+/// over the whole cloth, played through from its start with no turns;
+/// and the person's own design is beside the teacher's afterwards as
+/// they left it.
+#[test]
+fn a_lesson_in_split_is_made_a_video_of_the_teachers_copy_over_the_whole_cloth() {
+    let folder = folder("split");
+    // (The copy at each of its drawings: whether it's in Split, and how
+    // many objects its design has.)
+    let seen: Arc<std::sync::Mutex<Vec<(bool, usize)>>> = Arc::default();
+    let noted = seen.clone();
+    let means = film::Means {
+        each: Some(Arc::new(move |copy: &mut App, _, _| {
+            let objects = copy.persons_design().objects.len();
+            noted.lock().unwrap().push((copy.split().is_some(), objects));
+        })),
+        ..film::Means::default()
+    };
+    let mut harness = harness_with(means);
+    let another = json!({"say": "And another beside it.", "do": [
+        {"tool": "Rectangle"},
+        {"drag": {"from": {"mm": [20, -10]}, "to": {"mm": [40, 10]}}},
+    ]});
+    let call = app(&mut harness).teach(json!({
+        "title": "Two squares", "practice": true, "steps": [square(), another],
+    }));
+    harness.run_steps(3);
+    // Once the teacher isn't moving, Video… can be
+    // pressed there, the teacher's copy not being in front.
+    let since = Instant::now();
+    while app(&mut harness).lesson().expect("a lesson").acting {
+        assert!(
+            since.elapsed() < Duration::from_secs(60),
+            "the first step is never over"
+        );
+        harness.step();
+    }
+    harness.run_steps(3);
+    let sides = |harness: &mut Harness<'_, App>| {
+        let app = app(harness);
+        assert!(app.split().is_some(), "the lesson is in Split");
+        (
+            app.teachers_copy().expect("a copy").objects.len(),
+            app.persons_design().objects.len(),
+        )
+    };
+    let before = sides(&mut harness);
+    assert_eq!(before.1, 0, "nothing of the lesson is on the person's own design");
+    assert!(!harness.get_by_label("Video…").accesskit_node().is_disabled());
+    save_to(Some(folder.join("split.gif")));
+    video(&mut harness, "As the window");
+    harness.run_steps(2);
+    assert_eq!(made(&mut harness), Video::Saved(folder.join("split.gif")));
+    // The copy the video was made on: never in Split, its cloth empty
+    // to begin with and both squares on it by the end.
+    {
+        let seen = seen.lock().unwrap();
+        assert!(seen.len() > 40, "{} drawings", seen.len());
+        assert!(seen.iter().all(|(split, _)| !split), "the copy was in Split");
+        assert_eq!((seen[0].1, seen.last().unwrap().1), (0, 2));
+    }
+    assert!(film::gif::told(&std::fs::read(folder.join("split.gif")).unwrap()).is_some());
+    keep(&folder.join("split.gif"));
+    // In the window: still in Split, each side as it was.
+    harness.run_steps(2);
+    assert_eq!(sides(&mut harness), before);
+    drop(call);
+    std::fs::remove_dir_all(folder).unwrap();
+}

@@ -29,8 +29,10 @@ pub struct VideoWords {
     /// the next in no time.
     pub quick_cuts: &'static str,
     pub quick_cuts_hint: &'static str,
-    /// In a finished lesson's sentence, and on a kept lesson's card.
+    /// In a finished lesson's sentence.
     pub save_as_video: &'static str,
+    /// Said of Video… on a kept lesson's card.
+    pub card_hint: &'static str,
     /// Said for a moment where a video is recorded in the window.
     pub here: &'static str,
     /// The lines a video closes on: one of them, by the lesson.
@@ -58,6 +60,7 @@ pub const ENGLISH: VideoWords = VideoWords {
     quick_cuts: "Quick Cuts",
     quick_cuts_hint: "The pointer jumps from one place to the next",
     save_as_video: "Save as video",
+    card_hint: "Open this lesson and save it as a video",
     here: "Recording the video here. Escape gives it up.",
     closing: [
         "Now it's your turn.",
@@ -99,6 +102,7 @@ pub const PORTUGUESE: VideoWords = VideoWords {
     quick_cuts: "Cortes rápidos",
     quick_cuts_hint: "O ponteiro salta de um lugar para o próximo",
     save_as_video: "Salvar como vídeo",
+    card_hint: "Abrir esta lição e salvá-la como vídeo",
     here: "Gravando o vídeo aqui. Esc desiste.",
     closing: [
         "Agora é a sua vez.",
@@ -145,6 +149,7 @@ pub const GERMAN: VideoWords = VideoWords {
     quick_cuts: "Schnelle Schnitte",
     quick_cuts_hint: "Der Zeiger springt von einer Stelle zur nächsten",
     save_as_video: "Als Video speichern",
+    card_hint: "Diese Lektion öffnen und als Video speichern",
     here: "Das Video wird hier aufgenommen. Esc bricht ab.",
     closing: [
         "Jetzt bist du dran.",
@@ -186,6 +191,7 @@ pub const SPANISH: VideoWords = VideoWords {
     quick_cuts: "Cortes rápidos",
     quick_cuts_hint: "El puntero salta de un lugar al siguiente",
     save_as_video: "Guardar como vídeo",
+    card_hint: "Abrir esta lección y guardarla como vídeo",
     here: "Grabando el vídeo aquí. Esc lo abandona.",
     closing: [
         "Ahora te toca a ti.",
@@ -227,6 +233,7 @@ pub const FRENCH: VideoWords = VideoWords {
     quick_cuts: "Coupes rapides",
     quick_cuts_hint: "Le pointeur saute d'un endroit au suivant",
     save_as_video: "Enregistrer en vidéo",
+    card_hint: "Ouvrir cette leçon et l'enregistrer en vidéo",
     here: "Enregistrement de la vidéo ici. Échap l'abandonne.",
     closing: [
         "À vous de jouer.",
@@ -273,6 +280,7 @@ pub const ITALIAN: VideoWords = VideoWords {
     quick_cuts: "Tagli rapidi",
     quick_cuts_hint: "Il puntatore salta da un punto al successivo",
     save_as_video: "Salva come video",
+    card_hint: "Apri questa lezione e salvala come video",
     here: "Registrazione del video qui. Esc la interrompe.",
     closing: [
         "Ora tocca a te.",
@@ -319,6 +327,7 @@ pub const DUTCH: VideoWords = VideoWords {
     quick_cuts: "Snelle sneden",
     quick_cuts_hint: "De aanwijzer springt van de ene plek naar de volgende",
     save_as_video: "Opslaan als video",
+    card_hint: "Deze les openen en als video opslaan",
     here: "De video wordt hier opgenomen. Esc breekt af.",
     closing: [
         "Nu is het jouw beurt.",
@@ -360,6 +369,7 @@ pub const POLISH: VideoWords = VideoWords {
     quick_cuts: "Szybkie cięcia",
     quick_cuts_hint: "Wskaźnik przeskakuje z miejsca na miejsce",
     save_as_video: "Zapisz jako wideo",
+    card_hint: "Otwórz tę lekcję i zapisz ją jako wideo",
     here: "Nagrywanie wideo tutaj. Esc przerywa.",
     closing: [
         "Teraz Twoja kolej.",
@@ -401,6 +411,7 @@ pub const TURKISH: VideoWords = VideoWords {
     quick_cuts: "Hızlı Kesmeler",
     quick_cuts_hint: "İşaretçi bir yerden ötekine atlar",
     save_as_video: "Video olarak kaydet",
+    card_hint: "Bu dersi aç ve video olarak kaydet",
     here: "Video burada kaydediliyor. Esc vazgeçer.",
     closing: [
         "Şimdi sıra sizde.",

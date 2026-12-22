@@ -564,6 +564,9 @@ pub enum Wanted {
     Uncomment(usize),
     /// A kept lesson opened again, by what it goes by.
     Reopen(String),
+    /// A kept lesson opened without playing, for a video of it to be
+    /// made: its card's Video….
+    Film(String),
 }
 
 /// A picture attached to a message, laid on a design: the design, by
@@ -3136,12 +3139,20 @@ impl AssistantPanel {
                 ));
                 if matches!(stands, Card::Kept(_)) {
                     ui.add_space(6.0);
-                    if card_button(ui, said.open, true, true)
-                        .on_hover_text(said.open_hint)
-                        .clicked()
-                    {
-                        self.wanted.push(Wanted::Reopen(id.to_string()));
-                    }
+                    ui.horizontal(|ui| {
+                        if card_button(ui, said.open, true, true)
+                            .on_hover_text(said.open_hint)
+                            .clicked()
+                        {
+                            self.wanted.push(Wanted::Reopen(id.to_string()));
+                        }
+                        if card_button(ui, said.video.video, false, true)
+                            .on_hover_text(said.video.card_hint)
+                            .clicked()
+                        {
+                            self.wanted.push(Wanted::Film(id.to_string()));
+                        }
+                    });
                 }
             });
     }

@@ -8168,8 +8168,8 @@ Not there yet, and set out part by part after this:
   gives has a card in the chat, put once as it starts: the cap, "Tutorial"
   and the lesson's title, what the person had asked in quotes (its first
   300 letters), and how it stands: **Showing now**, in the accent, while
-  it's the lesson that's open; so many steps, with **Open**, once it's
-  closed; **No longer kept**. It's a line of the chat, kept with it. A
+  it's the lesson that's open; so many steps, with **Open** and
+  **Video…**, once it's closed; **No longer kept**. It's a line of the chat, kept with it. A
   lesson of an agent from outside has none.
 - **Lessons kept.** Each of those is kept from the moment its card is
   there, again as steps join it or take the place of others, when it's
@@ -8189,7 +8189,13 @@ Not there yet, and set out part by part after this:
   The cloth is looked at as it was for the lesson, and as the person
   had it again after, but for what was changed meanwhile. Opened again
   it adds no card. One that can't be read any more is let go of, and its
-  card says so.
+  card says so. Nothing, while a video of the open lesson is being made.
+- **Video…** on a card, a quiet capsule beside Open, opens the lesson
+  as Open would but not playing: waiting before its first step where
+  Open would have played it from there, at its end where the design is
+  as the lesson left it. Then it asks at once where the video goes, in
+  the shape used last, and the video is made. Nowhere chosen: the
+  lesson stays open, and nothing is made.
 - **`from`** changes the lesson that's open: the steps given take the
   place of its steps from that one on (one past the last adds to it).
   From a step still to come, only what's to come changes, where the
@@ -8197,8 +8203,8 @@ Not there yet, and set out part by part after this:
   being shown or one before it, the design is put back as it was before
   that step and the lesson plays from there. It stays the one lesson,
   with its card. Refused with no lesson open on the design in front,
-  outside 1 to one past its last step, and later than a step that
-  couldn't be shown.
+  outside 1 to one past its last step, later than a step that
+  couldn't be shown, and while a video of the lesson is being made.
 - **Asking the teacher** from the bar (since 0.3.17). Where an agent
   is set up, the bar's controls end at the right with **Ask the
   Teacher** (`ask-teacher.svg`). It opens a band at the bar's foot with
@@ -8748,7 +8754,16 @@ Not there yet, and set out part by part after this:
     shapes, past a line, **Quick Cuts**, ticked until it's unticked
     and remembered so: the pointer of a video jumps from one place to
     the next, there in 0.14 s at most, where it isn't dragging.
-    Ticking it asks and makes nothing.
+    Ticking it asks and makes nothing. A lesson that hasn't begun,
+    waiting before its first step, can be made a video too.
+  - **Save as video**, a link after Play it again in the sentence of
+    a lesson that's been shown through, where a video of it can be
+    made now: it asks where at once, with no menu, in the shape used
+    last.
+  - **In Split** a video is made as anywhere: by the copy out of
+    sight, of the lesson alone over the whole cloth, played through
+    from its start with no turns. The window stays in Split, each side
+    as it was.
   - **Where it goes.** The system's dialog, in the folder of the open
     design, offering the lesson's `video_title`, or else its title,
     with what a file's name can't have made spaces ("Tutorial" where
@@ -8874,7 +8889,9 @@ Not there yet, and set out part by part after this:
     back. How much longer is said after a second and a half and four
     points: "a few seconds left" under 8 s, "about N seconds left" to
     the nearest five and never under ten, "about a minute left" from
-    52 s, "about N minutes left" from 90 s.
+    52 s, "about N minutes left" from 90 s. Meanwhile Ask the Teacher
+    is greyed and its field put away, `from` is refused, and no kept
+    lesson is opened by its card.
   - **Whole or not at all.** The file is written under a name of its
     own beside where it's to go, begun with a dot, and renamed when it's
     whole. Cancel, End and the lesson closing stop the copy and keep
@@ -8882,10 +8899,9 @@ Not there yet, and set out part by part after this:
     "The video couldn't be saved: step 2 couldn't be shown". Given up
     after fifteen minutes. Then the row says "Saved as a-square.mp4",
     or why not, until the lesson closes or another is made.
-- Not yet, and not shown: the picture on a lesson's card; Video… on a
-  kept lesson's card and "Save as video" in what's said of a lesson;
-  a video recorded in the window where it can't be made out of
-  sight. No tool makes a picture.
+- Not yet, and not shown: the picture on a lesson's card; a video
+  recorded in the window where it can't be made out of sight. No tool
+  makes a picture.
   Seen in the screens pictures, light and dark: the bar playing, paused,
   folded and at its end, a step that couldn't be shown, the pointer on a
   row of the tools behind a button with its note, a square drawn out on

@@ -2063,6 +2063,23 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar, asking: &mut Askin
                                     asked = Some(Asked::Replay);
                                 }
                             }
+                            // And, where a video of it can be made now: in
+                            // the shape used last, with no menu.
+                            if bar.whole && bar.finished && bar.video.can && bar.video.making.is_none() {
+                                let save = egui::RichText::new(said.video.save_as_video)
+                                    .font(theme::font(13.0, MEDIUM))
+                                    .color(colors.accent);
+                                let link = ui.add(egui::Label::new(save).selectable(false).sense(Sense::click()));
+                                link.widget_info(|| {
+                                    egui::WidgetInfo::labeled(egui::Role::Link, true, said.video.save_as_video)
+                                });
+                                if link.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                if link.clicked() {
+                                    asked = Some(Asked::Video(bar.video.shape));
+                                }
+                            }
                         });
                     });
                 });
@@ -2109,8 +2126,16 @@ pub(crate) fn bar(ctx: &egui::Context, view: Rect, bar: &Bar, asking: &mut Askin
                     // At the right: Split, and the teacher to ask.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if bar.ask.is_some() {
-                            let button =
-                                widgets::icon_button_chosen(ui, Icon::AskTeacher, said.ask_teacher, 26.0, asking.open);
+                            // (Not while a video of the lesson is made.)
+                            let can = bar.video.making.is_none();
+                            let button = widgets::icon_button_chosen_when(
+                                ui,
+                                Icon::AskTeacher,
+                                said.ask_teacher,
+                                26.0,
+                                asking.open,
+                                can,
+                            );
                             if button.on_hover_text(said.ask_hint).clicked() {
                                 asked = Some(Asked::Ask);
                             }

@@ -81,7 +81,9 @@ impl App {
     /// to its start, stopped on a step that couldn't be shown, or has
     /// more steps on their way.
     pub(super) fn can_film(lesson: &Lesson) -> bool {
-        !lesson.acting() && lesson.can_go_back() && lesson.state != State::Stopped && lesson.more.is_none()
+        // (One that hasn't begun is at its start as it is.)
+        let from_its_start = lesson.can_go_back() || (lesson.shown == 0 && lesson.floor == 0);
+        !lesson.acting() && from_its_start && lesson.state != State::Stopped && lesson.more.is_none()
     }
 
     /// How the lesson's video stands, for its bar.
@@ -164,6 +166,20 @@ impl App {
         self.teacher.filming.is_some()
     }
 
+    /// Video… on a kept lesson's card: the lesson is opened as Open
+    /// opens it, but not playing, and where its video goes is asked at
+    /// once, in the shape used last.
+    pub fn video_of_kept_lesson(&mut self, ctx: &egui::Context, id: &str) {
+        if !self.reopen(id, false) {
+            return;
+        }
+        let Some(lesson) = self.teacher.lesson.take() else {
+            return;
+        };
+        self.video_wanted(ctx, &lesson, self.settings.video_shape);
+        self.teacher.lesson = Some(lesson);
+    }
+
     /// The pace a copy's lesson is shown at for a video. (None, as in
     /// any window: at the speed its bar is set to.)
     pub fn lesson_pace(&self) -> Option<f32> {
@@ -199,6 +215,9 @@ impl App {
         // (Said on the bar, which is opened out for it.)
         self.teacher.video_said = None;
         self.teacher.collapsed = false;
+        // (And the field for a question put away: the teacher isn't
+        // asked meanwhile.)
+        self.teacher.asking.open = false;
         self.teacher.filming = Some(Filming::start(asked, &self.film));
         ctx.request_repaint();
     }
