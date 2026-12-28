@@ -897,8 +897,9 @@ fn a_meander_begins_at_its_start_point_and_ends_at_its_end_point_over_its_own_li
 #[test]
 fn cross_stitch_begins_at_its_start_point_and_ends_at_its_end_point_over_its_own_crosses() {
     // A square 30 mm across in crosses 2.5 mm wide: it begins and ends
-    // at a corner of a cross no further from the point than a cross is
-    // wide, and gets there along the legs of its crosses.
+    // at a corner of a cross no further from the point than the
+    // nearest corner is (1 mm at most from either point here) and a
+    // cross's width more, and gets there along the legs of its crosses.
     let (start, end) = (pt(30.0, 12.0), pt(11.0, 30.0));
     let crosses = Stitch::Cross(CrossStitch { cell: Some(2.5) });
     for (start, end) in [(Some(start), None), (None, Some(end)), (Some(start), Some(end))] {
@@ -906,12 +907,30 @@ fn cross_stitch_begins_at_its_start_point_and_ends_at_its_end_point_over_its_own
         let (design, id) = one(rect(0.0, 0.0, 30.0, 30.0), crosses.clone(), start, end);
         let (first, last, _) = keeps_to_its_own_lines(&said, &design, id);
         if let Some(start) = start {
-            assert!(first.distance(start) <= 2.5 + SLACK, "{said}: begun at {first:?}");
+            assert!(first.distance(start) <= 1.0 + 2.5 + SLACK, "{said}: begun at {first:?}");
         }
         if let Some(end) = end {
-            assert!(last.distance(end) <= 2.5 + SLACK, "{said}: ended at {last:?}");
+            assert!(last.distance(end) <= 1.0 + 2.5 + SLACK, "{said}: ended at {last:?}");
         }
     }
+}
+
+#[test]
+fn cross_stitch_takes_the_corner_beside_its_point_that_its_legs_lead_to() {
+    // The legs of crosses lead from a corner to every other corner
+    // only, and to the ones between by way of the upright stitch at a
+    // row's end. A rectangle 40 by 30 told to end 17 mm along its far
+    // side has its nearest corner, half a millimetre away, among those
+    // its last row doesn't lead to: it ends at the corner beside that
+    // one, and not after going round by the end of a row.
+    let end = pt(17.0, 30.0);
+    let crosses = Stitch::Cross(CrossStitch { cell: Some(2.5) });
+    let (design, id) = one(rect(0.0, 0.0, 40.0, 30.0), crosses, None, Some(end));
+    let (_, last, own) = keeps_to_its_own_lines("to 17,30", &design, id);
+    let more = sewn_length(&stitches(&plan::plan(&design), id)) - sewn_length(&own);
+    assert!(last.distance(end) <= 0.5 + 2.5 + SLACK, "ended at {last:?}");
+    let leg = 2.5 * 2f64.sqrt();
+    assert!(more <= 8.0 * leg, "{more:.1} mm of legs sewn again");
 }
 
 // ----------------------------------------------------------- Couching

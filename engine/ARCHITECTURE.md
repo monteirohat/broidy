@@ -713,8 +713,10 @@ holds a plan of every kind to that).
   way from the start before it (`out_from`) and the way to the end
   after it; a way of 1 mm or less (`HOP`) is left out. `Reach::Corner`,
   cross stitch's, begins and ends at a needle point there is, of those
-  as near the point as the nearest and half a leg more the one that
-  takes least to get to. `reach::nearest` says which piece a point is
+  no further from the point than the nearest and a cross's width more
+  the one that takes least to get to (legs lead from a corner to every
+  other corner only: the one beside the nearest is always one of
+  them). `reach::nearest` says which piece a point is
   on, to be the first or the last.
 - **Satin** (`plan::branch`). `find` takes the two places (`told`): a
   column one of them is part way along (`Branches::partway`: on it, and

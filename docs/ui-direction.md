@@ -3313,11 +3313,13 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         Point, and ended at the place nearest the End Point; with
         both, round from the one and on along itself to the other, the
         shorter way, that part of the line sewn twice.
-      - **Cross-stitch**: begun and ended at a corner of a cross no
-        further from the point than a cross is wide, and never part
-        way along a leg; the needle goes from there to where the rows
-        begin, and from where they end, leg by leg over the crosses,
-        each a leg sewn again.
+      - **Cross-stitch**: begun and ended at a corner of a cross, and
+        never part way along a leg: the nearest corner to the point, or
+        one no more than a cross's width further from it that takes
+        less sewing to get to (the legs lead from a corner to every
+        other corner only). The needle goes from there to where the
+        rows begin, and from where they end, leg by leg over the
+        crosses, each a leg sewn again.
       - **Appliqué**: every edge of the piece is sewn round from its
         place nearest the point and back to it, in each of the three
         steps: the line it's laid by and its tack-down from the Start

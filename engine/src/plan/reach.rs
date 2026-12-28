@@ -23,24 +23,31 @@
 //! each stitch once, a letter's along its strokes). Cross stitch is
 //! begun and ended at a corner of a cross and never part way along a
 //! leg, and the needle goes from leg to leg over the crosses: every
-//! stitch it makes on the way is a leg sewn again.
+//! stitch it makes on the way is a leg sewn again. The corner is the
+//! one that takes least sewing to get to, of those no further from the
+//! point than the nearest is and a cross's width more.
 
 use super::HOP;
 use crate::geom::{Point, distance_to_segment, polyline};
 use crate::model::Stitch;
+use crate::model::defaults::CROSS_CELL;
 use crate::stitch::{Ends, Piece};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
 /// Where on its lines a kind of stitch can begin and end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Reach {
     /// At the place on a line nearest the point: the stitch there is
     /// sewn in two, with a needle point between them.
     Place,
     /// At a needle point there is, one of those nearest the point: no
-    /// stitch is sewn in two (a cross's leg is whole).
-    Corner,
+    /// stitch is sewn in two (a cross's leg is whole). `within`: how
+    /// much further from the point than the nearest of them one may
+    /// be, mm: a cross's width, since the legs of crosses lead from a
+    /// corner to every other corner only, and the corner beside the
+    /// nearest is one they do lead to.
+    Corner { within: f64 },
 }
 
 /// A place nearer a needle point than this, mm, is that needle point:
@@ -56,7 +63,9 @@ const MARGIN: f64 = 1e-6;
 pub(super) fn of(stitch: &Stitch) -> Option<Reach> {
     match stitch {
         Stitch::Run(_) | Stitch::Blanket(_) | Stitch::Meander(_) => Some(Reach::Place),
-        Stitch::Cross(_) => Some(Reach::Corner),
+        Stitch::Cross(cross) => Some(Reach::Corner {
+            within: cross.cell.unwrap_or(CROSS_CELL).max(1.0),
+        }),
         _ => None,
     }
 }
@@ -245,16 +254,13 @@ fn back_to(points: &[Point], to: Point, how: Reach) -> Vec<Point> {
                 (a, Some(place))
             }
         }
-        Reach::Corner => {
-            // Of the needle points as near the place as the nearest is,
-            // give or take half the piece's shortest stitch, the one
-            // that takes least going over to get to.
+        Reach::Corner { within } => {
+            // Of the needle points no further from the place than the
+            // nearest is and `within` more, the one that takes least
+            // going over to get to.
             let off = |place: usize| net.places[place].distance(to);
             let nearest = (0..net.places.len()).map(off).fold(f64::INFINITY, f64::min);
-            let shortest = (net.next.iter().flatten())
-                .map(|(_, step)| *step)
-                .fold(f64::INFINITY, f64::min);
-            let within = nearest + if shortest.is_finite() { shortest / 2.0 } else { 0.0 } + MARGIN;
+            let within = nearest + within + MARGIN;
             let mut best: Option<(f64, usize)> = None;
             for place in (0..net.places.len()).filter(|place| off(*place) <= within && far[*place].is_finite()) {
                 if best.is_none_or(|(least, _)| far[place] < least - MARGIN) {
@@ -305,7 +311,7 @@ fn begun_at(ring: &[Point], at: Point, how: Reach) -> Vec<Point> {
         let (from, to) = (open[k], open[(k + 1) % open.len()]);
         let (off, share) = match how {
             Reach::Place => distance_to_segment(at, from, to),
-            Reach::Corner => (from.distance(at), 0.0),
+            Reach::Corner { .. } => (from.distance(at), 0.0),
         };
         if nearest.is_none_or(|(least, ..)| off < least - MARGIN) {
             nearest = Some((off, k, from.lerp(to, share)));
