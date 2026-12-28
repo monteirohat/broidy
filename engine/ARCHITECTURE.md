@@ -1480,11 +1480,16 @@ last place of its sines, makes the same parts of them:
    petal and the center, too narrow to sew cleanly, is filled by the
    petal before it.
 4. **Stitches** (`FlowerMode`). Auto: a satin from root to tip between
-   the petal's sides where it's up to 6 mm wide, a notched petal a
-   satin along the columns found in it up to 3.5 mm, a fill where it's
+   the petal's sides where it's up to 6 mm wide, a fill where it's
    wider, a running stitch out and back where it's narrower on the
-   average than a satin can be. Satin: a satin wherever it can be, up to
-   9 mm (`SatinStitch::split` sews the longest stitches in two), a fill
+   average than a satin can be; a notched petal a fill where it's wide
+   enough to fill well and else the satin between its sides, over its
+   notch (since 0.4.1: until then a satin along the columns found in it
+   came first, up to 3.5 mm, whose stitches fanned out from one place
+   under the notch: a Cherry Blossom from 8 to 11.7 mm across had over
+   20 mm of thread to the mm² there, somewhere on the cloth at every
+   size; `engine/tests/flower_sweep.rs` sweeps its sizes). Satin: a
+   satin wherever it can be, up to 9 mm (`SatinStitch::split` sews the longest stitches in two), a fill
    where a petal is wider or too round for one. Fill: a fill with its
    rows `Along` or `Across` (`PetalDirection`) where it's wide enough to
    fill well. Outline: each petal's line where it shows. A center too

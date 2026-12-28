@@ -84,7 +84,10 @@ pub const STEM_LENGTHS: (f64, f64) = (2.0, 100.0);
 /// its stitches longer than 7 mm are sewn in two (see
 /// [`SatinStitch::split`]).
 const SATIN_WIDEST: f64 = 9.0;
-/// The widest a notched petal's strokes are sewn as satin, mm, and how much longer
+/// The widest the strokes found in a strip of a notched petal are sewn as
+/// satin, mm, and a round petal of a flower with something set since
+/// 0.4.0 (a notched petal whole was sewn along its strokes too, up to
+/// this, until 0.4.1: see where a petal is sewn); and how much longer
 /// than it's wide a petal is to be long and not round (a round one's
 /// satin as wide as a satin is made at most).
 const NOTCHED_SATIN_MOST: f64 = 3.5;
@@ -1694,11 +1697,14 @@ impl Flower {
             // (Too narrow for a fill: as Auto has it.)
             FlowerMode::Fill if let Some(fill) = fill() => fill,
             _ if mean < NARROWEST => spine(),
-            // A notched petal: satin along the strokes the engine finds
-            // in it, where they're narrow enough; a fill, where it's wide
-            // enough for one; and between them a satin across it as if
-            // it had no notch.
-            _ if blade.notched => auto_satin(&shown, thread, most).or_else(fill).unwrap_or_else(rails),
+            // A notched petal: a fill, where it's wide enough for one,
+            // and else a satin across it as if it had no notch. (Until
+            // 0.4.1 a satin along the strokes the engine finds in it came
+            // first, where they were narrow enough: its stitches fanned
+            // out from one place under the notch, more thread there than
+            // the cloth takes, somewhere on the cloth at every size a
+            // cherry blossom was sewn so, 8 to 11.7 mm across.)
+            _ if blade.notched => fill().unwrap_or_else(rails),
             // (Too wide for satin: a fill. Of a flower with something set
             // since 0.4.0, a satin after all where a fill wouldn't be
             // sewn well, as narrow as what shows of it is; a flower set as
@@ -2588,9 +2594,10 @@ fn fans(sections: &[(Point, Point)]) -> bool {
     one.min(other) < 0.4 * one.max(other)
 }
 
-/// A satin along each stroke the engine finds in an area (a notched
-/// petal's, which no pair of sides goes along): None, where it finds
-/// none, or one wider than `most` or narrower than a satin's made.
+/// A satin along each stroke the engine finds in an area (the strip
+/// that shows of a tulip's petal behind another, which no pair of sides
+/// goes along): None, where it finds none, or one wider than `most` or
+/// narrower than a satin's made.
 fn auto_satin(area: &Area, thread: &Strand, most: f64) -> Option<Object> {
     let mut object = Object::new(FIT.outline(area), Stitch::Satin(SatinStitch::auto()), thread.color);
     object.fill_rule = FillRule::EvenOdd;
@@ -3192,6 +3199,52 @@ mod tests {
         assert!(!notched.contains(pt(AT.x, tip + 0.3)));
         assert!(notched.contains(pt(AT.x + 2.5, tip + 0.6)));
         assert!(notched.area() < whole.area() - 2.0);
+    }
+
+    /// (Until 0.4.1 a satin along the strokes found in a notched petal
+    /// came first, where they were narrow enough: a cherry blossom's from
+    /// 8 to under 12 mm across, whose stitches fanned out from one place
+    /// under the notch, too much thread there.)
+    #[test]
+    fn a_notched_petal_is_a_fill_or_a_satin_across_it_and_never_a_satin_along_its_strokes() {
+        let modes = [
+            FlowerMode::Auto,
+            FlowerMode::Satin,
+            FlowerMode::Fill,
+            FlowerMode::Texture,
+        ];
+        for across in [8.0, 9.5, 11.5] {
+            for mode in modes {
+                let mut cherry = flower(FlowerStyle::CherryBlossom, across);
+                cherry.mode = mode;
+                let made = cherry.made();
+                assert!(!made.left_out.contains(&FlowerLeft::Notches), "{across} {mode:?}");
+                let kinds: Vec<&str> = petals(&made).iter().map(|petal| kind(petal)).collect();
+                // (Other: open texture's Flow Run.)
+                assert!(
+                    kinds.len() == 5 && kinds.iter().all(|kind| ["fill", "satin", "other"].contains(kind)),
+                    "{across} {mode:?}: {kinds:?}"
+                );
+            }
+        }
+        // Wide enough to fill, each is a fill with its notch: cloth at the
+        // middle of its tip. Satin asked for, it's said that they're
+        // filled.
+        let mut cherry = flower(FlowerStyle::CherryBlossom, 10.0);
+        (cherry.variation, cherry.mode) = (0.0, FlowerMode::Satin);
+        let made = cherry.made();
+        assert!(petals(&made).iter().all(|petal| kind(petal) == "fill"));
+        assert_eq!(made.left_out, [FlowerLeft::Satin]);
+        let (first, tip) = (covered(petals(&made)[0]), AT.y - 5.0);
+        assert!(!first.contains(pt(AT.x, tip + 0.2)), "its notch sewn over");
+        assert!(first.contains(pt(AT.x + 1.0, tip + 0.5)) && first.contains(pt(AT.x - 1.0, tip + 0.5)));
+        // Too narrow to fill well, a satin across it, between its sides:
+        // over where its notch is.
+        let mut small = flower(FlowerStyle::CherryBlossom, 8.0);
+        small.variation = 0.0;
+        let made = small.made();
+        assert!(petals(&made).iter().all(|petal| kind(petal) == "satin"));
+        assert!(made.left_out.is_empty(), "{:?}", made.left_out);
     }
 
     #[test]
