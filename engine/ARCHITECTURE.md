@@ -688,6 +688,62 @@ what it'll cover for the way to the next, and names the parts in the
 order their tops are first sewn. Not walked: a group whose parts are
 put in an order (`Object::order`).
 
+## Where an object is told to start and to end
+
+An object's `start` and `end` are places on its outline. The planner
+begins the first piece of an object at the end of it nearest `start`
+and keeps for last the piece that can end nearest `end`
+(`ending_nearest`), turned that way: for most kinds that's as near as
+their stitches let them get. Since 0.4.1 the kinds below get to the
+place itself, along their own stitches or under stitches of their own
+still to come, and by no stitch across what's sewn; an object with
+neither is sewn stitch for stitch as before (`tests/start_end.rs`
+holds a plan of every kind to that).
+
+- **Lines of their own** (`plan::reach`: a running stitch, a blanket
+  stitch, a meander, cross stitch). A piece's needle points are places
+  and its stitches the ways between them (`Net`, a place by the bits of
+  its point), and the way to a point is the shortest over those, one
+  way taken for another only where it's shorter by a millionth of a
+  millimetre, so it's the same on every computer. A closed line
+  (`Ends::Ring`) is begun at the place nearest the point (`begun_at`: a
+  needle point made there unless one is within 0.4 mm), and with both
+  points goes on from where it ends to the other (`back_to`); an open
+  one is sewn whole from the end that takes less going over, with the
+  way from the start before it (`out_from`) and the way to the end
+  after it; a way of 1 mm or less (`HOP`) is left out. `Reach::Corner`,
+  cross stitch's, begins and ends at a needle point there is, of those
+  as near the point as the nearest and half a leg more the one that
+  takes least to get to. `reach::nearest` says which piece a point is
+  on, to be the first or the last.
+- **Satin** (`plan::branch`). `find` takes the two places (`told`): a
+  column one of them is part way along (`Branches::partway`: on it, and
+  more than 2 mm from every place along it) makes a lot of that column,
+  alone or with those it meets end to end, which `sewn` walks as it
+  walks columns that branch, cut at the place (`place_at`). From one
+  pass to the next along the same column of such an object
+  (`Sewing::led`) the planner sews straight on, in stitches of 3 mm at
+  most, where there's no cloth known to carry the thread over (a satin
+  along a line has no `Sewn::ground`). A closed line that's one column
+  is made from the line begun at the place nearest the point
+  (`sew::satin_rails`, `polyline::begun_near`).
+- **Contour and ripple** (`stitch::contour`). Told to end,
+  `contour_toward` gives the rings in the order they're sewn, each a
+  group of its own with `Ends::Fixed`: every ring has the ring outside
+  it (the nearest of the level before), `outward_to` orders the family
+  that ends with the outline's ring nearest the point from the middle
+  out (each after what's inside it) and every other outline's family
+  from the outline in, before it; each ring is begun at its place
+  nearest where the ring outside it begins, the outermost nearest the
+  point. `spiral_toward` does the same with a spiral's lines, turned;
+  `spiral_near` begins a spiral at its place nearest a start point.
+  `turns` makes the lines for all three and for `spiral` itself.
+- **Appliqué** (`stitch::applique::applique_from`): every ring of the
+  area begun at its place nearest the point before its three steps are
+  made, the first two from the start (or, with none, the end) and the
+  cover from the end (or, with none, the start).
+- **Couching** as said under Yarn laid over a shape.
+
 ## Lettering and SVG
 
 The engine holds no fonts: an app adds font files to a `Fonts` and

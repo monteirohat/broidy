@@ -3259,6 +3259,81 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       outline, before the frame's handles and the nodes: however far,
       one change. The needle goes in at the start, and comes out at the
       end, at the nearest place the stitch can.
+    - **How each kind gets to its points** (since 0.4.1). The needle
+      gets to a point along the object's own stitches, or under
+      stitches of its own still to come, and by no line of stitches
+      across what's sewn or across the cloth; and what's sewn on to the
+      next object (Run to Next) goes on from the End Point, where
+      before it went from wherever the object ended by itself, across
+      it. An object with neither point is sewn stitch for stitch as it
+      was. Asked by the user, who suspected a line of stitches across
+      the design.
+      - **Run** (once, there and back, three times, a bean stitch, and
+        lettering in a single-line font): a closed line is begun at
+        the place on it nearest the point, goes round and ends there;
+        with both points it goes round from the Start Point and on
+        along itself to the End Point, the shorter way. An open line
+        is sewn whole, from the end that takes less going over: the
+        needle comes along the line from the Start Point to that end
+        first, and goes back along it to the End Point after, in its
+        own holes. A point no more than 1 mm along the line from one
+        of its ends is that end.
+      - **Blanket** as Run, along its edge and up no prong.
+      - **Satin**: a column the End Point is part way along is sewn
+        toward the point from both its ends and finishes there, the
+        thread taken out to the far end as underlay, under the satin
+        still to come; one the Start Point is part way along begins
+        there, and with both it begins at the one and ends at the
+        other. Columns that meet end to end (a line with corners) are
+        one length of thread that ends at the point. A closed line
+        that's one column (a circle) is begun, and so ends, at the
+        place nearest the End Point, or else the Start Point. As
+        before, at an end of a column: a closed column between two
+        drawn sides or found in a shape (an O), a satin in several
+        threads, and one whose stitches lean, or that's a zigzag or an
+        S stitch, or has a pattern.
+      - **Contour**, its rings and its ripple: with an End Point it's
+        sewn from the middle out and finishes on its outside ring
+        beside the point, each ring begun and ended one step further
+        out on one line toward the point. A spiral is the same line
+        sewn the other way, from the middle out, its outermost turn
+        ending beside the point. With a Start Point and no End Point
+        the rings are sewn from the outside in, each begun where the
+        needle is, as before, and a spiral is begun on its outside
+        turn beside the point. With both it's the End Point that's
+        kept, and it begins in the middle: from the outside in it
+        can't end on the outside without a line across. In a shape
+        with a hole the rings round the hole are sewn first, from the
+        hole's edge, and the rest from the middle out; one that parts
+        as it narrows has each part sewn from its own middle out, and
+        thread carried from one part to the next under rings still to
+        come, which rings 1 mm apart don't hide. A ripple's thread is
+        cut from one line to the next, as it always is.
+      - **Meander**: begun at the place on its line nearest the Start
+        Point, and ended at the place nearest the End Point; with
+        both, round from the one and on along itself to the other, the
+        shorter way, that part of the line sewn twice.
+      - **Cross-stitch**: begun and ended at a corner of a cross no
+        further from the point than a cross is wide, and never part
+        way along a leg; the needle goes from there to where the rows
+        begin, and from where they end, leg by leg over the crosses,
+        each a leg sewn again.
+      - **Appliqué**: every edge of the piece is sewn round from its
+        place nearest the point and back to it, in each of the three
+        steps: the line it's laid by and its tack-down from the Start
+        Point (with none, the End Point), the cover from the End Point
+        (with none, the Start Point).
+      - **Couching** as its own section says.
+      - **Fill, Tartan, Pattern Fill, Flow Run and Manual** as before:
+        each turns or reorders its own stitches toward a point and
+        gets as near as those let it (a fill begins and ends at the
+        end of a row, a flow at the end of a stroke; a border, a motif
+        along an outline and stitches set by hand don't read the
+        points), and none sews a stitch across itself to get there. A
+        fill with a hole and a tartan carry more thread in sight over
+        their own rows with an End Point than without (34.8 mm for
+        19.8, and 82.2 for 57.5 with both points, on a rectangle 40 by
+        30): not put right yet.
     - **Order** (since 0.3.12), a third row under End, as Start and End
       are: the order the parts of the one object picked are sewn in.
       Asked by the user, who typed an I in satin and found its top bar
