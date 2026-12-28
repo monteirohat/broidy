@@ -587,6 +587,144 @@ fn a_closed_satin_is_sewn_from_its_end_point_and_back_to_it() {
     assert!(carried_in_sight(&sewn, id) < 1.0);
 }
 
+// ------------------------------------------------------------ Contour
+
+#[test]
+fn a_contour_with_an_end_point_is_sewn_from_the_middle_out_and_ends_beside_it() {
+    // A square 30 mm across in rings a millimetre apart, the outermost
+    // half a millimetre inside its outline: told to end part way down
+    // its right side, it ends on that ring, beside the point, and no
+    // stitch of it is longer than a running stitch (none goes across
+    // its rings).
+    let end = pt(30.0, 13.0);
+    for spiral in [false, true] {
+        let said = if spiral { "a spiral" } else { "rings" };
+        let (design, id) = one(rect(0.0, 0.0, 30.0, 30.0), contour(spiral), None, Some(end));
+        let sewn = plan::plan(&design);
+        let thread = stitches(&sewn, id);
+        let all = points(&sewn, id);
+        let (first, last) = (all[0], all[all.len() - 1]);
+        assert_eq!(cuts(&sewn), 0, "{said}: cut");
+        assert!(last.distance(end) <= 0.5 + AT, "{said}: ended at {last:?}");
+        assert!(first.distance(pt(15.0, 15.0)) <= 3.0, "{said}: begun at {first:?}");
+        let long = longest(&thread);
+        assert!(long <= LENGTH + SLACK, "{said}: a stitch {long:.2} mm long");
+        // With none said it's as it was: from the outline in.
+        let (design, id) = one(rect(0.0, 0.0, 30.0, 30.0), contour(spiral), None, None);
+        let all = points(&plan::plan(&design), id);
+        assert!(all[all.len() - 1].distance(pt(15.0, 15.0)) <= 3.0, "{said}");
+    }
+}
+
+#[test]
+fn a_contour_with_a_start_point_begins_beside_it() {
+    // Told to start part way down its right side: begun there, on its
+    // outermost ring, and sewn inward as ever.
+    let start = pt(30.0, 13.0);
+    for spiral in [false, true] {
+        let said = if spiral { "a spiral" } else { "rings" };
+        let (design, id) = one(rect(0.0, 0.0, 30.0, 30.0), contour(spiral), Some(start), None);
+        let sewn = plan::plan(&design);
+        let all = points(&sewn, id);
+        let (first, last) = (all[0], all[all.len() - 1]);
+        assert_eq!(cuts(&sewn), 0, "{said}: cut");
+        assert!(first.distance(start) <= 0.5 + AT, "{said}: begun at {first:?}");
+        assert!(last.distance(pt(15.0, 15.0)) <= 3.0, "{said}: ended at {last:?}");
+        let long = longest(&stitches(&sewn, id));
+        assert!(long <= LENGTH + SLACK, "{said}: a stitch {long:.2} mm long");
+    }
+}
+
+/// A rectangle 40 by 30 with a hole 10 across in its middle, and two
+/// squares joined by a thin neck.
+fn holed() -> Path {
+    let mut holed = rect(0.0, 0.0, 40.0, 30.0);
+    let hole = [pt(15.0, 10.0), pt(15.0, 20.0), pt(25.0, 20.0), pt(25.0, 10.0)];
+    holed.subpaths.extend(Path::polyline(&hole, true).subpaths);
+    holed
+}
+
+fn waisted() -> Path {
+    let outline = [
+        pt(0.0, 0.0),
+        pt(14.0, 0.0),
+        pt(14.0, 5.0),
+        pt(18.0, 5.0),
+        pt(18.0, 0.0),
+        pt(32.0, 0.0),
+        pt(32.0, 14.0),
+        pt(18.0, 14.0),
+        pt(18.0, 9.0),
+        pt(14.0, 9.0),
+        pt(14.0, 14.0),
+        pt(0.0, 14.0),
+    ];
+    Path::polyline(&outline, true)
+}
+
+/// How much of an object's thread goes from one of its rings to
+/// another, mm: the stitches whose two needle points aren't on the
+/// same ring.
+fn between_rings(design: &Design, id: ObjectId, sewn: &StitchPlan) -> f64 {
+    let area = design.object(id).unwrap().area();
+    let rings: Vec<Vec<Point>> = (broidy_engine::stitch::contour::contour(&area, 1.0, LENGTH).into_iter())
+        .flatten()
+        .collect();
+    let ring_of = |at: Point| {
+        (0..rings.len())
+            .min_by(|a, b| off(&rings[*a..=*a], at).total_cmp(&off(&rings[*b..=*b], at)))
+            .unwrap()
+    };
+    (stitches(sewn, id).iter())
+        .filter(|stitch| ring_of(stitch.from) != ring_of(stitch.to))
+        .map(Sewn::length)
+        .sum()
+}
+
+#[test]
+fn a_contour_with_a_hole_or_a_waist_ends_beside_its_end_point_with_no_more_thread_between_its_rings() {
+    // A shape with a hole has rings round the hole as well, and one
+    // that narrows parts into rings of its own each side: told to end,
+    // each ends on its outermost ring beside the point, with no more
+    // cuts and no more thread from ring to ring than with no point
+    // said.
+    for (said, path, end) in [
+        ("with a hole", holed(), pt(17.0, 30.0)),
+        ("waisted", waisted(), pt(32.0, 6.0)),
+    ] {
+        for spiral in [false, true] {
+            let said = format!("{said}, {}", if spiral { "a spiral" } else { "rings" });
+            let (plain, id) = one(path.clone(), contour(spiral), None, None);
+            let was = plan::plan(&plain);
+            let (design, id_told) = one(path.clone(), contour(spiral), None, Some(end));
+            let sewn = plan::plan(&design);
+            let all = points(&sewn, id_told);
+            let last = all[all.len() - 1];
+            println!(
+                "contour {said}: {:.1} mm between rings and {} cuts with no point, {:.1} and {} told to end",
+                between_rings(&plain, id, &was),
+                cuts(&was),
+                between_rings(&design, id_told, &sewn),
+                cuts(&sewn),
+            );
+            assert!(last.distance(end) <= 0.5 + AT, "{said}: ended at {last:?}");
+            assert!(
+                cuts(&sewn) <= cuts(&was),
+                "{said}: {} cuts for {}",
+                cuts(&sewn),
+                cuts(&was)
+            );
+            if !spiral {
+                let (across, before) = (between_rings(&design, id_told, &sewn), between_rings(&plain, id, &was));
+                assert!(
+                    across <= before + 0.5,
+                    "{said}: {across:.1} mm between rings, for {before:.1}"
+                );
+            }
+        }
+    }
+}
+
 // ----------------------------------------------------------- Couching
 
 #[test]
@@ -696,6 +834,8 @@ fn what_is_sewn_on_from_an_end_point_doesnt_cross_the_object() {
         ("blanket, open", 3.0),
         ("blanket, closed", 3.0),
         ("satin line", 3.5),
+        ("contour, rings", 3.5),
+        ("contour, a spiral", 3.5),
     ];
     let mut across: Vec<String> = Vec::new();
     for (kind, most) in kinds {
@@ -1092,6 +1232,18 @@ fn pictured() -> Vec<(&'static str, Design)> {
         (
             "contour-rings-hole-end",
             of(holed.clone(), contour(false), None, Some(far)),
+        ),
+        (
+            "contour-spiral-hole-end",
+            of(holed.clone(), contour(true), None, Some(far)),
+        ),
+        (
+            "contour-rings-waist-end",
+            of(waisted(), contour(false), None, Some(pt(32.0, 6.0))),
+        ),
+        (
+            "contour-spiral-waist-end",
+            of(waisted(), contour(true), None, Some(pt(32.0, 6.0))),
         ),
         (
             "contour-rings-start-end",

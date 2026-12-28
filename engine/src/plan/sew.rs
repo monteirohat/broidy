@@ -206,13 +206,13 @@ fn sew_whole(
         Stitch::Contour(c) => {
             let spacing = c.spacing.unwrap_or(CONTOUR_SPACING).max(MIN_SPACING);
             let length = c.length.unwrap_or(cloth.run_length).max(MIN_LENGTH);
-            sew_rings(own_area(), spacing, length, c.spiral, true)
+            sew_rings(own_area(), spacing, length, c.spiral, true, [object.end, object.start])
         }
         Stitch::Ripple(r) => {
             let spacing = r.spacing.unwrap_or(RIPPLE_SPACING).max(MIN_SPACING);
             let length = r.length.unwrap_or(cloth.run_length).max(MIN_LENGTH);
             // Open lines hide no thread carried between them.
-            sew_rings(own_area(), spacing, length, r.spiral, false)
+            sew_rings(own_area(), spacing, length, r.spiral, false, [None, None])
         }
         Stitch::Meander(m) => {
             let mut params = m.params(cloth.run_length);
@@ -614,21 +614,40 @@ fn sew_yarn_rows(object: &Object, c: &CouchingStitch) -> Sewn {
 
 /// Rings following the outline inward, or the one spiral they make.
 /// `hides`: whether they're close enough to hide thread carried from
-/// one to the next.
-fn sew_rings(area: Area, spacing: f64, length: f64, spiral: bool, hides: bool) -> Sewn {
-    let groups = if spiral {
-        let lines = contour::spiral(&area, spacing, length);
-        vec![Group::of(
-            lines
-                .into_iter()
-                .map(|line| Piece::top(line, Ends::Reversible))
-                .collect(),
-        )]
-    } else {
-        contour::contour(&area, spacing, length)
+/// one to the next. `told`: where the object is told to end, and to
+/// start (since 0.4.1). Told to end, it's sewn from the middle out and
+/// ends on its outside ring beside the point, each ring (or each of a
+/// spiral's lines) in its turn as [`contour::contour_toward`] and
+/// [`contour::spiral_toward`] order them, whatever start is said: it
+/// begins in the middle. Told only to start, a spiral is begun on its
+/// outside ring beside the point; rings are as they were, the planner
+/// beginning each where the needle is.
+fn sew_rings(area: Area, spacing: f64, length: f64, spiral: bool, hides: bool, told: [Option<Point>; 2]) -> Sewn {
+    // (Each sewn as it's given, in the order given.)
+    let in_turn = |lines: Vec<Vec<Point>>| -> Vec<Group> {
+        (lines.into_iter())
+            .map(|line| Group::of(vec![Piece::top(line, Ends::Fixed)]))
+            .collect()
+    };
+    let groups = match (spiral, told) {
+        (true, [Some(end), _]) => in_turn(contour::spiral_toward(&area, spacing, length, end)),
+        (true, [None, start]) => {
+            let lines = match start {
+                Some(start) => contour::spiral_near(&area, spacing, length, start),
+                None => contour::spiral(&area, spacing, length),
+            };
+            vec![Group::of(
+                lines
+                    .into_iter()
+                    .map(|line| Piece::top(line, Ends::Reversible))
+                    .collect(),
+            )]
+        }
+        (false, [Some(end), _]) => in_turn(contour::contour_toward(&area, spacing, length, end)),
+        (false, [None, _]) => contour::contour(&area, spacing, length)
             .into_iter()
             .map(|level| Group::of(level.into_iter().map(|ring| Piece::top(ring, Ends::Ring)).collect()))
-            .collect()
+            .collect(),
     };
     Sewn {
         groups,
