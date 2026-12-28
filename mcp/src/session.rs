@@ -52,7 +52,7 @@ const OUTLINE_SAID: usize = 4000;
 const SATIN_WIDTH: f64 = 3.0;
 
 /// The settings each kind of stitch has, by the names they're given in.
-const SETTINGS: [(&str, &[&str]); 16] = [
+const SETTINGS: [(&str, &[&str]); 17] = [
     ("run", &["length", "passes", "bean", "joined"]),
     (
         "satin",
@@ -165,6 +165,7 @@ const SETTINGS: [(&str, &[&str]); 16] = [
     ("border", &["length", "passes"]),
     ("sashiko", &["pattern", "size", "length", "angle", "bean", "band"]),
     ("manual", &[]),
+    ("couching", &["spacing", "width"]),
 ];
 
 /// The settings each way of sewing a photo has, besides those every

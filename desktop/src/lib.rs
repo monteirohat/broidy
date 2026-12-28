@@ -71,6 +71,7 @@ mod by_hand;
 pub mod canvas;
 pub mod clipboard;
 mod cloth_menu;
+mod couching_words;
 pub mod designs;
 mod dialog;
 pub mod document;

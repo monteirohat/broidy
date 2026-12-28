@@ -36,10 +36,10 @@ use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::Color;
 use broidy_engine::model::{
-    AppliqueStitch, FabricPreset, FeatherEdges, FillStitch, FillStyle, FillTexture, FillUnderlay, FlowDirection,
-    FlowJoin, FlowPattern, FlowPreset, FlowStitch, MotifLayout, MotifStitch, Object, OwnPattern, PatternMode,
-    PatternRun, PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoStitch, SatinColumn, SatinCorners, SatinPattern,
-    SatinStitch, SatinStyle, SatinUnderlay, Sett, Stitch, Stripe, TartanStitch, defaults,
+    AppliqueStitch, CouchingStitch, FabricPreset, FeatherEdges, FillStitch, FillStyle, FillTexture, FillUnderlay,
+    FlowDirection, FlowJoin, FlowPattern, FlowPreset, FlowStitch, MotifLayout, MotifStitch, Object, OwnPattern,
+    PatternMode, PatternRun, PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoStitch, SatinColumn, SatinCorners,
+    SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Sett, Stitch, Stripe, TartanStitch, defaults,
 };
 use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
@@ -55,8 +55,9 @@ use std::ops::RangeInclusive;
 /// them, in the order of their tiles: four to a row. `pattern` is the
 /// panel's own: a pattern fill, which the engine sews as a motif fill,
 /// a sashiko, or a fill with a pattern worked into it.
-pub const KINDS: [&str; 12] = [
-    "fill", "satin", "run", "contour", "blanket", "applique", "meander", "cross", "tartan", "pattern", "manual", "flow",
+pub const KINDS: [&str; 13] = [
+    "fill", "satin", "run", "contour", "blanket", "applique", "meander", "cross", "tartan", "pattern", "couching",
+    "manual", "flow",
 ];
 /// What a flow's settings can be set to: a stroke's length, the
 /// spacing, the padding, the stitch, the shortest stitch and the
@@ -498,6 +499,12 @@ fn kinds(ui: &mut Ui, document: &mut Document) {
             ui.spacing_mut().item_spacing.x = BETWEEN;
             for (kind, name, lit) in row {
                 let tile = tile(ui, kind, name, *lit, can, vec2(each, TILE));
+                // (Couching wants a foot of its own on the machine: its
+                // tile says so.)
+                let tile = match *kind {
+                    "couching" => tile.on_hover_text(words().couching.about),
+                    _ => tile,
+                };
                 if tile.clicked() {
                     sew_as(document, kind);
                 }
@@ -694,6 +701,14 @@ pub(crate) fn kind_picture(painter: &Painter, kind: &str, rect: Rect, stroke: St
                     at(x + long * 0.7, y - 0.2),
                     at(x + long, y),
                 ]);
+            }
+        }
+        // A yarn's line, and the triangles that hold it down, each
+        // pointing the way it's sewn.
+        "couching" => {
+            line(&[at(0.04, 0.5), at(0.96, 0.5)]);
+            for x in [0.1, 0.4, 0.7] {
+                line(&[at(x + 0.2, 0.5), at(x, 0.2), at(x, 0.8), at(x + 0.2, 0.5)]);
             }
         }
         // Each stitch put where it's wanted.
@@ -943,6 +958,26 @@ impl Form<'_> {
         let places = if step < 0.1 { 2 } else { 1 };
         let shown = words().setting(mm, places, self.unit);
         slider_row(ui, title, mm, range, step, &shown)
+    }
+
+    /// A length to set (see [`Form::length`]), with what it sets said
+    /// over its name and its slider.
+    fn length_hinted(
+        &mut self,
+        ui: &mut Ui,
+        (title, hint): (&str, &str),
+        mm: f64,
+        range: RangeInclusive<f64>,
+        step: f64,
+    ) -> Option<f64> {
+        let shown = words().setting(mm, 1, self.unit);
+        slider_head(ui, title, &shown).on_hover_text(hint);
+        let mut now = mm;
+        let wide = ui.available_width();
+        let slider = widgets::slider(ui, title, &mut now, range, step, wide, &shown).on_hover_text(hint);
+        ui.add_space(6.0);
+        let now = (now * 1e4).round() / 1e4;
+        (slider.changed() && now != mm).then_some(now)
     }
 }
 
@@ -2468,8 +2503,8 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool)
 
 /// The kinds with a few numbers and a choice or two to set: a running
 /// stitch, a border, a contour (solid, or open: the engine's ripple),
-/// a blanket stitch, an appliqué, a meander, cross stitch and a
-/// tartan.
+/// a blanket stitch, an appliqué, a meander, cross stitch, a tartan
+/// and couching.
 fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricPreset) {
     let said = words();
     let ways = [said.rings, said.spiral];
@@ -2520,6 +2555,24 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
             if let Some(prong) = form.length(ui, said.prong, prong, 0.8..=6.0, 0.1) {
                 adjust!(form, Blanket, |blanket| blanket.width = Some(prong));
             }
+        }
+        Stitch::Couching(couching) => {
+            // As they're sewn: what's kept from elsewhere outside what
+            // the foot takes is shown within it, and stays as it's kept
+            // until it's set here.
+            let (closest, furthest) = CouchingStitch::SPACINGS;
+            let spacing = couching.spacing_sewn();
+            let named = (said.spacing, said.couching.spacing_hint);
+            if let Some(spacing) = form.length_hinted(ui, named, spacing, closest..=furthest, 0.1) {
+                adjust!(form, Couching, |couching| couching.spacing = Some(spacing));
+            }
+            let (narrowest, widest) = CouchingStitch::WIDTHS;
+            let width = couching.width_sewn();
+            let named = (said.width, said.couching.width_hint);
+            if let Some(width) = form.length_hinted(ui, named, width, narrowest..=widest, 0.1) {
+                adjust!(form, Couching, |couching| couching.width = Some(width));
+            }
+            note(ui, said.couching.hint);
         }
         Stitch::Applique(applique) => {
             let cover = applique.width.unwrap_or(defaults::APPLIQUE_WIDTH);

@@ -9,8 +9,8 @@ use crate::model::defaults::{
     UNDERLAY_SPACING_MOST,
 };
 use crate::model::{
-    Color, FabricPreset, FillPattern, FillStitch, FillUnderlay, Image, MotifLayout, Object, PhotoStitch, RunStitch,
-    SatinColumn, SatinCorners, SatinStitch, SatinUnderlay, Stitch,
+    Color, CouchingStitch, FabricPreset, FillPattern, FillStitch, FillUnderlay, Image, MotifLayout, Object,
+    PhotoStitch, RunStitch, SatinColumn, SatinCorners, SatinStitch, SatinUnderlay, Stitch,
 };
 use crate::stitch::applique::{AppliqueParams, applique};
 use crate::stitch::border::border;
@@ -22,7 +22,7 @@ use crate::stitch::satin::{
     Rails, SPLIT_OVER, SatinParams, enters_anywhere, satin, spacing_for_width, underlay_for_width,
 };
 use crate::stitch::tartan::{TartanParams, tartan};
-use crate::stitch::{Ends, Group, Piece, blanket, columns, contour, cross, flow, meander, running, strokes};
+use crate::stitch::{Ends, Group, Piece, blanket, columns, contour, couching, cross, flow, meander, running, strokes};
 
 /// What an object comes to: its stitches in groups, sewn in order.
 #[derive(Clone, Debug, Default)]
@@ -501,6 +501,7 @@ fn sew_whole(
                 notes,
             }
         }
+        Stitch::Couching(c) => sew_couching(object, c),
         Stitch::Manual => {
             // The drawn points themselves: a curve's handles say nothing here.
             let pieces = object
@@ -522,6 +523,43 @@ fn sew_whole(
                 ..Sewn::default()
             }
         }
+    }
+}
+
+/// A couched object: a line of yarn along each line of its path, a
+/// closed one once round, in the order they're drawn. Each is a group
+/// of its own that the machine is stopped before, sewn only as it's
+/// written: its triangles point the way it goes. Where the object is
+/// to end somewhere, the line that's on is sewn last and towards it
+/// (see [`couching::ending_at`]); where it's to start changes nothing.
+fn sew_couching(object: &Object, c: &CouchingStitch) -> Sewn {
+    let (spacing, width) = (c.spacing_sewn(), c.width_sewn());
+    let mut lines: Vec<(Vec<Point>, bool)> = (object.path.flatten(FLATTEN_TOLERANCE).into_iter())
+        .map(|line| {
+            // (Closed, a line of two points would go back along itself.)
+            let closed = line.closed && line.points.len() >= 3;
+            let points = if closed {
+                polyline::closed(&line.points)
+            } else {
+                line.points
+            };
+            (points, closed)
+        })
+        .collect();
+    if let Some(end) = object.end {
+        lines = couching::ending_at(lines, end);
+    }
+    let groups = (lines.iter())
+        .map(|(line, _)| couching::couching(line, spacing, width))
+        .filter(|yarn| yarn.len() >= 2)
+        .map(|yarn| Group {
+            stop_before: true,
+            ..Group::of(vec![Piece::top(yarn, Ends::Fixed)])
+        })
+        .collect();
+    Sewn {
+        groups,
+        ..Sewn::default()
     }
 }
 

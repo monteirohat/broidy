@@ -399,6 +399,16 @@ impl Builder {
 
     fn object(&mut self, object: &Object, sewn: Sewn) {
         self.cut_next |= object.trim_before;
+        // A yarn is laid by hand where each of a couched object's
+        // lines starts: the thread is cut and the machine stopped
+        // before the first of them too, whatever came before, and
+        // nothing is sewn on to it.
+        let couched = matches!(object.stitch, Stitch::Couching(_))
+            && (sewn.groups.iter()).any(|group| group.pieces.iter().any(|piece| piece.points.len() >= 2));
+        if couched {
+            self.cut_next = true;
+            self.stop_next = true;
+        }
         // Worked out only if a piece turns out to need it.
         let mut ground: Option<Option<Ground>> = None;
         // The fills there already with the object's own cloth, likewise.
@@ -834,6 +844,19 @@ impl Builder {
             }
         }
         self.after(object);
+        if couched {
+            self.yarn_cut();
+        }
+    }
+
+    /// After a couched object the yarn is cut by hand and the foot
+    /// taken off: the thread is cut and the machine stopped before
+    /// whatever's sewn next, and nothing is sewn on to that, whatever
+    /// the object asks.
+    fn yarn_cut(&mut self) {
+        self.cut_next = true;
+        self.stop_next = true;
+        self.carry_next = None;
     }
 
     /// One piece to be sewn, its `points` as they're to be, said to be
@@ -869,15 +892,26 @@ impl Builder {
     /// as it is, the thread cut between one and the next.
     fn as_set(&mut self, object: &Object, stitches: &Stitches) {
         self.cut_next |= object.trim_before;
+        // (Each length of a couched object's thread is a line of yarn
+        // still: stopped for, as when the engine makes them.)
+        let couched = matches!(object.stitch, Stitch::Couching(_));
+        let mut sewn_any = false;
         for (k, run) in stitches.runs.iter().enumerate() {
             let sewn: Vec<(Point, Layer)> = run.sewn().collect();
             if sewn.len() < 2 {
                 continue;
             }
             self.cut_next |= k > 0;
+            if couched {
+                self.yarn_cut();
+            }
             self.sew_on(object, object.thread, &sewn, None, 0.0);
+            sewn_any = true;
         }
         self.after(object);
+        if couched && sewn_any {
+            self.yarn_cut();
+        }
     }
 
     /// What an object asks for once it's sewn (or passed over).

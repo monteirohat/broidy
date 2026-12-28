@@ -79,6 +79,9 @@ pub enum Stitch {
     /// One of the patterns of Japanese hand-stitching over what the path
     /// encloses, in a running stitch along its lines.
     Sashiko(SashikoStitch),
+    /// A yarn laid along the path and held down by small triangles of
+    /// the needle's thread, as a couching foot sews it.
+    Couching(CouchingStitch),
     /// The needle goes down at every point of the path, and nowhere else.
     Manual,
 }
@@ -102,6 +105,7 @@ impl Stitch {
             Stitch::Motif(_) => "motif",
             Stitch::Border(_) => "border",
             Stitch::Sashiko(_) => "sashiko",
+            Stitch::Couching(_) => "couching",
             Stitch::Manual => "manual",
         }
     }
@@ -121,7 +125,12 @@ impl Stitch {
             | Stitch::Motif(_)
             | Stitch::Sashiko(_) => true,
             Stitch::Satin(s) => s.column != SatinColumn::Centerline,
-            Stitch::Run(_) | Stitch::Blanket(_) | Stitch::Photo(_) | Stitch::Border(_) | Stitch::Manual => false,
+            Stitch::Run(_)
+            | Stitch::Blanket(_)
+            | Stitch::Photo(_)
+            | Stitch::Border(_)
+            | Stitch::Couching(_)
+            | Stitch::Manual => false,
         }
     }
 }
@@ -1677,6 +1686,50 @@ pub struct BlanketStitch {
     pub flip: bool,
 }
 
+/// Couching: a yarn laid on the cloth along the path and tacked down
+/// by the needle's thread, in small triangles that point the way it's
+/// sewn (see [`crate::stitch::couching`]). The yarn comes from the
+/// couching foot, not from the design: the person lays it where each
+/// line starts and cuts it where the line ends, so the machine is
+/// stopped before every line and after the object.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CouchingStitch {
+    /// From one triangle to the next along the line, mm. None: 3. Sewn
+    /// no closer than 1.5 and no further apart than 6, whatever's kept
+    /// (see [`CouchingStitch::spacing_sewn`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+    /// How far a triangle reaches across the yarn, mm: a little wider
+    /// than the yarn. None: 1.8. Sewn from 0.8 to 4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+}
+
+impl CouchingStitch {
+    /// The closest and the furthest apart its triangles are sewn, mm:
+    /// closer, the needle would go back over the yarn too often for
+    /// the foot.
+    pub const SPACINGS: (f64, f64) = (1.5, 6.0);
+    /// The narrowest and the widest its triangles are sewn, mm.
+    pub const WIDTHS: (f64, f64) = (0.8, 4.0);
+
+    /// From one triangle to the next as it's sewn, mm: what's kept, or
+    /// the usual 3, within [`CouchingStitch::SPACINGS`].
+    pub fn spacing_sewn(&self) -> f64 {
+        (self.spacing.filter(|spacing| spacing.is_finite()))
+            .unwrap_or(defaults::COUCHING_SPACING)
+            .clamp(Self::SPACINGS.0, Self::SPACINGS.1)
+    }
+
+    /// How wide its triangles are as they're sewn, mm: what's kept, or
+    /// the usual 1.8, within [`CouchingStitch::WIDTHS`].
+    pub fn width_sewn(&self) -> f64 {
+        (self.width.filter(|width| width.is_finite()))
+            .unwrap_or(defaults::COUCHING_WIDTH)
+            .clamp(Self::WIDTHS.0, Self::WIDTHS.1)
+    }
+}
+
 /// A grid of crosses.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CrossStitch {
@@ -1893,6 +1946,10 @@ pub mod defaults {
     pub const SASHIKO_SIZE: f64 = 8.0;
     pub const BLANKET_SPACING: f64 = 2.5;
     pub const BLANKET_WIDTH: f64 = 2.5;
+    /// From one of a couching's triangles to the next, and how wide
+    /// they are.
+    pub const COUCHING_SPACING: f64 = 3.0;
+    pub const COUCHING_WIDTH: f64 = 1.8;
     pub const CROSS_CELL: f64 = 2.5;
     pub const APPLIQUE_WIDTH: f64 = 3.0;
     /// How far inside an edge its underlay runs.

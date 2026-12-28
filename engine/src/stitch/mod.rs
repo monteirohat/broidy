@@ -10,6 +10,7 @@ pub mod blanket;
 pub mod border;
 pub mod columns;
 pub mod contour;
+pub mod couching;
 pub mod cross;
 pub mod fill;
 pub mod flow;

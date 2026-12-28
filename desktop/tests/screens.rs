@@ -15676,6 +15676,7 @@ fn the_stitch_panel_sews_whats_picked_as_the_kind_pressed() {
         "Cross-stitch",
         "Tartan",
         "Pattern Fill",
+        "Couching",
         "Manual",
     ];
     // (Ripple has no tile of its own: it's Contour, its coverage open.)
@@ -39183,7 +39184,7 @@ fn a_right_click_on_the_cloth_opens_a_menu_for_whats_under_the_pointer() {
         "{fill:?} {foot:?}"
     );
 
-    // The stitches there are, the Stitch panel's twelve, are in the
+    // The stitches there are, the Stitch panel's thirteen, are in the
     // menu itself, a row each one under another in the order of the
     // tiles, the one it's sewn with checked, and no menu of their own
     // to bring out; Cut, Copy and Paste are under them.
@@ -39199,6 +39200,7 @@ fn a_right_click_on_the_cloth_opens_a_menu_for_whats_under_the_pointer() {
         "Cross-stitch",
         "Tartan",
         "Pattern Fill",
+        "Couching",
         "Manual",
         "Flow Run",
     ];
@@ -39211,7 +39213,7 @@ fn a_right_click_on_the_cloth_opens_a_menu_for_whats_under_the_pointer() {
     assert!(tops.windows(2).all(|pair| pair[1] >= pair[0] + 26.0), "{tops:?}");
     // (Between the stitches and Cut there's a line: more than a row's
     // height from the last stitch's top to Cut's.)
-    assert!(tops[12] > tops[11] + 28.0, "{tops:?}");
+    assert!(tops[13] > tops[12] + 28.0, "{tops:?}");
     harness.set_render_cursor(false);
     keep(&mut harness, "cloth-menu");
 
@@ -42750,5 +42752,210 @@ fn a_flower_picked_has_handles_on_the_cloth_that_set_it_as_theyre_dragged() {
         dark.key_press_modifiers(UNDO, egui::Key::Z);
         dark.run_steps(2);
         assert_eq!(flower_set(&mut dark, group), before);
+    }
+}
+
+/// The app at work on a design of couched things, opened from a file
+/// in a folder of its own (given back, to take away), with Select in
+/// hand and the Stitch panel in sight.
+fn at_couching<'a>(name: &str, theme: egui::Theme, objects: Vec<Object>) -> (Harness<'a, App>, PathBuf) {
+    let folder = std::env::temp_dir().join(format!("broidy-screens-couching-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut design = Design::new("Couched");
+    for object in objects {
+        design.add(object);
+    }
+    let file = folder.join("Couched.svg");
+    std::fs::write(&file, io::design_to_svg(&design)).unwrap();
+    let mut harness = harness(theme, MenuBar::Systems);
+    harness.run_steps(2);
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    harness.run_steps(3);
+    (harness, folder)
+}
+
+fn couched(path: Outline, stitch: broidy_engine::model::CouchingStitch) -> Object {
+    Object::new(path, Stitch::Couching(stitch), Color::rgb(0xC8, 0x10, 0x2E))
+}
+
+#[test]
+fn couching_is_a_kind_of_the_stitch_panel_with_its_spacing_and_its_width() {
+    use broidy_engine::model::CouchingStitch;
+    let (mut harness, id) = at_stitches("circle");
+    let couching = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Couching(couching) => couching,
+        other => panic!("{other:?}"),
+    };
+    // Its tile is after Pattern Fill's and before Manual's, and says
+    // what it is and what the machine does, with the pointer on it.
+    let (pattern, tile, manual) = (
+        kind_tile(&harness, "Pattern Fill").rect(),
+        kind_tile(&harness, "Couching").rect(),
+        kind_tile(&harness, "Manual").rect(),
+    );
+    assert!((tile.top() - pattern.top()).abs() < 0.5 && tile.left() > pattern.right());
+    assert!((manual.top() - tile.top()).abs() < 0.5 && manual.left() > tile.right());
+    kind_tile(&harness, "Couching").hover();
+    harness.run_steps(40);
+    harness.get_by_label_contains("held down by small triangles");
+    let away = app(&mut harness).on_screen(pt(40.0, 40.0));
+    harness.hover_at(away);
+    harness.run_steps(3);
+
+    // Pressed, the circle is couched round its outline, set as couching
+    // usually is, and named for it: one change.
+    tap(&mut harness, "Couching");
+    assert_eq!(couching(&mut harness), CouchingStitch::default());
+    assert_eq!(objects(&mut harness)[0].name, "Couching 1");
+    assert!(ringed(&kind_tile(&harness, "Couching")) && !ringed(&kind_tile(&harness, "Fill")));
+    harness.get_by_label("Couching · 1 layer");
+    assert_eq!(set_to(&harness, "Spacing"), "3 mm");
+    assert_eq!(set_to(&harness, "Width"), "1.8 mm");
+    harness.get_by_label_contains("350 stitches a minute");
+    let stitches = app(&mut harness).document().stats.stitches;
+    assert!(stitches > 100, "{stitches}");
+    // (One line of yarn: one block, and nothing stopped for before it.)
+    let design = app(&mut harness).document().design.clone();
+    assert_eq!(plan::plan(&design).blocks.len(), 1);
+    keep(&mut harness, "couching-panel");
+
+    // What each of them sets is said over it.
+    slider(&harness, "Spacing").hover();
+    harness.run_steps(40);
+    harness.get_by_label_contains("from one triangle");
+    harness.hover_at(away);
+    harness.run_steps(3);
+
+    // The spacing, dragged to its closest: more triangles, and no closer
+    // than the foot takes. However far, it's one change.
+    slide(&mut harness, "Spacing", 0.0);
+    assert_eq!(couching(&mut harness).spacing, Some(1.5));
+    assert_eq!(set_to(&harness, "Spacing"), "1.5 mm");
+    assert!(app(&mut harness).document().stats.stitches > stitches * 3 / 2);
+    undo(&mut harness);
+    assert_eq!(couching(&mut harness), CouchingStitch::default());
+    // The width, to its widest.
+    slide(&mut harness, "Width", 1.0);
+    assert_eq!(couching(&mut harness).width, Some(4.0));
+    assert_eq!(set_to(&harness, "Width"), "4 mm");
+    // (As many triangles, give or take the one a longer triangle
+    // leaves no room for.)
+    assert!(app(&mut harness).document().stats.stitches.abs_diff(stitches) <= 3);
+    // Reset to Defaults: as couching usually is again.
+    tap(&mut harness, "Reset to Defaults");
+    assert_eq!(couching(&mut harness), CouchingStitch::default());
+
+    // In the dark too.
+    let mut dark = at_work(Tool::Select);
+    dark.ctx.set_theme(egui::Theme::Dark);
+    shape(&mut dark, "circle");
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut dark).settings.collapses(over.name(), true);
+    }
+    dark.run_steps(2);
+    tap(&mut dark, "Couching");
+    keep(&mut dark, "couching-panel-dark");
+}
+
+#[test]
+fn a_spacing_and_a_width_kept_outside_what_the_foot_takes_are_shown_as_theyre_sewn() {
+    use broidy_engine::model::CouchingStitch;
+    let kept = CouchingStitch {
+        spacing: Some(0.4),
+        width: Some(6.0),
+    };
+    let line = Outline::line(pt(-20.0, 0.0), pt(20.0, 0.0));
+    let (mut harness, folder) = at_couching("kept", egui::Theme::Light, vec![couched(line, kept.clone())]);
+    click_at(&mut harness, 0.0, 0.0);
+    let id = picked(&mut harness)[0];
+    // Shown within the range, as it's sewn; what's kept isn't touched,
+    // and the design isn't changed by being looked at.
+    assert_eq!(set_to(&harness, "Spacing"), "1.5 mm");
+    assert_eq!(set_to(&harness, "Width"), "4 mm");
+    assert_eq!(sewn(&mut harness, id), Stitch::Couching(kept.clone()));
+    assert!(!app(&mut harness).document().unsaved());
+    // Set here, it's what's set.
+    slide(&mut harness, "Width", 0.5);
+    let Stitch::Couching(set) = sewn(&mut harness, id) else {
+        panic!("couching")
+    };
+    assert_eq!(set.spacing, Some(0.4));
+    assert!(set.width.is_some_and(|width| (2.0..=2.8).contains(&width)), "{set:?}");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn couched_lines_are_drawn_as_theyre_sewn_and_as_lines_among_the_shapes() {
+    use broidy_engine::model::CouchingStitch;
+    let wave: Vec<Point> = (0..=40)
+        .map(|k| {
+            let along = f64::from(k) / 40.0;
+            pt(-40.0 + 80.0 * along, -30.0 + 6.0 * (along * 12.0).sin())
+        })
+        .collect();
+    let circle: Vec<Point> = (0..96)
+        .map(|k| pt(-22.0, 8.0) + Point::from_angle(std::f64::consts::TAU * f64::from(k) / 96.0) * 15.0)
+        .collect();
+    let things = || {
+        vec![
+            couched(
+                Outline::line(pt(-40.0, -42.0), pt(40.0, -42.0)),
+                CouchingStitch::default(),
+            ),
+            couched(Outline::polyline(&wave, false), CouchingStitch::default()),
+            couched(Outline::polyline(&circle, true), CouchingStitch::default()),
+            couched(
+                Outline::rect(Rect::new(pt(5.0, -8.0), pt(35.0, 22.0))),
+                CouchingStitch {
+                    spacing: Some(4.5),
+                    width: Some(3.0),
+                },
+            ),
+            couched(
+                Outline::polyline(
+                    &[pt(-40.0, 34.0), pt(-10.0, 44.0), pt(10.0, 30.0), pt(40.0, 40.0)],
+                    false,
+                ),
+                CouchingStitch {
+                    spacing: Some(1.5),
+                    width: Some(0.8),
+                },
+            ),
+        ]
+    };
+    for (theme, name) in [
+        (egui::Theme::Light, "couching-lines"),
+        (egui::Theme::Dark, "couching-lines-dark"),
+    ] {
+        let (mut harness, folder) = at_couching(name, theme, things());
+        // Five lines of yarn, a block each, the machine stopped before
+        // all but the first.
+        let design = app(&mut harness).document().design.clone();
+        let sewn = plan::plan(&design);
+        assert_eq!(sewn.blocks.len(), 5);
+        assert!(sewn.blocks[1..].iter().all(|block| block.stop_before));
+        assert_eq!(app(&mut harness).document().stats.stitches, sewn.stitch_count());
+        keep(&mut harness, name);
+        // Among the shapes each is a line, as a running stitch is: none
+        // is filled.
+        for object in &design.objects {
+            let flat = broidy_desktop::document::flat(object);
+            assert!(flat.triangles.is_empty() && flat.lines.len() == 1, "{}", object.name);
+        }
+        app(&mut harness).view = ClothView::Shapes;
+        harness.run_steps(3);
+        keep(&mut harness, &format!("{name}-shapes"));
+        // One picked: its outline is drawn over it.
+        app(&mut harness).view = ClothView::Thread;
+        click_at(&mut harness, 0.0, -42.0);
+        assert_eq!(picked(&mut harness), [design.objects[0].id]);
+        harness.get_by_label("Couching · 1 layer");
+        keep(&mut harness, &format!("{name}-picked"));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

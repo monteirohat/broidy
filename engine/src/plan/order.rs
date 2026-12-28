@@ -64,8 +64,9 @@ struct Seen {
     stops: bool,
     /// A cut or a stop is asked for after it, it's set to run or jump
     /// on to the next, it stops the machine itself (an appliqué, for
-    /// its cloth), or it has a start or an end chosen by hand: it's
-    /// left where it is among its neighbours.
+    /// its cloth; a couched object, for its yarn), or it has a start
+    /// or an end chosen by hand: it's left where it is among its
+    /// neighbours.
     pinned: bool,
     /// What's asked for after it: a cut, or to be sewn on to the next.
     cut: bool,
@@ -83,6 +84,9 @@ fn seen(design: &Design) -> Vec<Seen> {
             let outline: Vec<Point> = flat.iter().flat_map(|f| f.points.iter().copied()).collect();
             let line = !o.stitch.covers_area() && flat.len() == 1 && !flat[0].closed && flat[0].points.len() >= 2;
             let threads = o.sewn_in();
+            // (The machine is stopped before a couched object and after
+            // it, with the thread cut, whatever it's set to.)
+            let couched = matches!(o.stitch, Stitch::Couching(_));
             let first = threads.first().copied().unwrap_or(o.thread);
             let last = threads.last().copied().unwrap_or(o.thread);
             Seen {
@@ -104,16 +108,17 @@ fn seen(design: &Design) -> Vec<Seen> {
                     })
                     .collect(),
                 reach: wide(o) / 2.0,
-                stops: o.stop_after,
-                cut: o.trim_after || o.stop_after,
-                carried: o.carry_after.is_some(),
-                cut_before: o.trim_before,
+                stops: o.stop_after || couched,
+                cut: o.trim_after || o.stop_after || couched,
+                carried: o.carry_after.is_some() && !couched,
+                cut_before: o.trim_before || couched,
                 pinned: o.trim_after
                     || o.stop_after
                     || o.carry_after.is_some()
                     || o.start.is_some()
                     || o.end.is_some()
-                    || matches!(o.stitch, Stitch::Applique(_)),
+                    || matches!(o.stitch, Stitch::Applique(_))
+                    || couched,
             }
         })
         .collect()
@@ -128,6 +133,8 @@ fn wide(o: &Object) -> f64 {
         // The satin over the cloth's edge, on its outline: as far to
         // one side of it as it reaches, where it's moved in or out.
         Stitch::Applique(a) => a.cover() + 2.0 * a.shift().abs(),
+        // Its triangles: half their width either side of the line.
+        Stitch::Couching(c) => c.width_sewn(),
         _ => 0.0,
     }
 }
@@ -1101,5 +1108,36 @@ mod tests {
             RED,
         ));
         assert_eq!(sewing(&d), vec![first, blue, stem, bar]);
+    }
+
+    #[test]
+    fn a_couched_outline_reaches_half_its_triangles_width_past_it_and_stays_where_its_listed() {
+        use crate::model::CouchingStitch;
+        let mut d = Design::new("t");
+        d.add(Object::new(
+            Path::rect(Rect::new(pt(0.0, 0.0), pt(30.0, 30.0))),
+            Stitch::Couching(CouchingStitch {
+                width: Some(3.0),
+                ..CouchingStitch::default()
+            }),
+            RED,
+        ));
+        // (Wider than the foot takes, it's sewn at its widest, 4 mm.)
+        d.add(Object::new(
+            Path::line(pt(50.0, 0.0), pt(50.0, 30.0)),
+            Stitch::Couching(CouchingStitch {
+                width: Some(9.0),
+                ..CouchingStitch::default()
+            }),
+            RED,
+        ));
+        let all = seen(&d);
+        assert!((all[0].bounds.min.x + 1.5).abs() < 1e-9 && (all[0].bounds.max.x - 31.5).abs() < 1e-9);
+        assert!((all[0].bounds.min.y + 1.5).abs() < 1e-9 && (all[0].bounds.max.y - 31.5).abs() < 1e-9);
+        assert!((all[1].bounds.min.x - 48.0).abs() < 1e-9 && (all[1].bounds.max.x - 52.0).abs() < 1e-9);
+        assert!(
+            all.iter()
+                .all(|it| it.pinned && it.stops && it.cut && it.cut_before && !it.carried)
+        );
     }
 }

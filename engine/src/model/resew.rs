@@ -5,10 +5,10 @@
 //! as it's shown across the fill to be turned and bent by hand.
 
 use super::{
-    AppliqueStitch, BlanketStitch, BorderStitch, Color, ContourStitch, CrossStitch, Design, FillStitch, FillTexture,
-    FlashRows, FlowDirection, FlowPattern, FlowStitch, MeanderPattern, MeanderStitch, MotifLayout, MotifStitch, Object,
-    ObjectId, PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RowShape, RunStitch, SashikoStitch, SatinColumn,
-    SatinCorners, SatinStitch, Stitch, Stripe, TartanStitch, defaults,
+    AppliqueStitch, BlanketStitch, BorderStitch, Color, ContourStitch, CouchingStitch, CrossStitch, Design, FillStitch,
+    FillTexture, FlashRows, FlowDirection, FlowPattern, FlowStitch, MeanderPattern, MeanderStitch, MotifLayout,
+    MotifStitch, Object, ObjectId, PhotoStitch, PhotoStyle, ReefLine, RippleStitch, RowShape, RunStitch, SashikoStitch,
+    SatinColumn, SatinCorners, SatinStitch, Stitch, Stripe, TartanStitch, defaults,
 };
 use crate::geom::{Anchor, FLATTEN_TOLERANCE, Path, Point, Rect, Segment, Subpath, Transform, polyline, pt};
 use crate::stitch::motif;
@@ -717,9 +717,9 @@ impl AppliqueStitch {
 impl Stitch {
     /// The kinds something drawn can be given, as [`Stitch::kind`] names
     /// them. (A photo is sewn of its picture, not of something drawn.)
-    pub const KINDS: [&'static str; 15] = [
+    pub const KINDS: [&'static str; 16] = [
         "fill", "satin", "run", "contour", "blanket", "applique", "meander", "ripple", "cross", "tartan", "motif",
-        "manual", "border", "sashiko", "flow",
+        "manual", "border", "sashiko", "flow", "couching",
     ];
 
     /// A kind of stitch as it first comes, for something sewn in
@@ -755,6 +755,7 @@ impl Stitch {
             "motif" => Stitch::Motif(MotifStitch::usual()),
             "border" => Stitch::Border(BorderStitch::default()),
             "sashiko" => Stitch::Sashiko(SashikoStitch::default()),
+            "couching" => Stitch::Couching(CouchingStitch::default()),
             "manual" => Stitch::Manual,
             _ => return None,
         })
@@ -865,6 +866,7 @@ impl Stitch {
                 dark_cloth: photo.dark_cloth,
                 ..PhotoStitch::of(photo.image)
             }),
+            Stitch::Couching(_) => Stitch::Couching(CouchingStitch::default()),
             Stitch::Manual => Stitch::Manual,
         }
     }

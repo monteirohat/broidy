@@ -984,6 +984,7 @@ pub(super) const WORDS: Words = Words {
         "Borde",
         "Sashiko",
         "Flow Run",
+        "Couching",
     ],
     motif_layouts: [
         "Cuadrícula",
@@ -1129,6 +1130,7 @@ pub(super) const WORDS: Words = Words {
     eye: crate::eye_words::SPANISH,
     teach: crate::teach_words::SPANISH,
     flower: crate::flower_words::SPANISH,
+    couching: crate::couching_words::SPANISH,
     settings: SETTINGS,
     mcp_server: "Servidor MCP",
     mcp_stopped: "Detenido",

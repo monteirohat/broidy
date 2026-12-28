@@ -442,7 +442,7 @@ fn every_kind_of_stitch_is_had_by_its_kind_alone() {
     agent.start("kinds.svg", json!({}));
     let kinds = [
         "run", "satin", "fill", "contour", "blanket", "cross", "applique", "meander", "ripple", "tartan", "motif",
-        "border", "sashiko", "manual",
+        "border", "sashiko", "manual", "couching",
     ];
     for kind in kinds {
         let added = agent.said(
@@ -456,6 +456,67 @@ fn every_kind_of_stitch_is_had_by_its_kind_alone() {
         json!({"shape": {"kind": "circle", "radius": 12}, "stitch": {"kind": "photo"}, "thread": "#000000"}),
     );
     assert!(why.is_err());
+}
+
+/// Yarn couched along lines: the kind with its two settings, said among
+/// the kinds an agent is told of, and the machine stopped before each
+/// line of yarn after the first and before what's sewn next.
+#[test]
+fn lines_are_couched_with_a_spacing_and_a_width_and_the_machine_stops_at_each() {
+    let mut agent = Agent::new("couching");
+    agent.start("couching.svg", json!({}));
+    let added = agent.said(
+        "add_shape",
+        json!({
+            "shape": {"kind": "path", "d": "M -20 0 L 20 0 M -20 10 L 20 10"},
+            "stitch": {"kind": "couching", "spacing": 4, "width": 2.5},
+            "thread": "#1d4ed8",
+        }),
+    );
+    let yarn = added["objects"][0]["id"].as_u64().expect("its id");
+    assert_eq!(added["objects"][0]["kind"], "couching");
+    assert_eq!(
+        agent.said("get_object", json!({"id": yarn}))["stitch"],
+        json!({"kind": "couching", "spacing": 4.0, "width": 2.5})
+    );
+    agent.said(
+        "add_shape",
+        json!({
+            "shape": {"kind": "path", "d": "M -20 20 L 20 20"},
+            "stitch": {"kind": "run"},
+            "thread": "#1d4ed8",
+        }),
+    );
+    let checked = agent.said("check_design", json!({}));
+    assert_eq!(checked["stops"], 2, "{checked}");
+    assert_eq!(checked["thread_changes"], 0, "{checked}");
+
+    // Only what's named changes, and a setting it hasn't is said with
+    // the two it has.
+    agent.said("update_object", json!({"id": yarn, "stitch": {"width": 3}}));
+    assert_eq!(
+        agent.said("get_object", json!({"id": yarn}))["stitch"],
+        json!({"kind": "couching", "spacing": 4.0, "width": 3.0})
+    );
+    let why = agent
+        .call("update_object", json!({"id": yarn, "stitch": {"length": 2}}))
+        .expect_err("a couching has no length");
+    assert!(why.contains("Its settings: spacing, width."), "{why}");
+
+    // And an agent is told of it where the kinds are said.
+    let tools = agent.ask("tools/list", json!({}))["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .clone();
+    let add = tools
+        .iter()
+        .find(|tool| tool["name"] == "add_shape")
+        .expect("add_shape");
+    let said = add["inputSchema"]["properties"]["stitch"]["description"]
+        .as_str()
+        .expect("how a stitch is asked for");
+    assert!(said.contains("\n- couching: "), "{said}");
+    assert!(said.contains("1.5 to 6") && said.contains("0.8 to 4"), "{said}");
 }
 
 #[test]

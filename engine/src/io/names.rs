@@ -23,7 +23,7 @@ type Setting = (String, Option<String>);
 
 /// The kinds of stitch a name can say (some by more than one word), as
 /// the word a design file has for each.
-const KINDS: [(&str, &str); 27] = [
+const KINDS: [(&str, &str); 28] = [
     ("fill", "fill"),
     ("tatami", "fill"),
     ("satin", "satin"),
@@ -50,6 +50,7 @@ const KINDS: [(&str, &str); 27] = [
     ("sashiko", "sashiko"),
     ("flow", "flow"),
     ("flowrun", "flow"),
+    ("couching", "couching"),
     // (`border` alone says a satin goes along a shape's outline.)
     ("edging", "border"),
 ];

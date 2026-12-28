@@ -1020,6 +1020,7 @@ pub(super) const WORDS: Words = Words {
         "Bordure",
         "Sashiko",
         "Flow Run",
+        "Couchure",
     ],
     motif_layouts: [
         "Grille",
@@ -1165,6 +1166,7 @@ pub(super) const WORDS: Words = Words {
     eye: crate::eye_words::FRENCH,
     teach: crate::teach_words::FRENCH,
     flower: crate::flower_words::FRENCH,
+    couching: crate::couching_words::FRENCH,
     settings: SETTINGS,
     mcp_server: "Serveur MCP",
     mcp_stopped: "Arrêté",

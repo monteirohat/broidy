@@ -1122,7 +1122,7 @@ pub struct Words {
     pub ways: [&'static str; 2],
     pattern_folders: [&'static str; 7],
     pattern_names: [&'static str; 46],
-    stitch_kinds: [&'static str; 15],
+    stitch_kinds: [&'static str; 16],
     motif_layouts: [&'static str; 5],
     pattern_runs: [&'static str; 5],
     // What's likely to go wrong when the design is sewn: the list, and
@@ -1259,6 +1259,8 @@ pub struct Words {
     pub teach: crate::teach_words::TeachWords,
     /// What's said of the Flower Generator.
     pub flower: crate::flower_words::FlowerWords,
+    /// What's said of couching.
+    pub couching: crate::couching_words::CouchingWords,
     /// The Settings window's.
     pub settings: crate::settings_words::SettingsWords,
     /// The server an agent draws through, its button and its window.
@@ -2274,6 +2276,7 @@ const ENGLISH: Words = Words {
         "Border",
         "Sashiko",
         "Flow Run",
+        "Couching",
     ],
     motif_layouts: ["Grid", "Brick", "Brick (columns)", "Hexagon", "Hexagon (columns)"],
     pattern_runs: ["Running Stitch", "Fine Run", "Bean Stitch", "Heavy Bean", "Basting"],
@@ -2403,6 +2406,7 @@ const ENGLISH: Words = Words {
     eye: crate::eye_words::ENGLISH,
     teach: crate::teach_words::ENGLISH,
     flower: crate::flower_words::ENGLISH,
+    couching: crate::couching_words::ENGLISH,
     settings: crate::settings_words::ENGLISH,
     mcp_server: "MCP Server",
     mcp_stopped: "Stopped",
@@ -3406,6 +3410,7 @@ const PORTUGUESE: Words = Words {
         "Borda",
         "Sashiko",
         "Flow Run",
+        "Couching",
     ],
     motif_layouts: ["Grade", "Tijolo", "Tijolo (colunas)", "Hexágono", "Hexágono (colunas)"],
     pattern_runs: [
@@ -3545,6 +3550,7 @@ const PORTUGUESE: Words = Words {
     eye: crate::eye_words::PORTUGUESE,
     teach: crate::teach_words::PORTUGUESE,
     flower: crate::flower_words::PORTUGUESE,
+    couching: crate::couching_words::PORTUGUESE,
     settings: crate::settings_words::PORTUGUESE,
     mcp_server: "Servidor MCP",
     mcp_stopped: "Parado",
