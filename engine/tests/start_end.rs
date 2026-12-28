@@ -725,6 +725,65 @@ fn a_contour_with_a_hole_or_a_waist_ends_beside_its_end_point_with_no_more_threa
     }
 }
 
+// ----------------------------------------------------------- Appliqué
+
+#[test]
+fn an_applique_is_sewn_round_from_its_end_point_and_back_to_it() {
+    // A patch 40 by 30: told to end part way along its far side. Each
+    // of its three steps (the line it's placed by, its tack-down and
+    // its cover) begins there and ends there, and none has a stitch
+    // across the patch.
+    let end = pt(17.0, 30.0);
+    let (design, id) = one(
+        rect(0.0, 0.0, 40.0, 30.0),
+        Stitch::Applique(AppliqueStitch::default()),
+        None,
+        Some(end),
+    );
+    let sewn = plan::plan(&design);
+    assert_eq!(sewn.blocks.len(), 3, "its three steps");
+    let outline = lines(&design.object(id).unwrap().path);
+    for (step, block) in sewn.blocks.iter().enumerate() {
+        assert_eq!(block.runs.len(), 1, "step {step}: cut");
+        let all = &block.runs[0].points;
+        let (first, last) = (all[0], all[all.len() - 1]);
+        assert!(first.distance(end) <= 4.0, "step {step}: begun at {first:?}");
+        assert!(last.distance(end) <= 4.0, "step {step}: ended at {last:?}");
+        // Every stitch within the cover's width of the outline.
+        for two in all.windows(2) {
+            let middle = two[0].midpoint(two[1]);
+            assert!(off(&outline, middle) <= 3.0, "step {step}: a stitch through {middle:?}");
+        }
+    }
+}
+
+#[test]
+fn an_applique_begins_at_its_start_point_and_its_cover_ends_at_its_end_point() {
+    // The same patch told to start part way up its right side: each
+    // step round from there and back. Told to end part way along its
+    // far side as well: the line it's placed by and its tack-down round
+    // from the start point, the cover round from the end point.
+    let (start, end) = (pt(40.0, 11.0), pt(17.0, 30.0));
+    for end in [None, Some(end)] {
+        let (design, _) = one(
+            rect(0.0, 0.0, 40.0, 30.0),
+            Stitch::Applique(AppliqueStitch::default()),
+            Some(start),
+            end,
+        );
+        let sewn = plan::plan(&design);
+        assert_eq!(sewn.blocks.len(), 3, "its three steps");
+        for (step, block) in sewn.blocks.iter().enumerate() {
+            assert_eq!(block.runs.len(), 1, "to {end:?}, step {step}: cut");
+            let all = &block.runs[0].points;
+            let (first, last) = (all[0], all[all.len() - 1]);
+            let at = if step == 2 { end.unwrap_or(start) } else { start };
+            assert!(first.distance(at) <= 4.0, "to {end:?}, step {step}: begun at {first:?}");
+            assert!(last.distance(at) <= 4.0, "to {end:?}, step {step}: ended at {last:?}");
+        }
+    }
+}
+
 // ----------------------------------------------------------- Couching
 
 #[test]
@@ -836,6 +895,7 @@ fn what_is_sewn_on_from_an_end_point_doesnt_cross_the_object() {
         ("satin line", 3.5),
         ("contour, rings", 3.5),
         ("contour, a spiral", 3.5),
+        ("applique", 6.0),
     ];
     let mut across: Vec<String> = Vec::new();
     for (kind, most) in kinds {

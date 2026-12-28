@@ -12,7 +12,7 @@ use crate::model::{
     Color, CouchingStitch, FabricPreset, FillPattern, FillStitch, FillUnderlay, Image, MotifLayout, Object,
     PhotoStitch, RunStitch, SatinColumn, SatinCorners, SatinStitch, SatinUnderlay, Stitch,
 };
-use crate::stitch::applique::{AppliqueParams, applique};
+use crate::stitch::applique::{AppliqueParams, applique_from};
 use crate::stitch::border::border;
 use crate::stitch::couching::Laying;
 use crate::stitch::fill::{Feather, FillParams, fill, solid};
@@ -451,7 +451,7 @@ fn sew_whole(
                 shift: a.shift(),
             };
             Sewn {
-                groups: applique(&area, &params),
+                groups: applique_from(&area, &params, object.start, object.end),
                 ..Sewn::default()
             }
         }

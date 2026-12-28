@@ -6,7 +6,7 @@
 
 use super::satin::{Rails, SatinParams, satin};
 use super::{Ends, Group, Piece, running};
-use crate::geom::{Area, polyline};
+use crate::geom::{Area, Point, polyline};
 use crate::model::defaults::SATIN_SPLIT;
 use crate::model::{SatinStyle, SatinUnderlay};
 
@@ -37,20 +37,49 @@ pub(crate) const TACK_SPACING: f64 = 0.8;
 /// stop. Every ring of the area is sewn, a hole's edge like the outer
 /// one.
 pub fn applique(area: &Area, p: &AppliqueParams) -> Vec<Group> {
-    let rings: Vec<_> = area.rings().filter(|r| r.len() >= 3).collect();
+    applique_from(area, p, None, None)
+}
+
+/// How near a corner of an edge the place it's begun at is that
+/// corner, mm.
+const AT_CORNER: f64 = 0.1;
+
+/// [`applique`] for an object told where to start, or to end (since
+/// 0.4.1): every edge is sewn round from its place nearest the point
+/// and back to it, in each of the three steps, so the needle begins a
+/// step where it's to begin and ends one where it's to end, and
+/// nothing is sewn across the piece to get there. The line the piece is
+/// laid by and its tack-down begin at the start point, or without one
+/// at the end point; the cover at the end point, or without one at the
+/// start point. With neither, each edge is begun where it's drawn from,
+/// and its placement line where the needle is.
+pub fn applique_from(area: &Area, p: &AppliqueParams, start: Option<Point>, end: Option<Point>) -> Vec<Group> {
+    let (under, over) = (start.or(end), end.or(start));
+    let begun = |ring: &Vec<Point>, at: Option<Point>| match at {
+        Some(at) => polyline::begun_near(ring, at, AT_CORNER),
+        None => ring.clone(),
+    };
+    let edges: Vec<&Vec<Point>> = area.rings().filter(|r| r.len() >= 3).collect();
+    let rings: Vec<Vec<Point>> = edges.iter().map(|r| begun(r, under)).collect();
     let placement = rings
         .iter()
-        .map(|r| Piece::top(running::run(&polyline::closed(r), p.run_length), Ends::Ring))
+        .map(|r| {
+            // (Begun where it's told, it isn't begun where the needle is.)
+            let ends = if under.is_some() { Ends::Fixed } else { Ends::Ring };
+            Piece::top(running::run(&polyline::closed(r), p.run_length), ends)
+        })
         .filter(|piece| piece.points.len() >= 3)
         .collect();
     // (The cover's middle line, where it's moved off the edge: what a
     // line that far inside the piece goes round, its corners kept.)
     let moved = (p.shift.abs() > 1e-9).then(|| area.offset_sharp(-p.shift));
-    let covered: Vec<_> = match &moved {
-        Some(moved) => moved.rings().filter(|r| r.len() >= 3).collect(),
-        None => rings.clone(),
+    let covered: Vec<Vec<Point>> = match &moved {
+        Some(moved) => (moved.rings().filter(|r| r.len() >= 3))
+            .map(|r| begun(r, over))
+            .collect(),
+        None => edges.iter().map(|r| begun(r, over)).collect(),
     };
-    let column = |rings: &[&Vec<crate::geom::Point>], width: f64, params: &SatinParams| -> Vec<Piece> {
+    let column = |rings: &[Vec<Point>], width: f64, params: &SatinParams| -> Vec<Piece> {
         rings
             .iter()
             .filter_map(|r| Rails::from_centerline(r, true, width))
