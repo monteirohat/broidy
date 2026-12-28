@@ -847,6 +847,28 @@ fn a_meander_begins_at_its_start_point_and_ends_at_its_end_point_over_its_own_li
     }
 }
 
+// ------------------------------------------------------- Cross stitch
+
+#[test]
+fn cross_stitch_begins_at_its_start_point_and_ends_at_its_end_point_over_its_own_crosses() {
+    // A square 30 mm across in crosses 2.5 mm wide: it begins and ends
+    // at a corner of a cross no further from the point than a cross is
+    // wide, and gets there along the legs of its crosses.
+    let (start, end) = (pt(30.0, 12.0), pt(11.0, 30.0));
+    let crosses = Stitch::Cross(CrossStitch { cell: Some(2.5) });
+    for (start, end) in [(Some(start), None), (None, Some(end)), (Some(start), Some(end))] {
+        let said = format!("from {start:?} to {end:?}");
+        let (design, id) = one(rect(0.0, 0.0, 30.0, 30.0), crosses.clone(), start, end);
+        let (first, last, _) = keeps_to_its_own_lines(&said, &design, id);
+        if let Some(start) = start {
+            assert!(first.distance(start) <= 2.5 + SLACK, "{said}: begun at {first:?}");
+        }
+        if let Some(end) = end {
+            assert!(last.distance(end) <= 2.5 + SLACK, "{said}: ended at {last:?}");
+        }
+    }
+}
+
 // ----------------------------------------------------------- Couching
 
 #[test]
@@ -960,6 +982,7 @@ fn what_is_sewn_on_from_an_end_point_doesnt_cross_the_object() {
         ("contour, a spiral", 3.5),
         ("applique", 6.0),
         ("meander", 6.0),
+        ("cross", 5.0),
     ];
     let mut across: Vec<String> = Vec::new();
     for (kind, most) in kinds {

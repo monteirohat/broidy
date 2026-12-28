@@ -1,6 +1,7 @@
 //! A line begun at the start point and ended at the end point of its
 //! object (since 0.4.1), where the kind of stitch is sewn along lines
-//! of its own: a running stitch, a blanket stitch, a meander.
+//! of its own: a running stitch, a blanket stitch, a meander, and
+//! cross stitch, whose lines are the legs of its crosses.
 //!
 //! The needle gets to the point over the line's own stitches, and by
 //! no stitch across the object from where the line would begin or end
@@ -19,7 +20,10 @@
 //! are: each needle point is a place, each stitch a way between two,
 //! and the way taken is the shortest there is over them (a blanket
 //! stitch's goes along its edge and up no prong, a bean stitch's over
-//! each stitch once, a letter's along its strokes).
+//! each stitch once, a letter's along its strokes). Cross stitch is
+//! begun and ended at a corner of a cross and never part way along a
+//! leg, and the needle goes from leg to leg over the crosses: every
+//! stitch it makes on the way is a leg sewn again.
 
 use super::HOP;
 use crate::geom::{Point, distance_to_segment, polyline};
@@ -34,6 +38,9 @@ pub(super) enum Reach {
     /// At the place on a line nearest the point: the stitch there is
     /// sewn in two, with a needle point between them.
     Place,
+    /// At a needle point there is, one of those nearest the point: no
+    /// stitch is sewn in two (a cross's leg is whole).
+    Corner,
 }
 
 /// A place nearer a needle point than this, mm, is that needle point:
@@ -49,6 +56,7 @@ const MARGIN: f64 = 1e-6;
 pub(super) fn of(stitch: &Stitch) -> Option<Reach> {
     match stitch {
         Stitch::Run(_) | Stitch::Blanket(_) | Stitch::Meander(_) => Some(Reach::Place),
+        Stitch::Cross(_) => Some(Reach::Corner),
         _ => None,
     }
 }
@@ -237,6 +245,27 @@ fn back_to(points: &[Point], to: Point, how: Reach) -> Vec<Point> {
                 (a, Some(place))
             }
         }
+        Reach::Corner => {
+            // Of the needle points as near the place as the nearest is,
+            // give or take half the piece's shortest stitch, the one
+            // that takes least going over to get to.
+            let off = |place: usize| net.places[place].distance(to);
+            let nearest = (0..net.places.len()).map(off).fold(f64::INFINITY, f64::min);
+            let shortest = (net.next.iter().flatten())
+                .map(|(_, step)| *step)
+                .fold(f64::INFINITY, f64::min);
+            let within = nearest + if shortest.is_finite() { shortest / 2.0 } else { 0.0 } + MARGIN;
+            let mut best: Option<(f64, usize)> = None;
+            for place in (0..net.places.len()).filter(|place| off(*place) <= within && far[*place].is_finite()) {
+                if best.is_none_or(|(least, _)| far[place] < least - MARGIN) {
+                    best = Some((far[place], place));
+                }
+            }
+            let Some((_, place)) = best else {
+                return Vec::new();
+            };
+            (place, None)
+        }
     };
     let mut way: Vec<Point> = beyond.into_iter().collect();
     let mut place = target;
@@ -276,6 +305,7 @@ fn begun_at(ring: &[Point], at: Point, how: Reach) -> Vec<Point> {
         let (from, to) = (open[k], open[(k + 1) % open.len()]);
         let (off, share) = match how {
             Reach::Place => distance_to_segment(at, from, to),
+            Reach::Corner => (from.distance(at), 0.0),
         };
         if nearest.is_none_or(|(least, ..)| off < least - MARGIN) {
             nearest = Some((off, k, from.lerp(to, share)));
