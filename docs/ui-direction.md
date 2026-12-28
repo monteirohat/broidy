@@ -2900,9 +2900,13 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         box; Lucide `pencil`), asked for by the user on 2026-12-16:
         the window a pattern's points are moved in, up over the app's
         (460 wide inside, as the other windows are drawn). Its title;
-        a line that says what's being changed; **Name** and **Folder**
-        (a field each, 26 tall; Folder says "My Patterns" while it's
-        empty); the drawing in a room 280 tall on the quiet fill,
+        a line that says what's being changed; **Name** (a field, 26
+        tall) and **Folder** (since 0.4.1 a box as wide and as tall,
+        drawn as the panels' boxes are, that says the folder the
+        pattern is in, "My Patterns" in none; until then a field as
+        Name's, the folder's name typed in it, which said "My
+        Patterns" while it was empty); the drawing in a room 280 tall
+        on the quiet fill,
         its lines 1.5 in the text's color and every point they go
         through a dot in the accent (4.5, and 6 under the pointer or
         in hand); **Cancel** (Escape, or a click outside) and
@@ -2935,6 +2939,29 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         - Each is one change to go back over. In the gallery the
           design's own are under their folders' names, those in no
           folder under "My Patterns", in the order they were kept.
+        - **Folder's box** (since 0.4.1; the user's item 73): pressed,
+          it opens a menu under it, as wide, drawn as the panels'
+          menus are: "My Patterns" (no folder) first, then each folder
+          the person's own patterns are in (the design's and those
+          kept for every design), in the order the gallery has them,
+          and after them the folder the pattern is in now where no
+          other pattern is in it; the one it's in shown as chosen. One
+          pressed is the pattern's folder, and the menu shuts. Under a
+          line, **New Folder…**: the menu shuts and the box is a field
+          as Name's, empty ("New Folder" in the secondary color until
+          something is typed), the keys its own at once. Enter, or a
+          press elsewhere in the window (on Save too: the pattern is
+          kept in it), and what's typed is the pattern's folder, with
+          no space before or after it; a name a folder there is has,
+          whatever the case of its letters (the gallery says them in
+          capitals), is that folder, and "My Patterns" is none; no
+          name, or Escape, and the folder is as it was. While the menu
+          is open, Escape and a click outside the window shut the
+          menu, not the window; while a name is typed, Escape and
+          Enter are the name's, not Cancel and Save, and a click
+          outside the window is Cancel, as while Name is typed. A
+          folder is there while a pattern is in it: nothing is kept of
+          a new one but with the pattern, as before, by Save.
         - A sashiko is drawn by rule and has no points: its pencil is
           at 35% and can't be pressed, and says why to the pointer.
         - **Points put and taken away** (asked for by the user on

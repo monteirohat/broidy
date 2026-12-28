@@ -20,6 +20,7 @@
 //! the app's own ([`crate::settings::Settings::patterns`]).
 
 use crate::document::Document;
+use crate::patterns;
 use crate::settings::Settings;
 use crate::settings_window::field;
 use crate::shape_picker::{self, ShapePicker};
@@ -113,6 +114,8 @@ pub(crate) struct Editor {
     was: Option<String>,
     name: String,
     folder: String,
+    /// A new folder's name, while it's typed where the Folder box is.
+    naming: Option<Naming>,
     /// The drawing's lines, each by the points it goes through.
     lines: Vec<Nodes>,
     tile: Option<(f64, f64)>,
@@ -134,6 +137,13 @@ pub(crate) struct Editor {
     /// The point put last, and when: the second click of two isn't one
     /// to take it away.
     put: Option<(usize, usize, f64)>,
+}
+
+/// A new folder's name being typed: what's typed so far, and whether
+/// its field has yet to be given the keys.
+struct Naming {
+    typed: String,
+    fresh: bool,
 }
 
 /// A name for a pattern that neither the design nor the patterns kept
@@ -180,6 +190,7 @@ impl Editor {
             was,
             name: pattern.name,
             folder: pattern.folder,
+            naming: None,
             lines: Vec::new(),
             tile: pattern.tile,
             layout: pattern.layout,
@@ -202,6 +213,7 @@ impl Editor {
             was: None,
             name: free_name(&document.design, library, &wanted),
             folder: String::new(),
+            naming: None,
             lines: Vec::new(),
             tile: None,
             layout: None,
@@ -304,6 +316,94 @@ impl Editor {
         }
     }
 
+    /// The folders there are to put the pattern in: none first, then
+    /// each one the person's own patterns are in, in the order the
+    /// gallery has them, and after them the one the pattern is in now,
+    /// where no other pattern is in it.
+    fn folders<'a>(&'a self, design: &'a Design, library: &'a [OwnPattern]) -> Vec<&'a str> {
+        let own = patterns::own(design, library);
+        let mut folders = vec![""];
+        folders.extend((patterns::own_folders(&own).into_iter()).filter(|folder| !folder.is_empty()));
+        if !folders.contains(&self.folder.as_str()) {
+            folders.push(&self.folder);
+        }
+        folders
+    }
+
+    /// The name typed for a new folder is the pattern's folder, with no
+    /// space before or after it. One a folder there is has, whatever
+    /// its letters' case (the gallery says them all in capitals), is
+    /// that folder, and what those in no folder are called is no
+    /// folder. No name at all leaves the folder as it was.
+    fn name_folder(&mut self, design: &Design, library: &[OwnPattern]) {
+        let Some(naming) = self.naming.take() else {
+            return;
+        };
+        let name = naming.typed.trim();
+        if name.is_empty() {
+            return;
+        }
+        let same = |folder: &&str| patterns::own_folder(folder).to_lowercase() == name.to_lowercase();
+        let there = self.folders(design, library).into_iter().find(same);
+        self.folder = there.unwrap_or(name).to_string();
+    }
+
+    /// The folder the pattern is in: since 0.4.1 a box that says it
+    /// and opens on the folders there are, the one it's in shown as
+    /// chosen, and under a line New Folder, whose name is typed where
+    /// the box is, the keys its own at once: Enter, or the keys given
+    /// elsewhere, and it's the pattern's folder; Escape, and the folder
+    /// is as it was. (Until then a field, the folder's name typed.)
+    fn folder_row(&mut self, ui: &mut Ui, design: &Design, library: &[OwnPattern]) {
+        let said = words();
+        let wide = WIDE - CALLED;
+        // What's asked in it: a folder there is, a new one to name, or
+        // a name's field left (by Escape, which gives the name up).
+        let (mut chosen, mut new, mut left) = (None, false, None);
+        ui.horizontal(|ui| {
+            called(ui, said.a_folder);
+            if let Some(naming) = &mut self.naming {
+                let id = ui.scope_id().with("pattern_new_folder");
+                let typed = field(ui, wide, said.new_folder, id, &mut naming.typed, said.new_folder);
+                if std::mem::take(&mut naming.fresh) {
+                    typed.request_focus();
+                } else if typed.lost_focus() {
+                    left = Some(ui.input(|input| input.key_pressed(Key::Escape)));
+                }
+                return;
+            }
+            let button = widgets::choice_box(ui, said.a_folder, patterns::own_folder(&self.folder), wide);
+            egui::Popup::menu(&button)
+                .align(egui::RectAlign::BOTTOM_END)
+                .gap(4.0)
+                .show(|ui| {
+                    ui.set_min_width(wide - 16.0);
+                    for folder in self.folders(design, library) {
+                        let row = egui::Button::new(patterns::own_folder(folder)).selected(folder == self.folder);
+                        if ui.add(row).clicked() {
+                            chosen = Some(folder.to_string());
+                        }
+                    }
+                    ui.separator();
+                    new = ui.button(format!("{}…", said.new_folder)).clicked();
+                });
+        });
+        if let Some(folder) = chosen {
+            self.folder = folder;
+        }
+        if new {
+            self.naming = Some(Naming {
+                typed: String::new(),
+                fresh: true,
+            });
+        }
+        match left {
+            Some(true) => self.naming = None,
+            Some(false) => self.name_folder(design, library),
+            None => {}
+        }
+    }
+
     /// Shows the window over the app's, and does what's answered in it:
     /// the pattern kept (in the design, and for every other with the
     /// app's own), taken from the gallery, or left as it was. Gives
@@ -316,6 +416,12 @@ impl Editor {
         // (While the shapes are open over it, Escape and a click away
         // shut them, not the window.)
         let choosing = self.shapes.is_open();
+        // (Nor while the folders are listed: Escape and a click away
+        // shut the list. And while a new one's name is typed, Escape
+        // and Enter are the name's; a click away is the window's, as it
+        // is while the pattern's name is typed.)
+        let listed = egui::Popup::is_any_open(ctx);
+        let naming = self.naming.is_some();
         let shown = egui::Modal::new(egui::Id::unique("edit_pattern"))
             .frame(
                 egui::Frame::popup(&ctx.global_style())
@@ -346,7 +452,7 @@ impl Editor {
                 ui.add_space(10.0);
                 typed(ui, said.name, &mut self.name, "");
                 ui.add_space(6.0);
-                typed(ui, said.a_folder, &mut self.folder, said.my_patterns);
+                self.folder_row(ui, &document.design, &settings.patterns);
                 ui.add_space(10.0);
                 self.room(ui);
                 ui.add_space(6.0);
@@ -391,12 +497,18 @@ impl Editor {
                 });
             });
         let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if pressed(Key::Escape) || shown.should_close() {
-            if !choosing {
+        let escaped = pressed(Key::Escape);
+        if escaped || shown.should_close() {
+            if !(choosing || listed || (escaped && naming)) {
                 answer = Some(Done::Cancel);
             }
-        } else if widgets::enter_goes_ahead(ctx) && self.is_drawn() {
+        } else if widgets::enter_goes_ahead(ctx) && self.is_drawn() && !(listed || naming) {
             answer = Some(Done::Save);
+        }
+        if matches!(answer, Some(Done::Save | Done::Canvas)) {
+            // (A new folder's name still in its field is the folder
+            // it's kept in.)
+            self.name_folder(&document.design, &settings.patterns);
         }
         match answer {
             None => return asked,
@@ -592,21 +704,26 @@ impl Editor {
 }
 
 /// A field with what it's called before it.
-fn typed(ui: &mut Ui, called: &str, text: &mut String, hint: &str) {
-    let colors = theme::palette(ui.ctx());
+fn typed(ui: &mut Ui, name: &str, text: &mut String, hint: &str) {
     ui.horizontal(|ui| {
-        let (label, _) = ui.allocate_exact_size(vec2(CALLED, 26.0), Sense::hover());
-        widgets::words_at(
-            ui,
-            label.left_center(),
-            egui::Align2::LEFT_CENTER,
-            called,
-            theme::regular(12.5),
-            colors.text_secondary,
-        );
-        let id = ui.scope_id().with(("pattern_field", called));
-        field(ui, WIDE - CALLED, called, id, text, hint);
+        called(ui, name);
+        let id = ui.scope_id().with(("pattern_field", name));
+        field(ui, WIDE - CALLED, name, id, text, hint);
     });
+}
+
+/// What a field or a box of the window is called, before it.
+fn called(ui: &mut Ui, name: &str) {
+    let colors = theme::palette(ui.ctx());
+    let (label, _) = ui.allocate_exact_size(vec2(CALLED, 26.0), Sense::hover());
+    widgets::words_at(
+        ui,
+        label.left_center(),
+        egui::Align2::LEFT_CENTER,
+        name,
+        theme::regular(12.5),
+        colors.text_secondary,
+    );
 }
 
 #[cfg(test)]

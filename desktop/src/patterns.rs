@@ -73,6 +73,26 @@ pub(crate) fn own_folder(folder: &str) -> &str {
     if folder.is_empty() { words().my_patterns } else { folder }
 }
 
+/// The person's own patterns, as the gallery has them: the design's
+/// first, then those kept for every design that it hasn't one called
+/// as (its own is the one it's sewn with).
+pub(crate) fn own<'a>(design: &'a Design, library: &'a [OwnPattern]) -> Vec<&'a OwnPattern> {
+    let kept = (library.iter()).filter(|pattern| design.own_pattern(&pattern.name).is_none());
+    design.patterns.iter().chain(kept).collect()
+}
+
+/// The folders they're in, a folder after another as they were first
+/// kept: the one with no name is of those in no folder.
+pub(crate) fn own_folders<'a>(own: &[&'a OwnPattern]) -> Vec<&'a str> {
+    let mut folders: Vec<&str> = Vec::new();
+    for pattern in own {
+        if !folders.contains(&pattern.folder.as_str()) {
+            folders.push(&pattern.folder);
+        }
+    }
+    folders
+}
+
 /// A pattern pressed in the gallery: one of the engine's, or one of the
 /// design's own, by its name.
 pub(crate) enum Chosen {
@@ -127,17 +147,8 @@ pub(crate) fn gallery(opener: &Response, design: &Design, library: &[OwnPattern]
                 ui.set_width(wide);
                 // The design's own, a folder after another as they
                 // were first kept.
-                // (With those kept for every design that it hasn't
-                // one called as: its own is the one it's sewn with.)
-                let kept = (library.iter()).filter(|pattern| design.own_pattern(&pattern.name).is_none());
-                let own: Vec<&OwnPattern> = design.patterns.iter().chain(kept).collect();
-                let mut folders: Vec<&str> = Vec::new();
-                for pattern in &own {
-                    if !folders.contains(&pattern.folder.as_str()) {
-                        folders.push(&pattern.folder);
-                    }
-                }
-                for folder in folders {
+                let own = own(design, library);
+                for folder in own_folders(&own) {
                     heading(ui, own_folder(folder));
                     let inside: Vec<&OwnPattern> = (own.iter().copied())
                         .filter(|pattern| pattern.folder == folder)

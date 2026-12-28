@@ -16296,7 +16296,7 @@ fn a_patterns_points_are_moved_in_a_window_and_its_kept_among_the_designs_own() 
     tap(&mut harness, "Edit Pattern");
     harness.get_by_label("Drag the points to change a copy. The pattern it's made from stays in the gallery.");
     typed_in(&harness, "Pines 2");
-    harness.get_by_label("Folder");
+    harness.get_by_label("Folder: My Patterns");
     assert!(harness.query_by_label("Remove from Gallery").is_none());
     let nodes = broidy_engine::geom::Nodes::of(&pines.figure.as_ref().unwrap().subpaths[0]).unwrap();
     let points = |harness: &Harness<'_, App>| -> Vec<egui::Pos2> {
@@ -16416,6 +16416,213 @@ fn a_patterns_points_are_moved_in_a_window_and_its_kept_among_the_designs_own() 
     assert!(harness.query_by_label("Edit Pattern").is_none());
     let pencil = harness.get_by_label("A sashiko is drawn by rule: it has no points to move.");
     assert!(pencil.accesskit_node().is_disabled());
+}
+
+#[test]
+fn a_patterns_folder_is_chosen_among_the_folders_there_are_or_named_as_a_new_one() {
+    let (mut harness, id) = at_stitches("square");
+    // The person's own patterns, kept for every design: two folders,
+    // and one in none.
+    for (name, folder) in [("Stars", "Sky"), ("Dots", ""), ("Leaf", "Garden"), ("Moon", "Sky")] {
+        let pattern = broidy_engine::model::OwnPattern {
+            name: name.to_string(),
+            folder: folder.to_string(),
+            figure: Outline::polyline(&[pt(0.0, 0.0), pt(4.0, 2.0), pt(8.0, 0.0)], false),
+            tile: None,
+            layout: None,
+        };
+        app(&mut harness).settings.keep_pattern(None, pattern);
+    }
+    tap(&mut harness, "Pattern Fill");
+    tap(&mut harness, "Pattern: Diamonds");
+    tap(&mut harness, "Pines");
+    tap(&mut harness, "Pattern: Pines");
+    tap(&mut harness, "Edit Pattern");
+
+    // Folder is a box that says the folder the pattern is in: none yet,
+    // which is called as the gallery calls those in none. Nothing is
+    // typed there: the only field is the name's.
+    // (The window's fields: those between its note and its drawing.)
+    let fields = |harness: &Harness<'_, App>| {
+        let note = "Drag the points to change a copy. The pattern it's made from stays in the gallery.";
+        let (over, under) = (
+            harness.get_by_label(note).rect(),
+            harness.get_by_label("Drawing").rect(),
+        );
+        (harness.query_all_by_role(egui::accesskit::Role::TextInput))
+            .filter(|field| field.rect().top() > over.top() && field.rect().bottom() < under.top())
+            .filter(|field| field.rect().left() >= under.left() && field.rect().right() <= under.right())
+            .count()
+    };
+    harness.get_by_label("Folder: My Patterns");
+    assert_eq!(fields(&harness), 1);
+    // Pressed, it lists them: in none first, then each folder in the
+    // order the gallery has them, and under a line New Folder.
+    let open = |harness: &mut Harness<'_, App>, now: &str| {
+        harness.get_by_label(&format!("Folder: {now}")).click();
+        harness.run_steps(3);
+    };
+    let listed = |harness: &Harness<'_, App>, folders: &[&str]| {
+        let tops: Vec<f32> = (folders.iter().copied().chain(["New Folder…"]))
+            .map(|name| harness.get_by_label(name).rect().top())
+            .collect();
+        assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{folders:?} at {tops:?}");
+        // (A line between the last of them and New Folder: further
+        // apart than two rows are.)
+        let row = tops[1] - tops[0];
+        let last = tops[tops.len() - 1] - tops[tops.len() - 2];
+        assert!(last > row + 2.0, "a line over New Folder: {tops:?}");
+    };
+    let shut = |harness: &Harness<'_, App>| harness.query_by_label("New Folder…").is_none();
+    assert!(shut(&harness));
+    open(&mut harness, "My Patterns");
+    listed(&harness, &["My Patterns", "Sky", "Garden"]);
+    assert!(ringed(&harness.get_by_label("My Patterns")) && !ringed(&harness.get_by_label("Sky")));
+    assert_eq!(harness.query_all_by_label("Sky").count(), 1);
+    keep_light_and_dark(&mut harness, "pattern-editor-folders");
+
+    // One pressed is the pattern's folder, and the list is shut.
+    harness.get_by_label("Garden").click();
+    harness.run_steps(3);
+    harness.get_by_label("Folder: Garden");
+    assert!(shut(&harness));
+    // Escape shuts the list, and not the window under it.
+    open(&mut harness, "Garden");
+    assert!(ringed(&harness.get_by_label("Garden")) && !ringed(&harness.get_by_label("My Patterns")));
+    key(&mut harness, egui::Key::Escape);
+    assert!(shut(&harness));
+    in_window(&harness, "Cancel");
+    harness.get_by_label("Folder: Garden");
+    // And so does a click outside the window.
+    let outside = egui::pos2(150.0, 500.0);
+    open(&mut harness, "Garden");
+    press(&mut harness, outside);
+    harness.drop_at(outside);
+    harness.run_steps(3);
+    assert!(shut(&harness));
+    in_window(&harness, "Cancel");
+    harness.get_by_label("Folder: Garden");
+
+    // New Folder: its name is typed where the box was, the keys given
+    // to it at once. Enter, and it's the pattern's folder; nothing is
+    // saved by that Enter, and the window stays.
+    let new_folder = |harness: &mut Harness<'_, App>, now: &str, typed: &str| {
+        harness.get_by_label(&format!("Folder: {now}")).click();
+        harness.run_steps(3);
+        harness.get_by_label("New Folder…").click();
+        harness.run_steps(4);
+        assert!(harness.query_by_label("New Folder…").is_none());
+        assert!(harness.query_by_label(&format!("Folder: {now}")).is_none());
+        let field = harness.get_by_label("New Folder");
+        assert_eq!(field.accesskit_node().role(), egui::accesskit::Role::TextInput);
+        assert!(field.accesskit_node().is_focused());
+        if !typed.is_empty() {
+            harness.event(egui::Event::Text(typed.into()));
+            harness.run_steps(2);
+        }
+    };
+    new_folder(&mut harness, "Garden", "Winter");
+    assert_eq!(fields(&harness), 2);
+    keep_light_and_dark(&mut harness, "pattern-editor-new-folder");
+    key(&mut harness, egui::Key::Enter);
+    harness.run_steps(2);
+    harness.get_by_label("Folder: Winter");
+    assert_eq!(fields(&harness), 1);
+    in_window(&harness, "Cancel");
+    assert!(app(&mut harness).document().design.patterns.is_empty());
+    // It's listed after the others and shown as the one chosen, though
+    // no other pattern is in it.
+    open(&mut harness, "Winter");
+    listed(&harness, &["My Patterns", "Sky", "Garden", "Winter"]);
+    assert!(ringed(&harness.get_by_label("Winter")) && !ringed(&harness.get_by_label("Garden")));
+    key(&mut harness, egui::Key::Escape);
+
+    // A name typed that a folder has is that folder, whatever the case
+    // of its letters and the space round it: no second one of the name.
+    // (And Winter, which nothing is in now, is gone.)
+    new_folder(&mut harness, "Winter", " sky ");
+    key(&mut harness, egui::Key::Enter);
+    harness.get_by_label("Folder: Sky");
+    open(&mut harness, "Sky");
+    listed(&harness, &["My Patterns", "Sky", "Garden"]);
+    assert_eq!(harness.query_all_by_label("Sky").count(), 1);
+    assert!(ringed(&harness.get_by_label("Sky")));
+    assert!(harness.query_by_label("Winter").is_none());
+    key(&mut harness, egui::Key::Escape);
+    // What those in no folder are called is no folder's name either.
+    new_folder(&mut harness, "Sky", "My Patterns");
+    key(&mut harness, egui::Key::Enter);
+    open(&mut harness, "My Patterns");
+    assert_eq!(harness.query_all_by_label("My Patterns").count(), 1);
+    assert!(ringed(&harness.get_by_label("My Patterns")));
+    harness.get_by_label("Sky").click();
+    harness.run_steps(3);
+    harness.get_by_label("Folder: Sky");
+
+    // Escape gives a name up, and no name is none: the folder is as it
+    // was, and the window is still there.
+    new_folder(&mut harness, "Sky", "Autumn");
+    key(&mut harness, egui::Key::Escape);
+    harness.get_by_label("Folder: Sky");
+    in_window(&harness, "Cancel");
+    new_folder(&mut harness, "Sky", "");
+    keep(&mut harness, "pattern-editor-new-folder-empty");
+    key(&mut harness, egui::Key::Enter);
+    harness.get_by_label("Folder: Sky");
+    new_folder(&mut harness, "Sky", "   ");
+    key(&mut harness, egui::Key::Enter);
+    harness.get_by_label("Folder: Sky");
+    in_window(&harness, "Cancel");
+    assert!(app(&mut harness).document().design.patterns.is_empty());
+
+    // A name typed, and Save pressed with it still in its field: the
+    // pattern is kept in that folder, in the design and for every other.
+    new_folder(&mut harness, "Sky", "Winter");
+    in_window(&harness, "Save").click();
+    harness.run_steps(4);
+    assert!(harness.query_by_label("Cancel").is_none());
+    let kept = app(&mut harness).document().design.patterns.clone();
+    assert_eq!(kept.len(), 1);
+    assert_eq!((kept[0].name.as_str(), kept[0].folder.as_str()), ("Pines 2", "Winter"));
+    let mine = (app(&mut harness).settings.patterns.iter())
+        .find(|pattern| pattern.name == "Pines 2")
+        .cloned();
+    assert_eq!(mine.map(|pattern| pattern.folder), Some("Winter".to_string()));
+    assert_eq!(motif_of(&mut harness, id).named.as_deref(), Some("Pines 2"));
+
+    // Opened again, the box says the folder it's in: the first of the
+    // list's now, as the design's own come first in the gallery.
+    tap(&mut harness, "Edit Pattern");
+    open(&mut harness, "Winter");
+    listed(&harness, &["My Patterns", "Winter", "Sky", "Garden"]);
+    assert!(ringed(&harness.get_by_label("Winter")));
+    // Into no folder, and saved.
+    harness.get_by_label("My Patterns").click();
+    harness.run_steps(3);
+    harness.get_by_label("Folder: My Patterns");
+    in_window(&harness, "Save").click();
+    harness.run_steps(4);
+    let kept = app(&mut harness).document().design.patterns.clone();
+    assert_eq!((kept[0].name.as_str(), kept[0].folder.as_str()), ("Pines 2", ""));
+
+    // A new pattern's window has the same box.
+    tap(&mut harness, "New Pattern");
+    open(&mut harness, "My Patterns");
+    listed(&harness, &["My Patterns", "Sky", "Garden"]);
+    // A click outside the window while a folder's name is typed is
+    // Cancel, as it is while the pattern's name is: nothing is kept.
+    harness.get_by_label("New Folder…").click();
+    harness.run_steps(4);
+    harness.event(egui::Event::Text("Spring".into()));
+    harness.run_steps(2);
+    in_window(&harness, "Cancel");
+    press(&mut harness, outside);
+    harness.drop_at(outside);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Cancel").is_none());
+    let kept = app(&mut harness).document().design.patterns.clone();
+    assert_eq!((kept.len(), kept[0].folder.as_str()), (1, ""));
+    assert_eq!(app(&mut harness).settings.patterns.len(), 5);
 }
 
 #[test]
