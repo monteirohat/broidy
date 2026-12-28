@@ -784,6 +784,69 @@ fn an_applique_begins_at_its_start_point_and_its_cover_ends_at_its_end_point() {
     }
 }
 
+// ------------------------------------------------------------ Meander
+
+/// An object's stitches against the ones it has with no point said:
+/// every stitch of it on one of those, from end to end, and every one
+/// of those sewn.
+fn keeps_to_its_own_lines(said: &str, design: &Design, id: ObjectId) -> (Point, Point, Vec<Sewn>) {
+    let mut plain = design.clone();
+    let object = plain.object_mut(id).unwrap();
+    (object.start, object.end) = (None, None);
+    let own = stitches(&plan::plan(&plain), id);
+    let sewn = plan::plan(design);
+    let thread = stitches(&sewn, id);
+    let all = points(&sewn, id);
+    assert_eq!(cuts(&sewn), cuts(&plan::plan(&plain)), "{said}: cuts");
+    let off = furthest_off(&thread, &as_lines(&own));
+    assert!(off <= ON, "{said}: a stitch {off:.2} mm off its own lines");
+    let bare = furthest_unsewn(&as_lines(&own), &thread);
+    assert!(bare <= ON, "{said}: {bare:.2} mm of its lines from any stitch");
+    assert!(
+        longest(&thread) <= longest(&own) + SLACK,
+        "{said}: a stitch {:.2} mm long",
+        longest(&thread)
+    );
+    (all[0], all[all.len() - 1], own)
+}
+
+/// The place on some stitches nearest a point.
+fn nearest_on(own: &[Sewn], at: Point) -> Point {
+    (own.iter())
+        .filter_map(|stitch| polyline::nearest(&[stitch.from, stitch.to], at))
+        .min_by(|a, b| a.distance.total_cmp(&b.distance))
+        .unwrap()
+        .point
+}
+
+#[test]
+fn a_meander_begins_at_its_start_point_and_ends_at_its_end_point_over_its_own_line() {
+    // A square 40 mm across in one wandering line: each point is on its
+    // outline, and the line's nearest place to it is where it begins,
+    // or ends.
+    let (start, end) = (pt(0.0, 13.0), pt(40.0, 29.0));
+    let meander = Stitch::Meander(MeanderStitch::default());
+    for (start, end) in [(Some(start), None), (None, Some(end)), (Some(start), Some(end))] {
+        let said = format!("from {start:?} to {end:?}");
+        let (design, id) = one(rect(0.0, 0.0, 40.0, 40.0), meander.clone(), start, end);
+        let (first, last, own) = keeps_to_its_own_lines(&said, &design, id);
+        if let Some(start) = start {
+            let near = nearest_on(&own, start);
+            assert!(
+                first.distance(near) <= AT,
+                "{said}: begun at {first:?}, {near:?} being nearest"
+            );
+        }
+        if let Some(end) = end {
+            let near = nearest_on(&own, end);
+            assert!(
+                last.distance(near) <= AT,
+                "{said}: ended at {last:?}, {near:?} being nearest"
+            );
+        }
+    }
+}
+
 // ----------------------------------------------------------- Couching
 
 #[test]
@@ -896,6 +959,7 @@ fn what_is_sewn_on_from_an_end_point_doesnt_cross_the_object() {
         ("contour, rings", 3.5),
         ("contour, a spiral", 3.5),
         ("applique", 6.0),
+        ("meander", 6.0),
     ];
     let mut across: Vec<String> = Vec::new();
     for (kind, most) in kinds {

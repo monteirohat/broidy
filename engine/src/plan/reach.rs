@@ -1,6 +1,6 @@
 //! A line begun at the start point and ended at the end point of its
 //! object (since 0.4.1), where the kind of stitch is sewn along lines
-//! of its own: a running stitch, a blanket stitch.
+//! of its own: a running stitch, a blanket stitch, a meander.
 //!
 //! The needle gets to the point over the line's own stitches, and by
 //! no stitch across the object from where the line would begin or end
@@ -48,7 +48,7 @@ const MARGIN: f64 = 1e-6;
 /// that isn't sewn along lines it can go back over.
 pub(super) fn of(stitch: &Stitch) -> Option<Reach> {
     match stitch {
-        Stitch::Run(_) | Stitch::Blanket(_) => Some(Reach::Place),
+        Stitch::Run(_) | Stitch::Blanket(_) | Stitch::Meander(_) => Some(Reach::Place),
         _ => None,
     }
 }
