@@ -770,9 +770,23 @@ pub fn satin_rails(object: &Object, s: &SatinStitch) -> Result<Vec<Rails>, Strin
             if s.width <= 0.0 {
                 return Err("A satin needs a width.".into());
             }
-            Ok(flat
-                .iter()
-                .flat_map(|f| Rails::legs(&f.points, f.closed, s.width, s.corners))
+            // (A ring that's one column is begun, and so ended, at the
+            // place on it nearest where the object is told to end, or
+            // else to start.)
+            let begun = begun(&flat, [object.end, object.start]);
+            Ok((flat.iter().zip(begun))
+                .flat_map(|(f, at)| {
+                    let legs = Rails::legs(&f.points, f.closed, s.width, s.corners);
+                    let one_ring = |legs: &[Rails]| matches!(legs, [ring] if ring.closed);
+                    match at {
+                        Some(at) if one_ring(&legs) => {
+                            let turned = begun_near(&f.points, at);
+                            let again = Rails::legs(&turned[..turned.len() - 1], true, s.width, s.corners);
+                            if one_ring(&again) { again } else { legs }
+                        }
+                        _ => legs,
+                    }
+                })
                 .collect())
         }
         SatinColumn::Rails => {

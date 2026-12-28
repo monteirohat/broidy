@@ -471,7 +471,10 @@ impl Builder {
             // kept, each part sewn whole.
             let divided = matches!(&object.stitch, Stitch::Satin(s) if s.corners == SatinCorners::Divided);
             let mut branches: Vec<branch::Branches> = if satin && said.is_none() && named.iter().all(Option::is_none) {
-                branch::find(&left, divided)
+                // (Where it's told to start, and to end: a column one
+                // of those is part way along is entered, or left, there.)
+                let told: Vec<Point> = [object.start, object.end].into_iter().flatten().collect();
+                branch::find(&left, divided, &told)
             } else {
                 Vec::new()
             };
@@ -499,7 +502,12 @@ impl Builder {
                     }
                     None => ending_nearest(&left, end, &may),
                 };
-                if let Some(lot) = branches.iter().find(|lot| lot.pieces.contains(&origin[index])) {
+                // (A lot of columns the point is part way along one of
+                // is the one to end with, whichever column can end
+                // nearest it by itself.)
+                let lot = (branches.iter().find(|lot| lot.partway(end)))
+                    .or_else(|| branches.iter().find(|lot| lot.pieces.contains(&origin[index])));
+                if let Some(lot) = lot {
                     last_lot = Some(lot.pieces.clone());
                 } else {
                     named.remove(index);
@@ -545,6 +553,15 @@ impl Builder {
                     if let (Some(how), Some(start), false) = (reach, object.start, sewn_any) {
                         index = reach::nearest(&left, start, &may);
                         points = reach::sewn(&left[index], how, Some(start), None);
+                    }
+                    // A satin told to start part way along a column
+                    // begins with that column's lot, entered there.
+                    if !sewn_any
+                        && let Some(start) = object.start
+                        && let Some(lot) = branches.iter().find(|lot| lot.partway(start))
+                        && let Some(k) = (0..left.len()).find(|k| may[*k] && lot.pieces.contains(&origin[*k]))
+                    {
+                        (index, points) = (k, left[k].points.clone());
                     }
                     // A satin's columns lie side by side, and one over
                     // another's end: thread carried over one that's
@@ -706,7 +723,7 @@ impl Builder {
                                             .chain(passes[k..].iter().filter_map(|pass| pass.lid.as_ref()))
                                             .collect();
                                         let seen = Some((&sewn_so_far[..], &coming[..]));
-                                        if hidden(&mut cloth, (from, first), seen).is_none() {
+                                        if !pass.led && hidden(&mut cloth, (from, first), seen).is_none() {
                                             cuts += 1;
                                         }
                                     }
@@ -767,11 +784,14 @@ impl Builder {
                         self.one(object, parted, piece, points, lid, layers)
                     }
                 };
-                // What each pass will cover once it's sewn.
+                // What each pass will cover once it's sewn, and whether
+                // it's sewn straight on along its column.
                 let mut ahead: Vec<Option<Lid>> = Vec::with_capacity(passes.len());
+                let mut led: Vec<bool> = Vec::with_capacity(passes.len());
                 let passes: Vec<(Vec<Point>, Vec<Layer>)> = (passes.into_iter())
                     .map(|pass| {
                         ahead.push(pass.lid);
+                        led.push(pass.led);
                         (pass.points, pass.layers)
                     })
                     .collect();
@@ -805,7 +825,15 @@ impl Builder {
                         }
                         // Within the object, look for a way out of sight.
                         (Some(from), true, None) if !self.breaks(thread) && from.distance(points[0]) > HOP => {
-                            hidden(&mut cloth, (from, points[0]), seen)
+                            // (A column gone on along, of an object told
+                            // where to start or to end, with no cloth
+                            // known to it: in stitches down the column.)
+                            hidden(&mut cloth, (from, points[0]), seen).or_else(|| {
+                                led[k].then(|| {
+                                    let sewn = running::run(&[from, points[0]], LED_LENGTH);
+                                    sewn[1..sewn.len().saturating_sub(1).max(1)].to_vec()
+                                })
+                            })
                         }
                         _ => None,
                     };
@@ -909,6 +937,7 @@ impl Builder {
             lid,
             // (Of no lot of columns.)
             column: 0,
+            led: false,
         }]
     }
 
@@ -1171,6 +1200,9 @@ struct Lid {
 /// How near a stitch a place is still under it (or on it), mm: a
 /// satin's stitches lie closer to one another than twice this.
 const UNDER: f64 = 0.3;
+/// The longest stitch from one pass along a satin's column to the next
+/// along it, mm (see [`branch::Sewing::led`]).
+const LED_LENGTH: f64 = 3.0;
 /// How many of the nearest parts of a satin are tried for the one that
 /// takes fewest cuts.
 const NEAR_TRIES: usize = 4;

@@ -446,6 +446,147 @@ fn a_closed_blanket_is_sewn_from_its_end_point_and_back_to_it() {
     );
 }
 
+// -------------------------------------------------------------- Satin
+
+/// What's asked of a satin wherever it's begun and ended: no cut,
+/// nothing carried in sight (under a millimetre of it), and its top
+/// over all of `middle`, the line down the middle of its columns.
+fn satin_hides_its_thread(said: &str, design: &Design, id: ObjectId, middle: &[Vec<Point>]) -> (Point, Point) {
+    let sewn = plan::plan(design);
+    let thread = stitches(&sewn, id);
+    let all = points(&sewn, id);
+    assert!(all.len() >= 2, "{said}: nothing sewn");
+    assert_eq!(cuts(&sewn), 0, "{said}: cut");
+    let seen = carried_in_sight(&sewn, id);
+    assert!(seen < 1.0, "{said}: {seen:.1} mm of carried thread in sight");
+    let top: Vec<Sewn> = thread.iter().copied().filter(Sewn::top).collect();
+    let bare = furthest_unsewn(middle, &top);
+    assert!(
+        bare <= 0.6,
+        "{said}: the top is {bare:.2} mm from a place on the column's middle"
+    );
+    (all[0], all[all.len() - 1])
+}
+
+#[test]
+fn a_satin_line_is_sewn_toward_its_end_point_from_both_ends() {
+    // A column 40 mm long and 4 wide: told to end 15 mm along it, at
+    // its edge. Its last stitch is the top's, there.
+    let path = Path::line(pt(0.0, 0.0), pt(40.0, 0.0));
+    let middle = lines(&path);
+    for end in [pt(15.0, 2.0), pt(15.0, -2.0), pt(28.0, 2.0)] {
+        let said = format!("to {end:?}");
+        let (design, id) = one(path.clone(), column(4.0), None, Some(end));
+        let (_, last) = satin_hides_its_thread(&said, &design, id, &middle);
+        assert!(last.distance(end) <= 1.0, "{said}: ended at {last:?}");
+        let sewn = plan::plan(&design);
+        let layers: Vec<Layer> = sewn.steps().map(|step| step.layer).collect();
+        assert_eq!(layers.last(), Some(&Layer::Top), "{said}");
+    }
+}
+
+#[test]
+fn a_satin_line_begins_at_its_start_point() {
+    // Told to start 25 mm along it: the needle goes in there, in the
+    // column (no further from the point than it's wide), and not at an
+    // end of it.
+    let path = Path::line(pt(0.0, 0.0), pt(40.0, 0.0));
+    let middle = lines(&path);
+    let start = pt(25.0, -2.0);
+    for end in [None, Some(pt(15.0, 2.0)), Some(pt(34.0, 2.0))] {
+        let said = format!("to {end:?}");
+        let (design, id) = one(path.clone(), column(4.0), Some(start), end);
+        let (first, last) = satin_hides_its_thread(&said, &design, id, &middle);
+        assert!(first.distance(start) <= 4.5, "{said}: begun at {first:?}");
+        if let Some(end) = end {
+            assert!(last.distance(end) <= 1.0, "{said}: ended at {last:?}");
+        }
+    }
+}
+
+#[test]
+fn a_satin_of_several_legs_ends_at_its_end_point() {
+    // A line in satin with mitred corners, a column for each of its
+    // three legs: told to end half way along the middle one.
+    let path = Path::polyline(&[pt(0.0, 0.0), pt(0.0, 30.0), pt(30.0, 30.0), pt(30.0, 60.0)], false);
+    let middle = lines(&path);
+    let stitch = Stitch::Satin(SatinStitch {
+        corners: SatinCorners::Mitred,
+        ..SatinStitch::of_width(6.0)
+    });
+    for end in [pt(15.0, 33.0), pt(3.0, 12.0), pt(27.0, 48.0)] {
+        let said = format!("to {end:?}");
+        let (design, id) = one(path.clone(), stitch.clone(), None, Some(end));
+        let (_, last) = satin_hides_its_thread(&said, &design, id, &middle);
+        assert!(last.distance(end) <= 1.0, "{said}: ended at {last:?}");
+    }
+}
+
+#[test]
+fn a_letter_in_satin_ends_at_its_end_point() {
+    // A capital H, its columns found in it and sewn as one walk: told
+    // to end part way up a stem, at its edge, and at the middle of its
+    // bar.
+    let fonts = fonts();
+    let mut letter = text::object(Lettering::new("H", "Graduate", 30.0), &fonts, RED).unwrap();
+    letter.stitch = Stitch::Satin(SatinStitch::auto());
+    let bounds = letter.bounds();
+    let outline = lines(&letter.path);
+    let on_outline = |at: Point| {
+        (outline.iter())
+            .filter_map(|line| polyline::nearest(line, at))
+            .min_by(|a, b| a.distance.total_cmp(&b.distance))
+            .unwrap()
+            .point
+    };
+    let mut design = Design::new("t");
+    let id = design.add(letter);
+    let places = [
+        // Up the left stem, between its foot and the bar.
+        on_outline(pt(bounds.min.x, bounds.min.y + bounds.height() * 0.75)),
+        // The middle of the bar, on its upper edge.
+        on_outline(pt(bounds.center().x, bounds.center().y - 1.0)),
+        // Down the right stem, between its head and the bar.
+        on_outline(pt(bounds.max.x, bounds.min.y + bounds.height() * 0.3)),
+    ];
+    for end in places {
+        design.object_mut(id).unwrap().end = Some(end);
+        let sewn = plan::plan(&design);
+        let all = points(&sewn, id);
+        let last = all[all.len() - 1];
+        assert_eq!(cuts(&sewn), 0, "to {end:?}: cut");
+        let seen = carried_in_sight(&sewn, id);
+        assert!(seen < 1.0, "to {end:?}: {seen:.1} mm of carried thread in sight");
+        assert!(last.distance(end) <= 1.5, "to {end:?}: ended at {last:?}");
+    }
+}
+
+#[test]
+fn a_closed_satin_is_sewn_from_its_end_point_and_back_to_it() {
+    // A ring in satin, 30 mm across and 4 wide: told to end at its
+    // foot, where its line doesn't begin.
+    let path = Path::circle(pt(0.0, 0.0), 15.0);
+    let begins = lines(&path)[0][0];
+    let end = pt(0.0, 17.0);
+    assert!(begins.distance(end) > 10.0);
+    let (design, id) = one(path.clone(), column(4.0), None, Some(end));
+    let sewn = plan::plan(&design);
+    let all = points(&sewn, id);
+    assert_eq!(cuts(&sewn), 0);
+    let top: Vec<Sewn> = stitches(&sewn, id).into_iter().filter(Sewn::top).collect();
+    let (first, last) = (top[0].from, top[top.len() - 1].to);
+    assert!(
+        first.distance(end) <= 4.5 && last.distance(end) <= 4.5,
+        "its top from {first:?} to {last:?}"
+    );
+    assert!(
+        all[all.len() - 1].distance(end) <= 4.5,
+        "ended at {:?}",
+        all[all.len() - 1]
+    );
+    assert!(carried_in_sight(&sewn, id) < 1.0);
+}
+
 // ----------------------------------------------------------- Couching
 
 #[test]
@@ -554,6 +695,7 @@ fn what_is_sewn_on_from_an_end_point_doesnt_cross_the_object() {
         ("run, closed, three times", 3.0),
         ("blanket, open", 3.0),
         ("blanket, closed", 3.0),
+        ("satin line", 3.5),
     ];
     let mut across: Vec<String> = Vec::new();
     for (kind, most) in kinds {

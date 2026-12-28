@@ -85,6 +85,12 @@ pub(super) struct Sewing {
     pub layers: Vec<Layer>,
     pub lid: Option<Lid>,
     pub column: usize,
+    /// It goes on along the column the pass before it was of, in an
+    /// object told where to start or to end: the thread from that one
+    /// to this lies within the column, under its top still to come or
+    /// under this pass's own first stitch, and is sewn straight on
+    /// where there's no cloth known to carry it over.
+    pub led: bool,
 }
 
 /// Columns of a satin that meet, one to another: the places where they
@@ -110,6 +116,9 @@ pub(super) struct Branches {
     /// end lies furthest from it is sewn last, so the needle comes back
     /// from the others near where each next one begins.
     pointed: bool,
+    /// The object they're of is told where to start or to end (see
+    /// [`Sewing::led`]).
+    told: bool,
 }
 
 /// The columns among `pieces` that meet others, a [`Branches`] for each
@@ -118,12 +127,17 @@ pub(super) struct Branches {
 /// that only meet end to end: unless `chains`, for a satin divided at
 /// its corners (see [`crate::model::SatinCorners::Divided`]), whose
 /// pieces meet end to end, a V's two, or an M's two uprights and two
-/// diagonals, and are one walk as well.)
-pub(super) fn find(pieces: &[Piece], chains: bool) -> Vec<Branches> {
+/// diagonals, and are one walk as well.) `told`: where the object is
+/// told to start and to end (since 0.4.1): columns one of those places
+/// is part way along are a lot too, though they only meet end to end,
+/// and so is a column by itself: sewn as a walk, it's entered or left
+/// at that place, and not at one of its ends with the thread cut, or
+/// carried over it, to get there.
+pub(super) fn find(pieces: &[Piece], chains: bool, told: &[Point]) -> Vec<Branches> {
     let columns: Vec<(usize, &(Rails, SatinParams))> = (pieces.iter().enumerate())
         .filter_map(|(i, piece)| piece.column.as_deref().map(|column| (i, column)))
         .collect();
-    if columns.len() < 2 {
+    if columns.is_empty() || (columns.len() < 2 && told.is_empty()) {
         return Vec::new();
     }
     let spans: Vec<f64> = columns.iter().map(|(_, (rails, _))| rails.span()).collect();
@@ -165,7 +179,7 @@ pub(super) fn find(pieces: &[Piece], chains: bool) -> Vec<Branches> {
             }
         }
     }
-    if met.is_empty() {
+    if met.is_empty() && told.is_empty() {
         return Vec::new();
     }
     // Two that run into each other, each one's end on the other (a
@@ -232,6 +246,7 @@ pub(super) fn find(pieces: &[Piece], chains: bool) -> Vec<Branches> {
                 middles: Vec::new(),
                 bounds: Rect::EMPTY,
                 pointed: chains,
+                told: !told.is_empty(),
             });
             sums.push(Vec::new());
             found.len() - 1
@@ -263,8 +278,9 @@ pub(super) fn find(pieces: &[Piece], chains: bool) -> Vec<Branches> {
     // Only where they branch: columns that meet end to end, in a line
     // or a ring (a centerline's legs at its corners, an L, a V, an O),
     // are sewn one after another as they always were, but the pieces
-    // of a satin divided at its corners.
-    found.retain(|lot| lot.branch() || (chains && lot.columns.len() > 1));
+    // of a satin divided at its corners, and those the object is told
+    // to start or to end part way along.
+    found.retain(|lot| lot.branch() || (chains && lot.columns.len() > 1) || told.iter().any(|at| lot.partway(*at)));
     found
 }
 
@@ -377,6 +393,28 @@ impl Branches {
     /// Whether `p` is on one of the columns, or as near as meets it.
     pub(super) fn touches(&self, p: Point) -> bool {
         self.far(p) <= MEETS
+    }
+
+    /// Whether `p` is part way along one of the columns: on it, and
+    /// further than [`APART`] from every place there is along a column
+    /// it's on, so that a walk entered or left at `p` cuts the column
+    /// in two there (see [`Branches::place_at`]).
+    pub(super) fn partway(&self, p: Point) -> bool {
+        if !self.bounds.inflated(MEETS).contains(p) {
+            return false;
+        }
+        let mut on = false;
+        for (c, (rails, _)) in self.columns.iter().enumerate() {
+            let (at, off) = rails.along(p);
+            if off > MEETS {
+                continue;
+            }
+            if self.cuts[c].iter().any(|(cut, _)| (cut - at).abs() <= APART) {
+                return false;
+            }
+            on = true;
+        }
+        on
     }
 
     /// The place on the columns nearest `p`: where `p` is on one of
@@ -567,7 +605,9 @@ impl Branches {
                 end_on_side(before, points[0].0, split, true, branches.pointed);
             }
             let (points, layers): (Vec<Point>, Vec<Layer>) = points.into_iter().unzip();
+            let led = branches.told && sewn.last().is_some_and(|before| before.column == stretch.column);
             sewn.push(Sewing {
+                led,
                 lid: (step.pass != Pass::Under).then(|| {
                     let top: Vec<Point> = (points.iter().zip(&layers))
                         .filter(|(_, layer)| **layer == Layer::Top)
