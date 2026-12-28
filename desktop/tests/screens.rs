@@ -28294,8 +28294,34 @@ fn posted(harness: &mut Harness<'_, App>, address: &str, headers: &str, message:
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let said = asked.join().unwrap();
-    let (head, body) = said.split_once("\r\n\r\n").unwrap();
-    (head.lines().next().unwrap().to_string(), body.to_string())
+    let (head, _) = said.split_once("\r\n\r\n").unwrap();
+    // Every answer comes in chunks, never saying how long it is (some
+    // program on a Windows PC damages one that does).
+    assert!(head.lines().any(|line| line == "Transfer-Encoding: chunked"), "{head}");
+    assert!(!head.to_ascii_lowercase().contains("content-length"), "{head}");
+    (head.lines().next().unwrap().to_string(), body_of(&said))
+}
+
+/// The body of an answer as the app's server sends it, put together from
+/// its chunks (each with its length, in hex, before it), where it came
+/// in them.
+fn body_of(answer: &str) -> String {
+    let Some((head, mut rest)) = answer.split_once("\r\n\r\n") else {
+        return String::new();
+    };
+    if !head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        return rest.to_string();
+    }
+    let mut body = String::new();
+    while let Some((size, after)) = rest.split_once("\r\n") {
+        let size = usize::from_str_radix(size.split(';').next().unwrap_or("").trim(), 16).unwrap_or(0);
+        if size == 0 {
+            break;
+        }
+        body.push_str(after.get(..size).unwrap_or(after));
+        rest = after.get(size + 2..).unwrap_or("");
+    }
+    body
 }
 
 /// What a tool of the MCP server's says, called at `address` with

@@ -72,6 +72,8 @@ struct Request {
     body: Vec<u8>,
     /// The sender wants no more said on this connection.
     closes: bool,
+    /// Of HTTP/1.0, which knows no chunks.
+    old: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -128,7 +130,8 @@ fn read(data: &[u8]) -> Read {
     let rest = &data[head + 4..];
     let says = |name: &str| headers.get(name).map(|value| value.to_ascii_lowercase());
     let go_ahead = says("expect").as_deref() == Some("100-continue");
-    let closes = says("connection").as_deref() == Some("close") || *version == "HTTP/1.0";
+    let old = *version == "HTTP/1.0";
+    let closes = says("connection").as_deref() == Some("close") || old;
     let (body, length) = if says("transfer-encoding").is_some_and(|how| how.contains("chunked")) {
         match unchunked(rest) {
             Chunks::Whole(body, used) => (body, used),
@@ -158,6 +161,7 @@ fn read(data: &[u8]) -> Read {
         headers,
         body,
         closes,
+        old,
     };
     Read::Whole(request, head + 4 + length)
 }
@@ -207,8 +211,35 @@ fn unchunked(data: &[u8]) -> Chunks {
     }
 }
 
-/// What's said back to a request, as it's sent.
-fn answer(status: u16, headers: &[(&str, &str)], body: &[u8], closing: bool) -> Vec<u8> {
+/// How an answer goes on its connection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Going {
+    /// In chunks, and more may be asked on the connection after it.
+    On,
+    /// In chunks, and the connection is closed after it.
+    Last,
+    /// As it is, and the connection is closed after it, where it ends: to
+    /// a request of HTTP/1.0, which knows no chunks.
+    Plain,
+}
+
+impl Going {
+    /// How the answer to `request` goes.
+    fn to(request: &Request) -> Going {
+        match (request.old, request.closes) {
+            (true, _) => Going::Plain,
+            (false, true) => Going::Last,
+            (false, false) => Going::On,
+        }
+    }
+}
+
+/// What's said back to a request, as it's sent: its body in chunks, the
+/// empty ones too, never with its length in the head. (On some Windows
+/// PCs another program rewrites an answer that says how long it is, and
+/// damages it, so that agents couldn't connect; one in chunks it lets
+/// through as it is.)
+fn answer(status: u16, headers: &[(&str, &str)], body: &[u8], going: Going) -> Vec<u8> {
     let reason = match status {
         200 => "OK",
         202 => "Accepted",
@@ -221,16 +252,27 @@ fn answer(status: u16, headers: &[(&str, &str)], body: &[u8], closing: bool) -> 
         _ => "Error",
     };
     let mut head = format!("HTTP/1.1 {status} {reason}\r\nCache-Control: no-store\r\n");
-    if closing {
+    if going != Going::On {
         head += "Connection: close\r\n";
     }
-    head += &format!("Content-Length: {}\r\n", body.len());
+    if going != Going::Plain {
+        head += "Transfer-Encoding: chunked\r\n";
+    }
     for (name, value) in headers {
         head += &format!("{name}: {value}\r\n");
     }
     head += "\r\n";
     let mut all = head.into_bytes();
-    all.extend_from_slice(body);
+    if going == Going::Plain {
+        all.extend_from_slice(body);
+        return all;
+    }
+    if !body.is_empty() {
+        all.extend_from_slice(format!("{:x}\r\n", body.len()).as_bytes());
+        all.extend_from_slice(body);
+        all.extend_from_slice(b"\r\n");
+    }
+    all.extend_from_slice(b"0\r\n\r\n");
     all
 }
 
@@ -882,7 +924,7 @@ impl Shared {
 
     /// What's said back to a request.
     fn answer(&self, request: &Request) -> Vec<u8> {
-        let closing = request.closes;
+        let going = Going::to(request);
         // Only at its address, which is what only its own agent is told;
         // or at the one an extension that's running was told.
         let at = |path: &str| request.path == path || request.path == format!("{path}/");
@@ -890,14 +932,14 @@ impl Shared {
             .filter(|guest| at(&guest.path))
             .map(|guest| (guest.name.clone(), guest.session.clone()));
         if guest.is_none() && !at(&held(&self.path)) {
-            return answer(404, &[], b"", closing);
+            return answer(404, &[], b"", going);
         }
         // A page in a browser says where it's from: it isn't an agent.
         if request.headers.contains_key("origin") {
-            return answer(403, &[], b"", closing);
+            return answer(403, &[], b"", going);
         }
         if request.method != "POST" {
-            return answer(405, &[("Allow", "POST")], b"", closing);
+            return answer(405, &[("Allow", "POST")], b"", going);
         }
         let message = String::from_utf8_lossy(&request.body);
         let came = Instant::now();
@@ -965,8 +1007,8 @@ impl Shared {
         }
         self.ctx.request_repaint();
         match body {
-            None => answer(202, &[], b"", closing),
-            Some(body) => answer(200, &[("Content-Type", "application/json")], body.as_bytes(), closing),
+            None => answer(202, &[], b"", going),
+            Some(body) => answer(200, &[("Content-Type", "application/json")], body.as_bytes(), going),
         }
     }
 }
@@ -1002,7 +1044,7 @@ fn serve(mut stream: TcpStream, shared: &Shared, stop: &AtomicBool) {
                     break;
                 }
                 Read::Bad(status) => {
-                    let _ = stream.write_all(&answer(status, &[], b"", true));
+                    let _ = stream.write_all(&answer(status, &[], b"", Going::Last));
                     break 'connection;
                 }
             }
@@ -1837,13 +1879,69 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_says_how_long_it_is_and_whether_its_the_last() {
-        let said = String::from_utf8(answer(200, &[("Content-Type", "application/json")], b"{}", false)).unwrap();
+    fn an_answer_says_whether_its_the_last() {
+        let said = String::from_utf8(answer(200, &[("Content-Type", "application/json")], b"{}", Going::On)).unwrap();
         assert!(said.starts_with("HTTP/1.1 200 OK\r\n"));
-        assert!(said.contains("Content-Length: 2\r\n") && said.contains("Content-Type: application/json\r\n"));
-        assert!(said.ends_with("\r\n\r\n{}") && !said.contains("Connection"));
-        let refused = String::from_utf8(answer(404, &[], b"", true)).unwrap();
+        assert!(said.contains("Content-Type: application/json\r\n"));
+        assert!(said.ends_with("\r\n\r\n2\r\n{}\r\n0\r\n\r\n") && !said.contains("Connection"));
+        let refused = String::from_utf8(answer(404, &[], b"", Going::Last)).unwrap();
         assert!(refused.starts_with("HTTP/1.1 404 Not Found\r\n") && refused.contains("Connection: close\r\n"));
+        // How it goes is the request's: the last where it says so.
+        let (asked, _) = whole(b"POST / HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
+        assert_eq!(Going::to(&asked), Going::On);
+        let (last, _) = whole(b"POST / HTTP/1.1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        assert_eq!(Going::to(&last), Going::Last);
+    }
+
+    #[test]
+    fn to_a_request_of_http_1_0_an_answer_goes_as_it_is_and_the_connection_closes() {
+        // (HTTP/1.0 knows no chunks: the answer ends where the
+        // connection does, and its length isn't said there either.)
+        let (old, _) = whole(b"POST / HTTP/1.0\r\nContent-Length: 0\r\n\r\n");
+        assert_eq!(Going::to(&old), Going::Plain);
+        let (head, body) = parted(answer(
+            200,
+            &[("Content-Type", "application/json")],
+            b"{}",
+            Going::Plain,
+        ));
+        assert!(head.contains("Connection: close\r\n"), "{head}");
+        assert!(!head.contains("Transfer-Encoding"), "{head}");
+        assert!(!head.to_ascii_lowercase().contains("content-length"), "{head}");
+        assert_eq!(body, b"{}");
+    }
+
+    /// An answer as it's sent, its head and its body apart.
+    fn parted(sent: Vec<u8>) -> (String, Vec<u8>) {
+        let at = find(&sent, b"\r\n\r\n", 0).expect("a head");
+        (
+            String::from_utf8(sent[..at + 4].to_vec()).unwrap(),
+            sent[at + 4..].to_vec(),
+        )
+    }
+
+    #[test]
+    fn an_answer_comes_in_chunks_and_never_says_how_long_it_is() {
+        // (On some Windows PCs another program rewrites an answer that
+        // says how long it is, and damages it, so that agents can't
+        // connect: one that comes in chunks it lets through.)
+        let (head, body) = parted(answer(
+            200,
+            &[("Content-Type", "application/json")],
+            b"{\"a\":1}",
+            Going::On,
+        ));
+        assert!(head.contains("Transfer-Encoding: chunked\r\n"), "{head}");
+        assert!(!head.to_ascii_lowercase().contains("content-length"), "{head}");
+        assert_eq!(body, b"7\r\n{\"a\":1}\r\n0\r\n\r\n");
+        assert!(matches!(unchunked(&body), Chunks::Whole(whole, used) if whole == b"{\"a\":1}" && used == body.len()));
+        // The empty ones too: a notice's, and a refusal's.
+        for (status, going) in [(202, Going::On), (404, Going::Last)] {
+            let (head, body) = parted(answer(status, &[], b"", going));
+            assert!(head.contains("Transfer-Encoding: chunked\r\n"), "{head}");
+            assert!(!head.to_ascii_lowercase().contains("content-length"), "{head}");
+            assert_eq!(body, b"0\r\n\r\n");
+        }
     }
 
     #[test]

@@ -109,7 +109,7 @@ fn post(address: &str, tool: &str, arguments: Value) -> Value {
     let mut answer = Vec::new();
     let _ = stream.read_to_end(&mut answer);
     let answer = String::from_utf8_lossy(&answer);
-    let body = answer.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+    let body = &body_of(&answer);
     serde_json::from_str(body).unwrap_or_else(|_| json!({"error": "not an answer"}))
 }
 
@@ -756,4 +756,26 @@ fn main() -> eframe::Result {
             Ok(Box::new(trial))
         }),
     )
+}
+
+/// The body of an answer as the app's server sends it, put together from
+/// its chunks (each with its length, in hex, before it), where it came
+/// in them.
+fn body_of(answer: &str) -> String {
+    let Some((head, mut rest)) = answer.split_once("\r\n\r\n") else {
+        return String::new();
+    };
+    if !head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        return rest.to_string();
+    }
+    let mut body = String::new();
+    while let Some((size, after)) = rest.split_once("\r\n") {
+        let size = usize::from_str_radix(size.split(';').next().unwrap_or("").trim(), 16).unwrap_or(0);
+        if size == 0 {
+            break;
+        }
+        body.push_str(after.get(..size).unwrap_or(after));
+        rest = after.get(size + 2..).unwrap_or("");
+    }
+    body
 }

@@ -575,6 +575,11 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       outside close it too.
     The server answers on this computer alone (it listens at
     `127.0.0.1`), only at its address, and never a page in a browser.
+    Its answers come in chunks, the empty ones too, and never say how
+    long they are (since 0.4.1): on some Windows PCs another program
+    rewrites an answer that says its length and damages it, so that
+    agents couldn't connect. To a request of HTTP/1.0, which knows no
+    chunks, an answer goes as it is and the connection closes after it.
     An agent works on the designs that are open, each a tab: it's told
     which there are and which is in front, what it draws shows on the
     cloth as it's drawn, and each of its calls is one change of the
