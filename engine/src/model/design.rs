@@ -384,8 +384,8 @@ impl Object {
     /// The object as a shape, flat, whatever its stitches are: what it
     /// covers, where it's sewn solid over what its outline goes round (a
     /// fill, a contour, an appliqué, a meander, ripples, cross stitch, a
-    /// tartan) and where it's a satin, from edge to edge of its column;
-    /// of anything else (a running stitch, a border, a pattern of lines
+    /// tartan), where it's a satin, from edge to edge of its column,
+    /// and where it's filled with yarn; of anything else (a running stitch, a border, a pattern of lines
     /// or of figures, a photo's frame), the outline itself, as lines.
     pub fn as_drawn(&self) -> AsDrawn {
         let solid = matches!(
@@ -399,7 +399,14 @@ impl Object {
                 | Stitch::Tartan(_)
                 | Stitch::Satin(_)
         );
-        match self.covered().filter(|_| solid) {
+        // (Yarn laid over a shape covers nothing that's cut from under
+        // it, and is drawn as the shape it fills all the same.)
+        let yarn = matches!(&self.stitch, Stitch::Couching(couching) if couching.fills(&self.path));
+        let filled = || {
+            let area = Area::from_path(&self.path, self.fill_rule, OUTLINE_TOLERANCE);
+            (!area.is_empty()).then_some(area)
+        };
+        match self.covered().filter(|_| solid).or_else(|| yarn.then(filled).flatten()) {
             Some(area) => AsDrawn::Area(area),
             None => AsDrawn::Lines(self.path.flatten(OUTLINE_TOLERANCE)),
         }

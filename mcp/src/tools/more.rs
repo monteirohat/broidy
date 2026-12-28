@@ -180,7 +180,7 @@ pub(super) fn tools(fabric: &Value, replace: &Value) -> Vec<Tool> {
         Tool {
             name: "aim_fill",
             title: "Aim a fill's rows",
-            description: format!("Says which way a fill's rows run, one way at a call. `angle`: they're turned to run at it, and a line they follow is turned with them. `rows`: straight (at their angle, following no line), arc, peak or wave (a line of that shape laid across the fill for them to follow; asked again, the other way up), or follow_shape (the longest stroke found in the shape gives the line they follow, from one of its ends to the other). `along`: a line of one's own for them to follow, each row the line again, moved over sideways.{several}"),
+            description: format!("Says which way a fill's rows run (and those of a shape filled with yarn back and forth, a couching with fill and zigzag rows; not follow_shape), one way at a call. `angle`: they're turned to run at it, and a line they follow is turned with them. `rows`: straight (at their angle, following no line), arc, peak or wave (a line of that shape laid across the fill for them to follow; asked again, the other way up), or follow_shape (the longest stroke found in the shape gives the line they follow, from one of its ends to the other). `along`: a line of one's own for them to follow, each row the line again, moved over sideways.{several}"),
             arguments: json!({
                 "ids": ids(WHICH),
                 "group": group(),

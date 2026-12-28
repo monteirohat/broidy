@@ -62,8 +62,23 @@ fn said(problem: &Problem, words: &Words) -> Option<(usize, Vec<String>)> {
         Problem::ShortStitch { stitches, shortest } => (15, vec![count(stitches), mm(shortest)]),
         Problem::TinyStitches { stitches, mean } => (16, vec![count(stitches), mm(mean)]),
         Problem::Covered => (17, Vec::new()),
+        Problem::NoRoomForYarn => (NO_ROOM, Vec::new()),
         Problem::OffCenter { .. } | Problem::Planner(_) => return None,
     })
+}
+
+/// The kind after the last the words list: a shape with no room for
+/// yarn, whose words are with couching's own.
+const NO_ROOM: usize = 18;
+
+/// What a kind of problem is in a few words, and all there is to say
+/// of it with what's measured still to fill in.
+fn worded(kind: usize, words: &Words) -> (&'static str, &'static str) {
+    if kind == NO_ROOM {
+        (words.couching.no_room_title, words.couching.no_room)
+    } else {
+        (words.issue_titles[kind], words.issue_details[kind])
+    }
 }
 
 /// What's likely to go wrong when a design is sewn, the most serious
@@ -106,7 +121,7 @@ impl Issue {
 
     /// What it is, in the words of a language.
     pub fn title_in(&self, words: &Words) -> &'static str {
-        said(&self.problem, words).map_or("", |(kind, _)| words.issue_titles[kind])
+        said(&self.problem, words).map_or("", |(kind, _)| worded(kind, words).0)
     }
 
     /// All there is to say of it, in the words of a language.
@@ -114,7 +129,7 @@ impl Issue {
         let Some((kind, values)) = said(&self.problem, words) else {
             return String::new();
         };
-        let mut detail = words.issue_details[kind].to_string();
+        let mut detail = worded(kind, words).1.to_string();
         for (place, value) in values.iter().enumerate() {
             detail = detail.replace(&format!("{{{place}}}"), value);
         }
@@ -669,6 +684,54 @@ mod tests {
         assert!(detail.ends_with("Encontrado em 3 lugares; este é o pior."), "{detail}");
         // What isn't said of a design.
         assert_eq!(issue(Problem::OffCenter { by: 20.0 }, 1).title_in(english), "");
+    }
+
+    #[test]
+    fn a_shape_with_no_room_for_yarn_is_said_in_every_language_and_found_once() {
+        use broidy_engine::geom::{Path as Outline, Rect, pt};
+        use broidy_engine::model::{Color, CouchingStitch, Object, Stitch};
+        let none = issue(Problem::NoRoomForYarn, 1);
+        assert_eq!(none.title_in(Language::English.words()), "No room for yarn");
+        assert_eq!(
+            none.detail_in(Language::English.words()),
+            "A part of this shape is too small to hold a line of yarn, and nothing is sewn there. Couch it along \
+             its outline, or make it bigger."
+        );
+        let mut said = std::collections::HashSet::new();
+        for language in Language::ALL {
+            let words = language.words();
+            assert!(!none.title_in(words).is_empty(), "{language:?}");
+            let detail = none.detail_in(words);
+            assert!(detail.chars().count() > 40 && !detail.contains('{'), "{detail}");
+            said.insert((none.title_in(words), detail));
+        }
+        assert_eq!(said.len(), 9);
+        // In a design: of the speck, which sews nothing, a warning; of
+        // a shape with two specks beside it, once, as worth knowing.
+        let yarn = || {
+            Stitch::Couching(CouchingStitch {
+                fill: true,
+                ..CouchingStitch::default()
+            })
+        };
+        let square = |x: f64, side: f64| Outline::rect(Rect::new(pt(x, 0.0), pt(x + side, side)));
+        let mut design = Design::new("Specks");
+        let speck = design.add(Object::new(square(-20.0, 1.0), yarn(), Color::rgb(0x1F, 0x2A, 0x5C)));
+        let mut parts = square(-10.0, 20.0);
+        parts.subpaths.extend(square(14.0, 1.0).subpaths);
+        parts.subpaths.extend(square(18.0, 1.0).subpaths);
+        let shape = design.add(Object::new(parts, yarn(), Color::rgb(0x1F, 0x2A, 0x5C)));
+        let told: Vec<Issue> = (found(&design, &broidy_engine::plan::plan(&design)).into_iter())
+            .filter(|issue| issue.problem == Problem::NoRoomForYarn)
+            .collect();
+        let told: Vec<_> = told
+            .iter()
+            .map(|issue| (issue.object, issue.severity, issue.places))
+            .collect();
+        assert_eq!(
+            told,
+            [(Some(speck), Severity::Warning, 1), (Some(shape), Severity::Note, 1)]
+        );
     }
 
     #[test]

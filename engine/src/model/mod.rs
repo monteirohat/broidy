@@ -87,6 +87,6 @@ pub use stitch::{
     FillStitch, FillStyle, FillTexture, FillUnderlay, FlashRows, FlowDirection, FlowJoin, FlowPattern, FlowStitch,
     MeanderPattern, MeanderStitch, Motif, MotifLayout, MotifStitch, OwnPattern, PatternMode, PhotoStitch, PhotoStyle,
     ReefLine, RippleStitch, RowShape, RunStitch, SashikoPattern, SashikoStitch, SatinColumn, SatinCorners,
-    SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, defaults,
+    SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Stitch, Stripe, TartanStitch, YarnCorner, YarnRows, defaults,
 };
 pub use trace::{Trace, trace};

@@ -134,6 +134,9 @@ fn wide(o: &Object) -> f64 {
         // one side of it as it reaches, where it's moved in or out.
         Stitch::Applique(a) => a.cover() + 2.0 * a.shift().abs(),
         // Its triangles: half their width either side of the line.
+        // (Filling a shape, the yarn's rows are laid half a width
+        // inside its outline, and their triangles reach it.)
+        Stitch::Couching(c) if c.fills(&o.path) => 0.0,
         Stitch::Couching(c) => c.width_sewn(),
         _ => 0.0,
     }
@@ -1131,7 +1134,18 @@ mod tests {
             }),
             RED,
         ));
+        // Filling a shape, the yarn stays within its outline.
+        d.add(Object::new(
+            Path::rect(Rect::new(pt(60.0, 0.0), pt(90.0, 30.0))),
+            Stitch::Couching(CouchingStitch {
+                width: Some(3.0),
+                fill: true,
+                ..CouchingStitch::default()
+            }),
+            RED,
+        ));
         let all = seen(&d);
+        assert!((all[2].bounds.min.x - 60.0).abs() < 1e-9 && (all[2].bounds.max.x - 90.0).abs() < 1e-9);
         assert!((all[0].bounds.min.x + 1.5).abs() < 1e-9 && (all[0].bounds.max.x - 31.5).abs() < 1e-9);
         assert!((all[0].bounds.min.y + 1.5).abs() < 1e-9 && (all[0].bounds.max.y - 31.5).abs() < 1e-9);
         assert!((all[1].bounds.min.x - 48.0).abs() < 1e-9 && (all[1].bounds.max.x - 52.0).abs() < 1e-9);

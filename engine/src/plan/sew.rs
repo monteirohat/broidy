@@ -14,6 +14,7 @@ use crate::model::{
 };
 use crate::stitch::applique::{AppliqueParams, applique};
 use crate::stitch::border::border;
+use crate::stitch::couching::Laying;
 use crate::stitch::fill::{Feather, FillParams, fill, solid};
 use crate::stitch::motif::{self, Edge, MotifParams, motif};
 use crate::stitch::photo::{self, PhotoError};
@@ -534,6 +535,9 @@ fn sew_whole(
 /// (see [`couching::ending_at`]); where it's to start changes nothing.
 fn sew_couching(object: &Object, c: &CouchingStitch) -> Sewn {
     let (spacing, width) = (c.spacing_sewn(), c.width_sewn());
+    if c.fills(&object.path) {
+        return sew_yarn_rows(object, c);
+    }
     let mut lines: Vec<(Vec<Point>, bool)> = (object.path.flatten(FLATTEN_TOLERANCE).into_iter())
         .map(|line| {
             // (Closed, a line of two points would go back along itself.)
@@ -560,6 +564,40 @@ fn sew_couching(object: &Object, c: &CouchingStitch) -> Sewn {
     Sewn {
         groups,
         ..Sewn::default()
+    }
+}
+
+/// Yarn laid over what the object's outline encloses, each line of it
+/// held down as a line is: a block of its own, the machine stopped
+/// before it. Where the yarn ends is the rows' to say: the object's
+/// end point isn't read.
+fn sew_yarn_rows(object: &Object, c: &CouchingStitch) -> Sewn {
+    let how = Laying {
+        rows: c.rows,
+        center: c.center,
+        corner: c.corner,
+        back: c.back,
+        angle: c.angle.to_radians(),
+        guide: (c.guide.as_ref())
+            .and_then(|guide| guide.flatten(FLATTEN_TOLERANCE).into_iter().next())
+            .map(|line| line.points),
+    };
+    let yarn = couching::laid(&object.area(), c.width_sewn(), &how);
+    let groups = (yarn.lines.iter())
+        .map(|line| couching::couching(line, c.spacing_sewn(), c.width_sewn()))
+        .filter(|sewn| sewn.len() >= 2)
+        .map(|sewn| Group {
+            stop_before: true,
+            ..Group::of(vec![Piece::top(sewn, Ends::Fixed)])
+        })
+        .collect();
+    Sewn {
+        groups,
+        ground: None,
+        notes: (yarn.bare > 0)
+            .then(|| couching::NO_ROOM.to_string())
+            .into_iter()
+            .collect(),
     }
 }
 

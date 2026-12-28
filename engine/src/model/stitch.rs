@@ -1686,12 +1686,49 @@ pub struct BlanketStitch {
     pub flip: bool,
 }
 
+/// How yarn is laid over what a shape encloses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum YarnRows {
+    /// Round and round, following the outline.
+    #[default]
+    Spiral,
+    /// Back and forth, in straight rows.
+    Zigzag,
+}
+
+/// The corner zigzag rows of yarn begin in: of the rows as they're
+/// turned by their angle, so that with level rows it's the shape's own
+/// corner, the top being its first row and the left that row's left end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum YarnCorner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl YarnCorner {
+    /// Every one, in the order they're offered.
+    pub const ALL: [YarnCorner; 4] = [
+        YarnCorner::TopLeft,
+        YarnCorner::TopRight,
+        YarnCorner::BottomLeft,
+        YarnCorner::BottomRight,
+    ];
+}
+
 /// Couching: a yarn laid on the cloth along the path and tacked down
 /// by the needle's thread, in small triangles that point the way it's
 /// sewn (see [`crate::stitch::couching`]). The yarn comes from the
 /// couching foot, not from the design: the person lays it where each
 /// line starts and cuts it where the line ends, so the machine is
 /// stopped before every line and after the object.
+///
+/// Along the path as it comes: each subpath a line of yarn. Or, of a
+/// closed outline, over what it encloses (`fill`): rows of yarn a
+/// triangle's width apart, in as few lines as they can be laid in.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CouchingStitch {
     /// From one triangle to the next along the line, mm. None: 3. Sewn
@@ -1703,6 +1740,37 @@ pub struct CouchingStitch {
     /// than the yarn. None: 1.8. Sewn from 0.8 to 4.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<f64>,
+    /// The yarn fills what the outline encloses, where it's a closed
+    /// one (see [`CouchingStitch::fills`]). False: it's laid along the
+    /// outline.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fill: bool,
+    /// Filling: round and round, or back and forth.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub rows: YarnRows,
+    /// Round and round, from the middle outward. False: from the
+    /// outline inward. (Kept through a time in zigzag rows, which don't
+    /// read it.)
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub center: bool,
+    /// Back and forth, the corner the first row begins in. None: the
+    /// one that lays the least yarn between the shape's parts. (Kept
+    /// through a time as a spiral, which doesn't read it.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner: Option<YarnCorner>,
+    /// Filling, the yarn ends on the point it began at: some rows laid
+    /// on the way in and the rest on the way back. False: at the far
+    /// end of its rows.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub back: bool,
+    /// The direction of zigzag rows, degrees clockwise from level, as
+    /// a fill's.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angle: f64,
+    /// A line zigzag rows follow in place of running straight, as a
+    /// fill's (see [`FillStitch::guide`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide: Option<Path>,
 }
 
 impl CouchingStitch {
@@ -1727,6 +1795,46 @@ impl CouchingStitch {
         (self.width.filter(|width| width.is_finite()))
             .unwrap_or(defaults::COUCHING_WIDTH)
             .clamp(Self::WIDTHS.0, Self::WIDTHS.1)
+    }
+
+    /// How far apart rows of yarn are laid over a shape, mm: a
+    /// triangle's width, so that the triangles of one row meet the
+    /// next's, and never under a millimetre.
+    pub fn row_gap(&self) -> f64 {
+        self.width_sewn().max(1.0)
+    }
+
+    /// Whether the yarn fills what `path` encloses: it's set to, and
+    /// the path has a closed outline. (Set to fill, a line is couched
+    /// along itself all the same.)
+    pub fn fills(&self, path: &Path) -> bool {
+        self.fill && path.subpaths.iter().any(|outline| outline.closed)
+    }
+
+    /// Whether the yarn fills what `path` encloses in zigzag rows:
+    /// rows with a direction, set as a fill's is.
+    pub fn zigzags(&self, path: &Path) -> bool {
+        self.rows == YarnRows::Zigzag && self.fills(path)
+    }
+
+    /// Its rows' direction set the way a fill's is: `set` is given a
+    /// fill with this stitch's angle and guide, and what it leaves
+    /// them as is kept.
+    pub fn aim<T>(&mut self, set: impl FnOnce(&mut FillStitch) -> T) -> T {
+        let mut rows = self.aimed();
+        let done = set(&mut rows);
+        self.angle = rows.angle;
+        self.guide = rows.guide;
+        done
+    }
+
+    /// A fill whose rows run as this stitch's zigzag rows do.
+    pub fn aimed(&self) -> FillStitch {
+        FillStitch {
+            angle: self.angle,
+            guide: self.guide.clone(),
+            ..FillStitch::default()
+        }
     }
 }
 

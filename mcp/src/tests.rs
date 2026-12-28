@@ -501,7 +501,10 @@ fn lines_are_couched_with_a_spacing_and_a_width_and_the_machine_stops_at_each() 
     let why = agent
         .call("update_object", json!({"id": yarn, "stitch": {"length": 2}}))
         .expect_err("a couching has no length");
-    assert!(why.contains("Its settings: spacing, width."), "{why}");
+    assert!(
+        why.contains("Its settings: spacing, width, fill, rows, center, corner, back, angle, guide."),
+        "{why}"
+    );
 
     // And an agent is told of it where the kinds are said.
     let tools = agent.ask("tools/list", json!({}))["result"]["tools"]
@@ -517,6 +520,118 @@ fn lines_are_couched_with_a_spacing_and_a_width_and_the_machine_stops_at_each() 
         .expect("how a stitch is asked for");
     assert!(said.contains("\n- couching: "), "{said}");
     assert!(said.contains("1.5 to 6") && said.contains("0.8 to 4"), "{said}");
+}
+
+/// Yarn laid over a shape: round and round or back and forth, where
+/// it begins and ends, its rows aimed as a fill's are, and what's too
+/// small to hold any said.
+#[test]
+fn a_shape_is_filled_with_yarn_as_its_asked_and_whats_too_small_for_any_is_said() {
+    let mut agent = Agent::new("yarn");
+    agent.start("yarn.svg", json!({}));
+    let square = agent.add(
+        json!({"kind": "rect", "center": [0, 0], "width": 30, "height": 30}),
+        json!({"kind": "couching"}),
+    );
+    let stitch = |agent: &mut Agent, id: u64| agent.said("get_object", json!({"id": id}))["stitch"].clone();
+    let stitches = |agent: &mut Agent| {
+        agent.said("check_design", json!({}))["stitches"]
+            .as_u64()
+            .expect("stitches")
+    };
+    let round = stitches(&mut agent);
+    // Filled, as it comes: round and round from its outline in.
+    agent.said("update_object", json!({"id": square, "stitch": {"fill": true}}));
+    assert_eq!(stitch(&mut agent, square), json!({"kind": "couching", "fill": true}));
+    let wound = stitches(&mut agent);
+    assert!(wound > 3 * round, "{wound} {round}");
+    // Back and forth from a corner, ending where it began, its rows at
+    // an angle: each kept as it's given.
+    agent.said(
+        "update_object",
+        json!({"id": square, "stitch": {"rows": "zigzag", "corner": "top_right", "back": true, "angle": 30, "center": true}}),
+    );
+    assert_eq!(
+        stitch(&mut agent, square),
+        json!({
+            "kind": "couching", "fill": true, "rows": "zigzag", "center": true, "corner": "top_right",
+            "back": true, "angle": 30.0,
+        })
+    );
+    let checked = agent.said("check_design", json!({}));
+    assert_eq!(checked["stops"], 0, "{checked}");
+    assert!(
+        checked["stitches"].as_u64().is_some_and(|rows| rows > 3 * round),
+        "{checked}"
+    );
+    agent
+        .call("update_object", json!({"id": square, "stitch": {"rows": "rings"}}))
+        .expect_err("rows are a spiral or a zigzag");
+    agent
+        .call("update_object", json!({"id": square, "stitch": {"corner": "middle"}}))
+        .expect_err("a corner is one of the four");
+    // Its rows are aimed as a fill's are: along a wave, straight again,
+    // turned; round and round it has none to aim.
+    agent.said("aim_fill", json!({"ids": [square], "rows": "wave"}));
+    assert!(stitch(&mut agent, square)["guide"].is_string());
+    agent.said("aim_fill", json!({"ids": [square], "rows": "straight"}));
+    assert!(stitch(&mut agent, square).get("guide").is_none());
+    agent.said("aim_fill", json!({"ids": [square], "angle": -20}));
+    assert_eq!(stitch(&mut agent, square)["angle"], -20.0);
+    agent.said("aim_fill", json!({"ids": [square], "along": "M -15 0 Q 0 -8 15 0"}));
+    let aimed = stitch(&mut agent, square);
+    assert!(
+        aimed["guide"].as_str().is_some_and(|guide| guide.contains('Q')),
+        "{aimed}"
+    );
+    // (Level, the way the line goes: an angle of none isn't written.)
+    assert!(aimed.get("angle").is_none(), "{aimed}");
+    agent.said("update_object", json!({"id": square, "stitch": {"rows": "spiral"}}));
+    agent.refused("aim_fill", json!({"ids": [square], "angle": 10}), "None of them");
+
+    // A speck beside it: nothing of it is sewn, and it's said why.
+    let speck = agent.add(
+        json!({"kind": "rect", "center": [30, 0], "width": 1, "height": 1}),
+        json!({"kind": "couching", "fill": true}),
+    );
+    let checked = agent.said("check_design", json!({}));
+    let told: Vec<&Value> = (checked["issues"].as_array().expect("issues").iter())
+        .filter(|issue| issue["problem"] == "no_room_for_yarn")
+        .collect();
+    assert_eq!(told.len(), 1, "{checked}");
+    assert_eq!(told[0]["object"], speck);
+    assert_eq!(told[0]["severity"], "warning");
+    assert!(
+        told[0]["message"]
+            .as_str()
+            .is_some_and(|said| said.contains("too small"))
+    );
+
+    // And an agent is told of it where the kinds are said, and where
+    // rows are aimed.
+    let tools = agent.ask("tools/list", json!({}))["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .clone();
+    let described = |name: &str| {
+        let tool = tools.iter().find(|tool| tool["name"] == name).expect("the tool");
+        (tool["inputSchema"]["properties"]["stitch"]["description"].as_str())
+            .or(tool["description"].as_str())
+            .expect("what it does")
+            .to_string()
+    };
+    let said = described("add_shape");
+    for word in [
+        "fill (true:",
+        "rows: spiral",
+        "zigzag",
+        "corner:",
+        "back (true:",
+        "center (true:",
+    ] {
+        assert!(said.contains(word), "{word}: {said}");
+    }
+    assert!(described("aim_fill").contains("yarn"));
 }
 
 #[test]

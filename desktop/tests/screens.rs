@@ -42868,6 +42868,7 @@ fn a_spacing_and_a_width_kept_outside_what_the_foot_takes_are_shown_as_theyre_se
     let kept = CouchingStitch {
         spacing: Some(0.4),
         width: Some(6.0),
+        ..CouchingStitch::default()
     };
     let line = Outline::line(pt(-20.0, 0.0), pt(20.0, 0.0));
     let (mut harness, folder) = at_couching("kept", egui::Theme::Light, vec![couched(line, kept.clone())]);
@@ -42914,6 +42915,7 @@ fn couched_lines_are_drawn_as_theyre_sewn_and_as_lines_among_the_shapes() {
                 CouchingStitch {
                     spacing: Some(4.5),
                     width: Some(3.0),
+                    ..CouchingStitch::default()
                 },
             ),
             couched(
@@ -42924,6 +42926,7 @@ fn couched_lines_are_drawn_as_theyre_sewn_and_as_lines_among_the_shapes() {
                 CouchingStitch {
                     spacing: Some(1.5),
                     width: Some(0.8),
+                    ..CouchingStitch::default()
                 },
             ),
         ]
@@ -42953,6 +42956,306 @@ fn couched_lines_are_drawn_as_theyre_sewn_and_as_lines_among_the_shapes() {
         // One picked: its outline is drawn over it.
         app(&mut harness).view = ClothView::Thread;
         click_at(&mut harness, 0.0, -42.0);
+        assert_eq!(picked(&mut harness), [design.objects[0].id]);
+        harness.get_by_label("Couching · 1 layer");
+        keep(&mut harness, &format!("{name}-picked"));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}
+
+/// One of a row's few choices under the kinds in the stitch panel, of
+/// what's couched: what's called that between the kinds' tiles and the
+/// Spacing (a kind's tile is called Fill too, and other panels have an
+/// Outline of their own).
+fn yarn_choice<'a>(harness: &'a Harness<'_, App>, name: &'a str) -> Option<egui_kittest::Node<'a>> {
+    let from = kind_tile(harness, "Couching").rect().bottom();
+    let to = slider(harness, "Spacing").rect().top();
+    harness.query_all_by_label(name).find(|node| {
+        let rect = node.rect();
+        rect.top() >= from && rect.bottom() <= to
+    })
+}
+
+/// Presses one of them, scrolled to if it's out of sight.
+fn choose_yarn(harness: &mut Harness<'_, App>, name: &str) {
+    yarn_choice(harness, name)
+        .unwrap_or_else(|| panic!("a choice of {name}"))
+        .scroll_to_me();
+    harness.run_steps(6);
+    yarn_choice(harness, name)
+        .unwrap_or_else(|| panic!("a choice of {name}"))
+        .click();
+    harness.run_steps(3);
+}
+
+/// Whether one of them is the one chosen.
+fn yarn_chosen(harness: &Harness<'_, App>, name: &str) -> bool {
+    ringed(&yarn_choice(harness, name).unwrap_or_else(|| panic!("a choice of {name}")))
+}
+
+#[test]
+fn a_shape_is_couched_round_its_outline_or_filled_with_yarn_round_and_round_or_back_and_forth() {
+    use broidy_engine::model::{CouchingStitch, YarnCorner, YarnRows};
+    let (mut harness, id) = at_stitches("square");
+    let couching = |harness: &mut Harness<'_, App>| match sewn(harness, id) {
+        Stitch::Couching(couching) => couching,
+        other => panic!("{other:?}"),
+    };
+    let stitches = |harness: &mut Harness<'_, App>| app(harness).document().stats.stitches;
+    tap(&mut harness, "Couching");
+    // A shape: round its outline as it comes, with the choice of filling
+    // it, and nothing of how it's filled until it is.
+    assert!(yarn_chosen(&harness, "Outline") && !yarn_chosen(&harness, "Fill"));
+    for unseen in [
+        "Spiral",
+        "Zigzag",
+        "Edge",
+        "Opposite",
+        "At Start",
+        "Sew Straight",
+        "Fill Angle",
+    ] {
+        assert!(yarn_choice(&harness, unseen).is_none(), "{unseen}");
+    }
+    let round = stitches(&mut harness);
+    // What a choice is, said over it.
+    let away = app(&mut harness).on_screen(pt(40.0, 40.0));
+    yarn_choice(&harness, "Fill").expect("Fill").hover();
+    harness.run_steps(40);
+    harness.get_by_label_contains("Rows of yarn laid over");
+    harness.hover_at(away);
+    harness.run_steps(3);
+
+    // Filled: round and round from its outline to its middle, as it
+    // comes, in the one line of yarn. One change.
+    choose_yarn(&mut harness, "Fill");
+    let wound = CouchingStitch {
+        fill: true,
+        ..CouchingStitch::default()
+    };
+    assert_eq!(couching(&mut harness), wound);
+    assert!(yarn_chosen(&harness, "Fill") && yarn_chosen(&harness, "Spiral") && !yarn_chosen(&harness, "Zigzag"));
+    assert!(yarn_chosen(&harness, "Edge") && yarn_chosen(&harness, "Opposite"));
+    assert!(yarn_choice(&harness, "Sew Straight").is_none());
+    let filled = stitches(&mut harness);
+    assert!(filled > 3 * round, "{filled} {round}");
+    let design = app(&mut harness).document().design.clone();
+    assert_eq!(plan::plan(&design).blocks.len(), 1);
+    keep(&mut harness, "couching-fill-spiral");
+    yarn_choice(&harness, "Center").expect("Center").hover();
+    harness.run_steps(40);
+    harness.get_by_label_contains("winding outward");
+    harness.hover_at(away);
+    harness.run_steps(3);
+    // From its middle, and back to where it began.
+    choose_yarn(&mut harness, "Center");
+    choose_yarn(&mut harness, "At Start");
+    let set = couching(&mut harness);
+    assert!(set.center && set.back && yarn_chosen(&harness, "Center") && yarn_chosen(&harness, "At Start"));
+    undo(&mut harness);
+    undo(&mut harness);
+    assert_eq!(couching(&mut harness), wound);
+
+    // Back and forth: a corner for it to begin in, and its rows' angle
+    // and the line they follow, set as a fill's.
+    choose_yarn(&mut harness, "Zigzag");
+    assert_eq!(couching(&mut harness).rows, YarnRows::Zigzag);
+    assert!(yarn_choice(&harness, "Edge").is_none());
+    assert_eq!(set_to(&harness, "Angle"), "0°");
+    for name in ["Sew Straight", "Arc", "Peak", "Wave", "Fill Angle"] {
+        harness.get_by_label(name);
+    }
+    assert!(stitches(&mut harness) > 3 * round);
+    slide(&mut harness, "Angle", 0.75);
+    let angle = couching(&mut harness).angle;
+    assert!((40.0..=50.0).contains(&angle), "{angle}");
+    tap(&mut harness, "Arc");
+    assert!(couching(&mut harness).guide.is_some() && ringed(&harness.get_by_label("Arc")));
+    keep(&mut harness, "couching-fill-zigzag-arc");
+    tap(&mut harness, "Sew Straight");
+    assert!(couching(&mut harness).guide.is_none());
+    // (The corners are a list: five don't stand side by side.)
+    harness.get_by_label("Yarn Start: Auto").click();
+    harness.run_steps(3);
+    harness.get_by_label("Top Right").click();
+    harness.run_steps(3);
+    assert_eq!(couching(&mut harness).corner, Some(YarnCorner::TopRight));
+    harness.get_by_label("Yarn Start: Top Right");
+    keep(&mut harness, "couching-fill-zigzag");
+
+    // The Fill Angle tool turns its rows on the cloth, as a fill's.
+    tap(&mut harness, "Fill Angle");
+    assert!(app(&mut harness).panels.stitch.aiming);
+    stroke(&mut harness, &[(2.0, 8.0), (6.0, 4.0), (10.0, 0.0), (14.0, -4.0)]);
+    let turned = couching(&mut harness).angle;
+    assert!((turned.abs() - 45.0).abs() <= 2.0 && turned != angle, "{turned}");
+    assert_eq!(set_to(&harness, "Angle"), format!("{}°", turned.round() as i64));
+    keep(&mut harness, "couching-fill-angle-tool");
+    tap(&mut harness, "Fill Angle");
+    assert!(!app(&mut harness).panels.stitch.aiming);
+
+    // Round and round again, then round its outline: what was set of
+    // its rows stays with it, with nothing shown to set it by.
+    choose_yarn(&mut harness, "Spiral");
+    assert!(yarn_choice(&harness, "Fill Angle").is_none() && harness.query_by_label("Yarn Start: Top Right").is_none());
+    choose_yarn(&mut harness, "Outline");
+    let set = couching(&mut harness);
+    assert!(!set.fill && set.rows == YarnRows::Spiral && set.corner == Some(YarnCorner::TopRight));
+    assert!(yarn_choice(&harness, "Spiral").is_none());
+    assert_eq!(stitches(&mut harness), round);
+
+    // A line has nothing to fill: its spacing and its width, whatever
+    // it's kept as.
+    let line = Outline::line(pt(-20.0, 0.0), pt(20.0, 0.0));
+    let kept = CouchingStitch {
+        fill: true,
+        rows: YarnRows::Zigzag,
+        ..CouchingStitch::default()
+    };
+    let (mut harness, folder) = at_couching("line", egui::Theme::Light, vec![couched(line, kept)]);
+    click_at(&mut harness, 0.0, 0.0);
+    harness.get_by_label("Couching · 1 layer");
+    for unseen in ["Outline", "Fill", "Zigzag", "Opposite", "Fill Angle"] {
+        assert!(yarn_choice(&harness, unseen).is_none(), "{unseen}");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A capital M, 26 mm wide and 30 tall, its top left corner at a place.
+fn yarn_m(x: f64, y: f64) -> Outline {
+    let corners = [
+        (0.0, 30.0),
+        (0.0, 0.0),
+        (7.0, 0.0),
+        (13.0, 16.0),
+        (19.0, 0.0),
+        (26.0, 0.0),
+        (26.0, 30.0),
+        (20.0, 30.0),
+        (20.0, 12.0),
+        (15.0, 26.0),
+        (11.0, 26.0),
+        (6.0, 12.0),
+        (6.0, 30.0),
+    ];
+    let points: Vec<Point> = corners.iter().map(|(across, down)| pt(x + across, y + down)).collect();
+    Outline::polyline(&points, true)
+}
+
+/// A capital H, 24 mm wide and 30 tall, its top left corner at a place.
+fn yarn_h(x: f64, y: f64) -> Outline {
+    let corners = [
+        (0.0, 0.0),
+        (7.0, 0.0),
+        (7.0, 11.5),
+        (17.0, 11.5),
+        (17.0, 0.0),
+        (24.0, 0.0),
+        (24.0, 30.0),
+        (17.0, 30.0),
+        (17.0, 18.5),
+        (7.0, 18.5),
+        (7.0, 30.0),
+        (0.0, 30.0),
+    ];
+    let points: Vec<Point> = corners.iter().map(|(across, down)| pt(x + across, y + down)).collect();
+    Outline::polyline(&points, true)
+}
+
+#[test]
+fn shapes_filled_with_yarn_are_drawn_as_theyre_sewn_and_filled_among_the_shapes() {
+    use broidy_engine::model::{CouchingStitch, YarnCorner, YarnRows};
+    let wound = || CouchingStitch {
+        fill: true,
+        ..CouchingStitch::default()
+    };
+    let rows = || CouchingStitch {
+        rows: YarnRows::Zigzag,
+        ..wound()
+    };
+    let square = |x: f64, y: f64| Outline::rect(Rect::new(pt(x, y), pt(x + 26.0, y + 26.0)));
+    // A disc with a hole through it.
+    let ring = |x: f64, y: f64| {
+        let round = |radius: f64| -> Vec<Point> {
+            (0..72)
+                .map(|k| pt(x, y) + Point::from_angle(std::f64::consts::TAU * f64::from(k) / 72.0) * radius)
+                .collect()
+        };
+        let mut disc = Outline::polyline(&round(13.0), true);
+        disc.subpaths.extend(Outline::polyline(&round(5.0), true).subpaths);
+        disc
+    };
+    let things = || {
+        let mut holed = couched(ring(31.0, -31.0), wound());
+        holed.fill_rule = broidy_engine::geom::FillRule::EvenOdd;
+        let mut holed_rows = couched(ring(31.0, 31.0), rows());
+        holed_rows.fill_rule = broidy_engine::geom::FillRule::EvenOdd;
+        vec![
+            couched(square(-46.0, -44.0), wound()),
+            couched(square(-14.0, -44.0), rows()),
+            holed,
+            couched(yarn_m(-46.0, -12.0), wound()),
+            couched(yarn_m(-14.0, -12.0), rows()),
+            couched(
+                yarn_h(-46.0, 22.0 - 2.0),
+                CouchingStitch {
+                    center: true,
+                    back: true,
+                    ..wound()
+                },
+            ),
+            couched(
+                yarn_h(-14.0, 22.0 - 2.0),
+                CouchingStitch {
+                    angle: 90.0,
+                    corner: Some(YarnCorner::TopLeft),
+                    back: true,
+                    ..rows()
+                },
+            ),
+            holed_rows,
+        ]
+    };
+    for (theme, name) in [
+        (egui::Theme::Light, "couching-fills"),
+        (egui::Theme::Dark, "couching-fills-dark"),
+    ] {
+        let (mut harness, folder) = at_couching(name, theme, things());
+        let design = app(&mut harness).document().design.clone();
+        let sewn = plan::plan(&design);
+        // Each a line of yarn (the letters in rows, a line for each of
+        // what their rows are parted into that can't be reached within
+        // the letter), the machine stopped before every one but the
+        // first; and nothing said of any.
+        assert!((8..=12).contains(&sewn.blocks.len()), "{}", sewn.blocks.len());
+        assert!(sewn.blocks[1..].iter().all(|block| block.stop_before));
+        assert!(sewn.notes.is_empty(), "{:?}", sewn.notes);
+        assert_eq!(app(&mut harness).document().stats.stitches, sewn.stitch_count());
+        // Every stitch within its shape's own box, to the reach of a
+        // row spread a little closer than its triangles are wide.
+        for (object, stitches) in design.objects.iter().zip(1..) {
+            let within = object.bounds().inflated(0.5);
+            let points: Vec<Point> = (sewn.runs())
+                .filter(|run| run.spans.iter().any(|span| span.object == object.id))
+                .flat_map(|run| run.points.iter().copied())
+                .collect();
+            assert!(points.len() > 100, "{stitches}: {}", points.len());
+            assert!(points.iter().all(|point| within.contains(*point)), "{stitches}");
+        }
+        keep(&mut harness, name);
+        // Among the shapes each is filled, as a fill is.
+        for object in &design.objects {
+            let flat = broidy_desktop::document::flat(object);
+            assert!(!flat.triangles.is_empty(), "{}", object.name);
+        }
+        app(&mut harness).view = ClothView::Shapes;
+        harness.run_steps(3);
+        keep(&mut harness, &format!("{name}-shapes"));
+        // One picked, with the sewing order in sight: its outline over
+        // it, and each line of yarn a block of the order.
+        app(&mut harness).view = ClothView::Thread;
+        app(&mut harness).settings.collapses(Panel::Sequence.name(), false);
+        click_at(&mut harness, -33.0, -31.0);
         assert_eq!(picked(&mut harness), [design.objects[0].id]);
         harness.get_by_label("Couching · 1 layer");
         keep(&mut harness, &format!("{name}-picked"));

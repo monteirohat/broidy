@@ -14,7 +14,9 @@
 
 use crate::geom::polyline::{Measured, nearest};
 use crate::geom::{Path, Point, Segment, Subpath};
-use crate::model::{Carry, Color, FillStitch, FillStyle, Object, SatinColumn, SatinStitch, Stitch};
+use crate::model::{
+    Carry, Color, FillStitch, FillStyle, Object, SatinColumn, SatinStitch, Stitch, YarnCorner, YarnRows,
+};
 use serde_json::{Value, json};
 
 /// One setting of a name: its word, and what it's set to (nothing, for
@@ -497,9 +499,37 @@ impl Said {
                     };
                     put(stitch, "layout", Some(Value::from(layout)))
                 }
-                "guide" if matches!(stitch, Stitch::Fill(_)) => {
+                "guide" if matches!(stitch, Stitch::Fill(_) | Stitch::Couching(_)) => {
                     put(stitch, "guide", line(text).map(|l| Value::from(l.to_svg(3))))
                 }
+                // Yarn: over the shape or along its outline, round and
+                // round or back and forth, where it begins (a word for
+                // each way of laying it) and where it ends.
+                "yarn" if matches!(stitch, Stitch::Couching(_)) => match text.to_lowercase().as_str() {
+                    "fill" => put(stitch, "fill", Some(Value::from(true))),
+                    "outline" => put(stitch, "fill", Some(Value::Null)),
+                    _ => {}
+                },
+                "rows" if matches!(stitch, Stitch::Couching(_)) => match text.to_lowercase().as_str() {
+                    "zigzag" => put(stitch, "rows", Some(Value::from("zigzag"))),
+                    "spiral" => put(stitch, "rows", Some(Value::Null)),
+                    _ => {}
+                },
+                "begin" if matches!(stitch, Stitch::Couching(_)) => match text.to_lowercase().as_str() {
+                    "center" | "centre" => put(stitch, "center", Some(Value::from(true))),
+                    "edge" => put(stitch, "center", Some(Value::Null)),
+                    "auto" => put(stitch, "corner", Some(Value::Null)),
+                    "tl" => put(stitch, "corner", Some(Value::from("top_left"))),
+                    "tr" => put(stitch, "corner", Some(Value::from("top_right"))),
+                    "bl" => put(stitch, "corner", Some(Value::from("bottom_left"))),
+                    "br" => put(stitch, "corner", Some(Value::from("bottom_right"))),
+                    _ => {}
+                },
+                "finish" if matches!(stitch, Stitch::Couching(_)) => match text.to_lowercase().as_str() {
+                    "start" => put(stitch, "back", Some(Value::from(true))),
+                    "opposite" => put(stitch, "back", Some(Value::Null)),
+                    _ => {}
+                },
                 // One of the engine's patterns worked into a fill, as
                 // it first comes.
                 "texture" if matches!(stitch, Stitch::Fill(_)) => {
@@ -881,6 +911,22 @@ pub(crate) fn written(object: &Object) -> String {
             if !lines.is_empty() {
                 words.push(format!("joins={}", lines.join("/")));
             }
+        }
+        Stitch::Couching(yarn) => {
+            words.extend(yarn.fill.then(|| "yarn=fill".to_string()));
+            words.extend((yarn.rows == YarnRows::Zigzag).then(|| "rows=zigzag".to_string()));
+            words.extend(yarn.center.then(|| "begin=center".to_string()));
+            words.extend(yarn.corner.map(|corner| {
+                let word = match corner {
+                    YarnCorner::TopLeft => "tl",
+                    YarnCorner::TopRight => "tr",
+                    YarnCorner::BottomLeft => "bl",
+                    YarnCorner::BottomRight => "br",
+                };
+                format!("begin={word}")
+            }));
+            words.extend(yarn.back.then(|| "finish=start".to_string()));
+            words.extend(yarn.guide.as_ref().and_then(line_written).map(|l| format!("guide={l}")));
         }
         Stitch::Flow(flow) => {
             // What was drawn to say which way its strokes go.

@@ -242,7 +242,7 @@ const STEEPEST: f64 = 2.0;
 /// A guide line as the rows read it: turned so it runs from left to
 /// right, how far it is above or below its own start at each place
 /// along the way.
-struct Bend {
+pub(super) struct Bend {
     /// Where the line's start is, and the way it heads, radians.
     angle: f64,
     /// (x, y) along it, x always further: a line that doubles back is
@@ -251,7 +251,7 @@ struct Bend {
 }
 
 impl Bend {
-    fn new(guide: &[Point]) -> Option<Bend> {
+    pub(super) fn new(guide: &[Point]) -> Option<Bend> {
         let (&first, &last) = (guide.first()?, guide.last()?);
         let chord = last - first;
         if !chord.is_finite() || chord.length() < 1e-6 {
@@ -287,7 +287,7 @@ impl Bend {
 
     /// An area turned level with the line and bent so that the line's
     /// copies in it are level rows.
-    fn level(&self, area: &Area) -> Area {
+    pub(super) fn level(&self, area: &Area) -> Area {
         let turn = Transform::rotate(-self.angle);
         let mut rings: Vec<Vec<Point>> = Vec::new();
         for ring in area.rings() {
@@ -327,7 +327,7 @@ impl Bend {
     /// Level rows' needle points back where they're sewn: bent as the
     /// line is, with a stitch that the bend made longer than `length`
     /// sewn in two or more.
-    fn back(&self, points: &[Point], length: f64) -> Vec<Point> {
+    pub(super) fn back(&self, points: &[Point], length: f64) -> Vec<Point> {
         let back = Transform::rotate(self.angle);
         let bent = |q: Point| pt(q.x, q.y + self.at(q.x));
         let mut out: Vec<Point> = Vec::with_capacity(points.len());

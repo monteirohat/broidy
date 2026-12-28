@@ -9,8 +9,8 @@ use crate::args::{self, Args, mm};
 use broidy_engine::geom::{Path, Point, Rect, Transform};
 use broidy_engine::model::layout::{self, Mirror};
 use broidy_engine::model::{
-    After, Carry, Design, Eraser, Fabric, Measure, ObjectId, Reference, ReferenceId, RowShape, Simplify, Stitch,
-    StitchRun, Trace, Unite, row_angle,
+    After, Carry, Design, Eraser, Fabric, FillStitch, Measure, ObjectId, Reference, ReferenceId, RowShape, Simplify,
+    Stitch, StitchRun, Trace, Unite, row_angle,
 };
 use broidy_engine::plan;
 use broidy_engine::stitch::Layer;
@@ -509,34 +509,40 @@ impl Session {
         let why = if follow {
             "None of them is a fill with a stroke for its rows to follow: a loop, or a stroke that bends back the way it came, can't be followed by rows side by side."
         } else {
-            "None of them is a fill: only a fill's rows are aimed."
+            "None of them is a fill, or a shape filled with yarn back and forth: only their rows are aimed."
         };
         self.each(args, &ids, why, |design, id| {
             if follow {
                 return design.follow_shape(id).then(|| vec![id]);
             }
             let object = design.object_mut(id)?;
-            if !matches!(object.stitch, Stitch::Fill(_)) {
+            if !object.has_rows() {
                 return None;
             }
+            // (A line of one's own, or straight again at the angle
+            // they had.)
+            let led = |fill: &mut FillStitch| match &along {
+                Some(line) => {
+                    let way = line.end() - line.start;
+                    if way.length() > 1e-6 {
+                        fill.angle = row_angle(way, 0.1);
+                    }
+                    fill.guide = Some(Path {
+                        subpaths: vec![line.clone()],
+                    });
+                    fill.turning = false;
+                }
+                None => fill.guide = None,
+            };
             if let Some(Rows::Laid(shape)) = rows {
                 object.lay_rows(shape);
             } else if let Some(angle) = angle {
                 object.turn_rows(angle);
-            } else if let Stitch::Fill(fill) = &mut object.stitch {
-                match &along {
-                    Some(line) => {
-                        let way = line.end() - line.start;
-                        if way.length() > 1e-6 {
-                            fill.angle = row_angle(way, 0.1);
-                        }
-                        fill.guide = Some(Path {
-                            subpaths: vec![line.clone()],
-                        });
-                        fill.turning = false;
-                    }
-                    // (Straight again, at the angle they had.)
-                    None => fill.guide = None,
+            } else {
+                match &mut object.stitch {
+                    Stitch::Fill(fill) => led(fill),
+                    Stitch::Couching(yarn) => yarn.aim(led),
+                    _ => {}
                 }
             }
             Some(vec![id])

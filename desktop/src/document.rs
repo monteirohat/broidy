@@ -162,6 +162,36 @@ pub struct Document {
     /// was found for.
     issues: Vec<Issue>,
     checked: Option<u64>,
+    /// The spacings its objects had either side of being couched, for
+    /// as long as it's open (see [`Document::resew`]).
+    spacings: HashMap<ObjectId, Spacings>,
+}
+
+/// What's remembered of an object that's been couched: a yarn's
+/// triangles are several times further apart than a fill's rows or a
+/// satin's stitches, and neither spacing is any use to the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Spacings {
+    /// The spacing it last had couched, where one was set.
+    couched: Option<f64>,
+    /// The kind it was when it was last couched, and the spacing set of
+    /// it then.
+    before: Option<(&'static str, Option<f64>)>,
+}
+
+/// The spacing a stitch keeps, where its kind has one and it's set.
+fn spacing_kept(stitch: &Stitch) -> Option<f64> {
+    serde_json::to_value(stitch).ok()?.get("spacing")?.as_f64()
+}
+
+/// Sets a stitch's spacing, of a kind that has one.
+fn keep_spacing(stitch: &mut Stitch, spacing: f64) {
+    if let Ok(serde_json::Value::Object(mut kept)) = serde_json::to_value(&*stitch) {
+        kept.insert("spacing".into(), spacing.into());
+        if let Ok(set) = serde_json::from_value(serde_json::Value::Object(kept)) {
+            *stitch = set;
+        }
+    }
 }
 
 /// How many changes can be gone back over.
@@ -497,6 +527,7 @@ impl Document {
             trying: None,
             issues: Vec::new(),
             checked: None,
+            spacings: HashMap::new(),
         }
     }
 
@@ -1827,14 +1858,44 @@ impl Document {
     /// usually is: one change. Each is named for what it is now, but
     /// for lettering, which is called what it says. False, where
     /// nothing of it can be.
+    ///
+    /// A spacing is kept through a time as couching, for as long as
+    /// the design is open: what's couched again has the spacing it
+    /// last had couched, and what's sewn again as the kind it was
+    /// before the yarn has the spacing it had then.
     pub fn resew(&mut self, kind: &str) -> bool {
         let picked = self.selection.clone();
-        self.change(|design| {
-            let sewn = design.resew(&picked, kind);
-            rename(design, &sewn);
-            (!sewn.is_empty()).then_some(())
-        })
-        .is_some()
+        let mut spacings = std::mem::take(&mut self.spacings);
+        let done = self
+            .change(|design| {
+                let before: Vec<(ObjectId, &'static str, Option<f64>)> = (picked.iter())
+                    .filter_map(|id| design.object(*id))
+                    .map(|object| (object.id, object.stitch.kind(), spacing_kept(&object.stitch)))
+                    .collect();
+                let sewn = design.resew(&picked, kind);
+                for (id, was, spacing) in before {
+                    let Some(object) = design.object_mut(id).filter(|_| sewn.contains(&id)) else {
+                        continue;
+                    };
+                    let kept = spacings.entry(id).or_default();
+                    if let Stitch::Couching(yarn) = &mut object.stitch {
+                        kept.before = Some((was, spacing));
+                        yarn.spacing = kept.couched;
+                    } else if was == "couching" {
+                        kept.couched = spacing;
+                        if let Some((before, Some(spacing))) = kept.before
+                            && before == object.stitch.kind()
+                        {
+                            keep_spacing(&mut object.stitch, spacing);
+                        }
+                    }
+                }
+                rename(design, &sewn);
+                (!sewn.is_empty()).then_some(())
+            })
+            .is_some();
+        self.spacings = spacings;
+        done
     }
 
     /// Changes each object picked that isn't locked, tried out: called
@@ -2017,13 +2078,15 @@ impl Document {
     }
 
     /// The fill whose rows are set on the cloth: the one object picked,
-    /// if it's a fill, and neither lettering, locked nor hidden.
+    /// if it's a fill (or a shape filled with yarn back and forth,
+    /// whose rows are set as a fill's), and neither lettering, locked
+    /// nor hidden.
     pub fn aimed_fill(&self) -> Option<&Object> {
         let [only] = self.selection[..] else {
             return None;
         };
         (self.design.object(only)).filter(|object| {
-            matches!(object.stitch, Stitch::Fill(_))
+            object.has_rows()
                 && object.lettering.is_none()
                 && self.design.is_sewn(object)
                 && !self.design.is_locked(object)
@@ -3959,6 +4022,80 @@ mod tests {
         assert_eq!(object(&document).stitch, Stitch::Fill(FillStitch::default()));
         assert!(document.undo());
         assert!(document.selection_patterned());
+    }
+
+    #[test]
+    fn a_shape_filled_with_yarn_back_and_forth_has_its_rows_set_on_the_cloth_as_a_fills_are() {
+        use broidy_engine::model::YarnRows;
+        let (mut document, square, _) = square_and_line();
+        document.select(&[square]);
+        assert!(document.resew("couching"));
+        // Round its outline, and round and round: no rows to aim.
+        assert!(document.aimed_fill().is_none());
+        let lay = |document: &mut Document, fill: bool, rows: YarnRows| {
+            document.change_picked(|object| {
+                if let Stitch::Couching(yarn) = &mut object.stitch {
+                    (yarn.fill, yarn.rows) = (fill, rows);
+                }
+            })
+        };
+        assert!(lay(&mut document, true, YarnRows::Spiral));
+        assert!(document.aimed_fill().is_none());
+        assert!(lay(&mut document, true, YarnRows::Zigzag));
+        assert_eq!(document.aimed_fill().map(|fill| fill.id), Some(square));
+        assert!(lay(&mut document, false, YarnRows::Zigzag));
+        assert!(document.aimed_fill().is_none());
+    }
+
+    #[test]
+    fn a_spacing_is_kept_through_a_time_as_couching_and_couchings_through_a_time_as_another_kind() {
+        let (mut document, square, _) = square_and_line();
+        document.select(&[square]);
+        let spacing = |document: &Document| {
+            let stitch = &document.design.object(square).unwrap().stitch;
+            let kept = serde_json::to_value(stitch).unwrap();
+            (stitch.kind(), kept.get("spacing").and_then(serde_json::Value::as_f64))
+        };
+        document.change_picked(|object| {
+            if let Stitch::Fill(fill) = &mut object.stitch {
+                fill.spacing = Some(0.6);
+            }
+        });
+        // Couched, it's as couching usually is: a fill's rows are
+        // several times closer than a yarn's triangles.
+        assert!(document.resew("couching"));
+        assert_eq!(spacing(&document), ("couching", None));
+        document.change_picked(|object| {
+            if let Stitch::Couching(yarn) = &mut object.stitch {
+                yarn.spacing = Some(4.0);
+            }
+        });
+        // A fill again, its rows are as far apart as they were; and
+        // couched again, its triangles.
+        assert!(document.resew("fill"));
+        assert_eq!(spacing(&document), ("fill", Some(0.6)));
+        assert!(document.resew("couching"));
+        assert_eq!(spacing(&document), ("couching", Some(4.0)));
+        // Sewn as a kind it wasn't before the yarn, it's as that kind
+        // usually is, as between any two kinds: a fill's spacing is no
+        // satin's.
+        assert!(document.resew("satin"));
+        assert_eq!(spacing(&document), ("satin", None));
+        assert!(document.resew("couching"));
+        assert_eq!(spacing(&document), ("couching", Some(4.0)));
+        assert!(document.resew("fill"));
+        assert_eq!(spacing(&document), ("fill", None));
+        // Taken back, each is as it was; and what's remembered is the
+        // design's own: another's objects have none of it.
+        assert!(document.undo() && document.undo());
+        assert_eq!(spacing(&document), ("satin", None));
+        let (mut other, square, _) = square_and_line();
+        other.select(&[square]);
+        assert!(other.resew("couching"));
+        assert_eq!(
+            other.design.object(square).unwrap().stitch,
+            Stitch::Couching(broidy_engine::model::CouchingStitch::default())
+        );
     }
 
     #[test]

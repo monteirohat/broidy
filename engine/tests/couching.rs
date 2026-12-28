@@ -79,6 +79,7 @@ fn spacing_and_width_are_sewn_within_what_the_foot_takes_whatever_is_kept() {
     let stitch = CouchingStitch {
         spacing: Some(0.4),
         width: Some(6.0),
+        ..CouchingStitch::default()
     };
     assert_eq!((stitch.spacing_sewn(), stitch.width_sewn()), (1.5, 4.0));
     let usual = CouchingStitch::default();
@@ -337,6 +338,7 @@ fn a_design_file_keeps_couching_and_a_drawing_named_for_it_is_couched() {
     let stitch = CouchingStitch {
         spacing: Some(4.0),
         width: Some(2.5),
+        ..CouchingStitch::default()
     };
     let mut made = design(vec![
         Object::new(line((0.0, 0.0), (30.0, 0.0)), Stitch::Couching(stitch.clone()), RED),
@@ -416,7 +418,13 @@ fn couching_sets_off_none_of_the_designs_checks() {
         (Some(1.5), Some(0.8)),
         (Some(6.0), Some(4.0)),
     ] {
-        let stitch = || Stitch::Couching(CouchingStitch { spacing, width });
+        let stitch = || {
+            Stitch::Couching(CouchingStitch {
+                spacing,
+                width,
+                ..CouchingStitch::default()
+            })
+        };
         let mut wave = Path::line(pt(-40.0, 30.0), pt(-20.0, 24.0));
         wave.line_to(pt(0.0, 32.0)).line_to(pt(40.0, 26.0));
         let made = design(vec![

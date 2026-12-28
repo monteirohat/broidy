@@ -16,7 +16,7 @@ use crate::theme::{self, SEMIBOLD};
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::geom::{FLATTEN_TOLERANCE, Path, pt};
-use broidy_engine::model::{Object, Stitch, row_angle};
+use broidy_engine::model::{Object, row_angle};
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, Key, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind, Ui, Vec2,
     pos2, vec2,
@@ -65,11 +65,9 @@ impl Rows {
 
 /// The line shown across a fill, as the points it's dragged by.
 fn points(object: &Object) -> Vec<broidy_engine::geom::Point> {
-    match &object.stitch {
-        Stitch::Fill(fill) => (fill.aim_line(object.bounds()).0.anchors().iter())
-            .map(|anchor| anchor.at)
-            .collect(),
-        _ => Vec::new(),
+    match object.aim_line() {
+        Some((line, _)) => line.anchors().iter().map(|anchor| anchor.at).collect(),
+        None => Vec::new(),
     }
 }
 
@@ -168,10 +166,7 @@ impl Canvas {
             Some(index) => {
                 let to = self.place(at);
                 document.adjust_picked(|object| {
-                    let bounds = object.bounds();
-                    if let Stitch::Fill(fill) = &mut object.stitch {
-                        fill.drag_aim(bounds, index, to);
-                    }
+                    object.drag_aim(index, to);
                 });
             }
             None => {
@@ -206,10 +201,7 @@ impl Canvas {
         } else if held.point.is_none() {
             let reach = self.mm(NEAR);
             document.change_picked(|object| {
-                let bounds = object.bounds();
-                if let Stitch::Fill(fill) = &mut object.stitch {
-                    fill.split_aim(bounds, at, reach);
-                }
+                object.split_aim(at, reach);
             });
         }
     }
@@ -222,10 +214,9 @@ impl Canvas {
         let Some(object) = document.aimed_fill() else {
             return;
         };
-        let Stitch::Fill(fill) = &object.stitch else {
+        let Some((line, _)) = object.aim_line() else {
             return;
         };
-        let (line, _) = fill.aim_line(object.bounds());
         let shade = Color32::from_black_alpha(115);
         for flat in (Path { subpaths: vec![line] }).flatten(FLATTEN_TOLERANCE) {
             let across: Vec<Pos2> = flat.points.iter().map(|p| self.spot(*p)).collect();

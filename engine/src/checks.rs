@@ -79,6 +79,9 @@ pub enum Problem {
     TinyStitches { stitches: usize, mean: f64 },
     /// A fill wholly under fills sewn after it: none of it shows.
     Covered,
+    /// A shape to be filled with yarn, or a part of it, too small to
+    /// hold a line of it: that much isn't sewn.
+    NoRoomForYarn,
     /// Something the planner couldn't do as asked, in its words.
     Planner(String),
 }
@@ -108,6 +111,7 @@ impl Problem {
             Problem::ShortStitch { .. } => "short_stitch",
             Problem::TinyStitches { .. } => "tiny_stitches",
             Problem::Covered => "covered",
+            Problem::NoRoomForYarn => "no_room_for_yarn",
             Problem::Planner(_) => "planner",
         }
     }
@@ -194,10 +198,22 @@ pub fn check(design: &Design, plan: &StitchPlan) -> Vec<Issue> {
             at: None,
         });
     }
+    let mut sewn = None;
     for note in &plan.notes {
+        // Yarn that doesn't fit: worth knowing where the rest of the
+        // shape is sewn, and more than that where nothing is.
+        let (severity, problem) = if note.message == crate::stitch::couching::NO_ROOM {
+            let sewn = sewn.get_or_insert_with(|| plan.object_stitches());
+            match sewn.get(&note.object) {
+                Some(1..) => (Severity::Note, Problem::NoRoomForYarn),
+                _ => (Severity::Warning, Problem::NoRoomForYarn),
+            }
+        } else {
+            (Severity::Note, Problem::Planner(note.message.clone()))
+        };
         issues.push(Issue {
-            severity: Severity::Note,
-            problem: Problem::Planner(note.message.clone()),
+            severity,
+            problem,
             object: Some(note.object),
             at: None,
         });

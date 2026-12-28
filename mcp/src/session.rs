@@ -16,6 +16,7 @@ use broidy_engine::patterns;
 use broidy_engine::plan::{self, StitchPlan};
 use broidy_engine::raster::Raster;
 use broidy_engine::shapes::{self, catalog::CatalogShape};
+use broidy_engine::stitch::couching;
 use broidy_engine::text::{self, Fonts};
 use broidy_engine::threads::Chart;
 use serde_json::{Map, Value, json};
@@ -165,7 +166,12 @@ const SETTINGS: [(&str, &[&str]); 17] = [
     ("border", &["length", "passes"]),
     ("sashiko", &["pattern", "size", "length", "angle", "bean", "band"]),
     ("manual", &[]),
-    ("couching", &["spacing", "width"]),
+    (
+        "couching",
+        &[
+            "spacing", "width", "fill", "rows", "center", "corner", "back", "angle", "guide",
+        ],
+    ),
 ];
 
 /// The settings each way of sewing a photo has, besides those every
@@ -809,6 +815,7 @@ fn problem(problem: &Problem) -> (&'static str, String) {
             "covered",
             "All of it is under fills sewn after it: none of it shows.".into(),
         ),
+        Problem::NoRoomForYarn => ("no_room_for_yarn", couching::NO_ROOM.into()),
         Problem::Planner(said) => ("planner", said.clone()),
     }
 }

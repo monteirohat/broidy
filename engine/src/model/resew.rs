@@ -965,10 +965,12 @@ impl Object {
 
     /// Which line a fill's rows follow, if it's an arc, a peak or a
     /// wave as it's laid across the fill, and whether the other way up
-    /// (see [`FillStitch::rows`]).
+    /// (see [`FillStitch::rows`]). A shape filled with yarn back and
+    /// forth has rows as a fill has, here and in what follows.
     pub fn rows_laid(&self) -> Option<(RowShape, bool)> {
         match &self.stitch {
             Stitch::Fill(fill) => fill.rows(&self.ring()),
+            Stitch::Couching(yarn) if yarn.zigzags(&self.path) => yarn.aimed().rows(&self.ring()),
             _ => None,
         }
     }
@@ -978,9 +980,14 @@ impl Object {
     /// isn't a fill.
     pub fn lay_rows(&mut self, shape: RowShape) -> bool {
         let ring = self.ring();
+        let path = &self.path;
         match &mut self.stitch {
             Stitch::Fill(fill) => {
                 fill.lay(shape, &ring);
+                true
+            }
+            Stitch::Couching(yarn) if yarn.zigzags(path) => {
+                yarn.aim(|rows| rows.lay(shape, &ring));
                 true
             }
             _ => false,
@@ -993,11 +1000,63 @@ impl Object {
     /// [`FillStitch::turn_over`]). False, of what isn't a fill.
     pub fn turn_rows(&mut self, angle: f64) -> bool {
         let ring = self.ring();
+        let path = &self.path;
         match &mut self.stitch {
             Stitch::Fill(fill) => {
                 fill.turn_over(&ring, angle);
                 true
             }
+            Stitch::Couching(yarn) if yarn.zigzags(path) => {
+                yarn.aim(|rows| rows.turn_over(&ring, angle));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the object has rows whose direction is set on the cloth:
+    /// a fill, and a shape filled with yarn back and forth.
+    pub fn has_rows(&self) -> bool {
+        match &self.stitch {
+            Stitch::Fill(_) => true,
+            Stitch::Couching(yarn) => yarn.zigzags(&self.path),
+            _ => false,
+        }
+    }
+
+    /// The line shown across the object to set which way its rows run,
+    /// and whether it's one they follow (see [`FillStitch::aim_line`]).
+    /// None, of what has no rows.
+    pub fn aim_line(&self) -> Option<(Subpath, bool)> {
+        let bounds = self.bounds();
+        match &self.stitch {
+            Stitch::Fill(fill) => Some(fill.aim_line(bounds)),
+            Stitch::Couching(yarn) if yarn.zigzags(&self.path) => Some(yarn.aimed().aim_line(bounds)),
+            _ => None,
+        }
+    }
+
+    /// Point `index` of that line dragged to `to` (see
+    /// [`FillStitch::drag_aim`]). False, of what has no rows too.
+    pub fn drag_aim(&mut self, index: usize, to: Point) -> bool {
+        let bounds = self.bounds();
+        let path = &self.path;
+        match &mut self.stitch {
+            Stitch::Fill(fill) => fill.drag_aim(bounds, index, to),
+            Stitch::Couching(yarn) if yarn.zigzags(path) => yarn.aim(|rows| rows.drag_aim(bounds, index, to)),
+            _ => false,
+        }
+    }
+
+    /// A point more on that line, where it's nearest `at`, within
+    /// `reach` (see [`FillStitch::split_aim`]). False, of what has no
+    /// rows too.
+    pub fn split_aim(&mut self, at: Point, reach: f64) -> bool {
+        let bounds = self.bounds();
+        let path = &self.path;
+        match &mut self.stitch {
+            Stitch::Fill(fill) => fill.split_aim(bounds, at, reach),
+            Stitch::Couching(yarn) if yarn.zigzags(path) => yarn.aim(|rows| rows.split_aim(bounds, at, reach)),
             _ => false,
         }
     }

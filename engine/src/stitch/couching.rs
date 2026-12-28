@@ -4,10 +4,24 @@
 //! all that's planned is the needle's way: along the line the yarn is
 //! to follow, with a small triangle across it every so far that tacks
 //! it down.
+//!
+//! Over what a shape encloses the yarn is laid in rows a triangle's
+//! width apart ([`laid`]): round and round following the outline
+//! (`spiral`), or back and forth (`zigzag`), in as few lines as it
+//! can be, each new line being a stop of the machine; and what's too
+//! narrow for rows has a line down its middle (`narrow`).
 
+mod depth;
+mod narrow;
+mod spiral;
+mod ways;
+mod zigzag;
+
+use super::fill::Bend;
 use super::running;
-use crate::geom::Point;
 use crate::geom::polyline::{self, Measured};
+use crate::geom::{Area, Point};
+use crate::model::{YarnCorner, YarnRows};
 
 /// How long the stitches are that run from a line's start to its first
 /// triangle and from its last to its end, mm, at the most.
@@ -145,6 +159,101 @@ pub fn couching(line: &[Point], spacing: f64, width: f64) -> Vec<Point> {
     // The line's last point exactly, not as arithmetic left it.
     *out.last_mut().unwrap() = pts[pts.len() - 1];
     out
+}
+
+/// What's said of a shape filled with yarn that has a part too small
+/// to hold any (a whole part of it: see [`Laid::bare`]).
+pub const NO_ROOM: &str = "A part of this shape is too small to hold a line of yarn, and nothing is sewn there: couch it \
+                           along its outline, or make it bigger.";
+
+/// How yarn is laid over what a shape encloses.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Laying {
+    /// Round and round, or back and forth.
+    pub rows: YarnRows,
+    /// Round and round, from the middle outward.
+    pub center: bool,
+    /// Back and forth, the corner the first row begins in. None: the
+    /// one that lays the least yarn between the shape's parts.
+    pub corner: Option<YarnCorner>,
+    /// It ends on the point it began at.
+    pub back: bool,
+    /// Which way zigzag rows run, radians clockwise from level.
+    pub angle: f64,
+    /// A line zigzag rows follow in place of running straight, where
+    /// it is on the cloth, in straight pieces.
+    pub guide: Option<Vec<Point>>,
+}
+
+/// Yarn laid over a shape.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Laid {
+    /// The lines of yarn, in the order they're sewn: the rows first,
+    /// then a line down the middle of each place too narrow for rows.
+    /// One that ends where it began has its first point again at its
+    /// end.
+    pub lines: Vec<Vec<Point>>,
+    /// How many whole parts of the shape hold no yarn at all, too
+    /// small for a row and for a line down their middle.
+    pub bare: usize,
+}
+
+/// Rows of yarn are never laid closer than this, mm, however narrow
+/// the triangles.
+const LEAST_GAP: f64 = 1.0;
+/// Rows that follow a line are bent back onto the cloth in steps of
+/// this much of a row's gap, and what the bending leaves within that
+/// much of a gap of straight is left out again.
+const BENT_IN: f64 = 0.5;
+const BENT_TO: f64 = 0.05;
+/// A line down the middle of an arm or an end of a wider part is laid
+/// if it's at least this many triangles' widths long (down a part
+/// that's narrow as a whole, one width).
+const ARM: f64 = 3.0;
+
+/// Lays yarn over `area` for triangles `width` mm wide: rows that far
+/// apart (a millimetre at the least), the outermost half as far inside
+/// the outline, in as few lines as they can be laid in with all of the
+/// yarn inside the shape; then a line down the middle of each place
+/// too narrow for rows.
+pub fn laid(area: &Area, width: f64, how: &Laying) -> Laid {
+    if area.is_empty() || !width.is_finite() || width <= 0.0 {
+        return Laid::default();
+    }
+    let gap = width.max(LEAST_GAP);
+    let bend = (how.guide.as_deref())
+        .filter(|_| how.rows == YarnRows::Zigzag)
+        .and_then(Bend::new);
+    let rows = match (how.rows, bend) {
+        (YarnRows::Spiral, _) => spiral::spiral(area, gap, how.center, how.back),
+        // Along a line: the shape straightened along it, the rows laid
+        // level there, and the yarn bent back as the line is.
+        (YarnRows::Zigzag, Some(bend)) => (zigzag::zigzag(&bend.level(area), gap, how.corner, how.back, 0.0).iter())
+            .map(|line| {
+                let mut bent = polyline::simplify(&bend.back(line, gap * BENT_IN), gap * BENT_TO);
+                if how.back && line.len() >= 2 && line[0] == line[line.len() - 1] {
+                    let last = bent.len() - 1;
+                    bent[last] = bent[0];
+                }
+                bent
+            })
+            .collect(),
+        (YarnRows::Zigzag, None) => zigzag::zigzag(area, gap, how.corner, how.back, how.angle),
+    };
+    let narrow = match how.rows {
+        YarnRows::Spiral => narrow::beside_rings(area, gap),
+        YarnRows::Zigzag => narrow::beside_rows(area, gap, &rows),
+    };
+    let mut laid = Laid { lines: rows, bare: 0 };
+    for (place, whole) in narrow {
+        let least = if whole { width } else { ARM * width };
+        let middles = narrow::middles(&place, least);
+        if whole && middles.is_empty() {
+            laid.bare += 1;
+        }
+        laid.lines.extend(middles);
+    }
+    laid
 }
 
 #[cfg(test)]

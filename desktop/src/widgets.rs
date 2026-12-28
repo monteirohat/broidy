@@ -761,6 +761,19 @@ pub fn choice_box(ui: &mut Ui, name: &str, shown: &str, wide: f32) -> Response {
 /// stands raised on it. `name` tells the rail from any other. True when
 /// another is chosen.
 pub fn segmented(ui: &mut Ui, name: &str, choices: &[&str], chosen: &mut usize, wide: f32) -> bool {
+    segmented_hinted(ui, name, choices, &[], chosen, wide)
+}
+
+/// That rail, with what each choice is said over it: `hints` has one
+/// for each of `choices`, or none.
+pub fn segmented_hinted(
+    ui: &mut Ui,
+    name: &str,
+    choices: &[&str],
+    hints: &[&str],
+    chosen: &mut usize,
+    wide: f32,
+) -> bool {
     let colors = theme::palette(ui.ctx());
     let (rail, _) = ui.allocate_exact_size(vec2(wide, 30.0), Sense::hover());
     ui.painter().rect_filled(rail, CornerRadius::same(8), colors.field);
@@ -774,6 +787,10 @@ pub fn segmented(ui: &mut Ui, name: &str, choices: &[&str], chosen: &mut usize, 
         // (Its own, where it stands: the same choice may be offered in
         // a panel and in a window over it at once.)
         let response = ui.interact(rect, ui.scope_id().with((name, place)), Sense::click());
+        let response = match hints.get(place) {
+            Some(hint) => response.on_hover_text(*hint),
+            None => response,
+        };
         let on = *chosen == place;
         response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, *choice));
         let corners = CornerRadius::same(6);

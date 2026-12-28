@@ -39,7 +39,8 @@ use broidy_engine::model::{
     AppliqueStitch, CouchingStitch, FabricPreset, FeatherEdges, FillStitch, FillStyle, FillTexture, FillUnderlay,
     FlowDirection, FlowJoin, FlowPattern, FlowPreset, FlowStitch, MotifLayout, MotifStitch, Object, OwnPattern,
     PatternMode, PatternRun, PhotoStitch, PhotoStyle, ReefLine, RowShape, SashikoStitch, SatinColumn, SatinCorners,
-    SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Sett, Stitch, Stripe, TartanStitch, defaults,
+    SatinPattern, SatinStitch, SatinStyle, SatinUnderlay, Sett, Stitch, Stripe, TartanStitch, YarnCorner, YarnRows,
+    defaults,
 };
 use broidy_engine::plan::satin_rails;
 use broidy_engine::stitch::photo::reef;
@@ -320,6 +321,8 @@ impl StitchPanel {
             return;
         };
         let (stitch, laid, ending) = (sewn.stitch.clone(), sewn.rows_laid(), ends::Said::of(sewn));
+        // (A shape, to couch round or to fill with yarn; not a line.)
+        let closed = sewn.path.subpaths.iter().any(|outline| outline.closed);
         // (A tartan's ready-made setts are shown in its thread.)
         let main = sewn.thread;
         if stitch == Stitch::Manual {
@@ -363,7 +366,7 @@ impl StitchPanel {
         match &stitch {
             Stitch::Fill(fill) => {
                 style_rows(ui, &mut form, fill, &cloth, &mut self.styling);
-                if rows_of(ui, &mut form, fill, laid, self.aiming) {
+                if rows_of(ui, &mut form, fill.guide.is_none(), laid, self.aiming) {
                     self.aiming = !self.aiming;
                     self.arrow_asked = self.aiming;
                     self.guiding = false;
@@ -371,6 +374,16 @@ impl StitchPanel {
                     self.ordering = false;
                 }
                 fill_rows(ui, &mut form, fill, &cloth);
+            }
+            Stitch::Couching(yarn) => {
+                if yarn_rows(ui, &mut form, yarn, closed, laid, self.aiming) {
+                    self.aiming = !self.aiming;
+                    self.arrow_asked = self.aiming;
+                    self.guiding = false;
+                    self.marking = None;
+                    self.ordering = false;
+                }
+                plain_rows(ui, &mut form, &stitch, &cloth);
             }
             Stitch::Sashiko(_) | Stitch::Motif(_) => {}
             Stitch::Satin(satin) => satin_rows(ui, &mut form, satin, column, &cloth),
@@ -869,6 +882,12 @@ pub(crate) fn toggle_row(ui: &mut Ui, title: &str, label: &str, on: bool) -> Opt
 /// in a rail (under the name, where they're too long to stand beside
 /// it). Gives the one chosen, when another is.
 pub(crate) fn pick_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize) -> Option<usize> {
+    pick_row_hinted(ui, title, choices, &[], chosen)
+}
+
+/// That setting, with what each of the few is said over it: `hints`
+/// has one for each of `choices`, or none.
+fn pick_row_hinted(ui: &mut Ui, title: &str, choices: &[&str], hints: &[&str], chosen: usize) -> Option<usize> {
     let colors = theme::palette(ui.ctx());
     let font = theme::font(12.0, SEMIBOLD);
     let widest = (choices.iter())
@@ -885,7 +904,7 @@ pub(crate) fn pick_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize
         let room = titled(ui, title);
         let mut inside = beside(ui, title, room, true);
         let wide = room.width();
-        widgets::segmented(&mut inside, title, choices, &mut now, wide)
+        widgets::segmented_hinted(&mut inside, title, choices, hints, &mut now, wide)
     } else if needed > ui.available_width() {
         // More than a whole line holds side by side (their names ran
         // into one another): a list, in a box that says the one chosen.
@@ -899,7 +918,12 @@ pub(crate) fn pick_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize
             .gap(4.0)
             .show(|ui| {
                 for (place, choice) in choices.iter().enumerate() {
-                    if ui.add(egui::Button::new(*choice).selected(place == chosen)).clicked() {
+                    let button = ui.add(egui::Button::new(*choice).selected(place == chosen));
+                    let button = match hints.get(place) {
+                        Some(hint) => button.on_hover_text(*hint),
+                        None => button,
+                    };
+                    if button.clicked() {
                         asked = Some(place);
                     }
                 }
@@ -923,7 +947,7 @@ pub(crate) fn pick_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize
             colors.text_secondary,
         );
         let wide = ui.available_width();
-        let changed = widgets::segmented(ui, title, choices, &mut now, wide);
+        let changed = widgets::segmented_hinted(ui, title, choices, hints, &mut now, wide);
         ui.add_space(6.0);
         changed
     };
@@ -1041,16 +1065,21 @@ macro_rules! retune {
     };
 }
 
-/// Which way a fill's rows go: straight, or along a line laid across
-/// it as an arc, a peak or a wave (pressed again, the other way over);
-/// and the fill angle tool, which sets it on the cloth. True, when the
-/// tool's button is pressed.
-fn rows_of(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, laid: Option<(RowShape, bool)>, aiming: bool) -> bool {
+/// Which way a fill's rows go (or those of a shape filled with yarn
+/// back and forth): straight, as they are where `straight`, or along a
+/// line laid across it as an arc, a peak or a wave (pressed again, the
+/// other way over); and the fill angle tool, which sets it on the
+/// cloth. True, when the tool's button is pressed.
+fn rows_of(ui: &mut Ui, form: &mut Form<'_>, straight: bool, laid: Option<(RowShape, bool)>, aiming: bool) -> bool {
     let said = words();
     let room = titled(ui, said.direction);
     let mut inside = beside(ui, said.direction, room, false);
-    if rows_button(&mut inside, said.sew_straight, None, false, fill.guide.is_none()).clicked() {
-        change!(form, Fill, |fill| fill.guide = None);
+    if rows_button(&mut inside, said.sew_straight, None, false, straight).clicked() {
+        form.change(|object| match &mut object.stitch {
+            Stitch::Fill(fill) => fill.guide = None,
+            Stitch::Couching(yarn) => yarn.guide = None,
+            _ => {}
+        });
     }
     for (shape, name) in [
         (RowShape::Arc, said.arc),
@@ -1345,6 +1374,78 @@ fn style_button(ui: &mut Ui, name: &str, style: FillStyle, lit: bool) -> Respons
         }
     }
     response.on_hover_text(name)
+}
+
+/// How a shape's yarn is laid: round its outline or over it; and over
+/// it, round and round or back and forth, where it begins and where it
+/// ends, and (back and forth) which way its rows run, set as a fill's
+/// are. Nothing of it for a line, which has only the yarn along it.
+/// True, when the fill angle tool's button is pressed.
+fn yarn_rows(
+    ui: &mut Ui,
+    form: &mut Form<'_>,
+    yarn: &CouchingStitch,
+    closed: bool,
+    laid: Option<(RowShape, bool)>,
+    aiming: bool,
+) -> bool {
+    if !closed {
+        return false;
+    }
+    let said = words();
+    let of = &said.couching;
+    if let Some(fill) = pick_row_hinted(ui, of.shape, &of.shapes, &of.shape_hints, usize::from(yarn.fill)) {
+        change!(form, Couching, |yarn| yarn.fill = fill == 1);
+    }
+    if !yarn.fill {
+        return false;
+    }
+    let zigzag = yarn.rows == YarnRows::Zigzag;
+    if let Some(rows) = pick_row_hinted(ui, of.rows, &of.row_kinds, &of.row_hints, usize::from(zigzag)) {
+        let rows = if rows == 1 { YarnRows::Zigzag } else { YarnRows::Spiral };
+        change!(form, Couching, |yarn| yarn.rows = rows);
+    }
+    let mut pressed = false;
+    if zigzag {
+        // Whichever corner suits, then the four.
+        let now = (yarn.corner).map_or(0, |corner| {
+            1 + YarnCorner::ALL.iter().position(|other| *other == corner).unwrap_or(0)
+        });
+        let hints = [
+            of.auto_hint,
+            of.corner_hint,
+            of.corner_hint,
+            of.corner_hint,
+            of.corner_hint,
+        ];
+        if let Some(corner) = pick_row_hinted(ui, of.start, &of.corners, &hints, now) {
+            let corner = corner
+                .checked_sub(1)
+                .and_then(|place| YarnCorner::ALL.get(place).copied());
+            change!(form, Couching, |yarn| yarn.corner = corner);
+        }
+        if let Some(angle) = slider_row(ui, said.angle, yarn.angle, -90.0..=90.0, 1.0, &degrees(yarn.angle)) {
+            form.adjust(|object| {
+                object.turn_rows(angle);
+            });
+        }
+        pressed = rows_of(ui, form, yarn.guide.is_none(), laid, aiming);
+    } else if let Some(center) = pick_row_hinted(
+        ui,
+        of.start,
+        &of.spiral_starts,
+        &of.spiral_start_hints,
+        usize::from(yarn.center),
+    ) {
+        change!(form, Couching, |yarn| yarn.center = center == 1);
+    }
+    // (The far end of its rows: of a spiral, its middle or its outline.)
+    let far = if zigzag { 2 } else { usize::from(yarn.center) };
+    let hints = [of.opposite_hints[far], of.at_start_hint];
+    if let Some(back) = pick_row_hinted(ui, of.end, &of.ends, &hints, usize::from(yarn.back)) {
+        change!(form, Couching, |yarn| yarn.back = back == 1);
+    }
+    pressed
 }
 
 /// A fill in rows: which way they run and how far apart, how it fades,
