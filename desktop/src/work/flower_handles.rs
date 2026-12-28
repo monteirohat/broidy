@@ -88,6 +88,11 @@ impl Held {
         self.was.handled(self.which, self.to + self.grab)
     }
 
+    /// Whether it's been dragged: the flower tried out set another way.
+    pub(super) fn dragged(&self) -> bool {
+        self.dragged
+    }
+
     /// The pointer's at `at` on the screen, `to` on the cloth.
     pub(super) fn drag(&mut self, at: Pos2, to: Point) {
         self.dragged |= (at - self.pressed).length() >= DRAGGED;

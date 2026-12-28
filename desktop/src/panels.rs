@@ -48,7 +48,9 @@ use crate::transform::TransformPanel;
 use crate::widgets;
 use crate::words::words;
 use broidy_engine::model::ObjectId;
-use eframe::egui::{self, Align, Layout, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use eframe::egui::{
+    self, Align, Key, Layout, Modifiers, PointerButton, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2, pos2, vec2,
+};
 
 /// How wide a panel is.
 pub const WIDE: f32 = 300.0;
@@ -1157,6 +1159,40 @@ pub fn pulled(ui: &Ui, row: &Response) -> bool {
     let pointer = (row.interact_pointer_pos()).filter(|_| row.dragged_by(PointerButton::Primary));
     from.zip(pointer)
         .is_some_and(|(from, pointer)| from.distance(pointer) > TAKEN_PAST)
+}
+
+/// A row of a list that was held, to be put elsewhere in it, was given
+/// up by Undo's keys with the button still down (since 0.4.1): no row is
+/// taken until the button's let go.
+#[derive(Default)]
+pub struct GivenUp(bool);
+
+impl GivenUp {
+    /// Hears Undo's keys while a row is `held`: they give it up, as
+    /// they do what the pointer holds on the cloth, and are heard here
+    /// before the cloth hears them and goes back over a change. Redo's
+    /// are taken too and do nothing: nothing's made again while
+    /// something's held. (A field that's being typed in has the keys.)
+    /// Whether the row was given up just now: it's the list's to let go.
+    pub fn heard(&mut self, ui: &Ui, held: bool) -> bool {
+        self.0 &= ui.input(|input| input.pointer.primary_down());
+        if !held || ui.ctx().memory(|memory| memory.focused().is_some()) {
+            return false;
+        }
+        let (redo, undo) = ui.input_mut(|input| {
+            (
+                input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z),
+                input.consume_key(Modifiers::COMMAND, Key::Z),
+            )
+        });
+        self.0 |= undo && !redo;
+        undo && !redo
+    }
+
+    /// Whether a row was given up, and the button's still down.
+    pub fn still(&self) -> bool {
+        self.0
+    }
 }
 
 /// A row of a list that's `held`, to be put where it's let go: a line

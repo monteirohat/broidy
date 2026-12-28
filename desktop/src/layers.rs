@@ -373,6 +373,8 @@ pub struct Layers {
     /// The reference picture whose row is held, to lie where it's let
     /// go among the pictures.
     laying: Option<ReferenceId>,
+    /// A row that was held was given up by Undo's keys.
+    given_up: panels::GivenUp,
     /// What Add in the panel's head was asked for, until it's heard.
     adding: Option<Addition>,
     /// The folders and groups whose rows are folded: what's in them
@@ -500,6 +502,12 @@ impl Layers {
         if !by_hand {
             self.dragging = None;
         }
+        // Undo's keys let go of a row that's held, where it was: it's
+        // sewn, or lies, where it did, and nothing's gone back over.
+        if (self.given_up).heard(ui, self.dragging.is_some() || self.laying.is_some()) {
+            (self.dragging, self.laying) = (None, None);
+        }
+        let given_up = self.given_up.still();
 
         // (What each layer's issues are, for its row.)
         let mut flags: HashMap<ObjectId, Vec<&Issue>> = HashMap::new();
@@ -603,7 +611,7 @@ impl Layers {
                     flagged: flags.get(&object.id).map_or(&[][..], |flagged| &flagged[..]),
                 };
                 let row = self.row(ui, document, pictures, object, place, &mut renaming);
-                if row.taken && by_hand {
+                if row.taken && by_hand && !given_up {
                     dragging = Some(object.id);
                 }
                 ask = row.ask.or(ask.take());
@@ -662,7 +670,7 @@ impl Layers {
                 let held = laying == Some(reference.id);
                 sliding |= self.opacity_of == Some(reference.id);
                 let (row, press_elsewhere) = self.reference_row(ui, document, reference, last, held, &mut renaming);
-                if row.taken {
+                if row.taken && !given_up {
                     laying = Some(reference.id);
                 }
                 // (A press elsewhere puts the slider away, and does

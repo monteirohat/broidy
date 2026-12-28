@@ -74,6 +74,19 @@ fn points(object: &Object) -> Vec<broidy_engine::geom::Point> {
 }
 
 impl Canvas {
+    /// Whether the pointer holds the fill's line, or is dragging across
+    /// the fill.
+    pub(crate) fn holds_rows(&self) -> bool {
+        self.rows.held.is_some()
+    }
+
+    /// What the fill angle tool holds is given up (see
+    /// [`Canvas::give_up`]). None, with nothing held; else whether it
+    /// had been dragged, the fill's rows tried out another way.
+    pub(crate) fn drop_rows(&mut self) -> Option<bool> {
+        self.rows.held.take().map(|held| held.moved)
+    }
+
     /// Does what the pointer asks of the fill angle tool.
     pub(crate) fn aim_rows(&mut self, ui: &Ui, response: &Response, document: &mut Document) {
         let (stream, down, space) = ui.input(|input| {

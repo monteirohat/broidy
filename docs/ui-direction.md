@@ -323,7 +323,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     its keys to hover for. They go back over the last change to the
     design that's showing and make it again, as the keys do (while
     points are placed, Undo takes the last of them back). One with
-    nothing to do is shown at 35% and can't be pressed.
+    nothing to do is shown at 35% and can't be pressed. While the
+    pointer holds something on the cloth with its button down (since
+    0.4.1; § the keys, Undo with the button down), Undo is lit, for
+    what's held is its to give up, and Redo is at 35%.
   - After Redo, another upright line, then how the design is shown on
     the cloth (§8's views): Shapes, Thread and Stitch Lines. One of
     the three is always chosen, in the accent on the accent wash:
@@ -3980,6 +3983,45 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     move or cut at a time, fifty back. Delete or Backspace removes what's
     picked (what's locked stays), or, while its nodes show, the node
     picked (§ Nodes); Escape lets go of it.
+  - **Undo with the button down** (since 0.4.1). Pressed while the
+    pointer holds something with its button down, Ctrl+Z gives up what's
+    held and nothing else: the design is as it was before the press,
+    no change before it is gone back over, and what was gone back over
+    can still be made again. The rest of the press does nothing, and
+    it's pressed again to begin again. That's so for every tool's
+    press on the cloth: a stroke or a line being drawn (Run, Line,
+    Satin, Fill, Brush, Blob Brush) isn't added, nor a shape being
+    pulled out (Rectangle, Ellipse, Polygon, Star, an eye, a flower),
+    or a border, and no words are begun; the Eraser's stroke
+    rubs nothing out and the Scissors' cuts nothing; Repeat's copies
+    aren't made; what Rotate was turning is as it lay; nothing's
+    measured; with the arrow, what was being moved, resized or turned
+    by the frame is where it was and as it was, and a band picks
+    nothing; a node, a handle or a stretch, a corner's
+    ball, a satin's join, a bracket of lettering on its line, a start
+    or an end point's mark (one being put isn't put), a handle of an
+    eye or of a flower, a needle point or a band over needle points, a
+    fill's angle line, a flow's guide being drawn or a point of one,
+    all are back where they were before the press. A guide held out of
+    a ruler, or one that's being moved, is given up as well: none is
+    put, and one that was there stays where it was. And a row held in
+    the Layers or the Sequence, or a color's bar in the Sequence, is
+    let go where it was: nothing's sewn elsewhere, and no picture laid
+    elsewhere. Until 0.4.1 the keys went back over the change before,
+    or did nothing, and what was held went on and was put in the
+    design when let go (but for what the arrow moved, resized or
+    turned, which was let go); or, of what's shown in the design as it's
+    dragged (a node, a bracket, a needle point), they kept the drag as
+    far as it had gone, as a change of its own, and nothing could be
+    made again. The bar's Undo, asked for while something's held (a
+    lesson can), does the same. Ctrl+Shift+Z does nothing while
+    something's held, as
+    while points are placed: what was gone back over is made again
+    once the button's let go, or after Ctrl+Z gave up what was held.
+    Points being placed with the Pen, Curvature or the Satin Column
+    are as before: Ctrl+Z takes the last one back, held or not.
+    Escape with the button down is as it was: it lets go of what's
+    picked, and takes what's measured off the cloth.
   - With the arrow in hand, or Nodes, the arrow keys move what's picked (objects,
     or pictures to draw over), as in a drawing program: a tenth of a
     millimetre at a press, a millimetre with Shift, and on while the key
@@ -4458,11 +4500,14 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   - However far a node, a handle or a stretch is dragged, it's one
     change to go back over.
   - A change made to the design while the arrow holds something of it
-    (Undo or Redo, or an agent at work on the design) ends the drag
-    there: a node, a handle, a stretch, a bracket of lettering on its
-    line, the frame's handles, and what's being moved. Undo takes
-    back how far the node had gone; what an agent made stays as the
-    agent made it. It's pressed again to be dragged on.
+    (an agent at work on the design) ends the drag there: a node, a
+    handle, a stretch, a bracket of lettering on its line, the frame's
+    handles, and what's being moved. What the agent made stays as the
+    agent made it. It's pressed again to be dragged on. Undo with the
+    button down goes back over no change: it gives up what's held,
+    which is back where it was before the press (since 0.4.1, § the
+    keys; until then Undo took back how far the node had gone, as a
+    change of its own, with nothing left to make again).
 - **The player's bar**, in the tool's bar's place and its look while the
   player is open on the design, whatever the tool: right across the work
   area, 16 from its sides as from its foot, so the timeline is as long as

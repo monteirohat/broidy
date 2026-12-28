@@ -652,6 +652,26 @@ impl Document {
         }
     }
 
+    /// What was being tried out is given up (since 0.4.1): the design is
+    /// as it was before the first try, with nothing of the try to go
+    /// back over, and what had been gone back over is still there to
+    /// make again. (How the design is shown stays as it is.) False,
+    /// where nothing was being tried, or the design is as it was before.
+    pub fn give_up(&mut self) -> bool {
+        let Some(mut before) = self.trying.take() else {
+            return false;
+        };
+        before.view = self.design.view.clone();
+        if before == self.design {
+            return false;
+        }
+        let smart = self.smart_before();
+        self.design = before;
+        self.keep_smart_picked_from(smart);
+        self.replan();
+        true
+    }
+
     /// How many changes there have been to the design: each one made
     /// whole, gone back over or made again, whoever made it. (One that's
     /// only being tried out isn't among them.) Whatever holds something
@@ -4282,6 +4302,52 @@ mod tests {
         assert!(document.flip_selection(false));
         assert!(document.undo() && document.undo() && !document.can_undo());
         assert_eq!(document.design, sample());
+    }
+
+    #[test]
+    fn whats_tried_out_is_given_up_with_nothing_to_go_back_over_and_what_was_gone_back_over_kept() {
+        let (mut document, square, line) = square_and_line();
+        // A change to go back over, and one gone back over to make again.
+        document.select(&[line]);
+        let first = document.design.clone();
+        assert!(document.transform_selection(Transform::translate(pt(0.0, 3.0))));
+        let moved = document.design.clone();
+        assert!(document.transform_selection(Transform::translate(pt(0.0, 5.0))));
+        let again = document.design.clone();
+        assert!(document.undo());
+        assert!(document.can_undo() && document.can_redo());
+        // With nothing tried out, there's nothing to give up.
+        let changes = document.changes();
+        assert!(!document.give_up());
+        assert_eq!(document.design, moved);
+        // The square's corners tried round, and the grid taken off the
+        // cloth meanwhile: given up, the square is as it was, picked
+        // still, the grid stays off, and there's nothing of it to go
+        // back over or to settle.
+        document.select(&[square]);
+        let reach = document.corner_reach(Corner::Round).expect("the square's corners");
+        document.round_selection_to(reach * 0.5, Corner::Round);
+        document.toggle_grid();
+        assert!(document.trying() && document.design.objects != moved.objects);
+        assert!(document.give_up());
+        assert!(!document.trying() && !document.settle());
+        assert_eq!(document.design.objects, moved.objects);
+        assert!(!document.has_grid());
+        assert_eq!(document.selection(), [square]);
+        assert_eq!(document.changes(), changes);
+        // The stitches are the design's as it is again.
+        assert_eq!(document.plan, plan::planned(&document.design).0);
+        // What had been gone back over is made again, and the change
+        // before it is the one gone back over.
+        assert!(document.can_undo() && document.can_redo());
+        assert!(document.redo());
+        assert_eq!(document.design.objects, again.objects);
+        assert!(document.undo() && document.undo());
+        assert_eq!(document.design.objects, first.objects);
+        // Tried and set back to how it was: nothing to give up.
+        document.round_selection_to(reach * 0.5, Corner::Round);
+        document.round_selection_to(0.0, Corner::Round);
+        assert!(!document.give_up() && !document.trying());
     }
 
     #[test]

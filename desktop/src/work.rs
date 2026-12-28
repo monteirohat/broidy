@@ -1967,9 +1967,10 @@ impl Canvas {
             )
         {
             // The design was changed under what the arrow holds of it
-            // (the last change gone back over, an agent at work on it):
-            // it's let go of there. Dragged on, it would be put back as
-            // it was when it was pressed, over the change.
+            // (an agent at work on it; Undo itself gives up what's held,
+            // since 0.4.1, and changes nothing else): it's let go of
+            // there. Dragged on, it would be put back as it was when it
+            // was pressed, over the change.
             self.work.gesture = Gesture::None;
             self.work.held = None;
         }
@@ -2431,21 +2432,102 @@ impl Canvas {
         self.work.mark = None;
     }
 
+    /// Whether the pointer, held down on the cloth, is in the middle of
+    /// something that Undo gives up ([`Canvas::give_up`]): anything but
+    /// a point of a line being placed, whose own Undo is.
+    fn holds(&self) -> bool {
+        !matches!(self.work.gesture, Gesture::None | Gesture::Placed { .. })
+            || self.holds_stitches()
+            || self.holds_rows()
+            || self.holds_guide()
+            || self.holds_ruled()
+    }
+
+    /// Gives up what the pointer, held down on the cloth, is in the
+    /// middle of, as Undo does while it's held (since 0.4.1): the stroke
+    /// or the shape being drawn isn't made; what's picked isn't moved,
+    /// resized, turned or repeated; nothing's rubbed out, cut, measured
+    /// or banded; a click that waits to be let go does nothing; and a
+    /// node, a handle, a bracket, a mark, a join, a needle point, a
+    /// fill's line or a flow's guide that was being dragged is where it
+    /// was pressed. The design is as it was when the pointer was
+    /// pressed: nothing of what was held is a change to go back over,
+    /// no change before it is gone back over, and one gone back over is
+    /// still there to make again. What the press itself picked stays
+    /// picked. The button, still down, does nothing more until it's
+    /// pressed again. False, with nothing held: and with a point of a
+    /// line being placed held, which Undo takes back as ever.
+    pub(crate) fn give_up(&mut self, document: &mut Document) -> bool {
+        // (Whether anything was held, and whether the design was tried
+        // out with it somewhere else, to be put back.)
+        let (mut held, mut tried) = match std::mem::take(&mut self.work.gesture) {
+            Gesture::None => (false, false),
+            placed @ Gesture::Placed { .. } => {
+                self.work.gesture = placed;
+                (false, false)
+            }
+            Gesture::Measuring => {
+                self.work.measured = None;
+                (true, false)
+            }
+            Gesture::Bracketing { room, dragged, .. } => {
+                if dragged {
+                    document.lettering_room = Some(room);
+                }
+                (true, dragged)
+            }
+            Gesture::Reshaping { dragged, .. }
+            | Gesture::Marking { dragged, .. }
+            | Gesture::Cornering { dragged, .. }
+            | Gesture::Gazing { dragged, .. }
+            | Gesture::Joining { dragged, .. } => (true, dragged),
+            Gesture::Flowering(flower) => (true, flower.dragged()),
+            _ => (true, false),
+        };
+        for dropped in [self.drop_stitches(), self.drop_rows(), self.drop_guide()] {
+            held |= dropped.is_some();
+            tried |= dropped == Some(true);
+        }
+        held |= self.drop_ruled();
+        if !held {
+            return false;
+        }
+        if tried {
+            document.give_up();
+        }
+        self.work.held = None;
+        self.work.forget_preview();
+        self.work.lining = None;
+        self.work.lined.clear();
+        self.work.marks = None;
+        self.work.in_line.clear();
+        self.work.cornered = None;
+        self.work.stale = true;
+        true
+    }
+
     /// Whether there's something to go back over: a change to the
-    /// design, or a point of what's being placed.
+    /// design, a point of what's being placed, or (since 0.4.1) what
+    /// the pointer holds on the cloth, which Undo gives up.
     pub fn can_undo(&self, document: &Document) -> bool {
-        self.work.placing.is_some() || document.can_undo()
+        self.work.placing.is_some() || self.holds() || document.can_undo()
     }
 
     /// Whether there's a change gone back over to make again: not while
-    /// points are being placed.
+    /// points are being placed, nor (since 0.4.1) while the pointer
+    /// holds something on the cloth.
     pub fn can_redo(&self, document: &Document) -> bool {
-        self.work.placing.is_none() && document.can_redo()
+        self.work.placing.is_none() && !self.holds() && document.can_redo()
     }
 
     /// Goes back over the last change. While points are placed, the last
-    /// of them is what's taken back.
+    /// of them is what's taken back; and while the pointer holds
+    /// something on the cloth, that's given up and no change is gone
+    /// back over (since 0.4.1: see [`Canvas::give_up`]).
     pub fn undo(&mut self, document: &mut Document) {
+        if self.give_up(document) {
+            return;
+        }
         let Some(placing) = &mut self.work.placing else {
             document.undo();
             return;
@@ -2461,11 +2543,26 @@ impl Canvas {
         self.work.stale = true;
     }
 
-    /// Makes the change last gone back over again.
+    /// Makes the change last gone back over again: not while points are
+    /// being placed, nor (since 0.4.1) while the pointer holds something
+    /// on the cloth, which goes on as it was. (Made again under what's
+    /// held, the change would be one the hand hadn't seen when it
+    /// pressed, and what's held would be put over it.)
     pub fn redo(&mut self, document: &mut Document) {
-        if self.work.placing.is_none() {
+        if self.work.placing.is_none() && !self.holds() {
             document.redo();
         }
+    }
+
+    /// Whether the keys are the cloth's. A field that's being typed in
+    /// has them, and so do the words typed onto the cloth (Escape is
+    /// theirs to be given up by); nor are they the cloth's while
+    /// something waits for an answer, or the menu over the cloth is
+    /// open.
+    pub(crate) fn has_the_keys(&self, ui: &Ui) -> bool {
+        self.work.typing.is_none()
+            && !(ui.ctx()).memory(|memory| memory.focused().is_some() || memory.top_modal_layer().is_some())
+            && !self.menu_open()
     }
 
     /// The keys: going back over a change and making it again, taking
@@ -2484,14 +2581,7 @@ impl Canvas {
             self.work.unnoded = false;
             self.work.unjoined = false;
         }
-        // (A field that's being typed in has the keys, and so do the
-        // words typed onto the cloth: Escape is theirs to be given up by.)
-        if self.work.typing.is_some() || ui.ctx().memory(|memory| memory.focused().is_some()) {
-            return;
-        }
-        // (Nor are they the cloth's while something waits for an answer,
-        // or the menu over the cloth is open.)
-        if ui.ctx().memory(|memory| memory.top_modal_layer().is_some()) || self.menu_open() {
+        if !self.has_the_keys(ui) {
             return;
         }
         let pressed = |modifiers: Modifiers, key: Key| ui.input_mut(|input| input.consume_key(modifiers, key));

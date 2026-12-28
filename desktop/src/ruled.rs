@@ -15,7 +15,9 @@ use crate::tools::Tool;
 use crate::unit::Unit;
 use crate::words::words;
 use broidy_engine::model::Ruled;
-use eframe::egui::{self, Color32, CursorIcon, Key, Painter, PointerButton, Pos2, Rect, Response, Stroke, Ui, pos2};
+use eframe::egui::{
+    self, Color32, CursorIcon, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Stroke, Ui, pos2,
+};
 
 /// The color of a guide.
 const GUIDE: Color32 = Color32::from_rgb(0x00, 0xA6, 0xD6);
@@ -88,6 +90,17 @@ fn kept(turn: f64) -> f64 {
 }
 
 impl Canvas {
+    /// Whether the pointer holds a guide.
+    pub(crate) fn holds_ruled(&self) -> bool {
+        self.ruled.held.is_some()
+    }
+
+    /// The guide the pointer holds is given up (see
+    /// [`Canvas::give_up`]): it isn't put anywhere. Whether one was held.
+    pub(crate) fn drop_ruled(&mut self) -> bool {
+        self.ruled.held.take().is_some()
+    }
+
     /// The guide the pointer holds, as it has it: none, with none
     /// held, or with it over a ruler, where it's let go of for good.
     pub(crate) fn ruling(&self) -> Option<Ruled> {
@@ -137,6 +150,17 @@ impl Canvas {
         // the Hand, or Space held, the pointer drags the cloth.)
         let ours = response.is_pointer_button_down_on() || response.clicked();
         let free = ours && !space && tool != Tool::Hand && self.is_idle();
+        // (Undo's keys give up the guide that's held, as they do
+        // anything the pointer holds on the cloth, and Redo's do nothing
+        // while one is: since 0.4.1. Taken off the cloth, it stays
+        // where it was; drawn out of a ruler, there's none.)
+        if self.ruled.held.is_some() && self.has_the_keys(ui) {
+            let redo = ui.input_mut(|input| input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z));
+            let undo = ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Z));
+            if undo && !redo {
+                self.undo(document);
+            }
+        }
         let mut theirs = self.ruled.held.is_some();
         for (at, pressed) in stream {
             match pressed {

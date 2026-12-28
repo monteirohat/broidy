@@ -302,6 +302,33 @@ impl Canvas {
         document.change(|design| design.clear_stitches(id).then_some(()));
     }
 
+    /// Whether needle points are held by the pointer, or a band is
+    /// being drawn round some.
+    pub(crate) fn holds_stitches(&self) -> bool {
+        (self.by_hand.on.as_ref()).is_some_and(|on| on.held.is_some() || on.band.is_some())
+    }
+
+    /// The needle points held, or the band being drawn, are given up
+    /// (see [`Canvas::give_up`]): the points are where they were when
+    /// they were pressed, and the band picks nothing. None, with neither
+    /// held; else whether the points had been dragged, the design sewn
+    /// with them elsewhere to try it out.
+    pub(crate) fn drop_stitches(&mut self) -> Option<bool> {
+        let on = self.by_hand.on.as_mut()?;
+        let band = on.band.take().is_some();
+        let Some(held) = on.held.take() else {
+            return band.then_some(false);
+        };
+        for &(run, point, was) in &held.going {
+            if let Some(there) = (on.runs.get_mut(run)).and_then(|sewn| sewn.points.get_mut(point)) {
+                *there = was;
+            }
+        }
+        on.stale = false;
+        on.edits += 1;
+        Some(held.dragged)
+    }
+
     /// The stitches as they are in the design now, where it's been
     /// sewn again by something else since they were read (a change gone
     /// back over, a setting, an agent). The points picked stay picked
@@ -383,13 +410,12 @@ impl Canvas {
                 self.close_stitches(document, true);
                 return;
             }
-            if redo || undo {
-                self.let_stitch_go(document);
-                if redo {
-                    self.redo(document);
-                } else {
-                    self.undo(document);
-                }
+            // (With needle points held, or a band, Undo gives that up
+            // and Redo does nothing, since 0.4.1: [`Canvas::give_up`].)
+            if redo {
+                self.redo(document);
+            } else if undo {
+                self.undo(document);
             }
         }
         if !self.keep_up_stitches(document) {

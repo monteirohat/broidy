@@ -11672,6 +11672,793 @@ fn a_change_made_to_the_design_under_a_drag_ends_the_drag() {
     assert_eq!(nodes(&mut harness), moved);
 }
 
+/// Two short lines drawn low on the cloth, out of the way, and the
+/// second gone back over, with the tool that was in hand taken again:
+/// the first is the change there is to go back over, the second the one
+/// to make again. The objects there are then. (Drawing them lets go of
+/// what was picked.)
+fn a_change_each_way(harness: &mut Harness<'_, App>) -> Vec<Object> {
+    let tool = app(harness).tools.in_hand();
+    app(harness).tools.take(Tool::Line);
+    harness.run_steps(2);
+    let had = objects(harness).len();
+    stroke(harness, &[(-44.0, 40.0), (-34.0, 40.0)]);
+    stroke(harness, &[(34.0, 40.0), (44.0, 40.0)]);
+    assert_eq!(objects(harness).len(), had + 2);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    app(harness).tools.take(tool);
+    harness.run_steps(2);
+    let document = app(harness).document();
+    assert!(document.can_undo() && document.can_redo());
+    let there = objects(harness);
+    assert_eq!(there.len(), had + 1);
+    there
+}
+
+/// What the objects are, in a line: for saying what isn't as it was.
+fn told(objects: &[Object]) -> String {
+    let each = |object: &Object| {
+        let round = object.path.tight_bounds();
+        format!(
+            "{} at {:.1},{:.1} {:.1}x{:.1}",
+            object.name,
+            round.min.x,
+            round.min.y,
+            round.width(),
+            round.height()
+        )
+    };
+    format!("[{}]", objects.iter().map(each).collect::<Vec<_>>().join("; "))
+}
+
+/// Presses at the first of some points of the screen and goes through
+/// the rest with the button down; held there, Z is pressed with `keys`
+/// held; then the pointer goes on through `on`, the button still down,
+/// and lets go at the last of them.
+fn held_with_keys(harness: &mut Harness<'_, App>, through: &[egui::Pos2], keys: egui::Modifiers, on: &[egui::Pos2]) {
+    press(harness, through[0]);
+    for point in &through[1..] {
+        harness.hover_at(*point);
+        harness.run_steps(1);
+    }
+    harness.key_press_modifiers(keys, egui::Key::Z);
+    harness.run_steps(1);
+    for point in on {
+        harness.hover_at(*point);
+        harness.run_steps(1);
+    }
+    harness.drop_at(*on.last().unwrap_or(&through[through.len() - 1]));
+    harness.run_steps(2);
+}
+
+/// The same, by places on the cloth, mm from the hoop's middle.
+fn held_on_cloth_with_keys(
+    harness: &mut Harness<'_, App>,
+    through: &[(f64, f64)],
+    keys: egui::Modifiers,
+    on: &[(f64, f64)],
+) {
+    let at = |harness: &mut Harness<'_, App>, places: &[(f64, f64)]| -> Vec<egui::Pos2> {
+        places.iter().map(|(x, y)| app(harness).on_screen(pt(*x, *y))).collect()
+    };
+    let (through, on) = (at(harness, through), at(harness, on));
+    held_with_keys(harness, &through, keys, &on);
+}
+
+/// After Undo's keys were pressed with something held: the design is as
+/// it was before the press (`before`, of [`a_change_each_way`]), with
+/// nothing of it tried out still; the change before it is there to go
+/// back over, and the one gone back over to make again, which makes it:
+/// the line it was. (It's gone back over again here, to leave things as
+/// they were found.) What isn't so, where something isn't.
+fn whats_held_given_up(harness: &mut Harness<'_, App>, before: &[Object], what: &str) -> Result<(), String> {
+    let now = objects(harness);
+    if now != before {
+        // (Told apart by more than their names and places, where those
+        // are the same.)
+        let same = told(&now) == told(before);
+        return Err(format!(
+            "{what}: the design isn't as it was before the press: {}, where it was {}{}",
+            told(&now),
+            told(before),
+            if same { " (set otherwise)" } else { "" }
+        ));
+    }
+    let (trying, undo, redo) = {
+        let document = app(harness).document();
+        (document.trying(), document.can_undo(), document.can_redo())
+    };
+    if trying {
+        return Err(format!("{what}: something of it is tried out still"));
+    }
+    if !undo {
+        return Err(format!("{what}: the change before it isn't there to go back over"));
+    }
+    if !redo {
+        return Err(format!("{what}: the change gone back over isn't there to make again"));
+    }
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(2);
+    let again = objects(harness);
+    if again.len() != before.len() + 1
+        || again[..before.len()] != *before
+        || again[before.len()].path.subpaths[0].start.x <= 30.0
+    {
+        return Err(format!(
+            "{what}: Redo didn't make the line gone back over again: {}, where before it there was {}",
+            told(&again),
+            told(before)
+        ));
+    }
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    if objects(harness) != before {
+        return Err(format!("{what}: not as it was, with the line gone back over again"));
+    }
+    Ok(())
+}
+
+/// The same, of one thing alone: it's so, or the test ends saying what
+/// isn't.
+fn only_whats_held_is_given_up(harness: &mut Harness<'_, App>, before: &[Object], what: &str) {
+    if let Err(why) = whats_held_given_up(harness, before, what) {
+        panic!("{why}");
+    }
+}
+
+/// Of several things tried one after another, each in a window of its
+/// own: all that weren't so, said together, so that one doesn't hide
+/// the rest.
+fn all_given_up(failed: Vec<String>) {
+    assert!(
+        failed.is_empty(),
+        "{} not given up:\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+}
+
+/// A place on an object's thread, to click it by: a needle point of it,
+/// the middle one of its first length of thread.
+fn on_thread(harness: &mut Harness<'_, App>, id: ObjectId) -> Point {
+    let runs = plan::stitches_of(&app(harness).document().design, id).expect("its stitches");
+    runs[0].points[runs[0].points.len() / 2]
+}
+
+/// Undo's keys pressed with a stroke or a shape begun and the button
+/// still down give up what was being drawn, and nothing else (since
+/// 0.4.1): nothing is added when the button's let go, the change before
+/// it isn't gone back over, and the one gone back over is still there
+/// to make again. The tool draws as ever after.
+#[test]
+fn undo_with_a_stroke_or_a_shape_begun_gives_it_up_and_goes_back_over_nothing() {
+    let round: Vec<(f64, f64)> = (0..=24)
+        .map(|i| {
+            let turn = f64::from(i) / 24.0 * std::f64::consts::TAU;
+            (14.0 * turn.cos(), 12.0 * turn.sin())
+        })
+        .collect();
+    let across = [(-20.0, -15.0), (-10.0, -8.0), (0.0, 0.0), (10.0, 8.0), (20.0, 15.0)];
+    let wavy = wave(0.0);
+    let cases: [(Tool, &[(f64, f64)]); 12] = [
+        (Tool::Run, &wavy),
+        (Tool::Line, &across),
+        (Tool::Satin, &wavy),
+        (Tool::Fill, &round),
+        (Tool::Brush, &wavy),
+        (Tool::BlobBrush, &across),
+        (Tool::Rectangle, &across),
+        (Tool::Ellipse, &across),
+        (Tool::Polygon, &across),
+        (Tool::Star, &across),
+        (Tool::Eye, &across),
+        (Tool::Flower, &across),
+    ];
+    let mut failed = Vec::new();
+    for (tool, places) in cases {
+        let mut harness = at_work(Tool::Line);
+        stroke(&mut harness, &[(-30.0, -30.0), (30.0, -30.0)]);
+        let before = a_change_each_way(&mut harness);
+        app(&mut harness).tools.take(tool);
+        harness.run_steps(2);
+        let (through, on) = places.split_at(places.len() * 2 / 3);
+        held_on_cloth_with_keys(&mut harness, through, UNDO, on);
+        if let Err(why) = whats_held_given_up(&mut harness, &before, &format!("{tool:?}")) {
+            failed.push(why);
+            continue;
+        }
+        // The next stroke is drawn as ever.
+        stroke(&mut harness, places);
+        assert!(objects(&mut harness).len() > before.len(), "{tool:?}: drawn after");
+    }
+    all_given_up(failed);
+}
+
+/// So with the tools that work on what's there, and those that only
+/// look: the eraser's rubbing, the scissors' cut, the copies the Repeat
+/// tool draws out, the Rotate tool's turn, what's being measured, the
+/// Type tool's click and the Border tool's are given up by Undo's keys
+/// pressed with the button down, and nothing's gone back over.
+#[test]
+fn undo_with_the_button_down_gives_up_what_the_eraser_the_scissors_and_the_rest_were_at() {
+    // A line across the cloth, a change each way, and the tool in hand:
+    // the window, the line, and the objects there are.
+    fn with_a_line<'a>(tool: Tool) -> (Harness<'a, App>, ObjectId, Vec<Object>) {
+        let mut harness = at_work(Tool::Line);
+        stroke(&mut harness, &[(-30.0, -20.0), (30.0, -20.0)]);
+        let line = objects(&mut harness)[0].id;
+        let before = a_change_each_way(&mut harness);
+        app(&mut harness).tools.take(tool);
+        harness.run_steps(2);
+        (harness, line, before)
+    }
+    let mut failed: Vec<String> = Vec::new();
+    let mut said = |harness: &mut Harness<'_, App>, before: &[Object], what: &str, also: Option<String>| {
+        failed.extend(whats_held_given_up(harness, before, what).err());
+        failed.extend(also.map(|why| format!("{what}: {why}")));
+    };
+
+    // The eraser, rubbed across the line.
+    let (mut harness, _, before) = with_a_line(Tool::Eraser);
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[(0.0, -28.0), (0.0, -22.0)],
+        UNDO,
+        &[(0.0, -16.0), (0.0, -10.0)],
+    );
+    said(&mut harness, &before, "the eraser", None);
+
+    // The scissors, pressed on the line.
+    let (mut harness, _, before) = with_a_line(Tool::Scissors);
+    held_on_cloth_with_keys(&mut harness, &[(10.0, -19.6)], UNDO, &[(10.0, -19.6)]);
+    said(&mut harness, &before, "the scissors", None);
+
+    // The Repeat tool's copies, drawn out from the line: it's picked by
+    // the press, and stays picked.
+    let (mut harness, line, before) = with_a_line(Tool::Repeat);
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[(0.0, -20.0), (0.0, -12.0), (0.0, -4.0)],
+        UNDO,
+        &[(0.0, 4.0), (0.0, 12.0)],
+    );
+    let stays = (picked(&mut harness) != [line]).then(|| "the line isn't picked still".to_string());
+    said(&mut harness, &before, "the Repeat tool", stays);
+
+    // The Rotate tool's turn of it, once it's picked.
+    let (mut harness, line, before) = with_a_line(Tool::Rotate);
+    click_at(&mut harness, 0.0, -20.0);
+    assert_eq!(picked(&mut harness), [line]);
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[(20.0, -10.0), (12.0, 2.0), (0.0, 8.0)],
+        UNDO,
+        &[(-10.0, 8.0)],
+    );
+    said(&mut harness, &before, "the Rotate tool", None);
+
+    // What's being measured: nothing's measured.
+    let (mut harness, _, before) = with_a_line(Tool::Measure);
+    held_on_cloth_with_keys(&mut harness, &[(-15.0, -10.0), (0.0, 0.0)], UNDO, &[(15.0, 10.0)]);
+    let measured = app(&mut harness).measured();
+    let measured = measured.map(|measure| format!("something's measured: {measure:?}"));
+    said(&mut harness, &before, "the Measure tool", measured);
+
+    // The Type tool's click: no words are begun.
+    let (mut harness, _, before) = with_a_line(Tool::Type);
+    held_on_cloth_with_keys(&mut harness, &[(0.0, 10.0)], UNDO, &[(0.0, 10.0)]);
+    let typing = app(&mut harness).typing().map(|_| "words are begun".to_string());
+    said(&mut harness, &before, "the Type tool", typing);
+
+    // The Border tool's click on a shape: no border.
+    let mut harness = at_work(Tool::Select);
+    shape(&mut harness, "circle");
+    let before = a_change_each_way(&mut harness);
+    app(&mut harness).tools.take(Tool::Border);
+    harness.run_steps(2);
+    held_on_cloth_with_keys(&mut harness, &[(0.0, 0.0)], UNDO, &[(0.0, 0.0)]);
+    said(&mut harness, &before, "the Border tool", None);
+    all_given_up(failed);
+}
+
+/// And with the arrow: what's picked, held to be moved, resized by a
+/// corner of its frame or turned by the frame's knob, stays as it was;
+/// a band being drawn picks nothing.
+#[test]
+fn undo_with_whats_picked_held_by_the_arrow_leaves_it_as_it_was_and_goes_back_over_nothing() {
+    let mut failed: Vec<String> = Vec::new();
+    // The frame round what's picked, on the screen.
+    let frame = |harness: &mut Harness<'_, App>| {
+        let round = app(harness).document().extent().unwrap();
+        let (min, max) = (app(harness).on_screen(round.min), app(harness).on_screen(round.max));
+        egui::Rect::from_min_max(min, max).expand(6.0)
+    };
+
+    // Moved: the box pressed on is picked, and stays where it was.
+    let (mut harness, boxes, folder) = two_boxes("undo-held-moved");
+    let before = a_change_each_way(&mut harness);
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[(-30.0, -20.0), (-26.0, -17.0), (-22.0, -14.0)],
+        UNDO,
+        &[(-18.0, -11.0), (-14.0, -8.0)],
+    );
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    failed.extend(whats_held_given_up(&mut harness, &before, "what's picked, moved").err());
+    std::fs::remove_dir_all(folder).unwrap();
+
+    // Resized by the bottom right corner of its frame.
+    let (mut harness, boxes, folder) = two_boxes("undo-held-resized");
+    let before = a_change_each_way(&mut harness);
+    click_at(&mut harness, -30.0, -20.0);
+    assert_eq!(picked(&mut harness), [boxes[0]]);
+    let corner = frame(&mut harness).right_bottom();
+    held_with_keys(
+        &mut harness,
+        &[corner, corner + egui::vec2(20.0, 20.0)],
+        UNDO,
+        &[corner + egui::vec2(40.0, 40.0)],
+    );
+    failed.extend(whats_held_given_up(&mut harness, &before, "what's picked, resized by its frame").err());
+    std::fs::remove_dir_all(folder).unwrap();
+
+    // Turned by the knob over its frame.
+    let (mut harness, _, folder) = two_boxes("undo-held-turned");
+    let before = a_change_each_way(&mut harness);
+    click_at(&mut harness, -30.0, -20.0);
+    let shown = frame(&mut harness);
+    let knob = egui::pos2(shown.center().x, shown.top() - 24.0);
+    let far = shown.center().y - knob.y;
+    held_with_keys(
+        &mut harness,
+        &[knob, shown.center() + egui::vec2(far * 0.7, -far * 0.7)],
+        UNDO,
+        &[shown.center() + egui::vec2(far, 0.0)],
+    );
+    failed.extend(whats_held_given_up(&mut harness, &before, "what's picked, turned by its frame's knob").err());
+    std::fs::remove_dir_all(folder).unwrap();
+
+    // A band drawn round both boxes: it picks nothing.
+    let (mut harness, _, folder) = two_boxes("undo-held-band");
+    let before = a_change_each_way(&mut harness);
+    held_on_cloth_with_keys(&mut harness, &[(-45.0, -35.0), (0.0, 0.0)], UNDO, &[(38.0, 30.0)]);
+    if !picked(&mut harness).is_empty() {
+        failed.push(format!("a band: it picked {:?}", picked(&mut harness)));
+    }
+    failed.extend(whats_held_given_up(&mut harness, &before, "a band").err());
+    std::fs::remove_dir_all(folder).unwrap();
+    all_given_up(failed);
+}
+
+/// With no change to go back over and one to make again: an object
+/// held to be moved, and Undo's keys pressed, stays where it was, and
+/// Redo still makes the change that was gone back over.
+#[test]
+fn undo_with_an_object_held_and_no_change_to_go_back_over_keeps_the_one_to_make_again() {
+    let (mut harness, _, folder) = two_boxes("undo-held-redo");
+    stroke(&mut harness, &[(-30.0, -20.0), (-25.0, -20.0), (-20.0, -20.0)]);
+    let moved = objects(&mut harness);
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    let before = objects(&mut harness);
+    assert!(before != moved);
+    assert!(!app(&mut harness).document().can_undo() && app(&mut harness).document().can_redo());
+
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[(22.0, 14.0), (26.0, 17.0)],
+        UNDO,
+        &[(30.0, 20.0), (34.0, 23.0)],
+    );
+    let now = objects(&mut harness);
+    assert!(
+        now == before,
+        "the other box isn't where it was: {}, where it was {}",
+        told(&now),
+        told(&before)
+    );
+    assert!(
+        app(&mut harness).document().can_redo(),
+        "the change gone back over isn't there to make again"
+    );
+    assert!(!app(&mut harness).document().can_undo());
+    harness.key_press_modifiers(UNDO | egui::Modifiers::SHIFT, egui::Key::Z);
+    harness.run_steps(2);
+    assert!(objects(&mut harness) == moved, "Redo makes the first box's move again");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A node held and Undo's keys pressed: it's back where it was pressed,
+/// as before (see `a_change_made_to_the_design_under_a_drag_ends_the_drag`),
+/// and (since 0.4.1) how far it had gone isn't a change to make again
+/// in the place of the one there was.
+#[test]
+fn undo_with_a_node_held_puts_it_back_and_keeps_the_change_there_is_to_make_again() {
+    let mut harness = at_work(Tool::Select);
+    shape(&mut harness, "rectangle");
+    let before = a_change_each_way(&mut harness);
+    click_at(&mut harness, 0.0, 0.0);
+    app(&mut harness).tools.take(Tool::Nodes);
+    harness.run_steps(2);
+    assert!(app(&mut harness).shows_nodes());
+    let corner = objects(&mut harness)[0].nodes().unwrap().points[0].at;
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[(corner.x, corner.y), (corner.x - 3.0, corner.y - 2.0)],
+        UNDO,
+        &[(corner.x - 6.0, corner.y - 4.0)],
+    );
+    only_whats_held_is_given_up(&mut harness, &before, "a node");
+}
+
+/// A ball in a corner of what's picked, held: the corners are as they
+/// were.
+#[test]
+fn undo_with_a_corners_ball_held_leaves_the_corners_as_they_were() {
+    let (mut harness, _, folder) = two_boxes("undo-held-ball");
+    let before = a_change_each_way(&mut harness);
+    click_at(&mut harness, -30.0, -20.0);
+    let away = app(&mut harness).on_screen(pt(0.0, -42.0));
+    harness.hover_at(away);
+    harness.run_steps(2);
+    let (ball, _) = (app(&mut harness).corner_balls().into_iter())
+        .min_by(|a, b| {
+            a.0.distance(pt(-40.0, -30.0))
+                .total_cmp(&b.0.distance(pt(-40.0, -30.0)))
+        })
+        .expect("a ball in its corner");
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[(ball.x, ball.y), (ball.x + 2.0, ball.y + 2.0)],
+        UNDO,
+        &[(ball.x + 4.0, ball.y + 4.0)],
+    );
+    assert_eq!(app(&mut harness).cornering(), None);
+    only_whats_held_is_given_up(&mut harness, &before, "a corner's ball");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The handle an eye is made to look by, held: it looks where it did,
+/// and it's picked whole still.
+#[test]
+fn undo_with_an_eyes_handle_held_leaves_it_looking_where_it_did() {
+    let mut harness = at_work(Tool::Select);
+    let (group, eye) = cartoon_eye(&mut harness);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let before = a_change_each_way(&mut harness);
+    click_at(&mut harness, eye.at.x - 8.0, eye.at.y);
+    let members = app(&mut harness).document().design.smart_members(group);
+    assert_eq!(picked(&mut harness), members);
+    let handle = app(&mut harness).gaze_handle().expect("a handle on the eye picked");
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[(handle.x, handle.y), (handle.x + 1.5, handle.y + 1.0)],
+        UNDO,
+        &[(handle.x + 3.0, handle.y + 2.0)],
+    );
+    assert_eq!(eye_set(&mut harness, group), eye);
+    assert_eq!(picked(&mut harness), members);
+    only_whats_held_is_given_up(&mut harness, &before, "an eye's handle");
+}
+
+/// A handle of the flower picked, held: it's set as it was.
+#[test]
+fn undo_with_a_flowers_handle_held_leaves_it_set_as_it_was() {
+    let mut harness = at_work(Tool::Select);
+    let group = daisy_with_a_stem(&mut harness);
+    let flower = flower_set(&mut harness, group);
+    let before = a_change_each_way(&mut harness);
+    click_at(&mut harness, flower.at.x, flower.at.y);
+    let members = app(&mut harness).document().design.smart_members(group);
+    assert_eq!(picked(&mut harness), members);
+    let shown = app(&mut harness).flower_handles();
+    let (_, at) = (shown.iter())
+        .find(|(which, _)| *which == broidy_engine::model::FlowerHandle::Head)
+        .copied()
+        .expect("the handle its head is sized by");
+    let to = flower.at + (at - flower.at) * 1.3;
+    let half = at + (to - at) * 0.5;
+    held_on_cloth_with_keys(&mut harness, &[(at.x, at.y), (half.x, half.y)], UNDO, &[(to.x, to.y)]);
+    assert_eq!(flower_set(&mut harness, group), flower);
+    only_whats_held_is_given_up(&mut harness, &before, "a flower's handle");
+}
+
+/// Where a satin's columns meet, held by an end: the join is where it
+/// was found.
+#[test]
+fn undo_with_a_satins_join_held_leaves_it_where_it_was() {
+    let (folder, file) = satin_t("undo-held-join");
+    let mut harness = at_work(Tool::Select);
+    for over in [Panel::Layers, Panel::Sequence] {
+        app(&mut harness).settings.collapses(over.name(), true);
+    }
+    open_now(&mut harness, &file);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let before = a_change_each_way(&mut harness);
+    click_at(&mut harness, 0.0, 10.0);
+    let (_, shown) = app(&mut harness).satin_joins_shown().expect("its joins");
+    let (a, b) = shown[0].0;
+    let left = if a.x < b.x { a } else { b };
+    held_on_cloth_with_keys(&mut harness, &[(left.x, left.y), (-3.5, -15.0)], UNDO, &[(-4.0, -11.0)]);
+    only_whats_held_is_given_up(&mut harness, &before, "a satin's join");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A bracket of lettering on a line, held: the words start where they
+/// did.
+#[test]
+fn undo_with_a_bracket_of_lettering_held_leaves_the_words_where_they_were() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
+    app(&mut harness).tools.take(Tool::TypeOnPath);
+    harness.run_steps(2);
+    click_at(&mut harness, -15.0, 10.2);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Select);
+    harness.run_steps(2);
+    let words = picked(&mut harness)[0];
+    let before = a_change_each_way(&mut harness);
+    // (Picked again by the left of its first letter, half way up it.)
+    let round = app(&mut harness).document().plan.extent_of(&[words]);
+    click_at(&mut harness, round.min.x + 0.4, round.center().y);
+    assert_eq!(picked(&mut harness), [words]);
+    held_on_cloth_with_keys(&mut harness, &[(-15.0, 10.0), (-8.0, 10.0)], UNDO, &[(0.0, 10.0)]);
+    only_whats_held_is_given_up(&mut harness, &before, "a bracket of lettering on a line");
+    // (And its bracket is where it was: taken again, it goes from there.)
+    stroke(&mut harness, &[(-15.0, 10.0), (-8.0, 10.0), (0.0, 10.0)]);
+    let (_, start, _) = along(&mut harness, 0);
+    assert!((start - 0.5).abs() < 1e-3, "{start}");
+}
+
+/// The mark of where an object starts sewing, held: it starts where it
+/// did; and a point put by the press that's held isn't put.
+#[test]
+fn undo_with_a_start_points_mark_held_leaves_it_where_it_was() {
+    // A circle whose sewing starts at its right, a change each way, and
+    // the circle picked again: the window, the objects there are, and
+    // the circle's middle and how far it is to its outline.
+    fn with_a_start<'a>() -> (Harness<'a, App>, Vec<Object>, Point, f64) {
+        let (mut harness, id) = at_stitches("circle");
+        let bounds = objects(&mut harness)[0].bounds();
+        let (middle, round) = (bounds.center(), bounds.width() / 2.0);
+        sewing(&mut harness, "Start");
+        harness.get_by_label("Set Start Point").click();
+        harness.run_steps(3);
+        click_at(&mut harness, middle.x + round + 3.0, middle.y);
+        assert!(objects(&mut harness)[0].start.is_some());
+        let before = a_change_each_way(&mut harness);
+        click_at(&mut harness, middle.x, middle.y);
+        assert_eq!(picked(&mut harness), [id]);
+        (harness, before, middle, round)
+    }
+    let mut failed: Vec<String> = Vec::new();
+
+    // Its mark, dragged along the outline from its right to its top.
+    let (mut harness, before, middle, round) = with_a_start();
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[
+            (middle.x + round, middle.y),
+            (middle.x + round * 0.7, middle.y - round * 0.7),
+        ],
+        UNDO,
+        &[(middle.x + 0.5, middle.y - round - 2.0)],
+    );
+    failed.extend(whats_held_given_up(&mut harness, &before, "a start point's mark").err());
+
+    // An end point that waits for its press, put by a press that's held.
+    let (mut harness, before, middle, round) = with_a_start();
+    sewing(&mut harness, "End");
+    harness.get_by_label("Set End Point").click();
+    harness.run_steps(3);
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[
+            (middle.x, middle.y + round + 3.0),
+            (middle.x - 3.0, middle.y + round + 3.0),
+        ],
+        UNDO,
+        &[(middle.x - 8.0, middle.y + round)],
+    );
+    failed.extend(whats_held_given_up(&mut harness, &before, "an end point put by the press that's held").err());
+    all_given_up(failed);
+}
+
+/// A needle point of stitches set by hand, held: the stitches are as
+/// they were, the engine's own still.
+#[test]
+fn undo_with_a_needle_point_held_leaves_the_stitches_as_they_were() {
+    let (mut harness, boxes, folder) = two_boxes_stepping("undo-held-stitch", 1.0 / 30.0);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    let before = a_change_each_way(&mut harness);
+    harness.run_steps(20);
+    click_twice_by_hand_at(&mut harness, -30.0, -20.0);
+    harness.run_steps(2);
+    let (id, points) = app(&mut harness).stitches_shown().expect("its needle points show");
+    assert_eq!(id, boxes[0]);
+    let point = points[points.len() / 2];
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[(point.x, point.y), (point.x + 1.0, point.y + 0.8)],
+        UNDO,
+        &[(point.x + 2.0, point.y + 1.6)],
+    );
+    only_whats_held_is_given_up(&mut harness, &before, "a needle point");
+    assert!(objects(&mut harness)[0].stitches.is_none());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The fill angle tool's drag across a fill, and a guide being drawn
+/// for a Flow Run: given up, the rows run as they did and no guide is
+/// drawn.
+#[test]
+fn undo_with_a_fills_angle_or_a_flows_guide_being_drawn_gives_it_up() {
+    let mut failed: Vec<String> = Vec::new();
+    let (mut harness, id) = at_stitches("circle");
+    let before = a_change_each_way(&mut harness);
+    click_at(&mut harness, 0.0, 0.0);
+    assert_eq!(picked(&mut harness), [id]);
+    tap(&mut harness, "Fill Angle");
+    assert!(app(&mut harness).panels.stitch.aiming);
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[(2.0, 8.0), (6.0, 4.0)],
+        UNDO,
+        &[(10.0, 0.0), (14.0, -4.0)],
+    );
+    failed.extend(whats_held_given_up(&mut harness, &before, "a fill's angle").err());
+
+    let (mut harness, id, bounds) = at_a_flow("square");
+    choose(&mut harness, "Mode: Fixed Angle", "Guide Curves");
+    let before = a_change_each_way(&mut harness);
+    let on = on_thread(&mut harness, id);
+    click_at(&mut harness, on.x, on.y);
+    assert_eq!(picked(&mut harness), [id]);
+    tap(&mut harness, "Edit Guides");
+    assert!(app(&mut harness).panels.stitch.guiding);
+    let bow: Vec<(f64, f64)> = (0..=24)
+        .map(|k| {
+            let along = f64::from(k) / 24.0;
+            (
+                bounds.min.x + bounds.width() * (0.1 + 0.8 * along),
+                bounds.min.y + bounds.height() * (0.3 - 0.15 * (along * std::f64::consts::PI).sin()),
+            )
+        })
+        .collect();
+    held_on_cloth_with_keys(&mut harness, &bow[..16], UNDO, &bow[16..]);
+    failed.extend(whats_held_given_up(&mut harness, &before, "a flow's guide being drawn").err());
+    all_given_up(failed);
+}
+
+/// A row of the Layers panel or of the Sequence, held to be sewn
+/// elsewhere: let go of by Undo's keys, it stays where it's sewn
+/// wherever the button's let go, and nothing's gone back over.
+#[test]
+fn undo_with_a_row_of_the_layers_or_the_sequence_held_leaves_it_where_its_sewn() {
+    let mut failed: Vec<String> = Vec::new();
+    // The Layers panel's.
+    let mut harness = at_work(Tool::Line);
+    for under in [Panel::Sequence, Panel::Stitch] {
+        app(&mut harness).settings.collapses(under.name(), true);
+    }
+    for down in [-15.0, -5.0, 5.0, 15.0] {
+        stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
+    }
+    harness.run_steps(2);
+    let before = a_change_each_way(&mut harness);
+    let rows: Vec<egui::Rect> = (before.iter())
+        .map(|object| harness.get_by_label(&object.name).rect())
+        .collect();
+    let from = rows[3].center();
+    let to = egui::pos2(from.x, rows[1].center().y + 10.0);
+    held_with_keys(&mut harness, &[from, from + (to - from) * 0.5, to], UNDO, &[to]);
+    failed.extend(whats_held_given_up(&mut harness, &before, "a layer's row").err());
+
+    // The Sequence's.
+    let mut harness = at_work(Tool::Line);
+    for other in [Panel::Layers, Panel::Stitch] {
+        app(&mut harness).settings.collapses(other.name(), true);
+    }
+    for down in [-10.0, 0.0, 10.0] {
+        stroke(&mut harness, &[(-30.0, down), (30.0, down)]);
+    }
+    harness.run_steps(2);
+    let before = a_change_each_way(&mut harness);
+    let grips: Vec<egui::Rect> = (before.iter())
+        .map(|object| harness.get_by_label(&format!("Move {}", object.name)).rect())
+        .collect();
+    let from = egui::pos2(grips[0].left() - 150.0, grips[0].center().y);
+    let to = egui::pos2(from.x, grips[2].bottom() + 8.0);
+    held_with_keys(&mut harness, &[from, from + (to - from) * 0.5, to], UNDO, &[to]);
+    failed.extend(whats_held_given_up(&mut harness, &before, "a row of the sequence").err());
+    all_given_up(failed);
+}
+
+/// A guide held, drawn out of a ruler: given up by Undo's keys, there's
+/// no guide where the button's let go, and nothing's gone back over.
+#[test]
+fn undo_with_a_guide_held_out_of_a_ruler_gives_the_guide_up() {
+    let (mut harness, _, folder) = two_boxes("undo-held-guide");
+    let before = a_change_each_way(&mut harness);
+    let room = app(&mut harness).cloth_room();
+    let to = app(&mut harness).on_screen(pt(0.0, -2.0));
+    let from = egui::pos2(to.x, room.top() - 11.0);
+    held_with_keys(&mut harness, &[from, from + (to - from) * 0.5, to], UNDO, &[to]);
+    let ruled = app(&mut harness).document().design.view.ruled.clone();
+    assert!(ruled.is_empty(), "a guide was put: {ruled:?}");
+    assert!(app(&mut harness).ruling().is_none());
+    only_whats_held_is_given_up(&mut harness, &before, "a guide out of a ruler");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Redo's keys pressed with something held do nothing (since 0.4.1), as
+/// while a pen's points are placed: nothing is made again under what's
+/// held, which goes on and is one change when it's let go, as any other.
+#[test]
+fn redo_with_something_held_does_nothing_and_whats_held_goes_on() {
+    // A stroke: drawn whole, and the line gone back over isn't made
+    // again under it.
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, -30.0), (30.0, -30.0)]);
+    let before = a_change_each_way(&mut harness);
+    app(&mut harness).tools.take(Tool::Run);
+    harness.run_steps(2);
+    let wavy = wave(0.0);
+    held_on_cloth_with_keys(&mut harness, &wavy[..20], UNDO | egui::Modifiers::SHIFT, &wavy[20..]);
+    let mut failed: Vec<String> = Vec::new();
+    let now = objects(&mut harness);
+    if now.len() != before.len() + 1
+        || now[..before.len()] != *before
+        || !matches!(now[before.len()].stitch, Stitch::Run(_))
+        || now[before.len()].path.tight_bounds().width() <= 55.0
+    {
+        failed.push(format!(
+            "a stroke: not the stroke alone, drawn to its end, after what there was: {}, where before it there was {}",
+            told(&now),
+            told(&before)
+        ));
+    }
+    // (A change made since: there's none to make again.)
+    assert!(!app(&mut harness).document().can_redo());
+
+    // A node: however far it's dragged it's one change still, with Redo's
+    // keys pressed on the way.
+    let mut harness = at_work(Tool::Select);
+    shape(&mut harness, "rectangle");
+    let before = a_change_each_way(&mut harness);
+    click_at(&mut harness, 0.0, 0.0);
+    app(&mut harness).tools.take(Tool::Nodes);
+    harness.run_steps(2);
+    let corner = objects(&mut harness)[0].nodes().unwrap().points[0].at;
+    held_on_cloth_with_keys(
+        &mut harness,
+        &[(corner.x, corner.y), (corner.x - 3.0, corner.y - 2.0)],
+        UNDO | egui::Modifiers::SHIFT,
+        &[(corner.x - 6.0, corner.y - 4.0)],
+    );
+    let taken = objects(&mut harness)[0].nodes().unwrap().points[0].at;
+    assert!(taken.distance(pt(corner.x - 6.0, corner.y - 4.0)) < 0.3, "{taken:?}");
+    assert_eq!(objects(&mut harness).len(), before.len());
+    harness.key_press_modifiers(UNDO, egui::Key::Z);
+    harness.run_steps(2);
+    let now = objects(&mut harness);
+    if now != before {
+        failed.push(format!(
+            "a node: one Undo doesn't take the whole drag back: the corner at {:?}, where it was at {corner:?}",
+            now[0].nodes().unwrap().points[0].at
+        ));
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
 /// Nodes is a tool of its own, in the tools' bar under the arrow, and not
 /// a button of the arrow's bar: in hand, the one object picked shows the
 /// points of its outline, and the bar under the cloth is its own, with

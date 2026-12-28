@@ -160,6 +160,22 @@ impl Canvas {
         }
     }
 
+    /// Whether the pointer holds a point of a guide line or the point
+    /// strokes go from, or is drawing a guide.
+    pub(crate) fn holds_guide(&self) -> bool {
+        self.guides.held.is_some()
+    }
+
+    /// What's held of the flow's guides is given up (see
+    /// [`Canvas::give_up`]): the guide being drawn isn't one. None, with
+    /// nothing held; else whether a point had been dragged, the flow
+    /// tried out with it elsewhere.
+    pub(crate) fn drop_guide(&mut self) -> Option<bool> {
+        let held = self.guides.held.take()?;
+        self.guides.trail.clear();
+        Some(held.moved && held.grip != Grip::Cloth)
+    }
+
     /// Does what the pointer asks of the tool.
     pub(crate) fn edit_guides(&mut self, ui: &Ui, response: &Response, document: &mut Document) {
         let (stream, down, space) = ui.input(|input| {

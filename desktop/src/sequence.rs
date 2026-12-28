@@ -97,6 +97,8 @@ pub struct Sequence {
     /// The block whose bar is held, by its first object: what's under
     /// it is sewn where it's let go.
     carrying: Option<ObjectId>,
+    /// A row or a bar that was held was given up by Undo's keys.
+    given_up: panels::GivenUp,
     /// The object last clicked: where a click with Shift held picks
     /// from.
     from: Option<ObjectId>,
@@ -136,6 +138,12 @@ impl Sequence {
         if !by_hand {
             (self.dragging, self.carrying) = (None, None);
         }
+        // Undo's keys let go of a row or a bar that's held, where it
+        // was: it's sewn where it was, and nothing's gone back over.
+        if (self.given_up).heard(ui, self.dragging.is_some() || self.carrying.is_some()) {
+            (self.dragging, self.carrying) = (None, None);
+        }
+        let given_up = self.given_up.still();
         let mut ask = None;
         let count = self.steps.len();
         let picked = document.selection().to_vec();
@@ -155,7 +163,7 @@ impl Sequence {
                 let top = ui.cursor().top();
                 if let Some(block) = &step.block {
                     let held = self.carrying == Some(object.id);
-                    if bar(ui, block, object.id, by_hand, held) && self.dragging.is_none() {
+                    if bar(ui, block, object.id, by_hand, held) && self.dragging.is_none() && !given_up {
                         self.carrying = Some(object.id);
                     }
                     blocks.push(Placed {
@@ -174,7 +182,7 @@ impl Sequence {
                     by_hand,
                 };
                 let row = row(ui, pictures, object, place);
-                if row.taken && self.carrying.is_none() {
+                if row.taken && self.carrying.is_none() && !given_up {
                     self.dragging = Some(object.id);
                 }
                 ask = row.ask.or(ask.take());
