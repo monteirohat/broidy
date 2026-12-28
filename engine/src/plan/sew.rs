@@ -212,7 +212,7 @@ fn sew_whole(
             let spacing = r.spacing.unwrap_or(RIPPLE_SPACING).max(MIN_SPACING);
             let length = r.length.unwrap_or(cloth.run_length).max(MIN_LENGTH);
             // Open lines hide no thread carried between them.
-            sew_rings(own_area(), spacing, length, r.spiral, false, [None, None])
+            sew_rings(own_area(), spacing, length, r.spiral, false, [object.end, object.start])
         }
         Stitch::Meander(m) => {
             let mut params = m.params(cloth.run_length);

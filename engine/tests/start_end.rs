@@ -725,6 +725,51 @@ fn a_contour_with_a_hole_or_a_waist_ends_beside_its_end_point_with_no_more_threa
     }
 }
 
+// ------------------------------------------------------------- Ripple
+
+#[test]
+fn a_ripple_with_an_end_point_is_sewn_from_the_middle_out_and_ends_beside_it() {
+    // A rectangle 40 by 30 in lines 2 mm apart, the outermost a
+    // millimetre inside its outline: told to end part way along its far
+    // side, it ends on that line, beside the point, in no more lengths
+    // of thread than with no point said and with no stitch off its
+    // lines. A spiral ends on its outside turn likewise.
+    let end = pt(17.0, 30.0);
+    for spiral in [false, true] {
+        let said = if spiral { "a spiral" } else { "rings" };
+        let ripple = Stitch::Ripple(RippleStitch {
+            spiral,
+            ..RippleStitch::default()
+        });
+        let (design, id) = one(rect(0.0, 0.0, 40.0, 30.0), ripple.clone(), None, Some(end));
+        let sewn = plan::plan(&design);
+        let (plain, plain_id) = one(rect(0.0, 0.0, 40.0, 30.0), ripple, None, None);
+        let was = plan::plan(&plain);
+        let all = points(&sewn, id);
+        let last = all[all.len() - 1];
+        assert!(last.distance(end) <= 1.0 + AT, "{said}: ended at {last:?}");
+        assert_eq!(cuts(&sewn), cuts(&was), "{said}: cuts");
+        let (thread, own) = (stitches(&sewn, id), stitches(&was, plain_id));
+        let long = longest(&thread);
+        assert!(long <= longest(&own) + 0.05, "{said}: a stitch {long:.2} mm long");
+        if !spiral {
+            let off = furthest_off(&thread, &as_lines(&own));
+            assert!(off <= ON, "{said}: a stitch {off:.2} mm off its own lines");
+        }
+        // Told to start part way up its right side, and not to end: it
+        // begins on its outermost line beside the point, and goes in.
+        let start = pt(40.0, 11.0);
+        let ripple = design.object(id).unwrap().stitch.clone();
+        let (design, id) = one(rect(0.0, 0.0, 40.0, 30.0), ripple, Some(start), None);
+        let sewn = plan::plan(&design);
+        let all = points(&sewn, id);
+        let (first, last) = (all[0], all[all.len() - 1]);
+        assert!(first.distance(start) <= 1.0 + AT + 1.25, "{said}: begun at {first:?}");
+        assert!(last.distance(pt(20.0, 15.0)) <= 9.0, "{said}: ended at {last:?}");
+        assert_eq!(cuts(&sewn), cuts(&was), "{said}, told to start: cuts");
+    }
+}
+
 // ----------------------------------------------------------- Appliqué
 
 #[test]
@@ -1081,7 +1126,7 @@ const MORE_IN_SIGHT: [&str; 2] = ["fill, with a hole", "tartan"];
 #[test]
 fn the_other_kinds_only_turn_their_own_stitches_toward_their_points() {
     let reached = [
-        "run", "blanket", "satin", "contour", "meander", "cross", "applique", "couching",
+        "run", "blanket", "satin", "contour", "ripple", "meander", "cross", "applique", "couching",
     ];
     for (name, path, stitch) in every_kind() {
         if reached.iter().any(|kind| name.starts_with(kind)) {
@@ -1395,6 +1440,22 @@ fn pictured() -> Vec<(&'static str, Design)> {
         (
             "contour-rings-start-end",
             of(shape(), contour(false), Some(right), Some(far)),
+        ),
+        (
+            "ripple-rings-end",
+            of(shape(), Stitch::Ripple(RippleStitch::default()), None, Some(far)),
+        ),
+        (
+            "ripple-spiral-end",
+            of(
+                shape(),
+                Stitch::Ripple(RippleStitch {
+                    spiral: true,
+                    ..RippleStitch::default()
+                }),
+                None,
+                Some(far),
+            ),
         ),
         ("applique-end", of(shape(), patch(), None, Some(far))),
         ("applique-hole-end", of(holed.clone(), patch(), None, Some(far))),
