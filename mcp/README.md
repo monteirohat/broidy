@@ -95,9 +95,15 @@ Anywhere a server is set up as a command (Claude Desktop, and others):
 | `ask_teach_or_do` | in the app, and only for the agent that works in the app's own Agent panel (since 0.4.0): puts a card in the conversation asking whether the person would rather be shown how (`task`, in a few words) or have it done, Teach me or Do it; answered `asked` true (end the reply: their choice is the next message) or false with why (Teaching Mode is on, they asked to be taught, they've just chosen, a card is open already) |
 | `gui_guide` | in the app, what the window has, for writing a lesson or telling the person where something is (since 0.4.0): with no `topic`, in one answer to read once, how it's laid out, its tools, its panels, how a step names a place and how the usual things are done by hand; and two topics for what's rarely needed, every menu's command with its keys (`menus`) and what's on the screen now with how an open lesson stands (`screen`: the tools' bar, the bar under the cloth with where each of its controls stands, a slider with what it goes from and to, each panel's rows, what's open over the rest) |
 
-The kinds of stitch: run, satin, blanket, border and manual along an
+The kinds of stitch: run, satin, blanket, border, couching and manual along an
 outline; fill, contour, ripple, meander, flow, cross, motif, sashiko, tartan and
-appliqué over what it encloses. A motif is one of the engine's patterns
+appliqué over what it encloses. Couching holds a yarn down with small
+triangles, for a couching foot: along the outline, or with `fill` in
+rows over what a closed one encloses, round and round or back and forth
+(`rows`), from where `center` or `corner` say, ending where `back`
+says; a zigzag's rows are aimed as a fill's (`angle`, `guide`,
+`aim_fill`), and `check_design` says where a part is too small for any
+yarn (`no_room_for_yarn`). A motif is one of the engine's patterns
 by its name (`named`), and a fill has one worked into its rows as its
 `texture`. A tartan's `sett` is its stripes, or a ready-made sett by its
 name (gingham, buffalo_check, windowpane, tattersall, pinstripe,

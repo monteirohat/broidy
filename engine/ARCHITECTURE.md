@@ -49,7 +49,7 @@ of the ones below.
 from what they're set as and made again when that changes or they're
 moved, turned or resized (`smart`), the first of them an `Eye` (`eye`), a `Flower` (`flower`) and, since 0.4.0, an `EyePair` (`eye_pair`); a line drawn by hand made into an object (`pen`), the `Eraser`, a `Measure` from one place to another, a whole design made simpler (`Simplify`) and the swatch for a cloth; pictures laid on the page to draw over (`Reference`), a picture made shapes to fill and lines to sew (`trace`), and a picture made lines alone, down its drawn strokes or along the borders between its colors (`line_trace`); the changes made to a design, to go back over and make again (`History`), where the changes since a `mark` can be made one (`join_since`: what a program does to a design in many steps is one to go back over) or let go as if they hadn't been made (`forget_since`) |
 | `text`    | `Fonts` (the font files an app hands over, those of a folder, and the computer's own) and lettering: words set in a font as an outline, and set again when they change; carets, letters a font lacks, and a design made for each of a list of names (`names`) |
-| `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
+| `stitch`  | One generator per kind: `running`, `satin`, `fill`, `contour`, `blanket`, `cross`, `applique`, `meander`, `motif`, `tartan`, `sashiko`, `border`, `couching`, `photo` (`flash`, `reef`); `columns` finds the satin columns of a filled shape |
 | `plan`    | `plan(&Design) -> StitchPlan`: resolves settings against the cloth, removes fill under fill, orders and joins pieces, hides travel under an object's own stitches, cuts where it can't (or, where the design asks, sews over a fill that's there), splits into threads and stops. `plan::order` is the order a design is sewn in (`sewing`: as listed, its threads grouped, or as a cap is), and betters the order its objects are listed in |
 | `formats` | `Stream` (stitch, jump, trim, color change, end, in 0.1 mm), and DST, EXP, PES, PEC, JEF, VP3 and PEN written from it and read back to it; Zeng Hsing's ZHS read, not written (`read_zhs`); a file cut short read as far as it goes, and said to be (`Stream::cut_short`); every design of a VP3 that holds several read, one after another where each one's middle puts it (`vp3::read_designs`, since 0.3.16); each thread's spool read from a VP3's thread blocks and a PES's list of threads (version 5 on), and written into a VP3's (`read`, `write`, since 0.3.16; a PES is still written as version 1, which names none); `inf`, the thread list that goes beside an EXP; `mend`, a machine file's faults found and put right; a plan kept whole as a file (`write_plan`) |
 | `threads` | Makers' thread charts, twenty-four of them (`Chart`: Brother's and Janome's from the machine formats; Isacord Polyester, Sulky Rayon, Robison-Anton Rayon and Madeira Polyneon; and eighteen lines read from the tables in `threads/library/`, a thread a line): the nearest thread to a color, by how different the eye finds them (CIEDE2000). Madeira's has the numbers its card shows in a color another number has too, each a step off the other; its threads' names, and Isacord's, are the library's. `read_palette` reads a color table of someone's own from a GIMP palette (`.gpl`): its name, and each color with what it's called and, where the file says, its number |
@@ -148,6 +148,7 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
 | `Applique` | Placement line, stop, tack-down, stop, satin cover (over a line of underlay, unless asked not) |
 | `Photo`    | A picture in one thread: Flash rows or a Reef line (below)                              |
 | `Border`   | A dark line round an object (below): a hole in every corner, shorter stitches round a curve, the same holes on every pass |
+| `Couching` | A yarn held down for a couching foot: along each line small triangles of three stitches that point the way it's sewn, a stitch from each tip to the next; or, of a closed outline with `fill`, the same along lines of yarn laid over what it encloses (below) |
 | `Manual`   | The needle goes down at each point of the path                                          |
 
 ## A border round an object
@@ -1616,6 +1617,50 @@ keeps the five styles of before, its sheet as it was;
 same six sizes, `docs/samples/flower-sampler-more.svg`, sewing with
 nothing to tell of.
 
+## Yarn laid over a shape
+
+`stitch::couching::laid` gives the lines of yarn that fill an area,
+rows a triangle's width apart (`CouchingStitch::row_gap`, never under
+1 mm), and how many whole parts hold none; the planner
+(`sew::sew_yarn_rows`) holds each line down as it does a line that was
+drawn, a block of its own with the machine stopped before it. The
+object's end point isn't read, it covers nothing
+(`Stitch::covers_area` is false of it) and nothing over it cuts it.
+
+- `couching/depth.rs`: how deep in the shape each place of a grid is,
+  from the nearest point of the outline carried from place to place in
+  two sweeps, and how wide the stroke is there; the depth counted in
+  rows closes the rings up in a narrow stroke so that its two sides
+  meet a row apart. `rings_at` follows a level of it from square to
+  square; `way` is the shortest way through the grid that keeps to the
+  middle of the strokes.
+- `couching/spiral.rs`: the first ring is the outline moved in half a
+  row, the rest the depth's levels; each is under the ring it's inside
+  (`Turn`), the yarn following the part that goes deepest and stepping
+  aside into the others on its way round. The rings round a hole
+  (`Round`) are each under the next one out, and stepped to from it,
+  so none is reached across a row.
+- `couching/zigzag.rs`: level rows spread evenly over the shape turned
+  to the angle, parted where the outline parts them, the parts taken
+  in the order that lays the least yarn between them (every order of
+  up to twelve; past that, the nearest next), from the corner asked
+  for or the best of the four. Rows that follow a line are laid on the
+  shape straightened along it (a fill's `Bend`) and bent back.
+- `couching/ways.rs`: from one piece of yarn to the next straight
+  where that stays inside the shape, else through the middle of the
+  strokes, else along the first ring; with no way inside (another
+  island), a new line of yarn.
+- `couching/narrow.rs`: what's too narrow for rows (what the first
+  rings don't reach, or what's left of the shape once it's shrunk and
+  grown again) has the middle line of its column
+  (`columns::columns`), where that's long enough.
+
+A zigzag's angle and guide are set through a fill's own functions
+(`CouchingStitch::aim`, `Object::{has_rows, aim_line, drag_aim,
+split_aim, lay_rows, turn_rows}`). A part with no room for any yarn is
+a note of the plan that `checks::check` tells as
+`Problem::NoRoomForYarn`: a warning where the object sews nothing.
+
 ## Thread sewn over a fill
 
 From one piece of an object to the next the planner sews straight
@@ -1932,7 +1977,8 @@ worth a look), the object it's about and where on the cloth.
   than is sewn unsplit; a fill too small to hold a row, or narrow enough
   to be better as satin (its columns are found as a satin's are, and
   the widest is measured); lettering whose capitals are under 4 mm; a
-  motif too small to make out.
+  motif too small to make out; a part of a shape filled with yarn that's
+  too small to hold a line of it.
 - Between objects: a sliver of cloth under a millimetre wide left
   between two fills that run side by side; thread sewn across the open
   where it shows.

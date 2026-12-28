@@ -137,6 +137,8 @@ settings in the **Stitch** panel.
 
 - **Fill**, in four styles: tatami, natural, fur and thread painting.
 - **Satin**, **Run**, **Blanket** and **Manual** along a line.
+- **Couching**, which holds a yarn down along a line, or in rows over a
+  shape, for a machine's couching foot.
 - **Contour**, **Ripple**, **Meander**, **Cross-stitch**, **Tartan**,
   **Motif** and **Sashiko** over an area.
 - **Appliqué**, and a **Border** round anything.

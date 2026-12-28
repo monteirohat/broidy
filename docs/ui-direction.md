@@ -1722,11 +1722,14 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
     kind; nothing with nothing picked).
   - **The kinds**, a tile each, four to a row and 6 apart: Fill, Satin,
     Run, Contour; Blanket, Appliqué, Meander, Cross-stitch; Tartan,
-    Pattern Fill (where Motif was, since 0.3.14: see below), Manual,
-    Flow Run: twelve, since 0.3.14, when Ripple's tile went and Contour
-    became the one for both (see Contour's Coverage below) and Flow Run
-    came (see a flow's rows below; its picture is four short bent
-    strokes). A tile is 56 tall on the quiet fill with
+    Pattern Fill (where Motif was, since 0.3.14: see below), Couching
+    (since 0.4.1), Manual, Flow Run: thirteen. They were twelve from
+    0.3.14, when Ripple's tile went and Contour became the one for both
+    (see Contour's Coverage below) and Flow Run came (see a flow's rows
+    below; its picture is four short bent strokes); Couching's came in
+    0.4.1, between Pattern Fill's and Manual's (see Couching below; its
+    picture is a line with three triangles on it, each pointing along
+    it, and with the pointer on it the tile says what couching is). A tile is 56 tall on the quiet fill with
     corners of 10: the kind's picture (30 × 22, drawn in lines of 1.7 as
     the iPad app draws it) over its name (10.5 medium; 9.5 where it's
     too long for the tile). The kind of all that's picked is in the
@@ -2612,6 +2615,76 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         is set is set of that stripe in each that has it.
       - Reset to Defaults keeps the stripes and their direction, and
         sets the Angle and Spacing as they're first.
+    - **Couching** (since 0.4.1): a yarn held down along a line, round
+      a shape's outline or in rows over a shape, for a machine's
+      couching foot (Brother's "Y"). The yarn is threaded through the
+      foot by the person and laid as the machine sews; what's sewn is
+      small triangles of three stitches that point the way it goes, a
+      straight stitch from each tip to the next. The yarn itself isn't
+      drawn, and has no color or thickness to set.
+      - **Spacing** (1.5 to 6 mm, 3 as it comes) is from one triangle
+        to the next, and **Width** (0.8 to 4 mm, 1.8) how far they
+        reach across the yarn. Each says what it sets with the pointer
+        on it, and shows what's sewn: a value kept from elsewhere
+        outside those is shown within them, and stays as it's kept
+        until it's set here. Under them a note: the foot, the yarn
+        threaded through it, 350 stitches a minute, the machine
+        stopping before each line.
+      - **A shape** (a closed outline) has over them **Shape**:
+        Outline (one line of yarn round its outline and one round each
+        hole, as it comes) or Fill (rows of yarn over it, a triangle's
+        width apart and never under 1 mm: Width sets how close the
+        rows are). Filled, it has three rows more. **Rows**: Spiral
+        (round and round following the outline, as it comes) or Zigzag
+        (back and forth in straight rows). **Yarn Start**: of a spiral,
+        Edge or Center; of a zigzag a list, Auto (the corner that lays
+        the least yarn between the shape's parts) or one of the four
+        corners, as the rows are turned by the angle. **Yarn End**:
+        Opposite (the far end of its rows) or At Start (some rows laid
+        on the way in and the rest on the way back, to end where it
+        began). A zigzag has the fill's own **Angle** and **Direction**
+        between them (Sew Straight, Arc, Peak, Wave and the Fill Angle
+        tool), which work on it as on a fill. Every choice says what it
+        is with the pointer on it. What's set for one way of laying the
+        yarn stays through a time in another (a corner through a
+        spiral, a spiral's start through a zigzag), and a line has none
+        of these rows, whatever it keeps. (The rows are called Rows and
+        Yarn Start and Yarn End, not Sequence, Start and End: those are
+        a panel's name and the Sewing rows' already.)
+      - **How a shape is filled.** In as few lines of yarn as it can
+        be: a shape in one piece is one line, and each shape apart one
+        of its own. A place too narrow for rows has a line of yarn down
+        its middle, sewn after the rows; a part too small even for that
+        isn't sewn, and the checks say so ("No room for yarn": a
+        warning where nothing of the object is sewn, a note where the
+        rest is). The rings round a hole are stepped to from the ring
+        beside them, so a spiral lays no yarn across a row. A zigzag
+        whose rows a hole or a notch parts is taken from part to part
+        inside the shape, straight where it can be, and that can lay
+        the yarn across rows.
+      - **At the machine.** Each line of yarn is a block of its own in
+        the Sequence panel: the thread is cut and the machine stopped
+        before each one once something's been sewn, and before what's
+        sewn after the object, whatever is asked of it. A couched
+        object is sewn where it's listed, covers nothing and is cut by
+        nothing sewn over it. An end point on a line or an outline has
+        it sewn last, towards that point; a shape that's filled ends
+        where its rows do, whatever end point it has.
+      - **Among the shapes** a line of yarn, or yarn round an outline,
+        is drawn as a line, and a shape filled with yarn as the shape.
+      - **A spacing kept through the yarn**, by the design while it's
+        open and not in its file: what's couched again has the spacing
+        it last had couched, and what's sewn again as the kind it was
+        before the yarn has the spacing it had then. Any other change
+        of kind sets it as that kind usually is, as ever.
+      - A design's file keeps it as any stitch. A drawing named
+        "…_couching_s=4_w=2.5_yarn=fill_rows=zigzag_begin=tl_finish=start"
+        is read as it says: `yarn=fill` or `outline`, `rows=spiral` or
+        `zigzag`, `begin=edge`, `center`, `auto`, `tl`, `tr`, `bl` or
+        `br`, `finish=opposite` or `start`, and `a=` and `guide=` as a
+        fill's. Agents set it by `fill`, `rows`, `center`, `corner`,
+        `back`, `angle` and `guide` beside `spacing` and `width`, and
+        `aim_fill` aims a zigzag's rows.
     - **A Flow Run's rows** (since 0.3.14): a flow fills a closed
       shape with strokes of running stitch, each a short line of its
       own with the cloth showing between them, as fur, hair and grass
@@ -5785,9 +5858,10 @@ above it.
       moved up as far as it takes to be all in the window, as the
       app's menus are.
     - **The stitches are in the menu itself**, a row each, the Stitch
-      panel's twelve in the order of its tiles: Fill, Satin, Run,
+      panel's thirteen in the order of its tiles: Fill, Satin, Run,
       Contour, Blanket, Appliqué, Meander, Cross-stitch, Tartan,
-      Pattern Fill, Manual, Flow Run. Each has its tile's picture
+      Pattern Fill, Couching (since 0.4.1), Manual, Flow Run. Each has
+      its tile's picture
       before its name (20 × 15, lines 1.2), and the names of Cut, Copy
       and Paste are in line with theirs. The kind of all that's picked
       is in the accent, picture and name, with a check at the row's
