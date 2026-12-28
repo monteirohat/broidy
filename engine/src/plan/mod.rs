@@ -19,6 +19,7 @@
 mod branch;
 pub mod order;
 mod pick;
+mod reach;
 mod sew;
 mod travel;
 
@@ -435,6 +436,9 @@ impl Builder {
         // sight, so what's sewn of it so far is kept, to carry thread
         // only where it won't show.
         let satin = matches!(object.stitch, Stitch::Satin(_));
+        // How its lines get to where it's told to start, or to end, of
+        // a kind that's sewn along lines of its own (see `reach`).
+        let reach = reach::of(&object.stitch).filter(|_| object.start.is_some() || object.end.is_some());
         let mut done: Vec<Lid> = Vec::new();
         let crosses = |from: Point, to: Point| {
             (gates.iter()).any(|(foot, head, _)| crate::geom::segment_intersection(from, to, *foot, *head).is_some())
@@ -486,7 +490,15 @@ impl Builder {
             {
                 let last = named.iter().flatten().max().copied();
                 let may: Vec<bool> = named.iter().map(|place| place.is_none() || *place == last).collect();
-                let (index, points) = ending_nearest(&left, end, &may);
+                // (Of a kind sewn along lines of its own, the one the
+                // point is on, and all the way to the point.)
+                let (index, points) = match reach {
+                    Some(how) => {
+                        let index = reach::nearest(&left, end, &may);
+                        (index, reach::sewn(&left[index], how, None, Some(end)))
+                    }
+                    None => ending_nearest(&left, end, &may),
+                };
                 if let Some(lot) = branches.iter().find(|lot| lot.pieces.contains(&origin[index])) {
                     last_lot = Some(lot.pieces.clone());
                 } else {
@@ -502,7 +514,12 @@ impl Builder {
                 // What's sewn next: a piece, or a lot of columns as
                 // one walk, pass by pass.
                 let passes: Vec<branch::Sewing> = if left.is_empty() {
-                    let (piece, points) = kept.take().unwrap();
+                    let (piece, mut points) = kept.take().unwrap();
+                    // (The one piece of the object, or the first of it
+                    // sewn: from where it's to start, too.)
+                    if let (Some(how), Some(start), false) = (reach, object.start, sewn_any) {
+                        points = reach::sewn(&piece, how, Some(start), object.end);
+                    }
                     self.one(object, parted, piece, points, kept_lid.take(), None)
                 } else {
                     // The first piece of all starts where it's asked to.
@@ -522,6 +539,13 @@ impl Builder {
                         }
                     }
                     let (mut index, mut points) = nearest(&left, from, &may);
+                    // Of a kind sewn along lines of its own, the first
+                    // of them is the one the start point is on, begun
+                    // there (see `reach`).
+                    if let (Some(how), Some(start), false) = (reach, object.start, sewn_any) {
+                        index = reach::nearest(&left, start, &may);
+                        points = reach::sewn(&left[index], how, Some(start), None);
+                    }
                     // A satin's columns lie side by side, and one over
                     // another's end: thread carried over one that's
                     // sewn would lie on it in sight, and is cut

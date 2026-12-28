@@ -343,6 +343,32 @@ pub fn corners(pts: &[Point], min_turn: f64) -> Vec<usize> {
     out
 }
 
+/// A ring begun at the place on it nearest `at`, and going round the
+/// way it went: a new point there, or the corner of its own that's no
+/// further from the place than `snap`. Given with or without its first
+/// point again at its end, and returned without.
+pub fn begun_near(ring: &[Point], at: Point, snap: f64) -> Vec<Point> {
+    let line = closed(ring);
+    let ring = &line[..line.len().saturating_sub(1)];
+    let Some(near) = nearest(&line, at).filter(|_| ring.len() >= 3) else {
+        return ring.to_vec();
+    };
+    let (before, after) = (near.segment % ring.len(), (near.segment + 1) % ring.len());
+    let corner = [before, after]
+        .into_iter()
+        .map(|k| (ring[k].distance(near.point), k))
+        .filter(|(far, _)| *far <= snap)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    match corner {
+        Some((_, k)) => rotate_ring(ring, k),
+        None => {
+            let mut round = vec![near.point];
+            round.extend(rotate_ring(ring, after));
+            round
+        }
+    }
+}
+
 /// A ring started from point `i` instead of its first.
 pub fn rotate_ring(ring: &[Point], i: usize) -> Vec<Point> {
     if ring.is_empty() {

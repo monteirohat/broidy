@@ -1,7 +1,7 @@
 //! One object's stitches: its settings resolved against the cloth, and
 //! the generator for its kind of stitch called.
 
-use crate::geom::{Area, FLATTEN_TOLERANCE, Point, Rect, Segment, polyline, pt};
+use crate::geom::{Area, FLATTEN_TOLERANCE, Flat, Point, Rect, Segment, polyline, pt};
 use crate::model::defaults::{
     AUTO_SATIN_WIDEST, BLANKET_SPACING, BLANKET_WIDTH, BORDER_LENGTH, CONTOUR_SPACING, CROSS_CELL, LETTERS_LENGTH,
     LETTERS_SHORTEST, LETTERS_TOUCH, LINES_TOUCH, MIN_LENGTH, MIN_SPACING, MOTIF_SIZE, RIPPLE_SPACING, SASHIKO_SIZE,
@@ -137,6 +137,7 @@ fn sew_whole(
     let own_area = || area.cloned().unwrap_or_else(|| object.area());
     match &object.stitch {
         Stitch::Run(run) => {
+            let begun = begun(&flat, [object.start, object.end]);
             let pieces = if run.joined {
                 // Lines that touch, as one: a letter's strokes.
                 let lines: Vec<Vec<Point>> = flat
@@ -173,8 +174,11 @@ fn sew_whole(
                     .map(|line| run_piece(line, false, run, cloth))
                     .collect()
             } else {
-                flat.iter()
-                    .map(|f| run_piece(&f.points, f.closed, run, cloth))
+                (flat.iter().zip(&begun))
+                    .map(|(f, at)| match at {
+                        Some(at) => run_piece(&begun_near(&f.points, *at), true, run, cloth),
+                        None => run_piece(&f.points, f.closed, run, cloth),
+                    })
                     .collect()
             };
             Sewn {
@@ -394,20 +398,27 @@ fn sew_whole(
         Stitch::Blanket(b) => {
             let spacing = b.spacing.unwrap_or(BLANKET_SPACING).max(MIN_LENGTH);
             let width = b.width.unwrap_or(BLANKET_WIDTH).max(0.0);
-            let pieces = flat
-                .iter()
-                .map(|f| {
+            // (Told where to start or to end, an open line is sewn from
+            // whichever end takes less going over it to get there: its
+            // prongs are the same sewn either way.)
+            let told = object.start.is_some() || object.end.is_some();
+            let pieces = (flat.iter().zip(begun(&flat, [object.start, object.end])))
+                .map(|(f, at)| {
                     // Round a closed outline the prongs point inward:
                     // to the right when it runs clockwise.
                     let inward_is_left = f.closed && polyline::signed_area(&f.points) < 0.0;
-                    let line = if f.closed {
-                        polyline::closed(&f.points)
-                    } else {
-                        f.points.clone()
+                    let line = match (f.closed, at) {
+                        (true, Some(at)) => begun_near(&f.points, at),
+                        (true, None) => polyline::closed(&f.points),
+                        (false, _) => f.points.clone(),
                     };
                     Piece::top(
                         blanket::blanket(&line, spacing, width, inward_is_left != b.flip),
-                        Ends::Fixed,
+                        if told && !f.closed {
+                            Ends::Reversible
+                        } else {
+                            Ends::Fixed
+                        },
                     )
                 })
                 .collect();
@@ -650,6 +661,48 @@ fn sew_photo(object: &Object, p: &PhotoStitch, images: &[Image]) -> Sewn {
             ..Sewn::default()
         },
     }
+}
+
+/// Where each of an object's lines is begun, of an object told where
+/// to start or to end (`told`): the closed line each point is on, or
+/// nearest (the first of several as near), at that point; where both
+/// are on one line, at the first of the two. None, of a line that's
+/// begun where it's drawn from: an open one, and one neither point is
+/// on.
+fn begun(flat: &[Flat], told: [Option<Point>; 2]) -> Vec<Option<Point>> {
+    let mut begun = vec![None; flat.len()];
+    for at in told.into_iter().flatten() {
+        let mut nearest: Option<(f64, usize)> = None;
+        for (k, line) in flat.iter().enumerate() {
+            let far = if line.closed {
+                polyline::nearest(&polyline::closed(&line.points), at)
+            } else {
+                polyline::nearest(&line.points, at)
+            }
+            .map_or(f64::INFINITY, |near| near.distance);
+            if nearest.is_none_or(|(least, _)| far < least - 1e-9) {
+                nearest = Some((far, k));
+            }
+        }
+        if let Some((_, k)) = nearest
+            && flat[k].closed
+            && flat[k].points.len() >= 3
+            && begun[k].is_none()
+        {
+            begun[k] = Some(at);
+        }
+    }
+    begun
+}
+
+/// A corner of a closed line this near the place it's to begin at, mm,
+/// is where it's begun: no point is made right beside it.
+const AT_CORNER: f64 = 0.1;
+
+/// A closed line begun at the place on it nearest `at`, and written
+/// with that place again at its end.
+fn begun_near(ring: &[Point], at: Point) -> Vec<Point> {
+    polyline::closed(&polyline::begun_near(ring, at, AT_CORNER))
 }
 
 fn run_piece(points: &[Point], closed: bool, run: &RunStitch, cloth: &FabricPreset) -> Piece {
