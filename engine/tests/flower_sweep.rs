@@ -228,11 +228,12 @@ const TOLD_BESIDES: &[(&str, f64)] = &[
     ("Cherry Blossom preset Fill", 15.0),
 ];
 
-/// (From 92 mm up a filled Cherry Blossom is told of slivers of cloth by
+/// (From 92 mm up a filled Cherry Blossom was told of slivers of cloth by
 /// its center and between its petals, and now and then of a run too
 /// short, at 501 of the 1,170 a half millimetre apart to 150 mm, in
-/// 0.4.0 as now, none of them made otherwise: left as found, and nothing
-/// of it too dense.)
+/// 0.4.0 and until the pockets of cloth beside its center were filled,
+/// see [`TOLD_OF_A_GAP_BESIDE_THE_CENTER`]: at none of them since, and
+/// this holds them to that.)
 #[test]
 #[ignore = "minutes in release: every Cherry Blossom every tenth of a millimetre to 30 mm and every half to 150"]
 fn every_cherry_blossom_sews_with_nothing_too_dense_from_3_to_150_mm_and_nothing_to_tell_of_but_the_known_under_92() {
@@ -244,8 +245,7 @@ fn every_cherry_blossom_sews_with_nothing_too_dense_from_3_to_150_mm_and_nothing
         (TOLD_BESIDES.iter()).any(|(name, across)| found.starts_with(&format!("{name} at {across:.1}: ")))
     };
     found.retain(|found| !known(found));
-    // (Larger, what's too dense alone.)
-    found.extend((swept(&cherries, &sizes(92.0, 150.0, 0.5)).into_iter()).filter(|found| found.contains("Dense")));
+    found.extend(swept(&cherries, &sizes(92.0, 150.0, 0.5)));
     assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
 }
 
@@ -676,21 +676,14 @@ fn told_of_stretches(list: &[(&str, &[&str], &str)]) -> (Vec<String>, usize) {
 /// a little way off the center, the sliver of cloth between each foot
 /// and the center filled by its own petal and by the petal before it as
 /// well, two fills and their margins under a small center, 20.1 to
-/// 22.4 mm of thread to the mm². Not put right yet: taking a petal's own
+/// 22.4 mm of thread to the mm². Not put right yet (taking a petal's own
 /// slivers out of what the petal before it fills left hairs between the
-/// two for the planner, and gaps told of at 247 other flowers.
+/// two for the planner, and gaps told of at 247 other flowers): among
+/// what the table holds to be left as found, with [`STILL_TOLD`].
 const TOLD_OF_A_SLIVER_FILLED_TWICE: &[(&str, &[&str], &str)] = &[
     ("Peony", FILLED, "10–11, 12.5, 13.5"),
     ("Botanical Cosmos preset", &["Fill"], "11.5–13"),
 ];
-
-#[test]
-#[ignore = "not put right yet: 19 flowers told too dense beside a small center, where two petals fill one sliver"]
-fn flowers_whose_slivers_beside_the_center_were_filled_twice_have_nothing_to_tell_of() {
-    let (found, of) = told_of_stretches(TOLD_OF_A_SLIVER_FILLED_TWICE);
-    assert_eq!(of, 19);
-    assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
-}
 
 /// The flowers the table told had a run too short to hold until 0.4.1,
 /// sewn as outlines, at the sizes the table is made at: a rose's third
@@ -792,18 +785,17 @@ fn every_flower_told_of_a_gap_beside_its_center_has_nothing_to_tell_of() {
 /// to the folder `BROIDY_FLOWER_TABLE` names, as `flower-table.txt` (the
 /// table) and `flower-rows.tsv` (a line a flower), and on the error
 /// output.
-/// What the table still tells of, left as found, 67 flowers:
+/// What the table still tells of, left as found, 67 flowers: the 19 of
+/// [`TOLD_OF_A_SLIVER_FILLED_TWICE`], and these 48:
 ///
 /// - a rose in Texture at four sizes: thread carried 2.5 to 3.7 mm in
 ///   sight between the strokes of its Flow Run, the stitch's own joins;
-/// - a Peony's slivers beside its center filled twice (see
-///   [`TOLD_OF_A_SLIVER_FILLED_TWICE`], and the Botanical Cosmos in Fill
-///   from 11.5 to 13 mm); its inner petals sewn as satin where the next
-///   one cuts a side at a slant, the stitches counted along that side,
-///   20.2 to 27.2 mm to the mm² (at 23.5 mm each way, and in Satin from
-///   40 to 52), as the Tiny Baby Flower's petals are at 11.5 and 12.5 mm,
-///   20.2 to 20.6; and at 130 mm a sliver its eighth petal fills, sewn
-///   as a part of its own in three stitches;
+/// - a Peony's inner petals sewn as satin where the next one cuts a side
+///   at a slant, the stitches counted along that side, 20.2 to 27.2 mm
+///   to the mm² (at 23.5 mm each way, and in Satin from 40 to 52), as
+///   the Tiny Baby Flower's petals are at 11.5 and 12.5 mm, 20.2 to
+///   20.6; and at 130 mm a sliver its eighth petal fills, sewn as a part
+///   of its own in three stitches;
 /// - the Cherry Blossom preset at 15 mm and the Soft Poppy at 43, 70 and
 ///   136: the notch in the flower's outline where its last petal's edge
 ///   meets its first's, 0.6 to 0.8 mm wide at its tip;
@@ -812,13 +804,12 @@ fn every_flower_told_of_a_gap_beside_its_center_has_nothing_to_tell_of() {
 const STILL_TOLD: &[(&str, &[&str], &str)] = &[
     ("Rose", &["Texture"], "25.5, 27, 28–28.5"),
     ("Garden Rose preset", &["Texture"], "25.5, 27, 28–28.5"),
-    ("Peony", FILLED, "10–11, 12.5, 13.5, 23.5, 130"),
+    ("Peony", FILLED, "23.5, 130"),
     ("Peony", &["Satin"], "40, 44–45, 47–48, 50–52"),
     ("Tiny Baby Flower preset", &["Auto", "Satin"], "11.5, 12.5"),
     ("Tiny Baby Flower preset", &["Fill"], "11.5"),
     ("Cherry Blossom preset", FILLED, "15"),
     ("Botanical Cosmos preset", FILLED, "120–122, 148"),
-    ("Botanical Cosmos preset", &["Fill"], "11.5–13"),
     ("Soft Poppy preset", FILLED, "43, 70, 136"),
 ];
 
@@ -837,7 +828,7 @@ fn the_table_of_what_every_flower_is_told_of() {
     }
     // Nothing told of but what's left as found, and all of that still.
     let mut left: Vec<String> = Vec::new();
-    for (name, ways, stretches) in STILL_TOLD {
+    for (name, ways, stretches) in STILL_TOLD.iter().chain(TOLD_OF_A_SLIVER_FILLED_TWICE) {
         for way in *ways {
             let sizes = stretched(stretches);
             left.extend(sizes.iter().map(|across| format!("{name} {way} at {across}")));
