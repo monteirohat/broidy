@@ -767,6 +767,37 @@ holds a plan of every kind to that).
   point. `spiral_toward` does the same with a spiral's lines, turned;
   `spiral_near` begins a spiral at its place nearest a start point.
   `turns` makes the lines for all three and for `spiral` itself.
+  All of that is for rings that are simply one inside the next
+  (`contour::Rings::nested`: one ring at every level) and for a
+  ripple, and is as it was.
+- **A contour whose rings part** (a hole, several, a waist; since
+  0.4.1; `stitch::contour::route`, reached by `Rings::routed` from
+  `sew::sew_rings` for a contour, with or without points). The rings
+  are the nodes of a web (`Web`): two are linked where one lies inside
+  the other a spacing away (found from places sampled along each,
+  looked up in a grid of squares), and, only where a piece of the area
+  still holds rings in more than one lot, where two of one level meet
+  with none between them and the middle of the step is inside the
+  area. A link keeps the places a step apart (its gates). The rings
+  joined by links are a part, sewn as one length of thread (`tour`);
+  `routed` gives one line a part, and `sew_rings` makes them the pieces
+  of one group whose joins are cut (`Joins::Close`), so the planner
+  takes the nearest part next, keeps the End Point's for last and
+  orders them as said by hand. `tree` hangs a part's rings from the
+  ring it begins with (inner rings first), `course` picks the ring to
+  end with and the place each ring on the way is come to at, by a pass
+  over the gates that counts what's sewn twice (going along a sewn ring
+  to a gate, and the steps into and out of what's left aside; the step
+  lined up with the cheapest place a ring is come to at, and a spiral's
+  turn sliding over from there, take no going along), and
+  `tour` sews it: a ring on the way whole and then the step, a ring
+  left aside from the ring beside it, which is broken off at the gate
+  and gone on with after the step back. A spiral slides from a ring to
+  the one inside it (`slides`, with `contour::slide`) where that's the
+  only ring on that side and lies beside it all round. Told to end, the
+  tour is made from the end point and turned round. Planning one takes
+  two to three times what the rings alone took (a square 100 mm across
+  with five holes at 0.45 mm: 3 ms before, 9 after, built for release).
 - **Appliqué** (`stitch::applique::applique_from`): every ring of the
   area begun at its place nearest the point before its three steps are
   made, the first two from the start (or, with none, the end) and the

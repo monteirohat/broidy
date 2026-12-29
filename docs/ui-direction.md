@@ -2528,6 +2528,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         foot says Contour and how many layers, and Coverage is the one
         row there is, neither choice lit; the one chosen is all's, in
         one change, and the rest of the rows are there then.
+      - A solid contour in a shape with a hole or a waist carries no
+        thread across its rings (since 0.4.1): how the needle gets
+        from ring to ring is under How each kind gets to its points.
+        An open one's lines are cut apart, as before.
     - **Run:** Length (1 to 5 mm) and Passes (Single, Double, Triple), as
       a border's: Double is there and back, ending where it began.
       **Border:** Length and Passes (Single, Double, Triple).
@@ -3327,13 +3331,51 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         needle is, as before, and a spiral is begun on its outside
         turn beside the point. With both it's the End Point that's
         kept, and it begins in the middle: from the outside in it
-        can't end on the outside without a line across. In a shape
-        with a hole the rings round the hole are sewn first, from the
-        hole's edge, and the rest from the middle out; one that parts
-        as it narrows has each part sewn from its own middle out, and
-        thread carried from one part to the next under rings still to
-        come, which rings 1 mm apart don't hide. A ripple's thread is
-        cut from one line to the next, as it always is.
+        can't end on the outside without a line across. That's a
+        shape whose rings are simply one inside the next (a
+        rectangle, a circle), which is sewn needle point for needle
+        point as before. A ripple's thread is cut from one line to
+        the next, as it always is.
+      - **Contour in a shape with a hole, several, or a waist**
+        (since 0.4.1), where the rings part into lots (round each
+        hole, each side of a narrowing, in the pockets between), as
+        Rings and as a Spiral: no thread crosses its rings. The
+        needle goes from a ring only to a ring that lies beside it,
+        by the one short step a contour always has, and gets to the
+        place for that step along a ring, sewn or still to be sewn,
+        never across. On the way from the first ring to the last
+        each ring is sewn whole and the next begun a step from where
+        it ended, or, where the next isn't beside it there, after
+        going on along the ring just sewn (that stretch sewn twice)
+        to where it is. Rings off that way (round a hole, in a
+        pocket) are sewn from the ring they lie beside: it's left
+        where they're a step away, they're sewn, and the needle
+        comes back by the same step, sewn twice, and goes on round.
+        The last ring is the one that leaves least sewn twice. All
+        the rings that can be reached by such steps are one length
+        of thread; it's cut only between lots that no step joins
+        (two islands, or a neck too thin for a ring to pass), the
+        nearest sewn next. A spiral slides over from turn to turn
+        where a ring has one ring inside it all the way round, and
+        takes the step where rings part or meet. With a Start Point
+        it begins on the outside ring nearest it, at the place
+        nearest; with an End Point it ends there, sewn as from the
+        point and the other way; with both the End Point is the one
+        kept, and a Start Point in another lot begins that lot.
+        With neither it begins on its first outside ring as drawn,
+        where the way in is straightest, and no longer at the place
+        nearest where the needle was. The order said by hand
+        (Order) puts whole lots in order, where it put single
+        rings. Before, the planner took the rings nearest first and
+        went straight across to the next: a rectangle 40 by 30 with
+        a hole 10 across, in rings 1 mm apart, had 38 mm of thread
+        across its rings in carries up to 17 mm, and has none; five
+        holes in a square 60 across had 187 mm and have none. The
+        thread is 3% less over the shapes measured (from 26% less
+        to 15% more: a spiral round a hole near the edge is the one
+        that takes more, each ring that others are sewn from being
+        gone round whole between the turns that slide in and out of
+        it).
       - **Meander**: begun at the place on its line nearest the Start
         Point, and ended at the place nearest the End Point; with
         both, round from the one and on along itself to the other, the
