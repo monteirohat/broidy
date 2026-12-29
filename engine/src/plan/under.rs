@@ -46,6 +46,12 @@ const OPEN: f64 = 0.4;
 /// How far from a line of underlay the middle of a stitch of the top
 /// may be for the line to be the one down the middle of the column, mm.
 const ON_MIDDLE: f64 = 0.5;
+/// How near its end point a section of rows ends, sewn as it would be
+/// anyway from one of its ends, to be left so, mm: to end nearer, part
+/// way along its last row, it's sewn in another order with the thread
+/// carried under its rows from one side of it to the other, as many
+/// millimetres as the section is long for the one gained.
+const NEAR: f64 = 1.5;
 
 /// Whether a kind of stitch is begun at its start point by stitches
 /// under its own, where the planner knows the cloth it covers.
@@ -75,7 +81,17 @@ pub(super) fn last_of(pieces: &[Piece], end: Point, may: &[bool]) -> Option<usiz
 /// from `from`: its needle points, and the layer each is in (what's
 /// carried under its rows still to come is thread that isn't seen).
 /// None, of a piece that isn't one.
-pub(super) fn ending(piece: &Piece, end: Point, from: Option<Point>) -> Option<(Vec<Point>, Vec<Layer>)> {
+/// None, too, where `as_is`, the needle points it would have anyway,
+/// end near enough the place (see [`NEAR`]).
+pub(super) fn ending(
+    piece: &Piece,
+    as_is: &[Point],
+    end: Point,
+    from: Option<Point>,
+) -> Option<(Vec<Point>, Vec<Layer>)> {
+    if ends_near(as_is, end) {
+        return None;
+    }
     let sewn = piece.rows.as_ref()?.ending_at(end, from);
     if sewn.len() < 2 {
         return None;
@@ -203,6 +219,12 @@ pub(super) fn on_top(pieces: &[Piece], at: Point, may: &[bool], strips: usize) -
         }
     }
     best.map(|(_, i)| i)
+}
+
+/// Whether needle points end near enough a place for what's sewn to be
+/// left as it is: within [`NEAR`] of it.
+pub(super) fn ends_near(points: &[Point], end: Point) -> bool {
+    points.last().is_some_and(|last| last.distance(end) <= NEAR)
 }
 
 /// A column sewn as it's written, but for its top ending at its needle

@@ -781,8 +781,10 @@ holds a plan of every kind to that).
   such way). The end is on top: a section of a fill told to end
   carries its `Rows` in `Piece::rows` (the layout `fill` makes its
   stitches from, kept: `Laid`, and which section), the planner keeps
-  for last the one whose rows come nearest `end` (`under::last_of`) and
-  sews it by `Rows::ending_at`: the row to end with is the nearest
+  for last the one whose rows come nearest `end` (`under::last_of`;
+  the one that ends nearest it as it is, where that's within 1.5 mm,
+  `under::ends_near`, and that's left as it is) and sews it by
+  `Rows::ending_at`: the row to end with is the nearest
   row's end, where one is within 1 mm more than the rows are, or else
   the place along the nearest row; `Loom::ending` sews the rows on one
   side of it, carries the thread under those on the other side out to

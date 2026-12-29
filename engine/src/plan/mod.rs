@@ -437,11 +437,11 @@ impl Builder {
         // sight, so what's sewn of it so far is kept, to carry thread
         // only where it won't show.
         let satin = matches!(object.stitch, Stitch::Satin(_));
-        // (How many threads it's in, a strip of every column in each.)
         // (A fill whose rows turn with its shape is columns made whole,
         // as a satin's are, and ends as they do: see `under`. It
         // begins as a fill does, the thread led in over its cloth.)
         let columns = satin || matches!(&object.stitch, Stitch::Fill(fill) if fill.turning);
+        // (How many threads it's in, a strip of every column in each.)
         let strips = match &object.stitch {
             Stitch::Satin(satin) => satin.threads(object.thread).len(),
             _ => 1,
@@ -515,10 +515,14 @@ impl Builder {
                     }
                     // (Of a kind that covers its shape in rows, the
                     // section of them the point is on.)
-                    None => match under::last_of(&left, end, &may) {
-                        Some(index) => (index, left[index].points.clone()),
-                        None => ending_nearest(&left, end, &may),
-                    },
+                    // (As it was, where that ends near enough.)
+                    None => {
+                        let nearest = ending_nearest(&left, end, &may);
+                        match under::last_of(&left, end, &may) {
+                            Some(index) if !under::ends_near(&nearest.1, end) => (index, left[index].points.clone()),
+                            _ => nearest,
+                        }
+                    }
                 };
                 // (A column of a satin that's made whole, where the
                 // point is on it: its top is sewn to end there.)
@@ -562,7 +566,9 @@ impl Builder {
                     }
                     // (A section of rows, to end where the object is
                     // told to: see `under`.)
-                    let ending = object.end.and_then(|end| under::ending(&piece, end, self.cursor));
+                    let ending = object
+                        .end
+                        .and_then(|end| under::ending(&piece, &points, end, self.cursor));
                     if let Some((sewn, in_layers)) = ending {
                         (points, layers) = (sewn, Some(in_layers));
                     }

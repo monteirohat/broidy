@@ -3355,7 +3355,10 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         With a Start Point the needle goes in there and comes to where
         the fill's first stitches are, its underlay's, by stitches
         under everything it's still to sew. With an End Point the
-        section of rows the point is on is sewn last and ends there:
+        section of rows the point is on is sewn last and ends there
+        (one that would end within 1.5 mm of the point anyway, sewn
+        from one of its ends, is left as it is: to gain that it would
+        carry thread under its rows from one side to the other):
         at the end of the row nearest the point, or, where the point
         is part way along its first or last row (or along a step in
         its outline), part way along that row. The rows on one side of
