@@ -22,6 +22,7 @@ mod pick;
 mod reach;
 mod sew;
 mod travel;
+mod under;
 
 pub use sew::{Sewn, satin_params, satin_rails, sew};
 pub use travel::{Ground, MAX_TRAVEL, TRAVEL_LENGTH};
@@ -500,7 +501,12 @@ impl Builder {
                         let index = reach::nearest(&left, end, &may);
                         (index, reach::sewn(&left[index], how, None, Some(end)))
                     }
-                    None => ending_nearest(&left, end, &may),
+                    // (Of a kind that covers its shape in rows, the
+                    // section of them the point is on.)
+                    None => match under::last_of(&left, end, &may) {
+                        Some(index) => (index, left[index].points.clone()),
+                        None => ending_nearest(&left, end, &may),
+                    },
                 };
                 // (A lot of columns the point is part way along one of
                 // is the one to end with, whichever column can end
@@ -528,7 +534,13 @@ impl Builder {
                     if let (Some(how), Some(start), false) = (reach, object.start, sewn_any) {
                         points = reach::sewn(&piece, how, Some(start), object.end);
                     }
-                    self.one(object, parted, piece, points, kept_lid.take(), None)
+                    // (A section of rows, to end where the object is
+                    // told to: see `under`.)
+                    let ending = object.end.and_then(|end| under::ending(&piece, end, self.cursor));
+                    if let Some((sewn, in_layers)) = ending {
+                        (points, layers) = (sewn, Some(in_layers));
+                    }
+                    self.one(object, parted, piece, points, kept_lid.take(), layers.take())
                 } else {
                     // The first piece of all starts where it's asked to.
                     let from = if sewn_any {
@@ -788,13 +800,23 @@ impl Builder {
                 // it's sewn straight on along its column.
                 let mut ahead: Vec<Option<Lid>> = Vec::with_capacity(passes.len());
                 let mut led: Vec<bool> = Vec::with_capacity(passes.len());
-                let passes: Vec<(Vec<Point>, Vec<Layer>)> = (passes.into_iter())
+                let mut passes: Vec<(Vec<Point>, Vec<Layer>)> = (passes.into_iter())
                     .map(|pass| {
                         ahead.push(pass.lid);
                         led.push(pass.led);
                         (pass.points, pass.layers)
                     })
                     .collect();
+                // An object that covers its shape begins at its start
+                // point: from there to its first stitches under what
+                // it's still to sew (see `under`).
+                if !sewn_any
+                    && under::leads(&object.stitch)
+                    && let Some(start) = object.start
+                    && let Some(first) = passes.first_mut()
+                {
+                    under::lead_in(start, |to| cloth.route(start, to), first);
+                }
                 for (k, (points, layers)) in passes.into_iter().enumerate() {
                     // What thread carried to it would lie on in sight, and
                     // under: nothing known of an object that isn't a satin.

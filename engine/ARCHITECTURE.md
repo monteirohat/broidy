@@ -745,6 +745,28 @@ holds a plan of every kind to that).
   made, the first two from the start (or, with none, the end) and the
   cover from the end (or, with none, the start).
 - **Couching** as said under Yarn laid over a shape.
+- **Fill** (`plan::under`, `stitch::fill::Rows`). What covers its
+  shape hides thread sewn before it, so the start is a lead-in: the
+  first pass of the object has `start` and the way from it to its
+  first needle point put before it as `Layer::Travel` (`under::lead_in`,
+  the way found over the object's cloth as thread is carried between
+  its pieces; none where it begins within a hop, or where there's no
+  such way). The end is on top: a section of a fill told to end
+  carries its `Rows` in `Piece::rows` (the layout `fill` makes its
+  stitches from, kept: `Laid`, and which section), the planner keeps
+  for last the one whose rows come nearest `end` (`under::last_of`) and
+  sews it by `Rows::ending_at`: the row to end with is the nearest
+  row's end, where one is within 1 mm more than the rows are, or else
+  the place along the nearest row; `Loom::ending` sews the rows on one
+  side of it, carries the thread under those on the other side out to
+  the furthest (`Loom::carried`: straight for where it's going, kept
+  1 mm inside each row's ends) and sews them back, then that row, in
+  two parts toward the place where it ends part way along; of its four
+  ways (first row or last first, from the left or the right) the one
+  that takes least, counting carried thread, how far it begins from
+  where the needle is, and a thousandfold what would lie beside the
+  ends of rows already sewn where the outline slants. `fill` itself
+  sews by the same `Loom`, a row at a time, and is as it was.
 
 ## Lettering and SVG
 

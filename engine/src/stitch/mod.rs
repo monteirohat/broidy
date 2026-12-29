@@ -66,6 +66,10 @@ pub struct Piece {
     /// in stretches as well, entered at one place along it and left at
     /// another (see [`satin::satin_between`]).
     pub column: Option<Box<(satin::Rails, satin::SatinParams)>>,
+    /// The section of a fill's rows it is, where it can be sewn to end
+    /// at the end of any of its rows, or part way along one (see
+    /// [`fill::Rows`]): of an object told where to end.
+    pub rows: Option<Box<fill::Rows>>,
 }
 
 impl Piece {
@@ -75,6 +79,7 @@ impl Piece {
             underlay: 0,
             ends,
             column: None,
+            rows: None,
         }
     }
 
@@ -84,6 +89,7 @@ impl Piece {
             points,
             ends,
             column: None,
+            rows: None,
         }
     }
 

@@ -933,6 +933,139 @@ fn cross_stitch_takes_the_corner_beside_its_point_that_its_legs_lead_to() {
     assert!(more <= 8.0 * leg, "{more:.1} mm of legs sewn again");
 }
 
+// --------------------------------------------------------------- Fill
+
+fn filled(angle: f64) -> Stitch {
+    Stitch::Fill(FillStitch {
+        angle,
+        ..FillStitch::default()
+    })
+}
+
+/// How far from a row of its own a stitch of a fill's top may lie, mm:
+/// a turn at the other end of a row than it has with no point said is
+/// between two of its rows, and where the two aren't as long as each
+/// other (an outline that slants) it's the one stitch from the end of
+/// the shorter to the end of the longer, the step between them being
+/// too short to sew by itself.
+const ROW: f64 = 0.5;
+
+/// What's asked of a kind that covers its shape in rows, wherever it's
+/// told to begin and to end: as many lengths of thread as with no point
+/// said; its top the rows it has then, every stitch of it on one of
+/// them and every one of them sewn, in no more thread and none of them
+/// twice; no stitch longer; no more carried thread in sight; what's
+/// carried under it no more than `most_under` mm longer; and its last
+/// needle point one of its top. Its first and last needle points.
+fn keeps_its_rows(said: &str, design: &Design, id: ObjectId, most_under: f64) -> (Point, Point) {
+    let mut plain = design.clone();
+    let object = plain.object_mut(id).unwrap();
+    (object.start, object.end) = (None, None);
+    let (was, sewn) = (plan::plan(&plain), plan::plan(design));
+    let (own, thread) = (stitches(&was, id), stitches(&sewn, id));
+    let all = points(&sewn, id);
+    assert_eq!(cuts(&sewn), cuts(&was), "{said}: cuts");
+    let tops = |some: &[Sewn]| -> Vec<Sewn> { some.iter().copied().filter(Sewn::top).collect() };
+    let (own_top, top) = (tops(&own), tops(&thread));
+    let own_lines = as_lines(&own_top);
+    for stitch in &top {
+        let off = furthest_off(&[*stitch], &own_lines);
+        assert!(
+            off <= ROW,
+            "{said}: a stitch of its top from {:.2},{:.2} to {:.2},{:.2} is {off:.2} mm off its own rows",
+            stitch.from.x,
+            stitch.from.y,
+            stitch.to.x,
+            stitch.to.y
+        );
+    }
+    let bare = furthest_unsewn(&as_lines(&own_top), &top);
+    assert!(
+        bare <= ROW,
+        "{said}: {bare:.2} mm of its rows from any stitch of its top"
+    );
+    let long = longest(&thread);
+    assert!(long <= longest(&own) + SLACK, "{said}: a stitch {long:.2} mm long");
+    let (length, was_length) = (sewn_length(&top), sewn_length(&own_top));
+    assert!(
+        (length - was_length).abs() <= was_length * 0.01,
+        "{said}: {length:.1} mm of thread on top, for {was_length:.1}"
+    );
+    let (seen, was_seen) = (carried_in_sight(&sewn, id), carried_in_sight(&was, id));
+    assert!(
+        seen <= was_seen + SLACK,
+        "{said}: {seen:.1} mm of carried thread in sight, for {was_seen:.1}"
+    );
+    let (under, was_under) = (sewn_length(&thread) - length, sewn_length(&own) - was_length);
+    println!(
+        "rows: {said}: {} needle points and {:.1} mm (was {} and {:.1}), {under:.1} mm of it under the top (was {was_under:.1})",
+        all.len(),
+        sewn_length(&thread),
+        points(&was, id).len(),
+        sewn_length(&own),
+    );
+    assert!(
+        under <= was_under + most_under,
+        "{said}: {under:.1} mm of thread under its top, for {was_under:.1}"
+    );
+    let last_layer = sewn
+        .steps()
+        .filter(|step| step.object == id)
+        .last()
+        .map(|step| step.layer);
+    assert_eq!(last_layer, Some(Layer::Top), "{said}: its last needle point");
+    (all[0], all[all.len() - 1])
+}
+
+#[test]
+fn a_fill_ends_at_its_end_point_under_rows_of_its_own_still_to_come() {
+    // A rectangle 40 by 30 in rows along it, at 45 degrees and upright:
+    // told to end part way along each of its four sides, it ends there,
+    // whether that's where its rows end or part way along its first or
+    // last row; its rows are the ones it has with no point said.
+    for angle in [0.0, 45.0, 90.0] {
+        for end in [pt(17.0, 30.0), pt(40.0, 11.0), pt(17.0, 0.0), pt(0.0, 22.0)] {
+            let said = format!("rows at {angle}, to {},{}", end.x, end.y);
+            let (design, id) = one(rect(0.0, 0.0, 40.0, 30.0), filled(angle), None, Some(end));
+            let (_, last) = keeps_its_rows(&said, &design, id, 60.0);
+            assert!(last.distance(end) <= 1.0, "{said}: ended at {last:?}");
+        }
+    }
+}
+
+#[test]
+fn a_fill_begins_at_its_start_point() {
+    // Told to start part way down its right side: the needle goes in
+    // there, and comes to where its stitches begin under them. Told to
+    // end as well, on another side or on the same one: both.
+    let start = pt(40.0, 11.0);
+    for angle in [0.0, 45.0] {
+        for end in [None, Some(pt(17.0, 30.0)), Some(pt(40.0, 25.0)), Some(pt(0.0, 5.0))] {
+            let said = format!("rows at {angle}, to {end:?}");
+            let (design, id) = one(rect(0.0, 0.0, 40.0, 30.0), filled(angle), Some(start), end);
+            let (first, last) = keeps_its_rows(&said, &design, id, 100.0);
+            assert!(first.distance(start) <= 1.0, "{said}: begun at {first:?}");
+            if let Some(end) = end {
+                assert!(last.distance(end) <= 1.0, "{said}: ended at {last:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_round_fill_ends_at_its_end_point() {
+    // A disc 30 mm across: told to end at eight places round it, where
+    // its rows end and where they lie along its edge.
+    for k in 0..8 {
+        let turn = f64::from(k) * std::f64::consts::FRAC_PI_4 + 0.2;
+        let end = pt(15.0 * turn.cos(), 15.0 * turn.sin());
+        let said = format!("a disc, to {:.1},{:.1}", end.x, end.y);
+        let (design, id) = one(Path::circle(pt(0.0, 0.0), 15.0), filled(0.0), None, Some(end));
+        let (_, last) = keeps_its_rows(&said, &design, id, 60.0);
+        assert!(last.distance(end) <= 1.0, "{said}: ended at {last:?}");
+    }
+}
+
 // ----------------------------------------------------------- Couching
 
 #[test]
@@ -1025,6 +1158,7 @@ fn ended_and_sewn_on(kind: &str) -> (f64, usize) {
         "applique" => sewn_on_to_the_next(shape, Stitch::Applique(AppliqueStitch::default()), far, below),
         "meander" => sewn_on_to_the_next(shape, Stitch::Meander(MeanderStitch::default()), far, below),
         "cross" => sewn_on_to_the_next(shape, Stitch::Cross(CrossStitch { cell: Some(2.5) }), far, below),
+        "fill" => sewn_on_to_the_next(shape, filled(0.0), far, below),
         _ => unreachable!(),
     }
 }
@@ -1047,6 +1181,7 @@ fn what_is_sewn_on_from_an_end_point_doesnt_cross_the_object() {
         ("applique", 6.0),
         ("meander", 6.0),
         ("cross", 5.0),
+        ("fill", 3.5),
     ];
     let mut across: Vec<String> = Vec::new();
     for (kind, most) in kinds {
@@ -1504,6 +1639,15 @@ fn pictured() -> Vec<(&'static str, Design)> {
             "fill-hole-end",
             of(holed, Stitch::Fill(FillStitch::default()), None, Some(far)),
         ),
+        ("fill-end", of(shape(), filled(0.0), None, Some(far))),
+        ("fill-end-side", of(shape(), filled(0.0), None, Some(right))),
+        ("fill-start-end", of(shape(), filled(0.0), Some(right), Some(far))),
+        ("fill-slanted-end", of(shape(), filled(45.0), None, Some(far))),
+        (
+            "fill-disc-end",
+            of(Path::circle(pt(0.0, 0.0), 15.0), filled(0.0), None, Some(pt(8.3, 12.5))),
+        ),
+        ("on-fill", sewn_on(shape(), filled(0.0), far, pt(17.0, 32.0))),
         ("on-run-open", sewn_on(open(), run(1, 1), along, pt(15.0, -2.0))),
         ("on-blanket-closed", sewn_on(shape(), blanket(), far, pt(17.0, 32.0))),
         (
@@ -1693,9 +1837,16 @@ fn bits(sewn: &StitchPlan) -> u64 {
 /// commit before the first of those changes (9f435cc).
 #[test]
 fn with_neither_point_every_kind_is_sewn_as_it_was() {
-    let kinds = every_kind();
+    as_it_was(&every_kind(), &WAS);
+    // And the shapes and settings looked at since, as they were sewn on
+    // the commit before any of them was taught to reach its points
+    // (97439fc).
+    as_it_was(&more_kinds(), &WAS_MORE);
+}
+
+fn as_it_was(kinds: &[(&'static str, Path, Stitch)], was: &[(&str, Figures)]) {
     let mut now: Vec<(&str, Figures)> = Vec::new();
-    for (name, path, stitch) in &kinds {
+    for (name, path, stitch) in kinds {
         let (design, _) = one(path.clone(), stitch.clone(), None, None);
         let sewn = plan::plan(&design);
         println!("\nbits: {name}: {:016x}", bits(&sewn));
@@ -1704,9 +1855,9 @@ fn with_neither_point_every_kind_is_sewn_as_it_was() {
     for (name, (points, lengths, thread, (x, y))) in &now {
         println!("    (\"{name}\", ({points}, {lengths}, {thread:.2}, ({x:.2}, {y:.2}))),");
     }
-    assert_eq!(now.len(), WAS.len());
-    for ((name, is), (was_name, was)) in now.iter().zip(WAS) {
-        assert_eq!(*name, was_name);
+    assert_eq!(now.len(), was.len());
+    for ((name, is), (was_name, was)) in now.iter().zip(was) {
+        assert_eq!(name, was_name);
         assert_eq!(
             (is.0, is.1),
             (was.0, was.1),
@@ -1720,6 +1871,21 @@ fn with_neither_point_every_kind_is_sewn_as_it_was() {
         );
     }
 }
+
+/// More of the kinds of stitch, on other shapes and with other
+/// settings than [`every_kind`] has them.
+fn more_kinds() -> Vec<(&'static str, Path, Stitch)> {
+    let shape = rect(0.0, 0.0, 40.0, 30.0);
+    vec![
+        ("fill, slanted", shape.clone(), filled(45.0)),
+        ("fill, a disc", Path::circle(pt(0.0, 0.0), 15.0), filled(0.0)),
+    ]
+}
+
+const WAS_MORE: [(&str, Figures); 2] = [
+    ("fill, slanted", (2373, 1, 5817.49, (39.33, -0.14))),
+    ("fill, a disc", (1390, 1, 3403.63, (-2.09, -14.88))),
+];
 
 const WAS: [(&str, Figures); 35] = [
     ("run, open", (29, 1, 70.00, (40.00, 30.00))),

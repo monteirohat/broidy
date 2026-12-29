@@ -7,9 +7,11 @@
 //! shape with a notch or a hole comes out as several sections; joining
 //! them is the planner's work.
 
-use crate::geom::{Area, FillRule, Point, Rect, Transform, distance_to_segment, pt};
+use super::running;
+use crate::geom::{Area, FillRule, Point, Rect, Transform, distance_to_segment, polyline, pt};
 use crate::model::FillPattern;
 use crate::weave::hash;
+use std::sync::Arc;
 
 /// How an area is filled. Millimetres and radians.
 #[derive(Clone, Debug, PartialEq)]
@@ -324,6 +326,12 @@ impl Bend {
         bent
     }
 
+    /// A place turned and bent as an area is ([`Bend::level`]).
+    fn level_point(&self, at: Point) -> Point {
+        let q = Transform::rotate(-self.angle).apply(at);
+        pt(q.x, q.y - self.at(q.x))
+    }
+
     /// Level rows' needle points back where they're sewn: bent as the
     /// line is, with a stitch that the bend made longer than `length`
     /// sewn in two or more.
@@ -483,50 +491,90 @@ fn tips(section: &Section, p: &FillParams) -> Vec<(f64, f64)> {
 /// The fill's stitches, as sections: each a single length of thread that
 /// can be sewn from either end.
 pub fn fill(area: &Area, p: &FillParams) -> Vec<Vec<Point>> {
-    if p.spacing <= 0.0 || p.length <= 0.0 {
+    let Some(laid) = Laid::new(area, p) else {
         return Vec::new();
-    }
-    let inside = if p.inset > 0.0 {
-        area.offset(-p.inset)
-    } else {
-        area.clone()
     };
-    let bend = p.guide.as_deref().and_then(Bend::new);
-    let turn = Transform::rotate(-p.angle);
-    let back = Transform::rotate(p.angle);
-    let level = match &bend {
-        Some(bend) => bend.level(&inside),
-        None => inside.transformed(turn),
-    };
-    let bounds = level.bounds();
-    if bounds.is_empty() || bounds.height() / p.spacing > MAX_ROWS {
-        return Vec::new();
-    }
-    // (Laid out over a larger box where it's part of one.)
-    let bounds = match p.grid {
-        Some(grid) if !grid.is_empty() && grid.height() / p.spacing <= MAX_ROWS => grid,
-        _ => bounds,
-    };
-    let ys = row_ys(bounds, p);
-    let own = Outline::of(p, bend.as_ref());
-    let sections = sections(&level, &ys, p, own.as_ref());
-    let drawn: Vec<Vec<Point>> = (p.texture.iter())
-        .map(|line| match &bend {
-            Some(bend) => bend.level_line(line),
-            None => line.iter().map(|&q| turn.apply(q)).collect(),
-        })
-        .collect();
-    let marks = crossings(&drawn, &ys);
-    sections
-        .iter()
-        .map(|s| {
-            let points = sew(s, bounds, &ys, p, &marks);
-            match &bend {
-                Some(bend) => bend.back(&points, p.length),
-                None => points.into_iter().map(|q| back.apply(q)).collect(),
-            }
-        })
+    (laid.sections.iter())
+        .map(|s| laid.back(sew(s, laid.bounds, &laid.ys, p, &laid.marks), p))
         .collect()
+}
+
+/// A fill laid out, before a stitch of it is made: its area level, cut
+/// into rows and those gathered into sections.
+struct Laid {
+    sections: Vec<Section>,
+    /// The height of each row, level.
+    ys: Vec<f64>,
+    /// The box the rows and their needle points are laid out over.
+    bounds: Rect,
+    /// Where each row crosses a drawing worked into the fill.
+    marks: Vec<Vec<f64>>,
+    /// The line the rows follow, where there is one.
+    bend: Option<Bend>,
+}
+
+impl Laid {
+    fn new(area: &Area, p: &FillParams) -> Option<Laid> {
+        if p.spacing <= 0.0 || p.length <= 0.0 {
+            return None;
+        }
+        let inside = if p.inset > 0.0 {
+            area.offset(-p.inset)
+        } else {
+            area.clone()
+        };
+        let bend = p.guide.as_deref().and_then(Bend::new);
+        let turn = Transform::rotate(-p.angle);
+        let level = match &bend {
+            Some(bend) => bend.level(&inside),
+            None => inside.transformed(turn),
+        };
+        let bounds = level.bounds();
+        if bounds.is_empty() || bounds.height() / p.spacing > MAX_ROWS {
+            return None;
+        }
+        // (Laid out over a larger box where it's part of one.)
+        let bounds = match p.grid {
+            Some(grid) if !grid.is_empty() && grid.height() / p.spacing <= MAX_ROWS => grid,
+            _ => bounds,
+        };
+        let ys = row_ys(bounds, p);
+        let own = Outline::of(p, bend.as_ref());
+        let sections = sections(&level, &ys, p, own.as_ref());
+        let drawn: Vec<Vec<Point>> = (p.texture.iter())
+            .map(|line| match &bend {
+                Some(bend) => bend.level_line(line),
+                None => line.iter().map(|&q| turn.apply(q)).collect(),
+            })
+            .collect();
+        let marks = crossings(&drawn, &ys);
+        Some(Laid {
+            sections,
+            ys,
+            bounds,
+            marks,
+            bend,
+        })
+    }
+
+    /// Level needle points back where they're sewn on the cloth.
+    fn back(&self, points: Vec<Point>, p: &FillParams) -> Vec<Point> {
+        match &self.bend {
+            Some(bend) => bend.back(&points, p.length),
+            None => {
+                let back = Transform::rotate(p.angle);
+                points.into_iter().map(|q| back.apply(q)).collect()
+            }
+        }
+    }
+
+    /// A place on the cloth where it is among the level rows.
+    fn level(&self, at: Point, p: &FillParams) -> Point {
+        match &self.bend {
+            Some(bend) => bend.level_point(at),
+            None => Transform::rotate(-p.angle).apply(at),
+        }
+    }
 }
 
 /// The height of each row, top to bottom: rows are counted from the
@@ -673,20 +721,76 @@ fn spans(level: &Area, y: f64, pull: f64, own: Option<&Outline>) -> Vec<Span> {
 /// after row. `marks`: where each row crosses a drawing worked into
 /// the fill ([`crossings`]).
 fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams, marks: &[Vec<f64>]) -> Vec<Point> {
-    let stagger = p.stagger.max(1) as usize;
-    // A needle point this close to a row's end would make a stitch too
-    // short to lie flat: the row's end takes its place.
-    let margin = p.length / 4.0;
-    // Needle points that wander are on a closer grid, so that two that
-    // wander apart are no further apart than a stitch may be long.
-    let wander = WANDER * p.randomness.clamp(0.0, 1.0) * p.length;
-    let pitch = p.length - wander;
-    let tips = tips(section, p);
+    let loom = Loom {
+        section,
+        bounds,
+        ys,
+        p,
+        marks,
+        tips: tips(section, p),
+    };
     let mut out: Vec<Point> = Vec::new();
-    for (i, &(k, _)) in section.rows.iter().enumerate() {
-        let y = ys[k];
-        let forward = i % 2 == 0;
-        let (sew0, sew1) = tips[i];
+    for i in 0..section.rows.len() {
+        loom.row(&mut out, i, i % 2 == 0);
+    }
+    out.dedup_by(|b, a| a.distance(*b) < 1e-9);
+    out
+}
+
+/// What a section's rows are sewn by, a row at a time.
+struct Loom<'a> {
+    section: &'a Section,
+    bounds: Rect,
+    ys: &'a [f64],
+    p: &'a FillParams,
+    marks: &'a [Vec<f64>],
+    /// Where each row is sewn from and to, left and right ([`tips`]).
+    tips: Vec<(f64, f64)>,
+}
+
+impl Loom<'_> {
+    /// A needle point this close to a row's end would make a stitch too
+    /// short to lie flat: the row's end takes its place.
+    fn margin(&self) -> f64 {
+        self.p.length / 4.0
+    }
+
+    fn y(&self, i: usize) -> f64 {
+        self.ys[self.section.rows[i].0]
+    }
+
+    /// The section's row `i` sewn on from where `out` ends: from its
+    /// left to its right (`forward`), or the other way.
+    fn row(&self, out: &mut Vec<Point>, i: usize, forward: bool) {
+        self.enter(out, i, forward);
+        self.along(out, i, forward);
+    }
+
+    /// Row `i` from its start, where `out` ends, to its other end.
+    fn along(&self, out: &mut Vec<Point>, i: usize, forward: bool) {
+        let p = self.p;
+        let y = self.y(i);
+        let (sew0, sew1) = self.tips[i];
+        let to = if forward { sew1 } else { sew0 };
+        let mut xs = self.needles(i);
+        if !forward {
+            xs.reverse();
+        }
+        for x in xs {
+            // (The first can be up to a margin further than a stitch
+            // from the row's start: it's then sewn in two.)
+            push_stitches(out, pt(x, y), p.length);
+        }
+        push_stitches(out, pt(to, y), p.length);
+    }
+
+    /// To where row `i` starts, sewn `forward` or the other way, from
+    /// where `out` ends: its start itself, with nothing sewn yet.
+    fn enter(&self, out: &mut Vec<Point>, i: usize, forward: bool) {
+        let p = self.p;
+        let margin = self.margin();
+        let y = self.y(i);
+        let (sew0, sew1) = self.tips[i];
         let (from, to) = if forward { (sew0, sew1) } else { (sew1, sew0) };
         if let Some(&prev) = out.last() {
             // To this row's start. Where that's a step too short to
@@ -707,12 +811,26 @@ fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams, marks: &[Vec
                 // way off: go along this row's own line, which its
                 // stitches will cover, not straight across open cloth.
                 let foot = pt(prev.x.clamp(sew0, sew1), y);
-                push_stitches(&mut out, foot, p.length);
-                push_stitches(&mut out, pt(from, y), p.length);
+                push_stitches(out, foot, p.length);
+                push_stitches(out, pt(from, y), p.length);
             }
         } else {
             out.push(pt(from, y));
         }
+    }
+
+    /// Where the needle goes down along row `i` between its two ends,
+    /// from its left to its right.
+    fn needles(&self, i: usize) -> Vec<f64> {
+        let (p, bounds) = (self.p, self.bounds);
+        let stagger = p.stagger.max(1) as usize;
+        let margin = self.margin();
+        // Needle points that wander are on a closer grid, so that two that
+        // wander apart are no further apart than a stitch may be long.
+        let wander = WANDER * p.randomness.clamp(0.0, 1.0) * p.length;
+        let pitch = p.length - wander;
+        let k = self.section.rows[i].0;
+        let (sew0, sew1) = self.tips[i];
         // Needle points on a grid that shifts from row to row, so they
         // never line up into ridges: the same grid whichever way the
         // row is sewn.
@@ -756,7 +874,7 @@ fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams, marks: &[Vec
             xs.sort_by(f64::total_cmp);
             xs.dedup_by(|b, a| *b - *a < margin);
         }
-        if let Some(marked) = marks.get(k) {
+        if let Some(marked) = self.marks.get(k) {
             // The drawing's needle points, none too near the row's ends
             // or the one before: and the row's own only between two of
             // them that are more than a stitch apart, clear of both.
@@ -780,18 +898,320 @@ fn sew(section: &Section, bounds: Rect, ys: &[f64], p: &FillParams, marks: &[Vec
             all.pop();
             xs = all;
         }
-        if !forward {
+        xs
+    }
+}
+
+/// How long the stitches are that carry the thread under rows still to
+/// come, mm, and how far inside those rows' ends they keep.
+const UNDER_LENGTH: f64 = 3.0;
+const UNDER_INSET: f64 = 1.0;
+/// Told to end at a place, a section ends at the end of a row where
+/// one is no further from the place than its rows are and this much
+/// more, mm; where none is (the place is part way along its first or
+/// last row, or along a step in its outline), part way along a row.
+const END_REACH: f64 = 1.0;
+
+/// What a millimetre of carried thread left in sight counts for, in
+/// millimetres of thread carried out of sight, where the ways a section
+/// can be sewn are weighed.
+const IN_SIGHT: f64 = 1000.0;
+
+/// A section of a fill that can be sewn to end where it's told (since
+/// 0.4.1): at the end of any of its rows, or part way along one, and not
+/// only at an end of its first or last.
+///
+/// The row it ends with is sewn last. The rows on one side of it are
+/// sewn toward it, as ever; then the thread is carried under the rows
+/// on its other side, which are still to come, out to the furthest of
+/// them, and those are sewn back toward it; and it's sewn last, toward
+/// the place. Told to end part way along a row, that row is sewn toward
+/// the place from both its ends: from one end to the place, the thread
+/// carried under the rest of it to its other end, and back to the place
+/// on top. Nothing's carried over a row that's sewn, and every row is
+/// sewn once.
+#[derive(Clone)]
+pub struct Rows {
+    laid: Arc<(Laid, FillParams)>,
+    section: usize,
+}
+
+impl std::fmt::Debug for Rows {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Rows")
+            .field("section", &self.section)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for Rows {
+    fn eq(&self, other: &Rows) -> bool {
+        Arc::ptr_eq(&self.laid, &other.laid) && self.section == other.section
+    }
+}
+
+/// A fill's sections as they can be sewn to end where they're told:
+/// one for each of [`fill`]'s, in its order.
+pub fn rows(area: &Area, p: &FillParams) -> Vec<Rows> {
+    let Some(laid) = Laid::new(area, p) else {
+        return Vec::new();
+    };
+    let laid = Arc::new((laid, p.clone()));
+    (0..laid.0.sections.len())
+        .map(|section| Rows {
+            laid: laid.clone(),
+            section,
+        })
+        .collect()
+}
+
+/// Where a section is told to end: at an end of a row (0 its left, 1
+/// its right), or so far along one.
+#[derive(Clone, Copy)]
+enum Stop {
+    End(usize),
+    Along(f64),
+}
+
+impl Rows {
+    fn loom(&self) -> Loom<'_> {
+        let (laid, p) = &*self.laid;
+        let section = &laid.sections[self.section];
+        Loom {
+            section,
+            bounds: laid.bounds,
+            ys: &laid.ys,
+            p,
+            marks: &laid.marks,
+            tips: tips(section, p),
+        }
+    }
+
+    /// How far a place on the cloth is from the nearest of its rows, mm
+    /// (measured with the rows level, where they follow a line).
+    pub fn off(&self, at: Point) -> f64 {
+        let (laid, p) = &*self.laid;
+        let loom = self.loom();
+        let at = laid.level(at, p);
+        (0..loom.section.rows.len())
+            .map(|i| {
+                let (a, b) = loom.tips[i];
+                at.distance(pt(at.x.max(a).min(b), loom.y(i)))
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Its needle points sewn to end at the place on its rows nearest
+    /// `end`, and whether each is thread on top (true) or thread carried
+    /// under rows still to come. Of the ways there are to do it (from
+    /// its first row or from its last, either of them from its left or
+    /// from its right), one that leaves no carried thread in sight:
+    /// the one of those that carries least thread under it and begins
+    /// nearest `from`, where the needle is.
+    pub fn ending_at(&self, end: Point, from: Option<Point>) -> Vec<(Point, bool)> {
+        let (laid, p) = &*self.laid;
+        let loom = self.loom();
+        let end = laid.level(end, p);
+        let from = from.map(|at| laid.level(at, p));
+        let mut along: Option<(f64, usize, f64)> = None;
+        let mut at_end: Option<(f64, usize, usize)> = None;
+        for i in 0..loom.section.rows.len() {
+            let (a, b) = loom.tips[i];
+            let y = loom.y(i);
+            let x = end.x.max(a).min(b);
+            let off = end.distance(pt(x, y));
+            if along.is_none_or(|(least, ..)| off < least - 1e-9) {
+                along = Some((off, i, x));
+            }
+            for (side, x) in [a, b].into_iter().enumerate() {
+                let off = end.distance(pt(x, y));
+                if at_end.is_none_or(|(least, ..)| off < least - 1e-9) {
+                    at_end = Some((off, i, side));
+                }
+            }
+        }
+        let (row, stop) = match (along, at_end) {
+            (Some((off, ..)), Some((end_off, i, side))) if end_off <= off + END_REACH => (i, Stop::End(side)),
+            (Some((_, i, x)), _) => (i, Stop::Along(x)),
+            _ => return Vec::new(),
+        };
+        let mut best: Option<(f64, Vec<Point>, Vec<bool>)> = None;
+        for up_first in [true, false] {
+            for first_forward in [true, false] {
+                let Some((points, top, shows)) = loom.ending(row, stop, up_first, first_forward) else {
+                    continue;
+                };
+                let Some(&first) = points.first() else { continue };
+                let under: f64 = (points.windows(2).zip(top.windows(2)))
+                    .filter(|(_, top)| !(top[0] && top[1]))
+                    .map(|(two, _)| two[0].distance(two[1]))
+                    .sum();
+                let takes = under + from.map_or(0.0, |from| from.distance(first)) + shows * IN_SIGHT;
+                if best.as_ref().is_none_or(|(least, ..)| takes < least - 1e-6) {
+                    best = Some((takes, points, top));
+                }
+            }
+        }
+        let Some((_, points, top)) = best else {
+            return Vec::new();
+        };
+        // Back on the cloth, each stretch of one kind by itself.
+        let mut sewn: Vec<(Point, bool)> = Vec::with_capacity(points.len());
+        let mut begun = 0;
+        while begun < points.len() {
+            let kind = top[begun];
+            let until = (begun..points.len()).find(|k| top[*k] != kind).unwrap_or(points.len());
+            let stretch = laid.back(points[begun..until].to_vec(), p);
+            sewn.extend(stretch.into_iter().map(|at| (at, kind)));
+            begun = until;
+        }
+        sewn.dedup_by(|b, a| a.0.distance(b.0) < 1e-9);
+        sewn
+    }
+}
+
+impl Loom<'_> {
+    /// Along row `i` from `from` to `to`, by the needle points it has
+    /// between them, clear of both.
+    fn part(&self, out: &mut Vec<Point>, i: usize, from: f64, to: f64) {
+        let (y, margin) = (self.y(i), self.margin());
+        let (lo, hi) = (from.min(to) + margin, from.max(to) - margin);
+        let mut xs: Vec<f64> = (self.needles(i).into_iter()).filter(|x| *x >= lo && *x <= hi).collect();
+        if to < from {
             xs.reverse();
         }
         for x in xs {
-            // (The first can be up to a margin further than a stitch
-            // from the row's start: it's then sewn in two.)
-            push_stitches(&mut out, pt(x, y), p.length);
+            push_stitches(out, pt(x, y), self.p.length);
         }
-        push_stitches(&mut out, pt(to, y), p.length);
+        push_stitches(out, pt(to, y), self.p.length);
     }
-    out.dedup_by(|b, a| a.distance(*b) < 1e-9);
-    out
+
+    /// The needle points between `from` and `to` (neither of them) that
+    /// carry the thread from one to the other under the rows `under`,
+    /// which are still to be sewn, in the order they're passed: straight
+    /// for `to`, but kept within each row, a little inside its ends.
+    fn carried(&self, from: Point, under: &[usize], to: Point) -> Vec<Point> {
+        let down = to.y - from.y;
+        let mut line = vec![from];
+        for &i in under {
+            let y = self.y(i);
+            let (a, b) = self.tips[i];
+            let inset = UNDER_INSET.min((b - a) / 2.0).max(0.0);
+            let share = if down.abs() > 1e-9 {
+                ((y - from.y) / down).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let x = (from.x + (to.x - from.x) * share).max(a + inset).min(b - inset);
+            line.push(pt(x, y));
+        }
+        line.push(to);
+        let sewn = running::run(&polyline::simplify(&line, 0.05), UNDER_LENGTH);
+        match sewn.len() {
+            0..=2 => Vec::new(),
+            n => sewn[1..n - 1].to_vec(),
+        }
+    }
+
+    /// The section sewn to end with row `row`, at `stop`: level needle
+    /// points, and whether each is thread on top. `up_first`: the rows
+    /// before it are sewn first, and those after it second, from the
+    /// last back to it; or the other way about. `first_forward`: the
+    /// first row sewn is sewn from its left. None, where that can't end
+    /// there (rows sewn one after another turn at every row's end: of a
+    /// section sewn straight through, one of the two ways ends at the
+    /// other end of its last row). And how much of the thread it
+    /// carries is left in sight, mm: where the rows sewn first end past
+    /// the end of the row the thread goes under from there (an outline
+    /// that slants or steps in), it would lie beside them, on the edge.
+    fn ending(
+        &self,
+        row: usize,
+        stop: Stop,
+        up_first: bool,
+        first_forward: bool,
+    ) -> Option<(Vec<Point>, Vec<bool>, f64)> {
+        let count = self.section.rows.len();
+        let (before, after): (Vec<usize>, Vec<usize>) = ((0..row).collect(), (row + 1..count).rev().collect());
+        let legs: Vec<Vec<usize>> = (if up_first { [before, after] } else { [after, before] })
+            .into_iter()
+            .filter(|leg| !leg.is_empty())
+            .collect();
+        let (left, right) = self.tips[row];
+        let odd = |leg: &Vec<usize>| leg.len() % 2 == 1;
+        // Which way the row it ends with is sewn, where that's said: to
+        // the end it stops at, or from the end further from the place,
+        // so that less of it is sewn over carried thread.
+        let wanted = match stop {
+            Stop::End(side) => Some(side == 1),
+            Stop::Along(x) => (legs.len() == 2).then_some(x - left >= right - x),
+        };
+        // The way the first row of each leg is sewn, and the last row.
+        let (first, second, last) = match (legs.len(), wanted) {
+            (2, Some(wanted)) => (first_forward, wanted ^ odd(&legs[1]), wanted),
+            (1, wanted) => {
+                let comes = first_forward ^ odd(&legs[0]);
+                if wanted.is_some_and(|wanted| wanted != comes) {
+                    return None;
+                }
+                (first_forward, first_forward, comes)
+            }
+            (_, wanted) => {
+                if wanted.is_some_and(|wanted| wanted != first_forward) {
+                    return None;
+                }
+                (first_forward, first_forward, first_forward)
+            }
+        };
+        let mut out: Vec<Point> = Vec::new();
+        let mut top: Vec<bool> = Vec::new();
+        let mut shows = 0.0;
+        for (k, leg) in legs.iter().enumerate() {
+            let mut forward = if k == 0 { first } else { second };
+            for (n, &i) in leg.iter().enumerate() {
+                match (n, out.last().copied()) {
+                    // To the far end of the rows still to come, under
+                    // them: from the row it ends with out to this one.
+                    (0, Some(from)) => {
+                        let (a, b) = self.tips[i];
+                        let to = pt(if forward { a } else { b }, self.y(i));
+                        let under: Vec<usize> = if i > row {
+                            (row..=i).collect()
+                        } else {
+                            (i..=row).rev().collect()
+                        };
+                        shows += (from.x - right).max(left - from.x).max(0.0);
+                        out.extend(self.carried(from, &under, to));
+                        top.resize(out.len(), false);
+                        out.push(to);
+                    }
+                    _ => self.enter(&mut out, i, forward),
+                }
+                self.along(&mut out, i, forward);
+                top.resize(out.len(), true);
+                forward = !forward;
+            }
+        }
+        self.enter(&mut out, row, last);
+        match stop {
+            Stop::End(_) => self.along(&mut out, row, last),
+            Stop::Along(x) => {
+                // Toward the place from both its ends: from the end the
+                // needle is at, then under the rest of it to its other
+                // end, and back.
+                let (near, far) = if last { (left, right) } else { (right, left) };
+                let y = self.y(row);
+                self.part(&mut out, row, near, x);
+                top.resize(out.len(), true);
+                out.extend(self.carried(pt(x, y), &[], pt(far, y)));
+                top.resize(out.len(), false);
+                out.push(pt(far, y));
+                self.part(&mut out, row, far, x);
+            }
+        }
+        top.resize(out.len(), true);
+        Some((out, top, shows))
+    }
 }
 
 /// Goes on to `to` in stitches no longer than `max`.
@@ -821,6 +1241,60 @@ mod tests {
 
     fn longest(points: &[Point]) -> f64 {
         points.windows(2).map(|w| w[0].distance(w[1])).fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn a_section_is_sewn_to_end_at_the_end_of_any_row_or_part_way_along_one() {
+        // A square 10 mm across in ten rows a millimetre apart, at 0.5,
+        // 1.5 and so on down.
+        let p = FillParams {
+            spacing: 1.0,
+            ..FillParams::default()
+        };
+        let area = rect(10.0, 10.0);
+        let plain = fill(&area, &p);
+        let sections = rows(&area, &p);
+        assert_eq!((plain.len(), sections.len()), (1, 1));
+        let on_top = |sewn: &[(Point, bool)]| -> f64 {
+            (sewn.windows(2))
+                .filter(|two| two[0].1 && two[1].1)
+                .map(|two| two[0].0.distance(two[1].0))
+                .sum()
+        };
+        let whole: f64 = plain[0].windows(2).map(|w| w[0].distance(w[1])).sum();
+        // Where it ends by itself, it's sewn as ever.
+        let sewn = sections[0].ending_at(*plain[0].last().unwrap(), None);
+        let points: Vec<Point> = sewn.iter().map(|(at, _)| *at).collect();
+        assert_eq!(points, plain[0]);
+        assert!(sewn.iter().all(|(_, top)| *top));
+        // To the right end of its seventh row: the six above it first,
+        // then under the three below it to the last of them (the side
+        // with fewer rows to go under), those back up, and the seventh
+        // last, to its right end.
+        let sewn = sections[0].ending_at(pt(10.0, 6.4), None);
+        assert_eq!(sewn.last(), Some(&(pt(10.0, 6.5), true)));
+        assert_eq!(sewn[0].0.y, 0.5);
+        let under: Vec<Point> = sewn.iter().filter(|(_, top)| !top).map(|(at, _)| *at).collect();
+        assert!(!under.is_empty());
+        assert!(under.iter().all(|at| at.y > 6.0 && at.y < 9.6), "{under:?}");
+        // (Carried under them before any of them is sewn.)
+        let carried = sewn.iter().position(|(_, top)| !top).unwrap();
+        assert!(sewn[..carried].iter().all(|(at, _)| at.y < 6.0));
+        // (Every row once: as much thread on top as ever, give or take
+        // the turns at the rows' ends.)
+        assert!((on_top(&sewn) - whole).abs() < 2.0, "{} for {whole}", on_top(&sewn));
+        // Part way along its last row: that row toward the place from
+        // both its ends, the thread carried under its second part.
+        let sewn = sections[0].ending_at(pt(4.0, 10.0), None);
+        assert_eq!(sewn.last(), Some(&(pt(4.0, 9.5), true)));
+        let under: Vec<Point> = sewn.iter().filter(|(_, top)| !top).map(|(at, _)| *at).collect();
+        assert!(!under.is_empty() && under.iter().all(|at| at.y == 9.5), "{under:?}");
+        assert!((on_top(&sewn) - whole).abs() < 2.0, "{} for {whole}", on_top(&sewn));
+        // And it begins at the corner nearest where the needle is, of
+        // those that take no more carrying.
+        let sewn = sections[0].ending_at(pt(4.0, 10.0), Some(pt(11.0, 0.0)));
+        assert_eq!(sewn[0].0, pt(10.0, 0.5));
+        assert_eq!(sections[0].off(pt(4.0, 10.0)), 0.5);
     }
 
     #[test]

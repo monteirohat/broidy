@@ -90,6 +90,7 @@ pub fn applique_from(area: &Area, p: &AppliqueParams, start: Option<Point>, end:
                     underlay: sewn.underlay,
                     ends: Ends::Fixed,
                     column: None,
+                    rows: None,
                 }
             })
             .filter(|piece| piece.points.len() >= 3)

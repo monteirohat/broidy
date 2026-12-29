@@ -3326,16 +3326,40 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         Point (with none, the End Point), the cover from the End Point
         (with none, the Start Point).
       - **Couching** as its own section says.
-      - **Fill, Tartan, Pattern Fill, Flow Run and Manual** as before:
+      - **Fill** (since 0.4.1; its rows straight or along a line).
+        With a Start Point the needle goes in there and comes to where
+        the fill's first stitches are, its underlay's, by stitches
+        under everything it's still to sew. With an End Point the
+        section of rows the point is on is sewn last and ends there:
+        at the end of the row nearest the point, or, where the point
+        is part way along its first or last row (or along a step in
+        its outline), part way along that row. The rows on one side of
+        that row are sewn toward it as ever; then the thread is
+        carried under the rows on its other side, which are still to
+        come, out to the furthest of them, and those are sewn back
+        toward it; and it's sewn last, toward the point. A row ended
+        part way along is sewn toward the place from both its ends,
+        the thread carried under its second part. The rows and their
+        needle points are the ones the fill has with no point, each
+        sewn once, and nothing is carried over a row that's sewn. Of
+        the ways there are to do it (from its first row or from its
+        last, from the left or from the right) it's one that leaves no
+        carried thread beside the rows' ends where the outline slants,
+        and of those the one with least thread carried, begun nearest
+        where the needle is. A fill that fades, which hides no thread
+        under it, and one sewn from the brim up on a cap begin and end
+        at the end of a row, as before. A fill in several sections (a
+        hole, a notch) has the section the point is on for its last;
+        how the thread gets from one section to the next is as it was.
+      - **Tartan, Pattern Fill, Flow Run and Manual** as before:
         each turns or reorders its own stitches toward a point and
-        gets as near as those let it (a fill begins and ends at the
+        gets as near as those let it (a tartan begins and ends at the
         end of a row, a flow at the end of a stroke; a border, a motif
         along an outline and stitches set by hand don't read the
         points), and none sews a stitch across itself to get there. A
-        fill with a hole and a tartan carry more thread in sight over
-        their own rows with an End Point than without (34.8 mm for
-        19.8, and 82.2 for 57.5 with both points, on a rectangle 40 by
-        30): not put right yet.
+        tartan carries more thread in sight over its own rows with
+        both points than with none (82.2 mm for 57.5 on a rectangle 40
+        by 30): not put right yet.
     - **Order** (since 0.3.12), a third row under End, as Start and End
       are: the order the parts of the one object picked are sewn in.
       Asked by the user, who typed an I in satin and found its top bar
