@@ -1231,7 +1231,7 @@ pub const JAPANESE: FlowerWords = FlowerWords {
     styles: [
         "デイジー",
         "野の花",
-        "ワスレナグサ",
+        "忘れな草",
         "桜",
         "ヒマワリ",
         "バラ",
@@ -1243,7 +1243,7 @@ pub const JAPANESE: FlowerWords = FlowerWords {
         "定番のデイジー",
         "繊細な野の花",
         "カモミール",
-        "ワスレナグサ",
+        "忘れな草",
         "桜",
         "ヒマワリ",
         "ボタニカルコスモス",

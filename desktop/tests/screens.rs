@@ -34543,8 +34543,10 @@ fn every_language_is_drawn_in_the_font_of_its_own_writing() {
 /// satin and on each other kind of stitch, the menus, the Settings with
 /// the languages listed, each panel alone, the Type tool's, and the
 /// start screen with its designs. A language fails where more of its
-/// words are cut short with an ellipsis than of English's on the same
-/// screen. With `BROIDY_SCREENS` the screens are kept, light and dark,
+/// words than of English's on the same screen haven't the room they
+/// need: cut short with an ellipsis, broken in the middle of a word,
+/// drawn over other words or out of what they're drawn in. With
+/// `BROIDY_SCREENS` the screens are kept, light and dark,
 /// as `words-<code>-<screen>`; `BROIDY_LANGUAGES` (codes, with commas
 /// between) has only those gone through. The language is the whole
 /// program's, so this is run alone:
@@ -34559,9 +34561,15 @@ fn every_language_has_its_words_whole_where_english_has_them() {
     /// languages there were before it, and isn't held against them:
     /// their words are left as they were, each of these for whoever
     /// takes it up (the Stitch panel's tiles, the tartan's setts, the
-    /// flow's row, the Document panel's rows, and the names under the
-    /// eyes' and the flowers' styles). A word put right comes off this
-    /// list.
+    /// flow's row, the Document panel's rows, the names under the
+    /// eyes' and the flowers' styles, the menus' rows drawn over
+    /// their keys, which are named with them, and a line of the Agent
+    /// panel's card that runs out of it). After them, two of the
+    /// languages that came with this test, for which there's no
+    /// shorter word: Russian's guides, drawn over their keys in the
+    /// View menu, and Japanese's tulip, whose last letter goes under
+    /// the others in the flowers' styles. A word put right comes off
+    /// this list.
     const LEFT_CUT: &[(&str, &str)] = &[
         ("de", "Musterfüllung"),
         ("de", "Markisenstreifen"),
@@ -34595,12 +34603,54 @@ fn every_language_has_its_words_whole_where_english_has_them() {
         ("pl", "Niezapominajka"),
         ("pt", "Preenchimento"),
         ("tr", "Desen Dolgusu"),
+        ("de", "Gruppierung aufheben"),
+        ("de", "Ctrl+Shift+G"),
+        ("de", "In Pfade umwandeln"),
+        ("de", "Ctrl+Shift+O"),
+        ("it", "Attiva modalità a tutto schermo"),
+        ("it", "F11"),
+        ("nl", "Lettercontouren maken"),
+        ("nl", "Ctrl+Shift+O"),
+        ("pl", "Linie pomocnicze"),
+        ("pl", "Ctrl+Semicolon"),
+        ("tr", "Yapay zekâ asistanlarında yeni misiniz?"),
+        ("ru", "Направляющие"),
+        ("ru", "Ctrl+Semicolon"),
+        ("ja", "チューリップ"),
     ];
-    /// The words cut short with an ellipsis on the screen as it was
-    /// drawn last, and those gone on to another line in the middle of
-    /// a word, for want of room for the word. (Kana and Han letters
-    /// aren't set apart in words: a line of them ends between any two.)
+    /// The words that haven't the room they need on the screen as it
+    /// was drawn last: cut short with an ellipsis; gone on to another
+    /// line in the middle of a word (kana and Han letters aren't set
+    /// apart in words, and a line of them ends between any two: of
+    /// those, the ones whose last line is a single letter left over);
+    /// drawn over other words that are seen under them (not those a
+    /// menu or a window drawn after them covers); or running out of
+    /// the side of what they're drawn in, and cut off there.
     fn cut(harness: &Harness<'_, App>) -> Vec<String> {
+        /// Where words are drawn, in what, and the words; or, with no
+        /// words, a ground that's filled whole and hides what was
+        /// drawn before it.
+        type Drawn = Vec<(egui::Rect, egui::Rect, Option<std::sync::Arc<egui::Galley>>)>;
+        fn gather(shape: &egui::Shape, clip: egui::Rect, into: &mut Drawn) {
+            match shape {
+                egui::Shape::Text(text) => {
+                    let place = text.galley.rect.translate(text.pos.to_vec2());
+                    let seen = place.intersects(clip) && !text.galley.text().trim().is_empty();
+                    if seen {
+                        into.push((clip, place, Some(text.galley.clone())));
+                    }
+                }
+                egui::Shape::Rect(ground) if ground.fill.a() == 255 => {
+                    into.push((clip, ground.rect.intersect(clip), None));
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| gather(shape, clip, into)),
+                _ => {}
+            }
+        }
+        let mut drawn = Drawn::new();
+        for clipped in &harness.output().shapes {
+            gather(&clipped.shape, clipped.clip_rect, &mut drawn);
+        }
         let any_two = |letter: char| matches!(letter as u32, 0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF);
         let of_a_word = |letter: char| letter.is_alphabetic() && !any_two(letter);
         let broken = |galley: &egui::Galley| {
@@ -34610,10 +34660,39 @@ fn every_language_has_its_words_whole_where_english_has_them() {
                 !rows[0].ends_with_newline && ends.is_some_and(of_a_word) && begins.is_some_and(of_a_word)
             })
         };
-        (words_drawn(harness).iter())
-            .filter(|(_, galley)| galley.elided || broken(galley))
-            .map(|(_, galley)| galley.text().to_string())
-            .collect()
+        let left_over = |galley: &egui::Galley| {
+            let last: Vec<char> = (galley.rows.last().iter())
+                .flat_map(|row| row.row.glyphs.iter().map(|glyph| glyph.chr))
+                .filter(|letter| letter.is_alphabetic())
+                .collect();
+            let ended = (galley.rows.iter().rev().nth(1)).is_none_or(|before| before.ends_with_newline);
+            !ended && last.len() == 1 && any_two(last[0])
+        };
+        let over = |one: egui::Rect, other: egui::Rect| {
+            let shared = one.intersect(other);
+            shared.width() > 1.5 && shared.height() > 3.0
+        };
+        let hidden = |under: usize, above: usize, shared: egui::Rect| {
+            (drawn[under + 1..above].iter())
+                .any(|(_, ground, words)| words.is_none() && ground.contains_rect(shared.shrink(0.5)))
+        };
+        let mut found = Vec::new();
+        for (at, (clip, place, galley)) in drawn.iter().enumerate() {
+            let Some(galley) = galley else { continue };
+            let out = place.right() > clip.right() + 1.0 || place.left() < clip.left() - 1.0;
+            // (What's seen of each: words gone under a panel's foot
+            // as it's scrolled aren't drawn there.)
+            let seen = place.intersect(*clip);
+            let on_others = (drawn.iter().enumerate()).any(|(other, (its_clip, its_place, its))| {
+                let its_seen = its_place.intersect(*its_clip);
+                let both = its.is_some() && other != at && over(seen, its_seen);
+                both && !hidden(at.min(other), at.max(other), seen.intersect(its_seen))
+            });
+            if galley.elided || broken(galley) || left_over(galley) || out || on_others {
+                found.push(galley.text().to_string());
+            }
+        }
+        found
     }
     fn look(harness: &mut Harness<'_, App>, pictures: bool, code: &str, screen: &str, seen: &mut Seen) {
         if pictures {

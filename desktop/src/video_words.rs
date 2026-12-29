@@ -489,7 +489,7 @@ pub const JAPANESE: VideoWords = VideoWords {
     saved: "{}として保存しました",
     not_saved: "動画を保存できませんでした：{}",
     step_not_shown: "ステップ{}を表示できませんでした",
-    no_screen: "このコンピュータでは画面の外で描画できません",
+    no_screen: "このコンピューターでは画面の外で描画できません",
     too_long: "時間がかかりすぎました",
     shapes: ["ウインドウと同じ", "正方形（1:1）", "縦長（4:5）", "縦型（9:16）"],
     quick_cuts: "クイックカット",

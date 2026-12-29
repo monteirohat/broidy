@@ -465,7 +465,7 @@ pub const JAPANESE: TemplateWords = TemplateWords {
     worksheet_has: "デザインのサイズ、刺しゅう枠、針数、糸、時間、ステッチの画像と、使う順に並んだ糸ごとの行が入ります。",
     pages: "ページ数",
     straight_to_printer: "「印刷」を押すと、確認なしで既定のプリンターにそのまま送られます。",
-    to_pdf_program: "「印刷」を押すと、このコンピュータでPDFファイルを印刷するプログラムに渡されます。",
+    to_pdf_program: "「印刷」を押すと、このコンピューターでPDFファイルを印刷するプログラムに渡されます。",
     worksheet_couldnt_print: "作業指示書を印刷できませんでした",
     shape: "形",
     contour: "輪郭",
