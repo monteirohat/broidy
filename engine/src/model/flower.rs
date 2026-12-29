@@ -1173,6 +1173,41 @@ impl Flower {
                 });
             }
         }
+        // (Since 0.4.1.) A petal's line that's a length of thread by
+        // itself, the thread running on neither to it nor from it, and
+        // would be sewn in fewer stitches than a run needs to hold, has
+        // shorter ones, as many as hold; and one that's sewn shorter
+        // than a run that holds even so isn't sewn.
+        if outlined {
+            let (least, enough) = (crate::checks::SHORT_RUN_LENGTH, crate::checks::SHORT_RUN_STITCHES);
+            let holds = |sewn: &[Point]| sewn.len() > enough && polyline::length(sewn) >= least;
+            // (Run on, or sewn straight across by the planner, the way
+            // being no longer than a hop.)
+            let carried = |k: usize| {
+                let (now, next) = (&round[k].1, round.get(k + 1).map(|(_, next)| next.from));
+                now.object.carry_after.is_some()
+                    || next.is_some_and(|from| now.to.iter().any(|to| to.distance(from) <= crate::plan::HOP))
+            };
+            // (Each with how long its stitches are to be: none, not sewn.)
+            let short: Vec<(usize, Option<f64>)> = (0..round.len())
+                .filter(|i| !carried(*i) && !(*i > 0 && carried(*i - 1)))
+                .filter_map(|i| {
+                    let line = drawn(&round[i].1.object.path);
+                    let sewn = |length: f64| crate::stitch::running::run(&line, length);
+                    let shorter = polyline::length(&line) / (enough as f64 + 0.5);
+                    match holds(&sewn(LINE_STITCH)) {
+                        true => None,
+                        false => Some((i, holds(&sewn(shorter)).then_some(shorter))),
+                    }
+                })
+                .collect();
+            for (i, length) in short.into_iter().rev() {
+                match (length, &mut round[i].1.object.stitch) {
+                    (Some(length), Stitch::Run(run)) => run.length = Some(length),
+                    _ => drop(round.remove(i)),
+                }
+            }
+        }
         let filled = |sewn: &Sewn| matches!(sewn.object.stitch, Stitch::Fill(_));
         if self.mode == FlowerMode::Satin && round.iter().any(|(_, sewn)| filled(sewn)) {
             made.leave_out(FlowerLeft::Satin);
@@ -2826,6 +2861,17 @@ fn outline_sewn(blade: &Blade, over: Option<&Area>, thread: &Strand, toward: Poi
     }
     let (from, to) = (longest[0], longest[longest.len() - 1]);
     Some(sewn(Path::polyline(&longest, false), from, to))
+}
+
+/// A line as it's drawn, from end to end: a closed one back to where it
+/// begins.
+fn drawn(path: &Path) -> Vec<Point> {
+    (path.flatten(0.02).iter())
+        .flat_map(|flat| match flat.closed {
+            true => polyline::closed(&flat.points),
+            false => flat.points.clone(),
+        })
+        .collect()
 }
 
 /// What an ellipse about `at` covers, its points on the grain (see

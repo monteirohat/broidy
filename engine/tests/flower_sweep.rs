@@ -33,7 +33,7 @@
 //! says). Before, 605 of them were told of; the lists below
 //! are the ones each cause was found in, with nothing told of now, some of
 //! each swept with the rest of the tests; and `STILL_TOLD` is what's left
-//! as found, 82 flowers, each with why: the table fails where anything
+//! as found, 67 flowers, each with why: the table fails where anything
 //! else is told of.
 
 use broidy_engine::checks;
@@ -692,6 +692,50 @@ fn flowers_whose_slivers_beside_the_center_were_filled_twice_have_nothing_to_tel
     assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
 }
 
+/// The flowers the table told had a run too short to hold until 0.4.1,
+/// sewn as outlines, at the sizes the table is made at: a rose's third
+/// petal, of whose line 1.8 to 2.9 mm show from under the two before it,
+/// sewn in two or three stitches with a cut before it and after; and the
+/// Tiny Baby Flower preset at 4 mm, each petal's line 3.3 mm round in
+/// three.
+const TOLD_OF_AN_OUTLINE_TOO_SHORT: &[(&str, &[&str], &str)] = &[
+    ("Rose", &["Outline"], "6.5–9.5"),
+    ("Garden Rose preset", &["Outline"], "6.5–9.5"),
+    ("Tiny Baby Flower preset", &["Outline"], "4"),
+];
+
+#[test]
+fn flowers_whose_outlines_were_too_short_to_hold_have_nothing_to_tell_of() {
+    let (found, of) = told_of_stretches(TOLD_OF_AN_OUTLINE_TOO_SHORT);
+    assert_eq!(of, 15);
+    assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
+}
+
+/// And those three every tenth of a millimetre from 3 to 12 mm: none with
+/// a run too short to hold.
+#[test]
+fn small_roses_and_tiny_flowers_in_outline_have_no_run_too_short_to_hold() {
+    let mut all = Vec::new();
+    for (name, ways, _) in TOLD_OF_AN_OUTLINE_TOO_SHORT {
+        for across in sizes(3.0, 12.0, 0.1) {
+            let way = ways[0];
+            all.push((format!("{name} {way} at {across:.1}"), asked(name, way, across)));
+        }
+    }
+    let found = each(&all, |flower| {
+        let said: Vec<String> = (told(flower).into_iter())
+            .filter(|said| said.contains("ShortRun"))
+            .collect();
+        (!said.is_empty()).then(|| format!("{said:?}"))
+    });
+    assert!(
+        found.is_empty(),
+        "{} of 273 told of:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
+
 /// The three ways a petal can be a fill.
 const FILLED: &[&str] = &["Auto", "Satin", "Fill"];
 
@@ -748,7 +792,7 @@ fn every_flower_told_of_a_gap_beside_its_center_has_nothing_to_tell_of() {
 /// to the folder `BROIDY_FLOWER_TABLE` names, as `flower-table.txt` (the
 /// table) and `flower-rows.tsv` (a line a flower), and on the error
 /// output.
-/// What the table still tells of, left as found, 82 flowers:
+/// What the table still tells of, left as found, 67 flowers:
 ///
 /// - a rose in Texture at four sizes: thread carried 2.5 to 3.7 mm in
 ///   sight between the strokes of its Flow Run, the stitch's own joins;
@@ -764,14 +808,8 @@ fn every_flower_told_of_a_gap_beside_its_center_has_nothing_to_tell_of() {
 ///   136: the notch in the flower's outline where its last petal's edge
 ///   meets its first's, 0.6 to 0.8 mm wide at its tip;
 /// - the Botanical Cosmos at 120, 122 and 148 mm: 0.6 mm between a petal
-///   and the center where they and the next petal meet;
-/// - a rose in Outline from 6.5 to 9.5 mm and the Tiny Baby Flower at
-///   4 mm: a petal's line by itself in two or three stitches, a run too
-///   short to hold.
+///   and the center where they and the next petal meet.
 const STILL_TOLD: &[(&str, &[&str], &str)] = &[
-    ("Rose", &["Outline"], "6.5–9.5"),
-    ("Garden Rose preset", &["Outline"], "6.5–9.5"),
-    ("Tiny Baby Flower preset", &["Outline"], "4"),
     ("Rose", &["Texture"], "25.5, 27, 28–28.5"),
     ("Garden Rose preset", &["Texture"], "25.5, 27, 28–28.5"),
     ("Peony", FILLED, "10–11, 12.5, 13.5, 23.5, 130"),
