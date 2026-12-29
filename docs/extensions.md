@@ -253,7 +253,7 @@ environment:
 | `BROIDY_DESIGN_FILE` | The design's file, if it has been saved. Not set otherwise. |
 | `BROIDY_PARAMS` | What the person set, as a JSON object by `id`: `{"count": 12, "thread": "#D4A017", "stitch": "Fill", "same": false}`. |
 | `BROIDY_PARAM_<ID>` | Each of those on its own, for a shell script: `BROIDY_PARAM_COUNT=12`. |
-| `BROIDY_LANGUAGE` | The language Broidy is speaking: `de`, `en`, `es`, `fr`, `it`, `nl`, `pl`, `pt` or `tr`. |
+| `BROIDY_LANGUAGE` | The language Broidy is speaking: `de`, `en`, `es`, `fr`, `it`, `nl`, `pl`, `pt` or `tr`, and since 0.4.1 `ru`, `ja`, `zh-Hans` or `ko`. One you have no words for is best answered in English. |
 | `BROIDY_VERSION` | Broidy's version. |
 | `BROIDY_WINDOW` | `1` where what it prints is shown in the window it keeps ([A window that stays](#a-window-that-stays)). Not set otherwise. |
 

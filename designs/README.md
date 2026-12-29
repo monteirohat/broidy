@@ -35,8 +35,8 @@ lettering: something to download and to try the catalog with.
    A new group goes in `groups`, with its title in each language.
    English and Brazilian Portuguese (`en`, `pt-BR`) are needed; the
    other languages the app speaks (`de`, `es`, `fr`, `it`, `nl`, `pl`,
-   `tr`) may be given too, and a title not said in one of them is shown
-   in English there.
+   `tr`, and since 0.4.1 `ru`, `ja`, `zh-Hans`, `ko`) may be given
+   too, and a title not said in one of them is shown in English there.
 3. Work out what's said of each design, and check the catalog:
 
    ```sh

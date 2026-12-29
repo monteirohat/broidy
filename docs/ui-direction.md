@@ -177,6 +177,50 @@ is set in **JetBrains Mono** (SIL Open Font License). Only the lettering on the
 cloth uses Broidy's own fonts (the 17 in `broidy-app/Broidy/Fonts`, which are
 never used for the interface).
 
+Inter has Latin, Greek and Cyrillic letters, so Russian is drawn in it. It has
+no kana, no Han letters and no hangul, and no font is carried for them: since
+0.4.1 Japanese, Korean and Chinese (as it's written simplified) are drawn in
+the computer's own font for each (`desktop/src/script_fonts.rs`), found by the
+families each system's own programs use (the Mac's Hiragino Sans, Apple SD
+Gothic Neo and PingFang SC, then Hiragino Sans GB; Windows' Yu Gothic UI,
+Meiryo UI, Malgun Gothic and Microsoft YaHei UI; elsewhere Noto Sans CJK,
+Source Han Sans and the like) and, failing those, by what the system falls
+back to for the writing.
+
+- **Weights.** The font is asked for in the weight of the interface's family
+  it stands in for (regular, medium, semibold, bold). Where it hasn't that
+  weight the nearest it has is drawn: Hiragino Sans GB has two, so regular and
+  medium are its W3 and semibold and bold its W6. No weight is made up by
+  thickening a font.
+- **On the line.** A font of one of the three is put on the line Inter's
+  letters stand on, by what it says of its own line against what Inter says:
+  kana, Han letters and hangul stand level with the Latin letters and the
+  figures beside them.
+- **Whose shapes.** The three writings share Han letters and draw some of them
+  each its own way (直, 骨). The language the app speaks has its font first, so
+  they're drawn its way; in a language of none of the three, the computer's
+  own language has, where it's one of them; and with neither, a shared letter
+  is in the first of the fonts that has it, the Chinese one tried first: a
+  design whose Japanese name begins with a Han letter is then drawn whole in
+  the Chinese font, kana and all. Among the languages in Settings each of the
+  three is named in its own font whichever is spoken.
+- **Without a font.** A language whose writing the computer has no font for
+  isn't offered among the languages, a setting that names it is taken as Same
+  as the Computer, and a computer set to it gets English: nobody is given a
+  window of empty boxes. A letter of some other writing (a design named in
+  Thai) is in the font the system falls back to for it, or an empty box where
+  it has none.
+- **When.** The system's fonts are listed the first time one is asked for (a
+  quarter of a second or so on a Mac, once): when a window first draws such a
+  letter, or when Settings › General first lists the languages. Where nothing
+  asks, they never are.
+- **Lines.** A line of kana or Han letters ends between any two, but not
+  before a stop, a closing bracket, a small kana or a long-vowel mark; Korean
+  and Russian end a line between words.
+- **Typing.** A field takes what an input method sends it: the letters being
+  put together are in the field while they are, and the words chosen take
+  their place.
+
 | Role | iPad | Desktop start | Where |
 |---|---|---|---|
 | Screen title | Title, 28 bold | 24 bold | "Your designs", "Draw your first embroidery" |
@@ -7515,13 +7559,28 @@ needs saying is said under its row (12, secondary).
     (to begin with), then each language the app speaks, called as it
     calls itself and in that order (Deutsch, English, Español,
     Français, Italiano, Nederlands, Polski, Português (Brasil),
-    Türkçe). Chosen, everything is said in it at once, the Mac's menu
+    Türkçe and, since 0.4.1, Русский, 日本語, 简体中文, 한국어:
+    thirteen, each of the last three in its own writing's font and
+    offered only where the computer has one, "Type", §4). Chosen,
+    everything is said in it at once, the Mac's menu
     bar too: the interface's words, the names of the shapes and of the
     designs to download, how so many of a thing are said (Polish has
-    its three ways) and how a number is written (12,480 and 2.5 in
-    English; 12.480 and 2,5 in most of the others; a space in French
-    and Polish for the thousands). A computer set to a language the
-    app doesn't speak has it in English. What's set in small capitals
+    its three ways; Russian has three too, and says a number that ends
+    in one, eleven apart, as it says one: 21 стежок, 22 стежка, 25
+    стежков; Japanese, Korean and Chinese have the number where their
+    counters want it: 12,480針, 파일 3개, 3 个文件) and how a number is
+    written (12,480 and 2.5 in
+    English; 12.480 and 2,5 in most of the others; a space in French,
+    Polish and Russian for the thousands). A computer set to a language
+    the app doesn't speak has it in English; one set to Chinese has
+    简体中文 where it writes the simplified way (zh, zh-CN, zh-SG,
+    zh-Hans wherever it is) and English where it writes the
+    traditional one (zh-TW, zh-HK, zh-MO, zh-Hant wherever), which the
+    app doesn't speak. The four of 0.4.1 go by `ru`, `ja`, `zh-Hans`
+    and `ko` in the settings and where an extension is told the
+    language; what follows a number that the app puts there itself
+    (mm, min, MB) is in Latin letters in every language. What's set in
+    small capitals
     is put in capitals as the language writes them (Turkish has the
     dot on the capital of its dotted i: MAKİNELERİM), and where a
     language's word is longer than the English one the room is the
@@ -7533,7 +7592,7 @@ needs saying is said under its row (12, secondary).
     Pixels (px)). A unit whose name is what follows its numbers is
     named once (German's Zoll). A length typed with inches after it is
     taken in whichever language's way of saying them (in, pol, Zoll,
-    pulg, po, cal, inç, or the sign ″).
+    pulg, po, cal, inç, 인치, 英寸, or the sign ″).
   - **Updates:** a switch, "Check for updates when Broidy opens", on
     to begin with: off, the app doesn't look for a newer version as
     it starts ("Versions and updates", below). Under it, since 0.4.0,
@@ -7741,7 +7800,9 @@ Not there yet, and set out part by part after this:
     time.
   - `Broidy-<version>-windows-x64-setup.exe`: the installer
     (`desktop/windows/installer.iss`, made by Inno Setup), in the nine
-    languages the app speaks. It puts Broidy among the programs of the
+    languages the app spoke before 0.4.1 (not in the four added then:
+    it's in English to someone whose Windows is in one of them). It
+    puts Broidy among the programs of the
     one who runs it, with no administrator asked for, or of everyone
     where that's chosen; a way to it in the Start menu and, where it's
     ticked, on the desktop, with the app's icon
@@ -7764,7 +7825,8 @@ Not there yet, and set out part by part after this:
     beside it; the Windows SDK's makeappx packs it): **Broidy.exe** as a
     program of the desktop's own (full trust), its licenses, the icon
     for the Start menu, the taskbar and the store (its corners rounded
-    off as the installed app's are), and the nine languages. It isn't
+    off as the installed app's are), and the nine languages there were
+    before 0.4.1 (the four added then aren't named in it). It isn't
     put on the release: it's kept with the run (the artifact
     `store-Windows`) to be handed to the store in Partner Center, which
     signs it. The store takes no version that starts with 0, so the
@@ -8746,7 +8808,8 @@ Not there yet, and set out part by part after this:
 - **Which of the two answers.** The teacher: while the cap is on;
   while a lesson is open on the design in front; and where the message
   asks to be taught ("teach me", "show me how", "walk me through", and
-  the like in the nine languages; not where it's said no to, "don't
+  the like in the languages the app speaks, Russian's since 0.4.1; not
+  where it's said no to, "don't
   teach me", nor inside quotes). The agent that works, otherwise. Where
   the one that answers changes the chat says so in a quiet line: "The
   teacher answers from here: it shows each step in this design." or
@@ -9298,7 +9361,8 @@ Not there yet, and set out part by part after this:
     line left open); then View › Zoom to Fit. A part of more than 30
     actions takes more than one step, the earlier ones under captions of
     the app's own ("Zoom in to place the points accurately.", "Click
-    round the outline, point by point.", in the nine languages). A part
+    round the outline, point by point.", in each language the app
+    speaks). A part
     lying on one of its own thread isn't drawn (`same_thread`), and
     where the steps pass 45 the smallest parts aren't
     (`too_small_to_fit`). One plan is held, the last read, for the

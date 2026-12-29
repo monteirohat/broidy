@@ -17,7 +17,7 @@
 <p align="center">
   <a href="https://github.com/monteirohat/broidy/releases/latest">Download the latest version</a> ·
   <a href="docs/tools/README.md">Documentation</a> ·
-  nine languages · free, no account ·
+  thirteen languages · free, no account ·
   <a href="LICENSE">MIT License</a>
 </p>
 
@@ -408,9 +408,11 @@ of its own.
 
 ### Languages
 
-Broidy speaks nine languages: German, English, Spanish, French, Italian,
-Dutch, Polish, Brazilian Portuguese and Turkish. It comes in light and
-in dark.
+Broidy speaks thirteen languages: German, English, Spanish, French,
+Italian, Dutch, Polish, Brazilian Portuguese and Turkish, and since
+0.4.1 Russian, Japanese, Chinese (Simplified) and Korean. Japanese,
+Chinese and Korean are drawn in your computer's own font for them, and
+are offered where it has one. It comes in light and in dark.
 
 ## Guides
 

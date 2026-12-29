@@ -11,7 +11,10 @@ Thank you for wanting to. Broidy is open source under the
   from. Each has its own page on what's needed:
   [designs](designs/README.md), [shapes](shapes/README.md),
   [extensions](extensions/README.md).
-- **A translation put right**, in one of the nine languages the app speaks.
+- **A translation put right**, in one of the thirteen languages the app
+  speaks. Russian, Japanese, Chinese and Korean are new in 0.4.1 and
+  haven't yet been read by someone whose language they are: a reading
+  is welcome.
 - **Something new.** Open an issue first and say what you have in mind:
   it's quicker to agree on what to build before it's built.
 
