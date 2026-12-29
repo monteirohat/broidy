@@ -477,6 +477,48 @@ pub const JAPANESE: VideoWords = VideoWords {
     gif: "アニメーションGIF",
 };
 
+pub const KOREAN: VideoWords = VideoWords {
+    video: "비디오…",
+    video_hint: "이 레슨을 비디오로 저장",
+    making: "비디오 만드는 중",
+    cancel_hint: "비디오 만들기 중지",
+    left_few: "몇 초 남음",
+    left_seconds: "약 {}초 남음",
+    left_minute: "약 1분 남음",
+    left_minutes: "약 {}분 남음",
+    saved: "저장됨: {}",
+    not_saved: "비디오를 저장할 수 없습니다: {}",
+    step_not_shown: "{}단계를 보여 줄 수 없습니다",
+    no_screen: "이 컴퓨터는 화면 밖에서 그릴 수 없습니다",
+    too_long: "시간이 너무 오래 걸렸습니다",
+    shapes: ["윈도우와 같게", "정사각형(1:1)", "세로(4:5)", "세로 길게(9:16)"],
+    quick_cuts: "빠른 전환",
+    quick_cuts_hint: "포인터가 한 곳에서 다음 곳으로 바로 건너뜁니다",
+    save_as_video: "비디오로 저장",
+    card_hint: "이 레슨을 열어 비디오로 저장",
+    here: "여기에서 비디오를 녹화하는 중입니다. Escape를 누르면 그만둡니다.",
+    closing: [
+        "이제 내 차례입니다.",
+        "내 디자인에 직접 해 보세요.",
+        "이게 전부입니다.",
+        "이제 수놓을 차례입니다.",
+        "이제 나만의 것으로 만드세요.",
+        "자, 직접 해 보세요.",
+        "이렇게 하면 됩니다.",
+        "준비되면 시작하세요.",
+        "이렇게 쉽습니다.",
+        "이제 Broidy에서 해 보세요.",
+        "한 번에 한 단계씩.",
+        "한번 해 보세요.",
+        "끝입니다. 즐거운 자수 되세요!",
+        "한 번 보면 간단합니다.",
+        "디자인이 기다리고 있습니다.",
+        "Broidy로 만들었습니다.",
+    ],
+    mp4: "MP4 비디오",
+    gif: "움직이는 GIF",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,6 +538,7 @@ mod tests {
             &POLISH,
             &TURKISH,
             &JAPANESE,
+            &KOREAN,
         ];
         for (at, said) in all.iter().enumerate() {
             for line in said.closing {

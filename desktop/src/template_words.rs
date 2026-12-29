@@ -456,6 +456,44 @@ pub const JAPANESE: TemplateWords = TemplateWords {
     couldnt_print: "テンプレートを印刷できませんでした",
 };
 
+pub const KOREAN: TemplateWords = TemplateWords {
+    title: "템플릿 인쇄",
+    print_it: "인쇄",
+    worksheet_item: "작업 지시서",
+    template_item: "템플릿",
+    worksheet_title: "작업 지시서 인쇄",
+    worksheet_has: "디자인의 크기, 자수틀, 땀 수, 실, 시간, 스티치 그림, 그리고 사용하는 순서대로 실마다 한 줄씩 들어 있습니다.",
+    pages: "페이지",
+    straight_to_printer: "인쇄를 누르면 더 묻지 않고 기본 프린터로 바로 보냅니다.",
+    to_pdf_program: "인쇄를 누르면 이 컴퓨터에서 PDF 파일을 인쇄하는 프로그램으로 넘깁니다.",
+    worksheet_couldnt_print: "작업 지시서를 인쇄할 수 없습니다",
+    shape: "모양",
+    contour: "윤곽선",
+    paper: "용지",
+    print: "인쇄",
+    in_color: "컬러",
+    black_white: "흑백",
+    save_pdf: "PDF 저장…",
+    print_now: "인쇄…",
+    actual_size: "실제 크기(100%)로 인쇄하고 실제 자로 눈금자를 확인하세요.",
+    on_its_side: "디자인이 들어가도록 페이지를 가로로 놓았습니다.",
+    one_ruler: "눈금자 하나만 들어갈 자리가 있습니다.",
+    too_big: "디자인이 실제 크기로는 이 용지에 들어가지 않습니다.",
+    fits_margin: "여백을 {mm} mm로 하면 들어갑니다.",
+    fits_paper: "{paper} 용지에는 들어갑니다.",
+    fits_paper_margin: "{paper} 용지에 여백을 {mm} mm로 하면 들어갑니다.",
+    fits_neither: "여백을 어떻게 해도 A4와 Letter보다 큽니다.",
+    use_instead: "{what} 사용",
+    fits_pages: "{paper} 용지 {n}장이 필요합니다.",
+    use_pages: "{n}장 사용",
+    on_pages: "{paper} 용지 {n}장이 필요합니다(가로 {across}장, 세로 {down}장).",
+    pages_turned: "장수를 줄이려고 페이지를 가로로 놓았습니다.",
+    pages_left_out: "디자인이 전혀 없는 페이지는 뺐습니다.",
+    pages_join: "각 페이지를 실선을 따라 자르고, 이름이 적힌 점선에 맞춰 테이프로 붙이세요.",
+    couldnt_save: "템플릿을 저장할 수 없습니다",
+    couldnt_print: "템플릿을 인쇄할 수 없습니다",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -463,7 +501,7 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, KOREAN,
         ];
         for said in all {
             let each = [

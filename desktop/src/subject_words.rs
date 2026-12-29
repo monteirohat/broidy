@@ -161,6 +161,18 @@ pub const JAPANESE: SubjectWords = SubjectWords {
     failed: "被写体を検出できませんでした。",
 };
 
+pub const KOREAN: SubjectWords = SubjectWords {
+    method: "방법",
+    edge_color: "가장자리 색상",
+    subject: "피사체",
+    finding: "피사체 찾는 중…",
+    needs_model: "피사체를 찾으려면 {model} 모델({size} MB)이 필요하며, {place}에서 한 번만 다운로드합니다.",
+    unreached: "모델을 다운로드할 수 없습니다.",
+    damaged: "다운로드한 파일이 올바른 모델이 아니어서 보관하지 않았습니다.",
+    unkept: "모델을 보관할 수 없습니다: {}",
+    failed: "피사체를 찾을 수 없습니다.",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,7 +180,7 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, KOREAN,
         ];
         for said in all {
             let each = [

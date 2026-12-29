@@ -7,6 +7,7 @@ mod french;
 mod german;
 mod italian;
 mod japanese;
+mod korean;
 mod polish;
 mod spanish;
 mod turkish;
@@ -29,6 +30,7 @@ pub enum Language {
     Portuguese,
     Turkish,
     Japanese,
+    Korean,
 }
 
 /// The one being spoken: where it comes in [`Language::ALL`], and one
@@ -38,7 +40,7 @@ static SPOKEN: AtomicU8 = AtomicU8::new(0);
 impl Language {
     /// Each of them, in the order they're offered: by what each is
     /// called in itself.
-    pub const ALL: [Language; 10] = [
+    pub const ALL: [Language; 11] = [
         Language::German,
         Language::English,
         Language::Spanish,
@@ -49,6 +51,7 @@ impl Language {
         Language::Portuguese,
         Language::Turkish,
         Language::Japanese,
+        Language::Korean,
     ];
 
     /// What it goes by in the app's settings.
@@ -64,6 +67,7 @@ impl Language {
             Language::Portuguese => "pt",
             Language::Turkish => "tr",
             Language::Japanese => "ja",
+            Language::Korean => "ko",
         }
     }
 
@@ -89,6 +93,7 @@ impl Language {
             Language::Portuguese => "Português (Brasil)",
             Language::Turkish => "Türkçe",
             Language::Japanese => "日本語",
+            Language::Korean => "한국어",
         }
     }
 
@@ -97,6 +102,7 @@ impl Language {
     pub fn writing(self) -> Option<Writing> {
         match self {
             Language::Japanese => Some(Writing::Japanese),
+            Language::Korean => Some(Writing::Korean),
             _ => None,
         }
     }
@@ -3682,6 +3688,7 @@ impl Language {
             Language::Portuguese => &PORTUGUESE,
             Language::Turkish => &turkish::WORDS,
             Language::Japanese => &japanese::WORDS,
+            Language::Korean => &korean::WORDS,
         }
     }
 }
@@ -4310,6 +4317,7 @@ mod tests {
             Language::Polish => include_str!("words/polish.rs"),
             Language::Turkish => include_str!("words/turkish.rs"),
             Language::Japanese => include_str!("words/japanese.rs"),
+            Language::Korean => include_str!("words/korean.rs"),
             Language::English | Language::Portuguese => return Default::default(),
         };
         let sets = [
@@ -4453,6 +4461,11 @@ mod tests {
         assert_eq!(said.ago(5 * 60), "5 m5");
         // (And one that has a word for one says the word.)
         assert_eq!(ENGLISH.ago(86_400), "yesterday");
+    }
+
+    #[test]
+    fn korean_is_spoken_by_its_own_name_and_on_a_computer_set_to_it() {
+        spoken_by("ko", "한국어", &["ko-KR", "ko", "ko_KR.UTF-8"]);
     }
 
     #[test]

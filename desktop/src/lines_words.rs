@@ -214,6 +214,24 @@ pub const JAPANESE: LinesWords = LinesWords {
     edges_note: "画像の色と色の境界それぞれが線になります。すべて同じ1色の糸です。配置後はほかの線と同じように、形を変えたり縫い方を変えたりできます。",
 };
 
+pub const KOREAN: LinesWords = LinesWords {
+    lines: "선",
+    source: "소스",
+    drawn: "그려진 선",
+    edges: "경계선",
+    threshold: "임계값",
+    shortest: "가장 짧은 선",
+    stitch: "스티치",
+    run: "러닝",
+    bean: "빈",
+    satin: "새틴",
+    widest_satin: "가장 넓은 새틴",
+    satin_width: "새틴 너비",
+    line: ["선 {}개", "선 {}개", "선 {}개"],
+    drawn_note: "이미지의 어두운 획마다 그 한가운데를 지나는 선이 되며, 모두 실 하나로 수놓습니다. 넣은 뒤에는 다른 선과 같아서 모양을 바꾸거나 다른 방식으로 수놓을 수 있습니다.",
+    edges_note: "이미지의 색상 사이 경계마다 선이 되며, 모두 실 하나로 수놓습니다. 넣은 뒤에는 다른 선과 같아서 모양을 바꾸거나 다른 방식으로 수놓을 수 있습니다.",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,7 +239,7 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, KOREAN,
         ];
         for said in all {
             let each = [
