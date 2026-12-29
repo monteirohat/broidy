@@ -3420,13 +3420,15 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         under it, and one sewn from the brim up on a cap begin and end
         at the end of a row, as before. A fill in several sections (a
         hole, a notch) has the section the point is on for its last;
-        how the thread gets from one section to the next is as it was,
-        and so is what that leaves in sight over rows already sewn:
-        with another section for its last that can be more than with
-        no point (on a rectangle 40 by 30 with a hole 10 across, 19.8
-        mm with no point, and with an End Point the same at three
-        places of six tried and 26.7 to 29.5 mm at the others; before
-        0.4.1 it was 34.8 mm at five of them): not put right yet.
+        told where to start or to end, the thread gets from one
+        section to the next as it did before 0.4.1, the nearest next
+        by the shortest way, which leaves some of it in sight over
+        rows already sewn (on a rectangle 40 by 30 with a hole 10
+        across, 19.5 to 29.5 mm at the six End Points tried, where
+        before 0.4.1 it was 34.8 mm at five of them and 26.7 at the
+        sixth): not put right yet. With neither point such a fill
+        carries none in sight since 0.4.1 ("Thread carried between a
+        fill's parts" under Order, below).
       - **Fill whose rows turn** with its shape (since 0.4.1): its
         rows go across the shape as a satin's stitches do, and it
         gets to its points as the satins made whole do. With an End
@@ -3579,7 +3581,9 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         two were dead ends: since 0.3.16 it takes none (next). An
         order said by hand is kept: only where each part is entered
         and left, and the cuts, are the plan's. Fills, lines and what
-        isn't a satin are carried as they were.
+        isn't a satin are carried as they were (a fill's own parts
+        otherwise since 0.4.1: "Thread carried between a fill's
+        parts", below).
       - **Columns that branch are sewn as one length of thread**
         (since 0.3.16), as they are by hand: the user's item 22 for
         that version, an H with no cut. Where a satin's columns
@@ -3622,6 +3626,53 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         what isn't an open column in plain satin with its stitches
         straight across, in one thread (a loop, a figure, stitches
         that lean, several threads side by side).
+      - **Thread carried between a fill's parts** (since 0.4.1, item
+        148 of the list) lies under rows still to come, and not on
+        rows sewn already. A fill with a hole in it, or one its
+        outline parts (a ring, a waist, a U, a letter), is sewn in
+        several parts, each a run of rows back and forth; the thread
+        from one to the next was taken the shortest way to whichever
+        part began nearest, sewn or not, and over rows sewn already it
+        lay on top of them for good: 19.8 mm of it on a rectangle 40
+        by 30 mm with a hole in its middle, 107.7 on one of 60 by 40
+        with six holes at 30°, in 32 of the 36 shapes tried. The
+        checks said nothing of it (thread on stitches of its own
+        color isn't told of), and still don't where it's left.
+        - Now the parts are sewn in the order, and each from the end,
+          that has a way out of sight to the next: round the far side
+          of a hole, or down the very part about to be sewn, where the
+          short way is over rows sewn already. Still the nearest part
+          next, of those that leave the fewest cuts to come. No way
+          from part to part has more than 1 mm of its thread in sight,
+          all told, and it keeps a millimetre in from a hole's edge
+          where it can.
+        - A hidden way first, a cut only where there's none: thread is
+          carried up to 240 mm under the fill's own rows rather than
+          cut (elsewhere 60), and where no order of the parts leads to
+          one of them out of sight, the thread is cut before it. Of
+          the shapes tried one is cut where it wasn't: the B of 30 mm
+          lettering, once (it had 19.8 mm in sight); the rest are cut
+          as often as before, most of them never. No cut is made that
+          would leave a part of a stitch or two as a length of thread
+          of its own, too short to hold (what the checks call a run
+          too short): where there's no order without one, the fill is
+          sewn as it was, its thread in sight.
+        - More thread, a little: the ways go round. The rectangle with
+          one hole is 2,114 needle points and 5,267 mm of thread where
+          it was 2,121 and 5,285; the one with six holes at 30° 4,530
+          and 10,240 where it was 4,480 and 10,098; a square of 100 mm
+          with nine holes at 30° 16,294 and 42,047 where it was 16,097
+          and 41,596, with 6.6 mm in sight, in bits of a way under
+          1 mm, where it had 143.5.
+        - A fill that had nothing in sight is sewn needle point for
+          needle point as it was: a shape in one part, and one in
+          parts whose usual order hid its thread already.
+        - As they were, too: a tartan (thread under another thread's
+          stripes shows through where they're a line or two wide: its
+          thread is in sight still, 57.5 mm on a rectangle 40 by 30,
+          not put right yet), a fill that fades or has a feather, a
+          fill told where to start or to end, parts put in an order
+          with Set Order, and every other stitch.
       - (`crate::order` over the engine's `plan::planned`, which says
         each object's parts with the plan, and `Object::order`. An
         agent has both: `get_object`'s `parts` and `update_object`'s

@@ -92,7 +92,9 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
    design's settings ask for another, below under "Layers, groups and
    order"). Within a group it takes
    the nearest piece next (the one nearest the object's `start` first,
-   and the one that can end nearest its `end` last). Between pieces it sews straight across a
+   and the one that can end nearest its `end` last; a fill's parts in
+   an order of their own where that one would leave carried thread in
+   sight, since 0.4.1: "The thread between a fill's parts", below). Between pieces it sews straight across a
    short gap, runs hidden travel under the object's own cover when a
    route exists (`plan::travel`, a small graph inside the object's
    area), and otherwise ends the run, which becomes a cut (but see
@@ -1810,7 +1812,9 @@ where it doesn't, no further than 60 mm), and cuts where there's no
 such way: between the lines of a running stitch, the columns of a
 satin, the letters of a word, the parts of a fill that another fill
 divides. It doesn't ask whether the object's own rows are sewn there
-yet: thread carried over rows already sewn lies on its own color.
+yet: thread carried over rows already sewn lies on its own color. (Of
+a fill sewn in several parts it does ask, since 0.4.1: "The thread
+between a fill's parts", below.)
 
 `Settings::sew_over_fill` saves some of those cuts. Where there's no
 way out of sight, and the design asks, the planner looks for one over
@@ -1823,6 +1827,119 @@ and shows on the fill it crosses; the check for thread that shows
 passes over it, since it was asked for. What the lettering says of the
 thread between two letters still holds, a cut asked for is still a cut,
 and from one object to the next nothing changes.
+
+## The thread between a fill's parts
+
+A fill whose rows a hole or its own outline parts (a ring, a waist, a
+U, a letter) is sewn in several parts, each a run of rows back and
+forth. Thread carried from one part to the next is out of sight under
+rows still to come, and in plain sight on rows sewn already: nothing is
+sewn over those again. Taken nearest part first by the shortest way, a
+rectangle 40 by 30 mm with a hole in its middle had 19.8 mm of carried
+thread lying on its own rows, one of 60 by 40 with six holes at 30°
+107.7 mm, the B of 30 mm lettering 19.8. The check for thread that
+shows says
+nothing of it: stitches of its own color under it count there as hiding
+it.
+
+Since 0.4.1 `plan::hide` puts the parts of such a fill in an order, and
+finds the ways between them, so that no way from one part to the next
+has more than 1 mm of its thread in sight (`IN_SIGHT`, a hop), all its
+stretches in sight counted together.
+
+- **Which fills.** `Rows::of` takes an object that is a `Stitch::Fill`
+  (plain rows, brick, random, a guide line, a figure: whatever its rows
+  are), with no `start` and no `end`, that doesn't fade and has no
+  feather, a group of which is sewn in more than one part, its rows no
+  further apart than 0.6 mm. Everything else is planned as it was: a
+  tartan (thread carried under another thread's stripes shows through
+  where they're a line or two wide, and its own stripes are too few to
+  go under without many more cuts), a fill that fades (its open rows
+  hide nothing), a feathered one (what's under it keeps to the part
+  every row covers, which its ground knows), an object told where to
+  start or to end, a group whose parts are put in an order by hand, and
+  every other kind of stitch.
+- **What's in sight.** `Rows` is the object's top stitches found by
+  where they are, in squares of 1 mm. A part's rows are over a place
+  where one of its stitches is within 0.3 mm of it (`UNDER`) and
+  another row of the same part within 0.75 mm (`WIDE`): one row alone
+  at the edge of a part hides nothing. `Sight` says how much of a
+  stretch of thread is in sight with these parts sewn and those still
+  to come: what lies under no part still to come, bare cloth too,
+  looked at every 0.25 mm.
+- **The usual order first.** `tour` goes through the parts as the
+  planner would (`nearest`, and `Cloth::route` between them) and
+  measures how much of each way lies on rows sewn already with none
+  still to come over it (`Sight::on_sewn`: a sewn stitch within 0.3 mm
+  and no other; less than is asked of a way found here, so that what
+  was hidden stays as it was). Where no way has more than 1 mm of that
+  it answers nothing, and the object is planned as it was, needle
+  point for needle point.
+- **The order.** Otherwise `Search` looks for one. From which parts are
+  beside which alone (`Rows`' `beside`: stitches within 1.6 mm of each
+  other, and how near) it tells how many cuts an order of the parts
+  still to sew must have (`cuts_yet`: built backwards from each of up
+  to 16 last parts, a part put before another where the needle gets
+  from its end to under rows still to come and so to the other,
+  `gets_to`). Going forwards it takes the nearest part, from either
+  end, of those that leave no more cuts to come than must be, and
+  looks for the way to it; a part no way is found to is passed over
+  for the next nearest, and where there's none the thread is cut
+  before the part. The first order gone through to its end is kept
+  unless one with fewer cuts is found within a count of steps and of
+  ways looked for (20 and 3 for each part, of each). No cut is made
+  that would leave a length of thread too short to hold, a part of a
+  stitch or two cut off from the rest (`too_short`: fewer than 4
+  stitches or under 2 mm, the checks' figures for a run too short, a
+  part's stitches counted as the planner sews them, `size`: a needle
+  point nearer the last than the design's shortest stitch is left out);
+  where every order found would make one, `tour` answers nothing and
+  the usual order is kept, its thread in sight as it was.
+- **The way.** `Search::way`: straight across where nothing of that
+  shows; otherwise from square to square of the rows still to come,
+  at each the place on a stitch nearest its middle, the shortest way
+  that shows least (a millimetre in sight costs as 20 mm of going
+  round, a square at the rim of the stitches 2 mm, so the thread keeps
+  a square in from a hole's edge), no longer than 240 mm
+  (`FURTHEST`, four times as far as thread is carried elsewhere: the
+  other choice is a cut in the middle of one fill). Its corners are
+  cut where no more shows for it and the short cut stays inside the
+  stitches; then what's in sight along it is measured exactly, and a
+  way that shows more than 1 mm is no way. It's sewn as travel, a
+  needle point at each corner and running stitches between, and stops
+  short of the part's first needle point by a little more than the
+  design's shortest stitch (`short_of`), so that point is sewn where
+  it was.
+- **In the planner.** `Builder::object` asks `Rows::of` once for the
+  object and `tour` for each group, where no order is said by hand;
+  with an answer, it takes the parts in that order, each turned as it
+  says, with its way (or none: then what's done where there's no way,
+  the thread sewn over a fill where the design asks and cut
+  otherwise). `plan::travel` isn't changed.
+
+What it comes to, `tests/carried.rs`, which measures the thread in
+sight of 36 fills in parts (holes, rings, a waist, a U, a comb, an L,
+letters, at several angles, with and without underlay, in the fill's
+several kinds) by the stitches sewn before and after each stretch, and
+not by the planner's own count: none has more than 1 mm in sight on
+one way, where 32 had, up to 46.9 mm; 33 of them have none at all.
+The thread is cut no more often than it was but in one: the B of
+30 mm lettering, of whose seven parts no order was found that leads
+to every one out of sight, is cut once where it wasn't cut. A fill of
+100 by 100 mm with nine holes at 30° keeps its one cut and has 6.6 mm
+in sight in all, in bits of a way under 1 mm, where it had 143.5. The
+ways are longer, going round:
+that fill carries 953 mm of thread under its rows where it carried
+504, and is 42,047 mm of thread for 41,596; the rectangle with one
+hole carries 62.5 mm for 80.6 and is 5,267 mm for 5,285.
+
+Of the eight designs in `designs/`, seven are sewn otherwise for it
+(their stitch counts in `designs/index.json` are 2 to 38 more), with
+no more cuts in any and fewer in four: the star badge had 104.1 mm of
+carried thread in sight and has 0.2, the sun and cloud 72.2 and none,
+the hello label 68.7 and 3.3 with 5 cuts where it had 10, the monstera
+59.2 and 0.2, the butterfly 38.2 and 0.9, the daisy 31.1 and 2.8, the
+heart patch 18.9 and 0.7; the cat is as it was.
 
 ## Machines
 
