@@ -214,6 +214,24 @@ pub const JAPANESE: LinesWords = LinesWords {
     edges_note: "画像の色と色の境界それぞれが線になります。すべて同じ1色の糸です。配置後はほかの線と同じように、形を変えたり縫い方を変えたりできます。",
 };
 
+pub const CHINESE: LinesWords = LinesWords {
+    lines: "线条",
+    source: "来源",
+    drawn: "线稿",
+    edges: "边缘",
+    threshold: "阈值",
+    shortest: "最短线条",
+    stitch: "针迹",
+    run: "走针",
+    bean: "豆针",
+    satin: "缎纹",
+    widest_satin: "最宽缎纹",
+    satin_width: "缎纹宽度",
+    line: ["条线", "条线", "条线"],
+    drawn_note: "图片中每一道深色笔画都成为沿其中线的一条线，全部使用同一种绣线。放置后，它们与其他线条一样，可以调整形状或改用其他针迹。",
+    edges_note: "图片中各颜色之间的每条分界都成为一条线，全部使用同一种绣线。放置后，它们与其他线条一样，可以调整形状或改用其他针迹。",
+};
+
 pub const KOREAN: LinesWords = LinesWords {
     lines: "선",
     source: "소스",
@@ -239,7 +257,7 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, KOREAN,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, CHINESE, KOREAN,
         ];
         for said in all {
             let each = [

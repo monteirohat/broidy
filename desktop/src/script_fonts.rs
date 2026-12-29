@@ -45,15 +45,22 @@ impl Writing {
     /// "zh_CN.UTF-8"), where it's one of these. Chinese written in the
     /// traditional way (zh-TW, zh-HK, zh-Hant) is none of them: its
     /// letters are found one by one, in the font the system has for it.
+    /// Where the place says which way it's written (zh-Hans-HK,
+    /// zh-Hant-CN), that counts, and not where it is.
     pub fn of_locale(locale: &str) -> Option<Writing> {
         let locale = locale.to_ascii_lowercase();
         let mut parts = locale.split(['-', '_', '.', '@']);
         let language = parts.next().unwrap_or_default();
         let rest: Vec<&str> = parts.collect();
+        let simplified = match () {
+            () if rest.contains(&"hans") => true,
+            () if rest.contains(&"hant") => false,
+            () => !rest.iter().any(|part| ["tw", "hk", "mo"].contains(part)),
+        };
         match language {
             "ja" => Some(Writing::Japanese),
             "ko" => Some(Writing::Korean),
-            "zh" if !rest.iter().any(|part| ["hant", "tw", "hk", "mo"].contains(part)) => Some(Writing::Chinese),
+            "zh" if simplified => Some(Writing::Chinese),
             _ => None,
         }
     }
@@ -591,6 +598,12 @@ mod tests {
             ("zh-Hant-HK", None),
             ("zh_HK.UTF-8", None),
             ("zh-MO", None),
+            // (The way it's written is said before the place, and counts
+            // over it: the simplified one in Hong Kong, the traditional
+            // one in China.)
+            ("zh-Hans-HK", Some(Writing::Chinese)),
+            ("zh_Hans_TW", Some(Writing::Chinese)),
+            ("zh-Hant-CN", None),
             ("en-US", None),
             ("ru-RU", None),
             ("", None),

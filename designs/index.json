@@ -14,7 +14,8 @@
         "nl": "Patches",
         "pl": "Naszywki",
         "pt-BR": "Patches",
-        "tr": "Armalar"
+        "tr": "Armalar",
+        "zh-Hans": "布贴"
       }
     },
     {
@@ -30,7 +31,8 @@
         "nl": "Natuur",
         "pl": "Natura",
         "pt-BR": "Natureza",
-        "tr": "Doğa"
+        "tr": "Doğa",
+        "zh-Hans": "自然"
       }
     },
     {
@@ -46,7 +48,8 @@
         "nl": "Dieren",
         "pl": "Zwierzęta",
         "pt-BR": "Animais",
-        "tr": "Hayvanlar"
+        "tr": "Hayvanlar",
+        "zh-Hans": "动物"
       }
     }
   ],
@@ -66,7 +69,8 @@
         "nl": "Hartpatch",
         "pl": "Naszywka z sercem",
         "pt-BR": "Patch de coração",
-        "tr": "Kalp Arması"
+        "tr": "Kalp Arması",
+        "zh-Hans": "爱心布贴"
       },
       "hoop": [
         100.0,
@@ -94,7 +98,8 @@
         "nl": "Sterembleem",
         "pl": "Odznaka z gwiazdą",
         "pt-BR": "Emblema de estrela",
-        "tr": "Yıldız Rozeti"
+        "tr": "Yıldız Rozeti",
+        "zh-Hans": "星形徽章"
       },
       "hoop": [
         100.0,
@@ -122,7 +127,8 @@
         "nl": "Hello-etiket",
         "pl": "Etykieta Hello",
         "pt-BR": "Etiqueta Hello",
-        "tr": "Hello Etiketi"
+        "tr": "Hello Etiketi",
+        "zh-Hans": "Hello 标签"
       },
       "hoop": [
         100.0,
@@ -150,7 +156,8 @@
         "nl": "Madeliefje",
         "pl": "Stokrotka",
         "pt-BR": "Margarida",
-        "tr": "Papatya"
+        "tr": "Papatya",
+        "zh-Hans": "雏菊"
       },
       "hoop": [
         100.0,
@@ -178,7 +185,8 @@
         "nl": "Zon en wolk",
         "pl": "Słońce i chmura",
         "pt-BR": "Sol e nuvem",
-        "tr": "Güneş ve Bulut"
+        "tr": "Güneş ve Bulut",
+        "zh-Hans": "太阳和云朵"
       },
       "hoop": [
         100.0,
@@ -206,7 +214,8 @@
         "nl": "Vlinder",
         "pl": "Motyl",
         "pt-BR": "Borboleta",
-        "tr": "Kelebek"
+        "tr": "Kelebek",
+        "zh-Hans": "蝴蝶"
       },
       "hoop": [
         100.0,
@@ -234,7 +243,8 @@
         "nl": "Monstera",
         "pl": "Monstera",
         "pt-BR": "Costela-de-adão",
-        "tr": "Deve Tabanı"
+        "tr": "Deve Tabanı",
+        "zh-Hans": "龟背竹"
       },
       "hoop": [
         100.0,
@@ -262,7 +272,8 @@
         "nl": "Kat",
         "pl": "Kot",
         "pt-BR": "Gato",
-        "tr": "Kedi"
+        "tr": "Kedi",
+        "zh-Hans": "猫"
       },
       "hoop": [
         100.0,

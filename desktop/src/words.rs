@@ -2,6 +2,7 @@
 //! Portuguese here, and each of the others in a file of its own under
 //! `words`.
 
+mod chinese;
 mod dutch;
 mod french;
 mod german;
@@ -30,6 +31,7 @@ pub enum Language {
     Portuguese,
     Turkish,
     Japanese,
+    Chinese,
     Korean,
 }
 
@@ -40,7 +42,7 @@ static SPOKEN: AtomicU8 = AtomicU8::new(0);
 impl Language {
     /// Each of them, in the order they're offered: by what each is
     /// called in itself.
-    pub const ALL: [Language; 11] = [
+    pub const ALL: [Language; 12] = [
         Language::German,
         Language::English,
         Language::Spanish,
@@ -51,6 +53,7 @@ impl Language {
         Language::Portuguese,
         Language::Turkish,
         Language::Japanese,
+        Language::Chinese,
         Language::Korean,
     ];
 
@@ -67,6 +70,7 @@ impl Language {
             Language::Portuguese => "pt",
             Language::Turkish => "tr",
             Language::Japanese => "ja",
+            Language::Chinese => "zh-Hans",
             Language::Korean => "ko",
         }
     }
@@ -93,6 +97,7 @@ impl Language {
             Language::Portuguese => "Português (Brasil)",
             Language::Turkish => "Türkçe",
             Language::Japanese => "日本語",
+            Language::Chinese => "简体中文",
             Language::Korean => "한국어",
         }
     }
@@ -103,6 +108,7 @@ impl Language {
         match self {
             Language::Japanese => Some(Writing::Japanese),
             Language::Korean => Some(Writing::Korean),
+            Language::Chinese => Some(Writing::Chinese),
             _ => None,
         }
     }
@@ -154,10 +160,18 @@ impl Language {
 
     /// The language of a place as a computer names it ("pt-BR",
     /// "de_DE.UTF-8"), where the app speaks it: English otherwise.
+    /// (Chinese is written two ways, and the app speaks it in the
+    /// simplified one: a place that writes it so, zh-CN, zh-SG, zh-Hans
+    /// wherever, is spoken to in it, and one that writes the traditional
+    /// way, zh-TW, zh-HK, zh-MO, zh-Hant, in English.)
     pub fn of_locale(locale: &str) -> Language {
         let locale = locale.to_ascii_lowercase();
         let language = locale.split(['-', '_', '.']).next().unwrap_or_default();
-        Language::of_code(language).unwrap_or(Language::English)
+        let code = match language {
+            "zh" if Writing::of_locale(&locale) == Some(Writing::Chinese) => Language::Chinese.code(),
+            other => other,
+        };
+        Language::of_code(code).unwrap_or(Language::English)
     }
 
     /// Has the app speak this language from now on, with the font of its
@@ -3688,6 +3702,7 @@ impl Language {
             Language::Portuguese => &PORTUGUESE,
             Language::Turkish => &turkish::WORDS,
             Language::Japanese => &japanese::WORDS,
+            Language::Chinese => &chinese::WORDS,
             Language::Korean => &korean::WORDS,
         }
     }
@@ -4317,6 +4332,7 @@ mod tests {
             Language::Polish => include_str!("words/polish.rs"),
             Language::Turkish => include_str!("words/turkish.rs"),
             Language::Japanese => include_str!("words/japanese.rs"),
+            Language::Chinese => include_str!("words/chinese.rs"),
             Language::Korean => include_str!("words/korean.rs"),
             Language::English | Language::Portuguese => return Default::default(),
         };
@@ -4466,6 +4482,25 @@ mod tests {
     #[test]
     fn korean_is_spoken_by_its_own_name_and_on_a_computer_set_to_it() {
         spoken_by("ko", "한국어", &["ko-KR", "ko", "ko_KR.UTF-8"]);
+    }
+
+    #[test]
+    fn chinese_is_spoken_by_its_own_name_and_on_a_computer_set_to_it_simplified() {
+        let places = [
+            "zh-CN",
+            "zh-Hans",
+            "zh-Hans-CN",
+            "zh_CN.UTF-8",
+            "zh-SG",
+            "zh-Hans-HK",
+            "zh",
+        ];
+        spoken_by("zh-Hans", "简体中文", &places);
+        // A computer set to Chinese as it's written the traditional way
+        // isn't spoken to in the simplified one: English.
+        for place in ["zh-TW", "zh-Hant", "zh-Hant-TW", "zh_HK.UTF-8", "zh-MO", "zh-Hant-CN"] {
+            assert_eq!(Language::of_locale(place), Language::English, "{place}");
+        }
     }
 
     #[test]

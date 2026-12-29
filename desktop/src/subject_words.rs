@@ -161,6 +161,18 @@ pub const JAPANESE: SubjectWords = SubjectWords {
     failed: "被写体を検出できませんでした。",
 };
 
+pub const CHINESE: SubjectWords = SubjectWords {
+    method: "方法",
+    edge_color: "边缘颜色",
+    subject: "主体",
+    finding: "正在查找主体…",
+    needs_model: "查找主体需要 {model}，这是一个 {size} MB 的模型，只需从 {place} 下载一次。",
+    unreached: "无法下载该模型。",
+    damaged: "下载的内容不是应有的模型，因此未保留。",
+    unkept: "无法保存该模型：{}",
+    failed: "无法找到主体。",
+};
+
 pub const KOREAN: SubjectWords = SubjectWords {
     method: "방법",
     edge_color: "가장자리 색상",
@@ -180,7 +192,7 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, KOREAN,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, CHINESE, KOREAN,
         ];
         for said in all {
             let each = [

@@ -456,6 +456,44 @@ pub const JAPANESE: TemplateWords = TemplateWords {
     couldnt_print: "テンプレートを印刷できませんでした",
 };
 
+pub const CHINESE: TemplateWords = TemplateWords {
+    title: "打印模板",
+    print_it: "打印",
+    worksheet_item: "工单",
+    template_item: "模板",
+    worksheet_title: "打印工单",
+    worksheet_has: "设计的尺寸、绣框、针数、绣线和时间，一张针迹图，以及按上机顺序为每种绣线列出的一行。",
+    pages: "页数",
+    straight_to_printer: "“打印”会将它直接发送到默认打印机，不再询问其他内容。",
+    to_pdf_program: "“打印”会将它交给这台电脑上打印 PDF 文件的程序。",
+    worksheet_couldnt_print: "无法打印工单",
+    shape: "形状",
+    contour: "轮廓",
+    paper: "纸张",
+    print: "打印",
+    in_color: "彩色",
+    black_white: "黑白",
+    save_pdf: "保存为 PDF…",
+    print_now: "打印…",
+    actual_size: "请按实际大小（100%）打印，并用真实的尺子核对其标尺。",
+    on_its_side: "页面已横放，以容纳设计。",
+    one_ruler: "只放得下一把标尺。",
+    too_big: "设计按原尺寸放不进这种纸张。",
+    fits_margin: "边距设为 {mm} mm 时可以放下。",
+    fits_paper: "{paper} 纸可以放下。",
+    fits_paper_margin: "{paper} 纸在边距为 {mm} mm 时可以放下。",
+    fits_neither: "无论边距多少，它都比 A4 和 Letter 大。",
+    use_instead: "使用 {what}",
+    fits_pages: "需要 {n} 页 {paper} 纸。",
+    use_pages: "使用 {n} 页",
+    on_pages: "需要 {n} 页 {paper} 纸，横向 {across} 页，纵向 {down} 页。",
+    pages_turned: "页面已横放，以减少页数。",
+    pages_left_out: "没有设计内容的页面已略去。",
+    pages_join: "沿实线裁开每一页，再把它粘到标有其名称的虚线上。",
+    couldnt_save: "无法保存模板",
+    couldnt_print: "无法打印模板",
+};
+
 pub const KOREAN: TemplateWords = TemplateWords {
     title: "템플릿 인쇄",
     print_it: "인쇄",
@@ -501,7 +539,7 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, KOREAN,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, CHINESE, KOREAN,
         ];
         for said in all {
             let each = [

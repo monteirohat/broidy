@@ -477,6 +477,48 @@ pub const JAPANESE: VideoWords = VideoWords {
     gif: "アニメーションGIF",
 };
 
+pub const CHINESE: VideoWords = VideoWords {
+    video: "视频…",
+    video_hint: "将这节课程保存为视频",
+    making: "正在制作视频",
+    cancel_hint: "停止制作视频",
+    left_few: "还剩几秒",
+    left_seconds: "大约还剩 {} 秒",
+    left_minute: "大约还剩一分钟",
+    left_minutes: "大约还剩 {} 分钟",
+    saved: "已保存为 {}",
+    not_saved: "无法保存视频：{}",
+    step_not_shown: "无法演示第 {} 步",
+    no_screen: "这台电脑无法在后台绘制",
+    too_long: "耗时过长",
+    shapes: ["与窗口相同", "方形（1:1）", "竖幅（4:5）", "竖屏（9:16）"],
+    quick_cuts: "快速切换",
+    quick_cuts_hint: "指针直接从一处跳到下一处",
+    save_as_video: "保存为视频",
+    card_hint: "打开这节课程并保存为视频",
+    here: "正在此处录制视频。按 Escape 放弃。",
+    closing: [
+        "现在轮到您了。",
+        "在自己的设计上试试吧。",
+        "就是这么简单。",
+        "轮到您来绣了。",
+        "现在，做出您自己的作品。",
+        "来吧，自己动手试试。",
+        "这样就完成了。",
+        "准备好了就开始吧。",
+        "就这么容易。",
+        "现在到 Broidy 里试试吧。",
+        "一步一步来。",
+        "自己试一试吧。",
+        "完成了。祝您绣得开心！",
+        "看过一遍，就不难了。",
+        "您的设计正等着您。",
+        "用 Broidy 制作。",
+    ],
+    mp4: "MP4 视频",
+    gif: "GIF 动画",
+};
+
 pub const KOREAN: VideoWords = VideoWords {
     video: "비디오…",
     video_hint: "이 레슨을 비디오로 저장",
@@ -538,6 +580,7 @@ mod tests {
             &POLISH,
             &TURKISH,
             &JAPANESE,
+            &CHINESE,
             &KOREAN,
         ];
         for (at, said) in all.iter().enumerate() {
