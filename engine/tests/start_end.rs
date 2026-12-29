@@ -816,10 +816,12 @@ fn waisted() -> Path {
 
 /// How much of an object's thread goes from one of its rings to
 /// another, mm: the stitches whose two needle points aren't on the
-/// same ring.
+/// same ring (the rings drawn finely, so that a needle point part way
+/// round a ring's rounded corner is on its own ring and not nearer the
+/// next one's).
 fn between_rings(design: &Design, id: ObjectId, sewn: &StitchPlan) -> f64 {
     let area = design.object(id).unwrap().area();
-    let rings: Vec<Vec<Point>> = (broidy_engine::stitch::contour::contour(&area, 1.0, LENGTH).into_iter())
+    let rings: Vec<Vec<Point>> = (broidy_engine::stitch::contour::contour(&area, 1.0, 0.25).into_iter())
         .flatten()
         .collect();
     let ring_of = |at: Point| {
@@ -2405,7 +2407,7 @@ const WAS: [(&str, Figures); 35] = [
     ("fill, turning", (1377, 1, 2919.77, (0.00, 8.20))),
     ("contour, rings", (519, 1, 1219.80, (14.50, 15.50))),
     ("contour, a spiral", (545, 1, 1284.32, (14.50, 15.50))),
-    ("contour, rings, with a hole", (479, 1, 1146.29, (9.52, 23.50))),
+    ("contour, rings, with a hole", (465, 1, 1076.43, (14.73, 9.58))),
     ("ripple", (255, 7, 588.00, (13.00, 17.00))),
     ("ripple, a spiral", (289, 1, 675.33, (13.00, 17.00))),
     ("meander", (155, 1, 366.83, (2.29, 1.37))),

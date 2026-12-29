@@ -1,6 +1,8 @@
 //! The contour fill: rings of running stitch that follow the outline
 //! inward, like the lines of a map.
 
+mod route;
+
 use super::running;
 use crate::geom::{Area, Point, polyline};
 
@@ -8,26 +10,90 @@ use crate::geom::{Area, Point, polyline};
 /// nothing.
 const MAX_LEVELS: usize = 2000;
 
+/// An area's rings as they're drawn, before they're cut into stitches:
+/// worked out once, and sewn one of the ways below.
+pub struct Rings {
+    /// Level by level from the outline inward, each ring ending where
+    /// it starts and going the same way round.
+    levels: Vec<Vec<Vec<Point>>>,
+    spacing: f64,
+}
+
+impl Rings {
+    /// The rings of `area`, `spacing` apart (none, of a spacing of
+    /// nothing).
+    pub fn of(area: &Area, spacing: f64) -> Rings {
+        Rings {
+            levels: if spacing > 0.0 {
+                drawn(area, spacing)
+            } else {
+                Vec::new()
+            },
+            spacing,
+        }
+    }
+
+    /// Whether the rings are simply one inside the next: no level has
+    /// more than one, as a shape with a hole has, or one that narrows
+    /// into parts.
+    pub fn nested(&self) -> bool {
+        self.levels.iter().all(|level| level.len() == 1)
+    }
+
+    /// See [`contour`].
+    pub fn contour(&self, length: f64) -> Vec<Vec<Vec<Point>>> {
+        let mut levels = Vec::new();
+        for level in &self.levels {
+            let rings: Vec<Vec<Point>> = level
+                .iter()
+                .map(|r| running::run(r, length))
+                .filter(|r| r.len() >= 4)
+                .collect();
+            if rings.is_empty() {
+                break;
+            }
+            levels.push(rings);
+        }
+        levels
+    }
+
+    /// See [`spiral`], and [`spiral_near`] (`near`: where the object is
+    /// told to start).
+    pub fn spiral(&self, length: f64, near: Option<Point>) -> Vec<Vec<Point>> {
+        (turns(self.levels.clone(), self.spacing, near).into_iter())
+            .map(|(line, _)| running::run(&line, length))
+            .filter(|stitched| stitched.len() >= 4)
+            .collect()
+    }
+
+    /// The rings sewn so that no thread lies across them, where they
+    /// aren't simply one inside the next (since 0.4.1): the lengths of
+    /// thread they're sewn in, one for each part of the shape that
+    /// rings join, each going along rings and stepping from a ring to
+    /// one beside it, and never across one (see [`route`]). `area`:
+    /// what the rings are of. `spiral`: a ring with one ring inside it
+    /// and no other is sewn as a turn that slides over to that one.
+    /// `start`, `end`: where the object is told to start and to end.
+    pub fn routed(
+        &self,
+        area: &Area,
+        length: f64,
+        spiral: bool,
+        start: Option<Point>,
+        end: Option<Point>,
+    ) -> Vec<Vec<Point>> {
+        route::routed(&self.levels, area, self.spacing, length, spiral, start, end)
+    }
+}
+
 /// The rings, level by level from the outline inward. Each ring is a
 /// closed line of needle points (its first repeated at the end); a level
 /// has more than one where the area has pinched into separate parts.
 pub fn contour(area: &Area, spacing: f64, length: f64) -> Vec<Vec<Vec<Point>>> {
-    let mut levels = Vec::new();
     if spacing <= 0.0 || length <= 0.0 {
-        return levels;
+        return Vec::new();
     }
-    for level in drawn(area, spacing) {
-        let rings: Vec<Vec<Point>> = level
-            .iter()
-            .map(|r| running::run(r, length))
-            .filter(|r| r.len() >= 4)
-            .collect();
-        if rings.is_empty() {
-            break;
-        }
-        levels.push(rings);
-    }
-    levels
+    Rings::of(area, spacing).contour(length)
 }
 
 /// The rings as lines, before they're cut into stitches: level by level,
@@ -69,10 +135,7 @@ pub fn spiral(area: &Area, spacing: f64, length: f64) -> Vec<Vec<Point>> {
     if spacing <= 0.0 || length <= 0.0 {
         return Vec::new();
     }
-    (turns(area, spacing, None).into_iter())
-        .map(|(line, _)| running::run(&line, length))
-        .filter(|stitched| stitched.len() >= 4)
-        .collect()
+    Rings::of(area, spacing).spiral(length, None)
 }
 
 /// A [`spiral`] begun at the place on its outline nearest `at`, where
@@ -83,10 +146,7 @@ pub fn spiral_near(area: &Area, spacing: f64, length: f64, at: Point) -> Vec<Vec
     if spacing <= 0.0 || length <= 0.0 {
         return Vec::new();
     }
-    (turns(area, spacing, Some(at)).into_iter())
-        .map(|(line, _)| running::run(&line, length))
-        .filter(|stitched| stitched.len() >= 4)
-        .collect()
+    Rings::of(area, spacing).spiral(length, Some(at))
 }
 
 /// A [`spiral`] for an object told to end at `at` (since 0.4.1), its
@@ -101,21 +161,7 @@ pub fn spiral_toward(area: &Area, spacing: f64, length: f64, at: Point) -> Vec<V
     if spacing <= 0.0 || length <= 0.0 {
         return Vec::new();
     }
-    let lines = turns(area, spacing, Some(at));
-    let left: Vec<Option<usize>> = lines.iter().map(|(_, left)| *left).collect();
-    let Some(last) = nearest_root(lines.iter().map(|(line, left)| (&line[..], *left)), at) else {
-        return Vec::new();
-    };
-    (outward_to(&left, last).into_iter())
-        .map(|(k, outward)| {
-            let mut stitched = running::run(&lines[k].0, length);
-            if outward {
-                stitched.reverse();
-            }
-            stitched
-        })
-        .filter(|stitched| stitched.len() >= 4)
-        .collect()
+    Rings::of(area, spacing).spiral_toward(length, at)
 }
 
 /// The rings of [`contour`] for an object told to end at `at` (since
@@ -133,7 +179,37 @@ pub fn contour_toward(area: &Area, spacing: f64, length: f64, at: Point) -> Vec<
     if spacing <= 0.0 || length <= 0.0 {
         return Vec::new();
     }
-    let mut levels = drawn(area, spacing);
+    Rings::of(area, spacing).toward(length, at)
+}
+
+impl Rings {
+    /// See [`spiral_toward`].
+    pub fn spiral_toward(&self, length: f64, at: Point) -> Vec<Vec<Point>> {
+        let lines = turns(self.levels.clone(), self.spacing, Some(at));
+        let left: Vec<Option<usize>> = lines.iter().map(|(_, left)| *left).collect();
+        let Some(last) = nearest_root(lines.iter().map(|(line, left)| (&line[..], *left)), at) else {
+            return Vec::new();
+        };
+        (outward_to(&left, last).into_iter())
+            .map(|(k, outward)| {
+                let mut stitched = running::run(&lines[k].0, length);
+                if outward {
+                    stitched.reverse();
+                }
+                stitched
+            })
+            .filter(|stitched| stitched.len() >= 4)
+            .collect()
+    }
+
+    /// See [`contour_toward`].
+    pub fn toward(&self, length: f64, at: Point) -> Vec<Vec<Point>> {
+        toward(self.levels.clone(), length, at)
+    }
+}
+
+/// [`contour_toward`], of rings as they're drawn (`levels`).
+fn toward(mut levels: Vec<Vec<Vec<Point>>>, length: f64, at: Point) -> Vec<Vec<Point>> {
     let Some(outer) = levels.first_mut() else {
         return Vec::new();
     };
@@ -236,15 +312,14 @@ fn outward_to(left: &[Option<usize>], last: usize) -> Vec<(usize, bool)> {
     order
 }
 
-/// A spiral's lines before they're cut into stitches, each with the
-/// line it leaves: the one that the ring outside its first ring is a
+/// A spiral's lines before they're cut into stitches (of rings as
+/// they're drawn, `levels`), each with the line it leaves: the one that the ring outside its first ring is a
 /// turn of (None of a line that begins at an outline). `near`: where
 /// the outermost rings are begun, each at its place nearest there, and
 /// a line that leaves another at its place nearest where the ring
 /// outside it begins; without, every line begins where its first ring
 /// is drawn from.
-fn turns(area: &Area, spacing: f64, near: Option<Point>) -> Vec<(Vec<Point>, Option<usize>)> {
-    let mut levels = drawn(area, spacing);
+fn turns(mut levels: Vec<Vec<Vec<Point>>>, spacing: f64, near: Option<Point>) -> Vec<(Vec<Point>, Option<usize>)> {
     if let (Some(near), Some(outer)) = (near, levels.first_mut()) {
         for ring in outer {
             *ring = started_near(ring, near);

@@ -23,7 +23,9 @@ use crate::stitch::satin::{
     Rails, SPLIT_OVER, SatinParams, enters_anywhere, satin, spacing_for_width, underlay_for_width,
 };
 use crate::stitch::tartan::{TartanParams, tartan};
-use crate::stitch::{Ends, Group, Piece, blanket, columns, contour, couching, cross, flow, meander, running, strokes};
+use crate::stitch::{
+    Ends, Group, Joins, Piece, blanket, columns, contour, couching, cross, flow, meander, running, strokes,
+};
 
 /// What an object comes to: its stitches in groups, sewn in order.
 #[derive(Clone, Debug, Default)]
@@ -643,6 +645,13 @@ fn sew_yarn_rows(object: &Object, c: &CouchingStitch) -> Sewn {
 /// begins in the middle. Told only to start, a spiral is begun on its
 /// outside ring beside the point; rings are as they were, the planner
 /// beginning each where the needle is.
+///
+/// Rings that hide thread and aren't simply one inside the next (a
+/// shape with a hole, or one that narrows into parts) are sewn the way
+/// [`contour::Rings::routed`] takes the needle along them, with no
+/// thread across them (since 0.4.1): one length of thread for each part
+/// of the shape that rings join, the thread cut from one to the next.
+/// Those are the parts an order said by hand puts in order.
 fn sew_rings(area: Area, spacing: f64, length: f64, spiral: bool, hides: bool, told: [Option<Point>; 2]) -> Sewn {
     // (Each sewn as it's given, in the order given.)
     let in_turn = |lines: Vec<Vec<Point>>| -> Vec<Group> {
@@ -650,23 +659,24 @@ fn sew_rings(area: Area, spacing: f64, length: f64, spiral: bool, hides: bool, t
             .map(|line| Group::of(vec![Piece::top(line, Ends::Fixed)]))
             .collect()
     };
+    let rings = contour::Rings::of(&area, spacing);
     let groups = match (spiral, told) {
-        (true, [Some(end), _]) => in_turn(contour::spiral_toward(&area, spacing, length, end)),
-        (true, [None, start]) => {
-            let lines = match start {
-                Some(start) => contour::spiral_near(&area, spacing, length, start),
-                None => contour::spiral(&area, spacing, length),
-            };
-            vec![Group::of(
-                lines
-                    .into_iter()
-                    .map(|line| Piece::top(line, Ends::Reversible))
+        _ if hides && !rings.nested() => vec![Group {
+            between: Some(Joins::Close),
+            ..Group::of(
+                (rings.routed(&area, length, spiral, told[1], told[0]).into_iter())
+                    .map(|line| Piece::top(line, Ends::Fixed))
                     .collect(),
-            )]
-        }
-        (false, [Some(end), _]) => in_turn(contour::contour_toward(&area, spacing, length, end)),
-        (false, [None, _]) => contour::contour(&area, spacing, length)
-            .into_iter()
+            )
+        }],
+        (true, [Some(end), _]) => in_turn(rings.spiral_toward(length, end)),
+        (true, [None, start]) => vec![Group::of(
+            (rings.spiral(length, start).into_iter())
+                .map(|line| Piece::top(line, Ends::Reversible))
+                .collect(),
+        )],
+        (false, [Some(end), _]) => in_turn(rings.toward(length, end)),
+        (false, [None, _]) => (rings.contour(length).into_iter())
             .map(|level| Group::of(level.into_iter().map(|ring| Piece::top(ring, Ends::Ring)).collect()))
             .collect(),
     };
