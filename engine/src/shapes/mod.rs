@@ -470,7 +470,7 @@ mod tests {
         assert_eq!(find("lightning-1").unwrap().title, "Lightning");
         assert!(!find("lightning-1").unwrap().title_in("fr").contains('1'));
         // A language there's none of is English.
-        assert_eq!(find("heart").unwrap().title_in("ja"), "Heart");
+        assert_eq!(find("heart").unwrap().title_in("sv"), "Heart");
     }
     use crate::model::{Color, Design, FillStitch, Object, Stitch};
 

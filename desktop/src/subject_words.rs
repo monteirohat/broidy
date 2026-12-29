@@ -149,6 +149,18 @@ pub const TURKISH: SubjectWords = SubjectWords {
     failed: "Özne bulunamadı.",
 };
 
+pub const JAPANESE: SubjectWords = SubjectWords {
+    method: "方法",
+    edge_color: "縁の色",
+    subject: "被写体",
+    finding: "被写体を検出中…",
+    needs_model: "被写体の検出には{model}が必要です。{size} MBのモデルで、{place}から一度だけダウンロードされます。",
+    unreached: "モデルをダウンロードできませんでした。",
+    damaged: "ダウンロードしたものが正しいモデルではないため、保存されませんでした。",
+    unkept: "モデルを保存できませんでした：{}",
+    failed: "被写体を検出できませんでした。",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,7 +168,7 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE,
         ];
         for said in all {
             let each = [
@@ -179,7 +191,7 @@ mod tests {
             assert!(!needs.contains('{') && said.unkept("why").ends_with("why"));
             // What's said is a sentence; what's being done ends in dots.
             for sentence in [said.unreached, said.damaged, said.failed, needs.as_str()] {
-                assert!(sentence.ends_with('.'), "{sentence}");
+                assert!(sentence.ends_with(['.', '。']), "{sentence}");
             }
             assert!(said.finding.ends_with('…'));
         }

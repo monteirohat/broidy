@@ -178,15 +178,14 @@ pub fn code(size: f32) -> FontId {
     FontId::monospace(size)
 }
 
+/// The interface's font, in its regular weight: the file itself.
+pub const INTER: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+
 /// Gives the window Broidy's fonts and colors.
 pub fn apply(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::empty();
     let files: [(&str, &[u8], FontFamily); 5] = [
-        (
-            "inter",
-            include_bytes!("../assets/fonts/Inter-Regular.ttf"),
-            FontFamily::Proportional,
-        ),
+        ("inter", INTER, FontFamily::Proportional),
         (
             "inter-medium",
             include_bytes!("../assets/fonts/Inter-Medium.ttf"),
@@ -218,6 +217,11 @@ pub fn apply(ctx: &egui::Context) {
             faces.push("inter".to_string());
         }
         fonts.families.insert(family, faces);
+    }
+    // (A family for each writing the computer's fonts are for, where a
+    // language is named in its own: Inter, and then that writing's font.)
+    for writing in crate::script_fonts::Writing::ALL {
+        (fonts.families).insert(writing.family(), vec!["inter".to_string()]);
     }
     ctx.set_fonts(fonts);
     // (And, for the letters Inter hasn't, the computer's own fonts.)

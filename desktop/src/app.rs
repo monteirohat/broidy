@@ -934,6 +934,9 @@ impl App {
                 settings_window::Asked::Run(command) => self.run(command, ctx),
                 settings_window::Asked::Speak => {
                     Language::chosen(self.settings.language.as_deref()).speak();
+                    // (Its writing's font ahead of the others', in the
+                    // windows there are.)
+                    crate::script_fonts::give(ctx);
                     self.spoke_anew = true;
                 }
                 settings_window::Asked::Look => self.look_as_set(ctx),

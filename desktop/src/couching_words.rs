@@ -408,3 +408,32 @@ pub const TURKISH: CouchingWords = CouchingWords {
     no_room_title: "İplik için yer yok",
     no_room: "Bu şeklin bir parçası bir iplik çizgisi için fazla küçük ve orada hiçbir şey işlenmiyor. Konturu boyunca işleyin ya da büyütün.",
 };
+
+pub const JAPANESE: CouchingWords = CouchingWords {
+    about: "コーチング：線に沿って、または図形の上に列で置いた毛糸を、小さな三角形のステッチで押さえます。コーチング押え（Brotherの「Y」）で縫います。ミシンは各線の前で止まります。",
+    hint: "コーチング押えに毛糸を通し、毎分350針で縫います。ミシンは各線の前で止まります。",
+    spacing_hint: "毛糸を押さえる三角形から次の三角形までの距離",
+    width_hint: "三角形が毛糸をまたぐ幅",
+    shape: "図形",
+    shapes: ["輪郭", "フィル"],
+    shape_hints: ["図形のアウトラインに沿った1本の毛糸", "図形全体に列で置いた毛糸"],
+    rows: "列",
+    row_kinds: ["らせん", "ジグザグ"],
+    row_hints: ["アウトラインに沿ってぐるぐると", "まっすぐな列で往復"],
+    start: "毛糸の始点",
+    spiral_starts: ["縁", "中心"],
+    spiral_start_hints: ["アウトラインから内側へ巻く", "中央から外側へ巻く"],
+    corners: ["自動", "左上", "右上", "左下", "右下"],
+    auto_hint: "図形の部分と部分の間に渡る毛糸が最も少なくなる角",
+    corner_hint: "最初の列が始まる角（列は角度に合わせて回転します）",
+    end: "毛糸の終点",
+    ends: ["反対側", "始点"],
+    opposite_hints: [
+        "内側へ巻き終えた中央",
+        "外側へ巻き終えたアウトライン上",
+        "最初の列から見て図形の反対側",
+    ],
+    at_start_hint: "始点のそば：一部の列を行きに、残りを帰りに置きます",
+    no_room_title: "毛糸を置く余地がない",
+    no_room: "この図形の一部は小さすぎて毛糸を1本置けないため、そこには何も縫われません。アウトラインに沿ってコーチングするか、大きくしてください。",
+};

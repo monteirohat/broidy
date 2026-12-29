@@ -418,6 +418,44 @@ pub const TURKISH: TemplateWords = TemplateWords {
     couldnt_print: "Şablon yazdırılamadı",
 };
 
+pub const JAPANESE: TemplateWords = TemplateWords {
+    title: "テンプレートを印刷",
+    print_it: "印刷",
+    worksheet_item: "作業指示書",
+    template_item: "テンプレート",
+    worksheet_title: "作業指示書を印刷",
+    worksheet_has: "デザインのサイズ、刺しゅう枠、針数、糸、時間、ステッチの画像と、使う順に並んだ糸ごとの行が入ります。",
+    pages: "ページ数",
+    straight_to_printer: "「印刷」を押すと、確認なしで既定のプリンターにそのまま送られます。",
+    to_pdf_program: "「印刷」を押すと、このコンピュータでPDFファイルを印刷するプログラムに渡されます。",
+    worksheet_couldnt_print: "作業指示書を印刷できませんでした",
+    shape: "形",
+    contour: "輪郭",
+    paper: "用紙",
+    print: "印刷",
+    in_color: "カラー",
+    black_white: "白黒",
+    save_pdf: "PDFを保存…",
+    print_now: "印刷…",
+    actual_size: "実寸（100%）で印刷し、定規を実物の定規と照らし合わせてください。",
+    on_its_side: "デザインが収まるよう、用紙は横向きです。",
+    one_ruler: "定規は1本分しか入りません。",
+    too_big: "実寸のデザインはこの用紙に収まりません。",
+    fits_margin: "余白を{mm} mmにすると収まります。",
+    fits_paper: "{paper}なら収まります。",
+    fits_paper_margin: "{paper}で余白を{mm} mmにすると収まります。",
+    fits_neither: "余白をどう変えても、A4とLetterには収まりません。",
+    use_instead: "{what}を使う",
+    fits_pages: "{paper}で{n}ページになります。",
+    use_pages: "{n}ページを使う",
+    on_pages: "{paper}で{n}ページ（横{across}×縦{down}）になります。",
+    pages_turned: "ページ数を減らすため、用紙は横向きです。",
+    pages_left_out: "デザインがかからないページは省かれます。",
+    pages_join: "各ページを実線に沿って切り、点線に合わせて名前どおりにテープで貼り合わせます。",
+    couldnt_save: "テンプレートを保存できませんでした",
+    couldnt_print: "テンプレートを印刷できませんでした",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,7 +463,7 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE,
         ];
         for said in all {
             let each = [
@@ -463,9 +501,9 @@ mod tests {
             // of the worksheet, and of where it goes. (The menu's items
             // get their dots where they're shown.)
             assert!(said.save_pdf.ends_with('…'));
-            assert!(said.actual_size.ends_with('.') && said.too_big.ends_with('.'));
+            assert!(said.actual_size.ends_with(['.', '。']) && said.too_big.ends_with(['.', '。']));
             for sentence in [said.worksheet_has, said.straight_to_printer, said.to_pdf_program] {
-                assert!(sentence.ends_with('.'), "{sentence}");
+                assert!(sentence.ends_with(['.', '。']), "{sentence}");
             }
             assert!(!said.worksheet_item.ends_with('…') && !said.template_item.ends_with('…'));
             // What would fit is a sentence with the margin and the paper
@@ -476,12 +514,12 @@ mod tests {
                 said.fits_paper_margin,
                 said.fits_neither,
             ];
-            assert!(fits.iter().all(|words| words.ends_with('.')));
+            assert!(fits.iter().all(|words| words.ends_with(['.', '。'])));
             assert!(said.fits_margin.contains("{mm} mm") && !said.fits_margin.contains("{paper}"));
             assert!(said.fits_paper.contains("{paper}") && !said.fits_paper.contains("{mm}"));
             assert!(said.fits_paper_margin.contains("{paper}") && said.fits_paper_margin.contains("{mm} mm"));
             assert!(said.fits_neither.contains("A4") && said.fits_neither.contains("Letter"));
-            assert!(said.use_instead.contains("{what}") && !said.use_instead.ends_with('.'));
+            assert!(said.use_instead.contains("{what}") && !said.use_instead.ends_with(['.', '。']));
             // Several pages: how many of which paper, and how many across
             // and down, in sentences; the button that sets it says how
             // many, and isn't one.
@@ -492,13 +530,16 @@ mod tests {
                 said.pages_left_out,
                 said.pages_join,
             ] {
-                assert!(sentence.ends_with('.') && !sentence.trim().is_empty(), "{sentence}");
+                assert!(
+                    sentence.ends_with(['.', '。']) && !sentence.trim().is_empty(),
+                    "{sentence}"
+                );
             }
             assert!(said.fits_pages.contains("{n}") && said.fits_pages.contains("{paper}"));
             for part in ["{n}", "{paper}", "{across}", "{down}"] {
                 assert!(said.on_pages.contains(part), "{}: {part}", said.on_pages);
             }
-            assert!(said.use_pages.contains("{n}") && !said.use_pages.ends_with('.'));
+            assert!(said.use_pages.contains("{n}") && !said.use_pages.ends_with(['.', '。']));
         }
         // No two languages have the same name for either window.
         for (i, one) in all.iter().enumerate() {

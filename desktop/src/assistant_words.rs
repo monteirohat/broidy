@@ -231,7 +231,7 @@ pub struct AssistantWords {
 impl AssistantWords {
     /// "2 comments on the cloth".
     pub fn comments_went(&self, n: usize) -> String {
-        let counted = format!("{n} {}", self.counting.said(n as u64, self.comments));
+        let counted = crate::words::counted_as(&n.to_string(), self.counting.said(n as u64, self.comments));
         self.comments_on.replace("{comments}", &counted)
     }
 
@@ -279,12 +279,12 @@ impl AssistantWords {
 
     /// "3 steps".
     pub fn steps(&self, n: usize) -> String {
-        format!("{n} {}", self.counting.said(n as u64, self.step))
+        crate::words::counted_as(&n.to_string(), self.counting.said(n as u64, self.step))
     }
 
     /// "3 turns".
     pub fn turns(&self, n: u64) -> String {
-        format!("{n} {}", self.counting.said(n, self.turn))
+        crate::words::counted_as(&n.to_string(), self.counting.said(n, self.turn))
     }
 
     /// What's shown in the chat as asked of the agent of so many issues

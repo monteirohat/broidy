@@ -435,6 +435,48 @@ pub const TURKISH: VideoWords = VideoWords {
     gif: "Hareketli GIF",
 };
 
+pub const JAPANESE: VideoWords = VideoWords {
+    video: "動画…",
+    video_hint: "このレッスンを動画として保存",
+    making: "動画を作成中",
+    cancel_hint: "動画の作成を中止",
+    left_few: "残り数秒",
+    left_seconds: "残り約{}秒",
+    left_minute: "残り約1分",
+    left_minutes: "残り約{}分",
+    saved: "{}として保存しました",
+    not_saved: "動画を保存できませんでした：{}",
+    step_not_shown: "ステップ{}を表示できませんでした",
+    no_screen: "このコンピュータでは画面の外で描画できません",
+    too_long: "時間がかかりすぎました",
+    shapes: ["ウインドウと同じ", "正方形（1:1）", "縦長（4:5）", "縦型（9:16）"],
+    quick_cuts: "クイックカット",
+    quick_cuts_hint: "ポインターが次の場所へ一瞬で移動します",
+    save_as_video: "動画として保存",
+    card_hint: "このレッスンを開いて動画として保存",
+    here: "ここで動画を録画しています。Escで中止します。",
+    closing: [
+        "次はあなたの番です。",
+        "自分のデザインで試そう。",
+        "たったこれだけです。",
+        "さあ、刺しゅうしよう。",
+        "自分らしく仕上げよう。",
+        "さあ、やってみよう。",
+        "これで完成です。",
+        "準備ができたらどうぞ。",
+        "こんなに簡単です。",
+        "Broidyで試してみよう。",
+        "一歩ずつ進めよう。",
+        "自分でもやってみよう。",
+        "以上です。楽しい刺しゅうを！",
+        "見ればすぐわかります。",
+        "デザインが待っています。",
+        "Broidyで作りました。",
+    ],
+    mp4: "MP4動画",
+    gif: "アニメーションGIF",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -453,6 +495,7 @@ mod tests {
             &DUTCH,
             &POLISH,
             &TURKISH,
+            &JAPANESE,
         ];
         for (at, said) in all.iter().enumerate() {
             for line in said.closing {

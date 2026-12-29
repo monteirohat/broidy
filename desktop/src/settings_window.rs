@@ -26,6 +26,7 @@ use crate::document::HOOP_SIDES;
 use crate::document_panel::{MachinePicker, hoop_sizes, hoops_offered};
 use crate::icons::{self, Icon};
 use crate::machines::{HOOPS_MOST, LEAST_STITCH, NAME_LONG, OwnMachine};
+use crate::script_fonts::Writing;
 use crate::settings::{Appearance, INTERFACE_SIZES, Settings};
 use crate::stitch::beside;
 use crate::theme::{self, BOLD, MEDIUM, SEMIBOLD};
@@ -217,8 +218,16 @@ fn switch_row(ui: &mut Ui, name: &str, on: bool) -> Option<bool> {
 /// to choose from: `chosen` is the one that is. Gives the one picked,
 /// when one is.
 fn choice_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize) -> Option<usize> {
+    let choices: Vec<(&str, Option<Writing>)> = choices.iter().map(|choice| (*choice, None)).collect();
+    choice_row_written(ui, title, &choices, chosen)
+}
+
+/// As [`choice_row`], with the writing each choice is in, where that's
+/// one a font of the computer's draws: the choice is listed in that
+/// writing's own font, whichever writing the window has first.
+fn choice_row_written(ui: &mut Ui, title: &str, choices: &[(&str, Option<Writing>)], chosen: usize) -> Option<usize> {
     let mut inside = row(ui, title);
-    let shown = choices.get(chosen).copied().unwrap_or_default();
+    let shown = choices.get(chosen).map_or("", |(choice, _)| *choice);
     let button = widgets::choice_box(&mut inside, title, shown, CHOICE);
     let mut picked = None;
     egui::Popup::menu(&button)
@@ -226,8 +235,12 @@ fn choice_row(ui: &mut Ui, title: &str, choices: &[&str], chosen: usize) -> Opti
         .gap(4.0)
         .show(|ui| {
             ui.set_min_width(CHOICE - 16.0);
-            for (at, choice) in choices.iter().enumerate() {
-                if ui.add(egui::Button::new(*choice).selected(at == chosen)).clicked() {
+            for (at, (choice, writing)) in choices.iter().enumerate() {
+                let said = match writing {
+                    Some(writing) => egui::RichText::new(*choice).family(writing.family()),
+                    None => egui::RichText::new(*choice),
+                };
+                if ui.add(egui::Button::new(said).selected(at == chosen)).clicked() {
                     picked = Some(at);
                 }
             }
@@ -612,15 +625,17 @@ fn part(ui: &mut Ui, section: Section, chosen: bool) -> Response {
 fn general(ui: &mut Ui, settings: &mut Settings, asked: &mut Vec<Asked>) {
     let said = words();
     // The language: the computer's, or one the app speaks, each called
-    // as it calls itself.
-    let mut languages = vec![said.settings.language_of_computer];
-    languages.extend(Language::ALL.iter().map(|language| language.name()));
+    // as it calls itself. (One this computer has no font to write isn't
+    // among them.)
+    let offered = Language::offered();
+    let mut languages = vec![(said.settings.language_of_computer, None)];
+    languages.extend(offered.iter().map(|language| (language.name(), language.writing())));
     let spoken = (settings.language.as_deref())
         .and_then(Language::of_code)
-        .and_then(|language| Language::ALL.iter().position(|other| *other == language));
+        .and_then(|language| offered.iter().position(|other| *other == language));
     let chosen = spoken.map_or(0, |at| at + 1);
-    if let Some(picked) = choice_row(ui, said.settings.language, &languages, chosen) {
-        let code = picked.checked_sub(1).map(|at| Language::ALL[at].code());
+    if let Some(picked) = choice_row_written(ui, said.settings.language, &languages, chosen) {
+        let code = picked.checked_sub(1).map(|at| offered[at].code());
         settings.speaks(code);
         asked.push(Asked::Speak);
     }

@@ -6,10 +6,12 @@ mod dutch;
 mod french;
 mod german;
 mod italian;
+mod japanese;
 mod polish;
 mod spanish;
 mod turkish;
 
+use crate::script_fonts::Writing;
 use crate::unit::Unit;
 use broidy_engine::model::BrushStyle;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -26,6 +28,7 @@ pub enum Language {
     Polish,
     Portuguese,
     Turkish,
+    Japanese,
 }
 
 /// The one being spoken: where it comes in [`Language::ALL`], and one
@@ -35,7 +38,7 @@ static SPOKEN: AtomicU8 = AtomicU8::new(0);
 impl Language {
     /// Each of them, in the order they're offered: by what each is
     /// called in itself.
-    pub const ALL: [Language; 9] = [
+    pub const ALL: [Language; 10] = [
         Language::German,
         Language::English,
         Language::Spanish,
@@ -45,6 +48,7 @@ impl Language {
         Language::Polish,
         Language::Portuguese,
         Language::Turkish,
+        Language::Japanese,
     ];
 
     /// What it goes by in the app's settings.
@@ -59,6 +63,7 @@ impl Language {
             Language::Polish => "pl",
             Language::Portuguese => "pt",
             Language::Turkish => "tr",
+            Language::Japanese => "ja",
         }
     }
 
@@ -83,7 +88,37 @@ impl Language {
             Language::Polish => "Polski",
             Language::Portuguese => "Português (Brasil)",
             Language::Turkish => "Türkçe",
+            Language::Japanese => "日本語",
         }
+    }
+
+    /// The writing it's in, where that's one the interface's own font
+    /// hasn't the letters of, and a font of the computer's draws.
+    pub fn writing(self) -> Option<Writing> {
+        match self {
+            Language::Japanese => Some(Writing::Japanese),
+            _ => None,
+        }
+    }
+
+    /// Whether the computer can write it: any language in the letters
+    /// the app brings, and one in a writing of its own where the
+    /// computer has a font for it.
+    pub fn is_written(self) -> bool {
+        self.writing().is_none_or(Writing::has_a_font)
+    }
+
+    /// The languages there are to choose from, in the order they're
+    /// offered: all of them but one this computer has no font to write.
+    pub fn offered() -> Vec<Language> {
+        Language::offered_where(Writing::has_a_font)
+    }
+
+    /// The languages offered on a computer that has a font for the
+    /// writings `has_a_font` says.
+    fn offered_where(has_a_font: impl Fn(Writing) -> bool) -> Vec<Language> {
+        let written = |language: &Language| language.writing().is_none_or(&has_a_font);
+        Language::ALL.into_iter().filter(written).collect()
     }
 
     /// The one that goes by `code`, if the app speaks it.
@@ -92,15 +127,23 @@ impl Language {
     }
 
     /// The language the settings say, by its code; or, where they say
-    /// none the app speaks, the computer's.
+    /// none the app speaks, or one this computer has no font to write,
+    /// the computer's.
     pub fn chosen(code: Option<&str>) -> Language {
-        (code.and_then(Language::of_code)).unwrap_or_else(Language::of_the_computer)
+        let said = code
+            .and_then(Language::of_code)
+            .filter(|language| language.is_written());
+        said.unwrap_or_else(Language::of_the_computer)
     }
 
-    /// The language the computer is set to, where the app speaks it:
-    /// English otherwise.
+    /// The language the computer is set to, where the app speaks it and
+    /// the computer can write it: English otherwise.
     pub fn of_the_computer() -> Language {
-        Language::of_locale(&sys_locale::get_locale().unwrap_or_default())
+        let its_own = Language::of_locale(&sys_locale::get_locale().unwrap_or_default());
+        match its_own.is_written() {
+            true => its_own,
+            false => Language::English,
+        }
     }
 
     /// The language of a place as a computer names it ("pt-BR",
@@ -111,10 +154,14 @@ impl Language {
         Language::of_code(language).unwrap_or(Language::English)
     }
 
-    /// Has the app speak this language from now on.
+    /// Has the app speak this language from now on, with the font of its
+    /// writing ahead of the other writings' in the windows made after
+    /// (a window there is already is given them by
+    /// [`crate::script_fonts::give`]).
     pub fn speak(self) {
         let at = Language::ALL.iter().position(|other| *other == self).unwrap_or(0);
         SPOKEN.store(at as u8 + 1, Ordering::Relaxed);
+        Writing::comes_first(self.writing());
     }
 
     pub fn spoken() -> Language {
@@ -149,6 +196,17 @@ impl Counting {
             Counting::Few if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) => few,
             _ => many,
         }
+    }
+}
+
+/// So many of a thing, with the number as it's written and the way the
+/// thing is said of so many: "3 stitches". A way that says where its
+/// number goes has it there, for a language that writes it against the
+/// word or after it: "{}針" is "3針", "파일 {}개" is "파일 3개".
+pub fn counted_as(number: &str, way: &str) -> String {
+    match way.contains("{}") {
+        true => way.replace("{}", number),
+        false => format!("{number} {way}"),
     }
 }
 
@@ -3623,6 +3681,7 @@ impl Language {
             Language::Polish => &polish::WORDS,
             Language::Portuguese => &PORTUGUESE,
             Language::Turkish => &turkish::WORDS,
+            Language::Japanese => &japanese::WORDS,
         }
     }
 }
@@ -3649,7 +3708,7 @@ impl Words {
     }
 
     fn counted(&self, n: usize, ways: Counted) -> String {
-        format!("{} {}", self.number(n), self.counting.said(n as u64, ways))
+        counted_as(&self.number(n), self.counting.said(n as u64, ways))
     }
 
     /// "3 issues".
@@ -3751,12 +3810,10 @@ impl Words {
             () if days < 365 => (4, days / 30),
             () => (5, days / 365),
         };
-        let ways = self.ago[which];
-        if n == 1 {
-            ways[0].to_string()
-        } else {
-            (self.counting.said(n, ways)).replace("{}", &self.number(n as usize))
-        }
+        // (The number goes where a way has room for it: the way for one
+        // has none in a language that says "a minute ago", and has in
+        // one that says 21 minutes as it says one.)
+        (self.counting.said(n, self.ago[which])).replace("{}", &self.number(n as usize))
     }
 
     /// "Version 1.0.1".
@@ -4206,7 +4263,7 @@ mod tests {
         assert_eq!(Language::of_locale("tr-TR"), Language::Turkish);
         assert_eq!(Language::of_locale("en-GB"), Language::English);
         // One the app doesn't speak is English; so is none.
-        assert_eq!(Language::of_locale("ja-JP"), Language::English);
+        assert_eq!(Language::of_locale("sv-SE"), Language::English);
         assert_eq!(Language::of_locale(""), Language::English);
         // Each goes by a code of its own, and is called something.
         for language in Language::ALL {
@@ -4220,6 +4277,182 @@ mod tests {
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted);
+    }
+
+    /// A language by its code, held to be called what it calls itself,
+    /// to be among the ones offered, and to be the one spoken on a
+    /// computer set to each of the places.
+    fn spoken_by(code: &str, name: &str, places: &[&str]) -> Language {
+        let language = Language::of_code(code).unwrap_or_else(|| panic!("no language goes by {code}"));
+        assert_eq!(language.name(), name);
+        assert!(Language::ALL.contains(&language), "{name} isn't among the languages");
+        for place in places {
+            assert_eq!(Language::of_locale(place), language, "{place}");
+        }
+        language
+    }
+
+    #[test]
+    fn japanese_is_spoken_by_its_own_name_and_on_a_computer_set_to_it() {
+        spoken_by("ja", "日本語", &["ja-JP", "ja", "ja_JP.UTF-8"]);
+    }
+
+    /// Every letter a language's words are written in: its own file's,
+    /// its words in the smaller sets, and what it calls the shapes and
+    /// the designs. None, for the two whose words are in this file.
+    fn letters_of(language: Language) -> std::collections::BTreeSet<char> {
+        let its_own = match language {
+            Language::German => include_str!("words/german.rs"),
+            Language::Spanish => include_str!("words/spanish.rs"),
+            Language::French => include_str!("words/french.rs"),
+            Language::Italian => include_str!("words/italian.rs"),
+            Language::Dutch => include_str!("words/dutch.rs"),
+            Language::Polish => include_str!("words/polish.rs"),
+            Language::Turkish => include_str!("words/turkish.rs"),
+            Language::Japanese => include_str!("words/japanese.rs"),
+            Language::English | Language::Portuguese => return Default::default(),
+        };
+        let sets = [
+            include_str!("couching_words.rs"),
+            include_str!("extension_words.rs"),
+            include_str!("eye_words.rs"),
+            include_str!("flower_words.rs"),
+            include_str!("lines_words.rs"),
+            include_str!("send_words.rs"),
+            include_str!("subject_words.rs"),
+            include_str!("teach_words.rs"),
+            include_str!("template_words.rs"),
+            include_str!("video_words.rs"),
+        ];
+        let named = format!("pub const {}: ", format!("{language:?}").to_uppercase());
+        let mut written = String::from(its_own);
+        for set in sets {
+            let from = set.find(&named).unwrap_or_else(|| panic!("{language:?}: no {named}"));
+            let to = set[from..].find("\n};").map_or(set.len(), |to| from + to);
+            written.push_str(&set[from..to]);
+        }
+        let tag = language.names_code();
+        for group in broidy_engine::shapes::Group::ALL {
+            written.push_str(broidy_engine::shapes::catalog::said_in(&group.titles(), tag));
+        }
+        for shape in broidy_engine::shapes::ready() {
+            written.push_str(shape.title_in(tag));
+        }
+        let catalogs = [
+            include_str!("../../shapes/index.json"),
+            include_str!("../../designs/index.json"),
+        ];
+        for catalog in catalogs {
+            let catalog: serde_json::Value = serde_json::from_str(catalog).expect("a catalog");
+            for kind in ["groups", "shapes", "designs"] {
+                for item in catalog[kind].as_array().into_iter().flatten() {
+                    written.push_str(item["title"][tag].as_str().unwrap_or_default());
+                }
+            }
+        }
+        (written.chars())
+            .filter(|letter| !letter.is_whitespace() && !letter.is_control())
+            .collect()
+    }
+
+    /// No box where a letter should be: every letter of every language's
+    /// words is one the interface's own font has, or the font the
+    /// computer has for the language's writing, in each weight the
+    /// interface is drawn in. (On a computer with no font for a writing
+    /// its languages aren't offered, and aren't held to this.)
+    #[test]
+    fn every_letter_of_a_languages_words_is_drawn_in_the_apps_font_or_its_writings() {
+        use crate::theme::{BOLD, MEDIUM, SEMIBOLD};
+        use eframe::egui::FontFamily;
+        let families = [
+            FontFamily::Proportional,
+            FontFamily::Name(MEDIUM.into()),
+            FontFamily::Name(SEMIBOLD.into()),
+            FontFamily::Name(BOLD.into()),
+        ];
+        for language in Language::ALL {
+            let letters = letters_of(language);
+            if letters.is_empty() {
+                continue;
+            }
+            if !language.is_written() {
+                eprintln!(
+                    "every_letter_of_a_languages_words_is_drawn_in_the_apps_font_or_its_writings: skipped for {language:?}, this computer has no font for its writing"
+                );
+                continue;
+            }
+            let ctx = eframe::egui::Context::default();
+            crate::theme::apply(&ctx);
+            crate::script_fonts::give_with(&ctx, language.writing());
+            let mut not_drawn = Vec::new();
+            for family in &families {
+                let its_own = language.writing().and_then(|writing| writing.font(family));
+                for (letter, face) in crate::script_fonts::drawn_by(&ctx, family, letters.iter().copied()) {
+                    let the_apps = face.as_deref().is_some_and(|face| face.starts_with("inter"));
+                    let its_writings = (face.as_deref().zip(its_own.as_deref()))
+                        .is_some_and(|(face, own)| crate::script_fonts::is_of(face, own));
+                    if !the_apps && !its_writings {
+                        let face = face.unwrap_or_else(|| "no font".into());
+                        not_drawn.push(format!("{letter} (U+{:04X}) in {family:?}: {face}", letter as u32));
+                    }
+                }
+            }
+            assert!(
+                not_drawn.is_empty(),
+                "{language:?}: {} of its {} letters, in a weight each, aren't drawn in the app's font or its writing's:\n{}",
+                not_drawn.len(),
+                letters.len(),
+                not_drawn.join("\n")
+            );
+            eprintln!("{language:?}: its {} letters are all drawn", letters.len());
+        }
+    }
+
+    #[test]
+    fn a_language_this_computer_has_no_font_to_write_isnt_offered() {
+        // With a font for each writing, every language is; with none, the
+        // ones in the letters the app brings are, in their order.
+        assert_eq!(Language::offered_where(|_| true), Language::ALL);
+        let unwritten = Language::offered_where(|_| false);
+        assert!(unwritten.len() < Language::ALL.len());
+        assert!(unwritten.iter().all(|language| language.writing().is_none()));
+        assert!(unwritten.contains(&Language::English) && unwritten.contains(&Language::Turkish));
+        for language in Language::ALL {
+            let Some(writing) = language.writing() else {
+                assert!(language.is_written(), "{language:?}");
+                continue;
+            };
+            let without = Language::offered_where(|other| other != writing);
+            assert!(!without.contains(&language), "{language:?}");
+            // (And what's offered here is what this computer can write.)
+            assert_eq!(Language::offered().contains(&language), writing.has_a_font());
+            assert_eq!(language.is_written(), writing.has_a_font());
+        }
+    }
+
+    #[test]
+    fn a_counted_thing_says_where_its_number_goes_or_has_it_before() {
+        // As most have it: the number, a space, the thing.
+        assert_eq!(ENGLISH.counted(3, ["stitch", "stitches", "stitches"]), "3 stitches");
+        assert_eq!(counted_as("3", "steps"), "3 steps");
+        // A language that writes the number against its word, or after
+        // it, says where it goes.
+        assert_eq!(ENGLISH.counted(12_480, ["{}針"; 3]), "12,480針");
+        assert_eq!(ENGLISH.counted(3, ["파일 {}개"; 3]), "파일 3개");
+        assert_eq!(counted_as("2", "{}件のコメント"), "2件のコメント");
+        // How long ago: the number goes where the way has room for it,
+        // in the way for one as in the others (Russian's 21 minutes are
+        // said as one is).
+        let said = Words {
+            ago: [["{} m1", "{} m2", "{} m5"]; 6],
+            counting: Counting::Few,
+            ..ENGLISH
+        };
+        assert_eq!(said.ago(60), "1 m1");
+        assert_eq!(said.ago(3 * 60), "3 m2");
+        assert_eq!(said.ago(5 * 60), "5 m5");
+        // (And one that has a word for one says the word.)
+        assert_eq!(ENGLISH.ago(86_400), "yesterday");
     }
 
     #[test]
@@ -4297,7 +4530,9 @@ mod tests {
                 whole(said.designs_found(n));
                 has(said.export_files(n), &said.counted(n, said.file_found));
                 has(said.replace_files(n), &said.counted(n, said.file_found));
-                has(said.replace_files(n), "?");
+                // (It asks, with the sign its writing asks with.)
+                let asks = said.replace_files(n);
+                assert!(asks.contains(['?', '？']), "{language:?}: {asks} doesn't ask");
                 whole(said.assistant.steps(n));
                 whole(said.assistant.turns(n as u64));
                 // (The issues the agent's asked to fix at once: two or more.)
@@ -4377,7 +4612,7 @@ mod tests {
                 said.too_many_parts("Rose.pes", 80_000, 65_535),
             ] {
                 has(why.clone(), "Rose.pes");
-                assert!(why.ends_with('.'), "{language:?}: {why}");
+                assert!(why.ends_with(['.', '。']), "{language:?}: {why}");
             }
             has(said.too_many_threads("Rose.pes", 300, 256), "300");
             has(said.too_many_threads("Rose.pes", 300, 256), "256");

@@ -32987,8 +32987,10 @@ fn the_general_settings_choose_the_language_the_unit_and_the_looking_for_updates
     assert!(!app(&mut harness).speaks_anew());
     tap_settings(&mut harness, "Language: Same as the Computer");
     assert!(ringed(&in_settings(&harness, "Same as the Computer")[0]));
-    // (Each language the app speaks, by what it's called in itself.)
-    let spoken = [
+    // (Each language the app speaks, by what it's called in itself; one
+    // in a writing of its own where this computer has a font for it,
+    // and not at all where it hasn't.)
+    let mut spoken = vec![
         "Deutsch",
         "English",
         "Español",
@@ -32999,6 +33001,12 @@ fn the_general_settings_choose_the_language_the_unit_and_the_looking_for_updates
         "Português (Brasil)",
         "Türkçe",
     ];
+    for (writing, language) in in_a_writing() {
+        match writing.has_a_font() {
+            true => spoken.push(language),
+            false => assert!(in_settings(&harness, language).is_empty(), "{language}"),
+        }
+    }
     let mut tops = Vec::new();
     for language in spoken {
         let found = in_settings(&harness, language);
@@ -34283,6 +34291,419 @@ fn every_language_is_seen_on_the_screen() {
         keep(&mut harness, &format!("language-{code}-designs"));
     }
     Language::English.speak();
+}
+
+/// The languages in a writing of their own, each with the name it goes
+/// by.
+fn in_a_writing() -> Vec<(broidy_desktop::script_fonts::Writing, &'static str)> {
+    (broidy_desktop::words::Language::ALL.into_iter())
+        .filter_map(|language| Some((language.writing()?, language.name())))
+        .collect()
+}
+
+/// Among the languages to choose from, each in a writing of its own is
+/// named in the font the computer has for that writing, whichever
+/// language the app speaks: the letters the three share are drawn each
+/// its own way (語, 体), and a name isn't pieced together from two
+/// fonts of two weights.
+#[test]
+fn a_language_is_named_in_its_own_writings_font_among_the_languages() {
+    use broidy_desktop::script_fonts::is_of;
+    let mut harness = at_work(Tool::Select);
+    app(&mut harness).show_settings(Section::General);
+    harness.run_steps(3);
+    tap_settings(&mut harness, "Language: Same as the Computer");
+    for (writing, name) in in_a_writing() {
+        if !writing.has_a_font() {
+            eprintln!(
+                "a_language_is_named_in_its_own_writings_font_among_the_languages: skipped for {writing:?}, this \
+                 computer has no font for it"
+            );
+            continue;
+        }
+        let drawn = words_drawn(&harness);
+        let (_, galley) = (drawn.iter())
+            .find(|(_, galley)| galley.text() == name)
+            .unwrap_or_else(|| panic!("{name} isn't drawn"));
+        let family = galley.job.sections[0].format.font_id.family.clone();
+        let its_font = writing.font(&family).expect("a font, as it has one");
+        for letter in name.chars() {
+            let font = egui::FontId::new(13.0, family.clone());
+            let face = harness.ctx.fonts_mut(|fonts| {
+                assert!(fonts.has_glyph(&font, letter), "{letter} isn't drawn");
+                let faces = fonts.characters(&family).get(&letter).cloned();
+                faces.and_then(|faces| faces.first().cloned()).unwrap_or_default()
+            });
+            assert!(
+                is_of(&face, &its_font),
+                "{name}: {letter} is drawn in {face}, not in {its_font}"
+            );
+        }
+    }
+}
+
+/// Writes words as an input method does in the field with the keys: the
+/// letters being put together, as far as they've come each time, then
+/// the words chosen in their place.
+fn compose(harness: &mut Harness<'_, App>, together: &[&str], chosen: &str) {
+    for so_far in together {
+        harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: (*so_far).into(),
+            active_range_chars: None,
+        }));
+        harness.run_steps(2);
+    }
+    harness.event(egui::Event::Ime(egui::ImeEvent::Commit(chosen.into())));
+    harness.run_steps(2);
+}
+
+/// What's written with an input method, kana, hangul or pinyin put
+/// together and then the words chosen, is written in the app's fields
+/// as anywhere: the letters being put together are seen in the field
+/// while they are, the words chosen take their place and nothing of
+/// what was being put together is left; a field with the keys says
+/// where it is and where its caret, for the system to turn its input
+/// method on and put the words to choose from beside it. (What a window
+/// is sent by the system is what's sent here; a real input method in a
+/// real window is another thing, and isn't tried by this.)
+#[test]
+fn an_input_method_writes_in_letterings_words_and_in_a_layers_name() {
+    let written = [
+        (&["に", "にほ", "にほん", "にほんご"][..], "日本語"),
+        (&["ㅎ", "하", "한"][..], "한국어"),
+        (&["z", "zhong", "zhongwen"][..], "中文"),
+    ];
+
+    // Lettering's words.
+    let mut harness = at_lettering();
+    words_field(&harness).click();
+    harness.run_steps(2);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    harness.run_steps(1);
+    harness.event(egui::Event::Text("A ".into()));
+    harness.run_steps(2);
+    let value = |harness: &Harness<'_, App>| (words_field(harness).accesskit_node().value()).unwrap_or_default();
+    let place = harness
+        .output()
+        .platform_output
+        .ime
+        .expect("where the input method goes");
+    let field = words_field(&harness).rect();
+    assert!(
+        field.expand(2.0).contains_rect(place.cursor_rect),
+        "{field:?} {place:?}"
+    );
+    let mut so_far = "A ".to_string();
+    for (together, chosen) in written {
+        for (at, being) in together.iter().enumerate() {
+            compose_some(&mut harness, being);
+            assert_eq!(value(&harness), format!("{so_far}{being}"), "{chosen} at {at}");
+        }
+        compose(&mut harness, &[], chosen);
+        so_far.push_str(chosen);
+        assert_eq!(value(&harness), so_far, "{chosen}");
+    }
+    // Given up, nothing of it is left.
+    compose_some(&mut harness, "かな");
+    assert_eq!(value(&harness), format!("{so_far}かな"));
+    compose_some(&mut harness, "");
+    assert_eq!(value(&harness), so_far);
+    assert_eq!(so_far, "A 日本語한국어中文");
+    leave_words(&mut harness);
+    assert_eq!(value(&harness), so_far);
+
+    // A layer's name.
+    let mut harness = harness_stepping(egui::Theme::Light, MenuBar::Systems, 0.1);
+    harness.run_steps(3);
+    app(&mut harness).tools.take(Tool::Line);
+    harness.run_steps(1);
+    stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
+    harness.run_steps(2);
+    for (together, chosen) in written {
+        let name = objects(&mut harness)[0].name.clone();
+        let at = harness.get_by_label(&name).rect().center();
+        harness.hover_at(at);
+        harness.run_steps(1);
+        for _ in 0..2 {
+            harness.drag_at(at);
+            harness.drop_at(at);
+        }
+        harness.run_steps(4);
+        assert!(harness.output().platform_output.ime.is_some(), "{chosen}");
+        compose(&mut harness, together, chosen);
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(3);
+        assert_eq!(objects(&mut harness)[0].name, chosen);
+        harness.get_by_label(chosen);
+    }
+}
+
+/// The letters an input method is putting together, as far as they've
+/// come; none, and it's given up.
+fn compose_some(harness: &mut Harness<'_, App>, so_far: &str) {
+    harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+        text: so_far.into(),
+        active_range_chars: None,
+    }));
+    harness.run_steps(2);
+}
+
+/// Presses what's called so, the lowest of them on the screen: in
+/// whichever language the app speaks.
+fn tap_lowest(harness: &mut Harness<'_, App>, name: &str) {
+    {
+        let mut found: Vec<_> = harness.query_all_by_label(name).collect();
+        found.sort_by(|one, other| one.rect().top().total_cmp(&other.rect().top()));
+        found.last().unwrap_or_else(|| panic!("{name} on the screen")).click();
+    }
+    harness.run_steps(3);
+}
+
+/// Each language in a writing of its own has its words in the font the
+/// computer has for that writing, and not in another's that has the
+/// same letters drawn another way: 直 and 骨 are one way in Japanese,
+/// another in Chinese; so too in a window that was open when the
+/// language was chosen. The language is the whole program's, so this is
+/// run alone:
+/// `cargo test -p broidy-desktop --test screens every_language_is_drawn -- --ignored`.
+#[test]
+#[ignore = "speaks each language in turn, which every other test would hear"]
+fn every_language_is_drawn_in_the_font_of_its_own_writing() {
+    use broidy_desktop::words::Language;
+    let drawn_in = |harness: &Harness<'_, App>, letter: char| {
+        let family = egui::FontFamily::Proportional;
+        let font = egui::FontId::new(13.0, family.clone());
+        harness.ctx.fonts_mut(|fonts| {
+            assert!(fonts.has_glyph(&font, letter), "{letter} isn't drawn");
+            let faces = fonts.characters(&family).get(&letter).cloned();
+            faces.and_then(|faces| faces.first().cloned()).unwrap_or_default()
+        })
+    };
+    let written: Vec<Language> = (Language::ALL.into_iter())
+        .filter(|language| match language.writing() {
+            Some(writing) if !writing.has_a_font() => {
+                eprintln!(
+                    "every_language_is_drawn_in_the_font_of_its_own_writing: skipped for {language:?}, this computer \
+                     has no font for it"
+                );
+                false
+            }
+            writing => writing.is_some(),
+        })
+        .collect();
+    for language in &written {
+        let writing = language.writing().expect("one of its own");
+        language.speak();
+        let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+        harness.run_steps(3);
+        let its_font = writing
+            .font(&egui::FontFamily::Proportional)
+            .expect("a font, as it has one");
+        for letter in ['直', '骨', '、', '。'] {
+            let face = drawn_in(&harness, letter);
+            assert!(
+                broidy_desktop::script_fonts::is_of(&face, &its_font),
+                "{language:?}: {letter} is drawn in {face}, not in {its_font}"
+            );
+        }
+    }
+    // Chosen in Settings in a window that's open, where a letter the
+    // writings share was drawn already, in whichever font was found for
+    // it (as a design's name is, in a window that speaks English): from
+    // then on it's in the chosen language's; and in the next one's, once
+    // that's chosen.
+    Language::English.speak();
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(3);
+    drawn_in(&harness, '直');
+    let mut chosen = Language::English.words().settings.language_of_computer;
+    for language in &written {
+        let its_font = (language.writing())
+            .and_then(|writing| writing.font(&egui::FontFamily::Proportional))
+            .expect("a font, as it has one");
+        app(&mut harness).show_settings(Section::General);
+        harness.run_steps(3);
+        let row = Language::spoken().words().settings.language;
+        tap_lowest(&mut harness, &format!("{row}: {chosen}"));
+        tap_lowest(&mut harness, language.name());
+        assert_eq!(Language::spoken(), *language);
+        harness.run_steps(3);
+        let face = drawn_in(&harness, '直');
+        assert!(
+            broidy_desktop::script_fonts::is_of(&face, &its_font),
+            "{language:?} chosen in a window that's open: 直 is drawn in {face}, not in {its_font}"
+        );
+        chosen = language.name();
+    }
+    Language::English.speak();
+}
+
+/// The app's main screens in each language, with its words whole
+/// wherever English has them whole: the Stitch panel on a fill, on a
+/// satin and on each other kind of stitch, the menus, the Settings with
+/// the languages listed, each panel alone, the Type tool's, and the
+/// start screen with its designs. A language fails where more of its
+/// words are cut short with an ellipsis than of English's on the same
+/// screen. With `BROIDY_SCREENS` the screens are kept, light and dark,
+/// as `words-<code>-<screen>`; `BROIDY_LANGUAGES` (codes, with commas
+/// between) has only those gone through. The language is the whole
+/// program's, so this is run alone:
+/// `cargo test -p broidy-desktop --test screens every_language_has_its_words_whole -- --ignored`.
+#[test]
+#[ignore = "speaks each language in turn, which every other test would hear"]
+fn every_language_has_its_words_whole_where_english_has_them() {
+    use broidy_desktop::words::{Language, words};
+    type Seen = Vec<(String, Vec<String>)>;
+    /// The words cut short with an ellipsis on the screen as it was
+    /// drawn last.
+    fn cut(harness: &Harness<'_, App>) -> Vec<String> {
+        (words_drawn(harness).iter())
+            .filter(|(_, galley)| galley.elided)
+            .map(|(_, galley)| galley.text().to_string())
+            .collect()
+    }
+    fn look(harness: &mut Harness<'_, App>, pictures: bool, code: &str, screen: &str, seen: &mut Seen) {
+        if pictures {
+            keep_light_and_dark(harness, &format!("words-{code}-{screen}"));
+        }
+        seen.push((screen.to_string(), cut(harness)));
+    }
+    let only_open = |harness: &mut Harness<'_, App>, open: &[Panel]| {
+        for panel in Panel::ALL {
+            let closed = !open.contains(&panel);
+            app(harness).settings.closes_panel(panel.name(), closed);
+        }
+        harness.run_steps(4);
+    };
+    let tour = |language: Language, pictures: bool| -> Seen {
+        language.speak();
+        let (code, said) = (language.code(), words());
+        let mut seen = Seen::new();
+
+        // The Stitch panel, of a fill and of each kind it can be made.
+        let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+        harness.run_steps(3);
+        app(&mut harness).tools.take(Tool::Select);
+        shape(&mut harness, "heart");
+        only_open(&mut harness, &[Panel::Stitch]);
+        look(&mut harness, pictures, code, "stitch-fill", &mut seen);
+        for kind in Stitch::KINDS.iter().skip(1) {
+            let name = said.kind_name(kind);
+            if harness.query_all_by_label(name).next().is_none() {
+                continue;
+            }
+            tap(&mut harness, name);
+            look(&mut harness, pictures, code, &format!("stitch-{kind}"), &mut seen);
+        }
+
+        // The menus.
+        let mut harness = crate::harness(egui::Theme::Light, MenuBar::InWindow);
+        harness.run_steps(3);
+        app(&mut harness).tools.take(Tool::Select);
+        shape(&mut harness, "heart");
+        harness.run_steps(3);
+        look(&mut harness, pictures, code, "work", &mut seen);
+        for (menu, name) in [
+            (said.file, "file"),
+            (said.edit, "edit"),
+            (said.view, "view"),
+            (said.window, "window"),
+            (said.help, "help"),
+        ] {
+            in_menu(&harness, menu).click();
+            harness.run_steps(3);
+            look(&mut harness, pictures, code, &format!("menu-{name}"), &mut seen);
+            harness.key_press(egui::Key::Escape);
+            harness.run_steps(2);
+        }
+
+        // Each panel alone, and the Type tool's.
+        for panel in [
+            Panel::Layers,
+            Panel::Sequence,
+            Panel::Lettering,
+            Panel::Transform,
+            Panel::Path,
+            Panel::Document,
+            Panel::Assistant,
+        ] {
+            only_open(&mut harness, &[panel]);
+            look(
+                &mut harness,
+                pictures,
+                code,
+                &format!("panel-{}", panel.name()),
+                &mut seen,
+            );
+        }
+        app(&mut harness).tools.take(Tool::Type);
+        only_open(&mut harness, &[Panel::Lettering]);
+        look(&mut harness, pictures, code, "type", &mut seen);
+
+        // The Settings, and the languages there are to choose.
+        for (section, name) in [
+            (Section::Appearance, "appearance"),
+            (Section::Agent, "agent"),
+            (Section::Machines, "machines"),
+            (Section::General, "general"),
+        ] {
+            app(&mut harness).show_settings(section);
+            harness.run_steps(3);
+            look(&mut harness, pictures, code, &format!("settings-{name}"), &mut seen);
+        }
+        let row = format!("{}: {}", said.settings.language, said.settings.language_of_computer);
+        tap_lowest(&mut harness, &row);
+        look(&mut harness, pictures, code, "settings-languages", &mut seen);
+
+        // The start screen, and the designs to get.
+        let mut harness = harness_at_home(egui::Theme::Light, MenuBar::Systems, Settings::default());
+        app(&mut harness).designs_source = designs_kept();
+        harness.run_steps(3);
+        look(&mut harness, pictures, code, "home", &mut seen);
+        let ctx = harness.ctx.clone();
+        app(&mut harness).show_designs(&ctx);
+        harness.run_steps(6);
+        look(&mut harness, pictures, code, "designs", &mut seen);
+        seen
+    };
+
+    let asked = std::env::var("BROIDY_LANGUAGES").ok();
+    let asked: Option<Vec<&str>> = asked.as_deref().map(|codes| codes.split(',').map(str::trim).collect());
+    let english = tour(Language::English, false);
+    let mut faults = Vec::new();
+    for language in Language::ALL {
+        let gone_through = asked.as_ref().is_none_or(|codes| codes.contains(&language.code()));
+        if language == Language::English || !gone_through {
+            continue;
+        }
+        if !language.is_written() {
+            eprintln!(
+                "every_language_has_its_words_whole_where_english_has_them: skipped for {language:?}, this computer \
+                 has no font for it"
+            );
+            continue;
+        }
+        let its = tour(language, true);
+        assert_eq!(its.len(), english.len(), "{language:?}: the screens English has");
+        for ((screen, cut), (_, english)) in its.iter().zip(&english) {
+            if cut.len() > english.len() {
+                faults.push(format!(
+                    "{}, {screen}: {} cut short where English has {}: {}",
+                    language.code(),
+                    cut.len(),
+                    english.len(),
+                    cut.join(" | ")
+                ));
+            }
+        }
+    }
+    Language::English.speak();
+    assert!(
+        faults.is_empty(),
+        "{} screens have words cut short that English has whole:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
 }
 
 /// What every stand-in extension begins with: a way to call one of the
@@ -44007,15 +44428,31 @@ fn a_design_named_in_japanese_korean_or_chinese_is_drawn_in_the_computers_fonts(
             let Some(writing) = writing else {
                 continue;
             };
-            let computers = writing.font(&family).expect("a font, as it has one");
+            // In its own writing's font, where that writing comes first
+            // or the letter is its alone (hangul, 这); else in the font
+            // of one of the three, whichever was found first for a
+            // letter of the name and has this one too: with none of the
+            // three first, a Japanese name that begins with a Han letter
+            // is drawn whole in the Chinese font, which is tried first
+            // for a letter the three share and has kana too. (Japanese
+            // spoken, it's in Japanese's own: the test of every
+            // language's font holds that.)
+            let first = Writing::first().or_else(Writing::of_the_computer);
+            let alone = matches!(writing, Writing::Korean | Writing::Chinese);
+            let theirs: Vec<String> = (Writing::ALL.into_iter())
+                .filter(|other| other == writing || !(alone || first == Some(*writing)))
+                .filter_map(|other| other.font(&family))
+                .collect();
             let letter = writing.letters().chars().next().unwrap();
             let faces = harness.ctx.fonts_mut(|fonts| {
                 assert!(fonts.has_glyph(&font, letter));
                 fonts.characters(&family).get(&letter).cloned().unwrap_or_default()
             });
             assert!(
-                faces.first().is_some_and(|face| face.starts_with(&computers)),
-                "{writing:?}: {letter} is drawn in {faces:?}, not {computers}"
+                (faces.first()).is_some_and(|face| {
+                    (theirs.iter()).any(|font| broidy_desktop::script_fonts::is_of(face, font))
+                }),
+                "{writing:?}: {letter} is drawn in {faces:?}, not in one of {theirs:?}"
             );
         }
         let kept = writing.map_or("russian".to_string(), |writing| format!("{writing:?}").to_lowercase());

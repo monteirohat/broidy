@@ -705,7 +705,7 @@ mod tests {
             assert!(detail.chars().count() > 40 && !detail.contains('{'), "{detail}");
             said.insert((none.title_in(words), detail));
         }
-        assert_eq!(said.len(), 9);
+        assert_eq!(said.len(), Language::ALL.len());
         // In a design: of the speck, which sews nothing, a warning; of
         // a shape with two specks beside it, once, as worth knowing.
         let yarn = || {

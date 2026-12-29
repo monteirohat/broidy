@@ -13,7 +13,7 @@
 //! The system's fonts are listed the first time one is needed, which
 //! takes a moment, and never where nothing asks for one.
 
-use crate::theme::{BOLD, MEDIUM, SEMIBOLD};
+use crate::theme::{self, BOLD, MEDIUM, SEMIBOLD};
 use eframe::egui::epaint::text::VariationCoords;
 use eframe::egui::{
     self, FallbackRequest, FontData, FontFamily, FontInsert, FontPriority, FontProvider, FontTweak, InsertFontFamily,
@@ -63,8 +63,9 @@ impl Writing {
         Writing::of_locale(&sys_locale::get_locale().unwrap_or_default())
     }
 
-    /// Letters a font of it has to have, the first of them one the
-    /// other two's fonts haven't.
+    /// Letters a font of it has to have. (Chinese's first is one the
+    /// other two's fonts haven't; kana, though, a Korean or a Chinese
+    /// font may well have, and hangul only a Korean one.)
     pub fn letters(self) -> &'static str {
         match self {
             Writing::Japanese => "あア漢",
@@ -151,6 +152,26 @@ impl Writing {
         }
     }
 
+    /// The family of fonts a thing is drawn in to have this writing's
+    /// font first whichever comes first in the others: a language's own
+    /// name among the languages to choose from. (Inter, then its font,
+    /// regular.)
+    pub fn family(self) -> FontFamily {
+        FontFamily::Name(
+            match self {
+                Writing::Japanese => "japanese",
+                Writing::Korean => "korean",
+                Writing::Chinese => "chinese",
+            }
+            .into(),
+        )
+    }
+
+    /// The writing a family is the own one of.
+    fn of_family(family: &FontFamily) -> Option<Writing> {
+        Writing::ALL.into_iter().find(|writing| writing.family() == *family)
+    }
+
     /// Has this writing's font come first in the windows opened from now
     /// on; or, with none, the computer's own writing's.
     pub fn comes_first(writing: Option<Writing>) {
@@ -174,6 +195,16 @@ impl Writing {
     pub fn font(self, family: &FontFamily) -> Option<String> {
         (computer().font_of(self, weight_of(family))).map(|found| found.family)
     }
+}
+
+/// Whether a font a window draws with, by the name it goes by there
+/// (its family, its weight, where it is: "Hiragino Sans 400: 4 at 0"),
+/// is of a family of the computer's: of "Hiragino Sans", that one, and
+/// not of "Hiragino Sans GB", the Chinese font whose name begins as the
+/// Japanese one's does.
+pub fn is_of(font: &str, family: &str) -> bool {
+    let weight = font.strip_prefix(family).and_then(|rest| rest.strip_prefix(' '));
+    weight.is_some_and(|weight| weight.starts_with(|digit: char| digit.is_ascii_digit()))
 }
 
 /// How heavy a font is, as fonts say it: 400 is regular.
@@ -201,15 +232,29 @@ struct Found {
 }
 
 impl Found {
-    fn of(font: &QueryFont, collection: &mut Collection) -> Found {
+    /// `on_the_line`: its letters are put on the line Inter's stand on.
+    /// (A row has each font's letters in the middle of the row's height
+    /// by how tall that font says a line of it is, and the fonts for the
+    /// three writings don't say what Inter says: Hiragino's letters would
+    /// ride a quarter of their height above the Latin beside them.)
+    fn of(font: &QueryFont, collection: &mut Collection, on_the_line: bool) -> Found {
         let family = collection.family_name(font.family.0).unwrap_or("?").to_string();
         let weight = weight_said(font.blob.as_ref(), font.index);
         let name = format!("{family} {weight}: {} at {}", font.family.1, font.index);
         // (A font whose weights are one file with an axis is set to the
         // weight asked for.)
         let coords = (font.synthesis.variation_settings().iter()).map(|(tag, value)| (tag.to_be_bytes(), *value));
+        let lower = match (
+            on_the_line,
+            Line::of(font.blob.as_ref(), font.index),
+            Line::of(theme::INTER, 0),
+        ) {
+            (true, Some(its), Some(inters)) => inters.rise - (its.rise + 0.5 * (inters.height - its.height)),
+            _ => 0.0,
+        };
         let tweak = FontTweak {
             coords: VariationCoords::new(coords),
+            y_offset_factor: lower,
             ..Default::default()
         };
         let (file, _) = font.blob.clone().into_raw_parts();
@@ -249,6 +294,30 @@ fn draws(file: &[u8], index: u32, letter: char) -> bool {
         || (font.bitmap_strikes())
             .glyph_for_size(skrifa::instance::Size::unscaled(), glyph)
             .is_some()
+}
+
+/// What a font says of a line of its letters, in parts of its size: how
+/// far over the line they stand on they rise, and how tall the line is,
+/// with the room it asks for between two.
+struct Line {
+    rise: f32,
+    height: f32,
+}
+
+impl Line {
+    fn of(file: &[u8], index: u32) -> Option<Line> {
+        use skrifa::MetadataProvider as _;
+        let font = skrifa::FontRef::from_index(file, index).ok()?;
+        let said = font.metrics(
+            skrifa::instance::Size::unscaled(),
+            skrifa::instance::LocationRef::default(),
+        );
+        let size = f32::from(said.units_per_em);
+        (size > 0.0).then(|| Line {
+            rise: said.ascent / size,
+            height: (said.ascent - said.descent + said.leading) / size,
+        })
+    }
 }
 
 /// How heavy a font says it is: 300, 400, 600.
@@ -314,7 +383,7 @@ impl Listed {
             writing.letters().chars().all(|letter| draws(file, font.index, letter))
         });
         drop(query);
-        let found = font.map(|font| Found::of(&font, &mut computer.fonts));
+        let found = font.map(|font| Found::of(&font, &mut computer.fonts, true));
         computer.found.insert((writing, weight), found.clone());
         found
     }
@@ -358,7 +427,7 @@ impl Listed {
         }
         let font = first_that(&mut query, |font| draws(font.blob.as_ref(), font.index, letter));
         drop(query);
-        font.map(|font| Found::of(&font, &mut computer.fonts))
+        font.map(|font| Found::of(&font, &mut computer.fonts, false))
     }
 }
 
@@ -387,12 +456,13 @@ struct ScriptFonts {
 }
 
 impl ScriptFonts {
-    /// The writings to try for a letter, in turn: the one that comes
-    /// first, the computer's own, then the others the letter may be of.
-    fn tried_for(&self, letter: char) -> Vec<Writing> {
+    /// The writings to try for a letter in a family, in turn: the
+    /// family's own, the one that comes first, the computer's own, then
+    /// the others the letter may be of.
+    fn tried_for(&self, letter: char, family: &FontFamily) -> Vec<Writing> {
         let may_be = Writing::of_letter(letter);
         let mut tried: Vec<Writing> = Vec::new();
-        let wanted = [self.first, Writing::of_the_computer()];
+        let wanted = [Writing::of_family(family), self.first, Writing::of_the_computer()];
         for writing in (wanted.into_iter().flatten()).chain(may_be.iter().copied()) {
             if may_be.contains(&writing) && !tried.contains(&writing) {
                 tried.push(writing);
@@ -404,7 +474,7 @@ impl ScriptFonts {
 
 impl FontProvider for ScriptFonts {
     fn fonts_for_family(&self, family: &FontFamily) -> Vec<FontInsert> {
-        let Some(writing) = self.first else {
+        let Some(writing) = Writing::of_family(family).or(self.first) else {
             return Vec::new();
         };
         let found = computer().font_of(writing, weight_of(family));
@@ -415,7 +485,7 @@ impl FontProvider for ScriptFonts {
         let letter = request.cluster.chars().next()?;
         let mut computer = computer();
         let weight = weight_of(request.family);
-        let of_a_writing = (self.tried_for(letter).into_iter())
+        let of_a_writing = (self.tried_for(letter, request.family).into_iter())
             .filter_map(|writing| computer.font_of(writing, weight))
             .find(|found| found.draws(letter));
         let found = of_a_writing.or_else(|| computer.fallen_back_to(letter, request.family))?;
@@ -429,8 +499,40 @@ impl FontProvider for ScriptFonts {
 /// called as the window is made, and again once another writing comes
 /// first.
 pub fn give(ctx: &egui::Context) {
-    let first = Writing::first().or_else(Writing::of_the_computer);
+    give_with(ctx, Writing::first().or_else(Writing::of_the_computer));
+}
+
+/// As [`give`], with the writing whose font comes first said here.
+pub fn give_with(ctx: &egui::Context, first: Option<Writing>) {
     ctx.set_font_providers(vec![Arc::new(ScriptFonts { first })]);
+}
+
+/// Which of a window's fonts draws each of some letters in one of its
+/// families, by the font's name; none for a letter no font draws.
+#[cfg(test)]
+pub(crate) fn drawn_by(
+    ctx: &egui::Context,
+    family: &FontFamily,
+    letters: impl IntoIterator<Item = char>,
+) -> Vec<(char, Option<String>)> {
+    let letters: Vec<char> = letters.into_iter().collect();
+    let mut by = Vec::new();
+    let mut drawn = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let font = egui::FontId::new(13.0, family.clone());
+        by.clear();
+        ui.fonts_mut(|fonts| {
+            let letters: Vec<(char, bool)> = (letters.iter())
+                .map(|letter| (*letter, fonts.has_glyph(&font, *letter)))
+                .collect();
+            let faces = fonts.characters(family);
+            for (letter, has) in letters {
+                let face = faces.get(&letter).and_then(|faces| faces.first().cloned());
+                by.push((letter, face.filter(|_| has)));
+            }
+        });
+    });
+    drawn.textures_delta.clear();
+    by
 }
 
 /// How long listing the computer's fonts took, once they've been
@@ -461,22 +563,7 @@ mod tests {
 
     /// Which of a window's fonts draws a letter, in one of its families.
     fn drawn_in(ctx: &egui::Context, family: &FontFamily, letter: char) -> Option<String> {
-        let mut face = None;
-        let mut drawn = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let font = egui::FontId::new(13.0, family.clone());
-            face = ui.fonts_mut(|fonts| {
-                (fonts.has_glyph(&font, letter))
-                    .then(|| {
-                        fonts
-                            .characters(family)
-                            .get(&letter)
-                            .and_then(|faces| faces.first().cloned())
-                    })
-                    .flatten()
-            });
-        });
-        drawn.textures_delta.clear();
-        face
+        drawn_by(ctx, family, [letter]).pop().and_then(|(_, face)| face)
     }
 
     fn families() -> [FontFamily; 5] {
@@ -529,16 +616,34 @@ mod tests {
         let japanese = ScriptFonts {
             first: Some(Writing::Japanese),
         };
-        assert_eq!(japanese.tried_for('直')[0], Writing::Japanese);
-        assert_eq!(japanese.tried_for('直').len(), 3);
-        assert_eq!(japanese.tried_for('한'), [Writing::Korean]);
-        assert!(japanese.tried_for('ж').is_empty());
+        let usual = FontFamily::Proportional;
+        assert_eq!(japanese.tried_for('直', &usual)[0], Writing::Japanese);
+        assert_eq!(japanese.tried_for('直', &usual).len(), 3);
+        assert_eq!(japanese.tried_for('한', &usual), [Writing::Korean]);
+        assert!(japanese.tried_for('ж', &usual).is_empty());
+        // In a writing's own family, that writing is tried before the
+        // one that comes first.
+        let chinese = Writing::Chinese.family();
+        assert_eq!(
+            japanese.tried_for('直', &chinese)[..2],
+            [Writing::Chinese, Writing::Japanese]
+        );
+        assert_eq!(weight_of(&chinese), 400);
     }
 
     #[test]
     fn the_interfaces_families_are_asked_for_in_their_weights() {
         let weights: Vec<u16> = families().iter().map(weight_of).collect();
         assert_eq!(weights, [400, 500, 600, 700, 400]);
+    }
+
+    #[test]
+    fn a_font_is_of_its_own_family_and_not_of_one_whose_name_begins_the_same() {
+        assert!(is_of("Hiragino Sans 400: 4 at 0", "Hiragino Sans"));
+        assert!(is_of("Hiragino Sans GB 300: 0 at 0", "Hiragino Sans GB"));
+        assert!(!is_of("Hiragino Sans GB 300: 0 at 0", "Hiragino Sans"));
+        assert!(!is_of("Hiragino Sans 400: 4 at 0", "Hiragino Sans GB"));
+        assert!(!is_of("inter", "Hiragino Sans"));
     }
 
     #[test]
@@ -562,6 +667,10 @@ mod tests {
     fn a_window_draws_the_three_writings_in_the_computers_fonts() {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
+        // (With no writing's font ahead of the others', whichever the
+        // computer is set to: each letter is then in the font found for
+        // it, Japanese's before the two whose fonts have kana too.)
+        give_with(&ctx, None);
         // (Inter's own letters are Inter's still, Cyrillic among them.)
         for letter in ['a', 'ж', 'ё', '…', '×'] {
             let face = drawn_in(&ctx, &FontFamily::Proportional, letter);
@@ -577,8 +686,81 @@ mod tests {
                     // writing said to come first, a letter two of them
                     // have is in whichever's font was found first.)
                     assert!(
-                        at > 0 || face.starts_with(&font),
+                        at > 0 || is_of(&face, &font),
                         "{writing:?}: {letter} in {family:?} is drawn in {face}, not {font}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// How far under the line its font puts it on the lowest point of a
+    /// letter's shape is, in parts of the font's size.
+    fn lowest_of(found: &Found, letter: char) -> Option<f32> {
+        use skrifa::MetadataProvider as _;
+        use skrifa::instance::{LocationRef, Size};
+        struct Lowest(f32);
+        impl skrifa::outline::OutlinePen for Lowest {
+            fn move_to(&mut self, _: f32, y: f32) {
+                self.0 = self.0.min(y);
+            }
+            fn line_to(&mut self, _: f32, y: f32) {
+                self.0 = self.0.min(y);
+            }
+            fn quad_to(&mut self, _: f32, y0: f32, _: f32, y: f32) {
+                self.0 = self.0.min(y0).min(y);
+            }
+            fn curve_to(&mut self, _: f32, y0: f32, _: f32, y1: f32, _: f32, y: f32) {
+                self.0 = self.0.min(y0).min(y1).min(y);
+            }
+            fn close(&mut self) {}
+        }
+        let font = skrifa::FontRef::from_index(found.data.bytes(), found.data.index).ok()?;
+        let shape = font.outline_glyphs().get(font.charmap().map(letter)?)?;
+        let mut lowest = Lowest(f32::MAX);
+        let unscaled = skrifa::outline::DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
+        shape.draw(unscaled, &mut lowest).ok()?;
+        let size = f32::from(font.metrics(Size::unscaled(), LocationRef::default()).units_per_em);
+        Some(-lowest.0 / size)
+    }
+
+    /// A writing's letters stand on the line the app's own letters stand
+    /// on: beside Inter's L, whose foot is on it, a letter of the
+    /// writing's font (a wide L, all straight lines) has its foot as far
+    /// under that line as its own font draws it under its own.
+    #[test]
+    fn a_writings_letters_stand_on_the_line_the_apps_own_stand_on() {
+        for writing in written_here("a_writings_letters_stand_on_the_line_the_apps_own_stand_on") {
+            let ctx = egui::Context::default();
+            theme::apply(&ctx);
+            give_with(&ctx, Some(writing));
+            // (Drawn fine, for a foot to be told to a quarter of a point.)
+            ctx.set_pixels_per_point(4.0);
+            for family in families() {
+                let found = computer().font_of(writing, weight_of(&family)).expect("a font");
+                let wide = drawn_in(&ctx, &family, 'Ｌ');
+                let (true, Some(under)) = (wide == Some(found.name.clone()), lowest_of(&found, 'Ｌ')) else {
+                    eprintln!("{writing:?}: {} has no wide L to tell its line by", found.name);
+                    continue;
+                };
+                for size in [11.0, 12.0, 13.0, 13.5, 15.0, 20.0, 28.0] {
+                    let mut feet = Vec::new();
+                    let mut drawn = ctx.run_ui(egui::RawInput::default(), |ui| {
+                        let font = egui::FontId::new(size, family.clone());
+                        let galley =
+                            ui.fonts_mut(|fonts| fonts.layout_no_wrap("LＬ".into(), font, egui::Color32::BLACK));
+                        let foot = |glyph: &egui::epaint::text::Glyph| {
+                            glyph.pos.y + glyph.uv_rect.offset.y + glyph.uv_rect.size.y
+                        };
+                        feet = galley.rows[0].glyphs.iter().map(foot).collect();
+                    });
+                    drawn.textures_delta.clear();
+                    let (apart, wanted) = (feet[1] - feet[0], under * size);
+                    assert!(
+                        (apart - wanted).abs() <= 0.5,
+                        "{writing:?} in {family:?} at {size}: the foot of {}'s wide L is {apart:.2} under Inter's line, \
+                         where its own font has it {wanted:.2} under its line",
+                        found.name
                     );
                 }
             }
@@ -610,7 +792,7 @@ mod tests {
                 }
                 let face = drawn_in(&ctx, &FontFamily::Proportional, shared).expect("drawn");
                 assert!(
-                    face.starts_with(&font),
+                    is_of(&face, &font),
                     "{first:?} first: {shared} is drawn in {face}, not {font}"
                 );
             }

@@ -196,6 +196,24 @@ pub const TURKISH: LinesWords = LinesWords {
     edges_note: "Resmin renkleri arasındaki her sınır bir çizgi olur, hepsi tek iplikle. Yerleştirildiğinde başka çizgiler gibidir: yeniden biçimlendirmek ve başka türlü işlemek için.",
 };
 
+pub const JAPANESE: LinesWords = LinesWords {
+    lines: "線",
+    source: "線の元",
+    drawn: "描かれた線",
+    edges: "色の境界",
+    threshold: "しきい値",
+    shortest: "最短の線",
+    stitch: "ステッチ",
+    run: "走り縫い",
+    bean: "3重縫い",
+    satin: "サテン",
+    widest_satin: "サテンの最大幅",
+    satin_width: "サテンの幅",
+    line: ["{}本の線", "{}本の線", "{}本の線"],
+    drawn_note: "画像の濃い線それぞれが、その中央を通る線になります。すべて同じ1色の糸です。配置後はほかの線と同じように、形を変えたり縫い方を変えたりできます。",
+    edges_note: "画像の色と色の境界それぞれが線になります。すべて同じ1色の糸です。配置後はほかの線と同じように、形を変えたり縫い方を変えたりできます。",
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,7 +221,7 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE,
         ];
         for said in all {
             let each = [
@@ -228,7 +246,7 @@ mod tests {
             assert_ne!(said.drawn, said.edges);
             assert!(said.run != said.bean && said.bean != said.satin && said.run != said.satin);
             for note in [said.drawn_note, said.edges_note] {
-                assert!(note.ends_with('.'), "{note}");
+                assert!(note.ends_with(['.', '。']), "{note}");
             }
         }
         // No two languages have the same words for both sources.

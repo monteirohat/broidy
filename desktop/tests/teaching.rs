@@ -1263,6 +1263,49 @@ fn rested(harness: &mut Harness<'_, App>) {
     );
 }
 
+/// A message to the agent is written with an input method as anywhere:
+/// the letters being put together are in the field while they are, and
+/// the words chosen in their place; it's sent as it was written. (What
+/// the system sends a window is sent here: a real input method in a
+/// real window isn't tried by this.)
+#[cfg(unix)]
+#[test]
+fn an_input_method_writes_the_message_to_the_agent() {
+    use broidy_desktop::assistant::Line;
+    let (mut harness, programs) = with_agent("input-method", egui::Theme::Light);
+    harness.get_by_label("Prompt").click();
+    harness.run_steps(2);
+    assert!(harness.output().platform_output.ime.is_some());
+    let mut written = String::new();
+    for (together, chosen) in [
+        (&["ほ", "ほし", "ほしの"][..], "星の"),
+        (&["ㅂ", "벼", "별"][..], "별"),
+        (&["x", "xing"][..], "星"),
+    ] {
+        for so_far in together {
+            harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+                text: (*so_far).into(),
+                active_range_chars: None,
+            }));
+            harness.run_steps(2);
+            let draft = app(&mut harness).panels.assistant.draft().to_string();
+            assert_eq!(draft, format!("{written}{so_far}"));
+        }
+        harness.event(egui::Event::Ime(egui::ImeEvent::Commit(chosen.into())));
+        harness.run_steps(2);
+        written.push_str(chosen);
+        assert_eq!(app(&mut harness).panels.assistant.draft(), written);
+    }
+    assert_eq!(written, "星の별星");
+    harness.get_by_label("Send").click();
+    harness.run_steps(1);
+    rested(&mut harness);
+    let lines = app(&mut harness).panels.assistant.lines().to_vec();
+    assert!(lines.contains(&Line::You("星の별星".into())), "{lines:?}");
+    assert_eq!(asked_of(&programs, 0), "星の별星");
+    let _ = std::fs::remove_dir_all(programs.parent().unwrap());
+}
+
 /// Writes a message in the Agent panel's field and sends it; and waits
 /// for the agent to be done with it.
 #[cfg(unix)]
