@@ -26,10 +26,11 @@ broidy-mcp = { path = "../mcp" }
 # app brings Inter and JetBrains Mono. With the system's clipboard: a
 # field pastes what was copied in another program, and what's copied in
 # one is there for another program (without it, only within the app).
+# Without its way to the system's fonts: the app finds them itself, in
+# the weights it draws in and by the language it speaks (fontique, below).
 eframe = { version = "0.37", default-features = false, features = [
     "accesskit",
     "clipboard",
-    "system_fonts",
     "wayland",
     "wgpu",
     "x11",
@@ -47,6 +48,17 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Which language the computer is set to.
 sys-locale = "0.3"
+# The computer's own fonts, for the letters Inter hasn't: Japanese,
+# Korean and Chinese (desktop/src/script_fonts.rs). Found as each
+# system's own programs find theirs (CoreText, DirectWrite, fontconfig),
+# with which letters a font can draw and which script a letter is of:
+# the versions the window's library brings already.
+fontique = "0.11"
+skrifa = "0.44"
+unicode-script = "0.5"
+# (And the letters a system's font has as pictures or in layers of
+# color, drawn as they were while the window's library found the fonts.)
+epaint = { version = "0.37", default-features = false, features = ["color_fonts"] }
 # The catalog of shapes to download, read from the repository.
 ureq = "3"
 # The check sum a release gives of each of its files (SHA-256), reckoned

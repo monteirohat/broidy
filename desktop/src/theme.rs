@@ -220,6 +220,8 @@ pub fn apply(ctx: &egui::Context) {
         fonts.families.insert(family, faces);
     }
     ctx.set_fonts(fonts);
+    // (And, for the letters Inter hasn't, the computer's own fonts.)
+    crate::script_fonts::give(ctx);
 
     for (theme, colors) in [(Theme::Light, &LIGHT), (Theme::Dark, &DARK)] {
         ctx.style_mut_of(theme, |style| {

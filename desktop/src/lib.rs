@@ -7,6 +7,7 @@
 //! |-----------------|----------------------------------------------------------|
 //! | [`words`]       | everything the app says, in English and Portuguese        |
 //! | [`theme`]       | its colors, fonts and corners                             |
+//! | [`script_fonts`] | the computer's fonts, for the letters Inter hasn't       |
 //! | [`icons`]       | its icons, drawn from SVG                                 |
 //! | [`widgets`]     | the buttons and small parts of its bars                   |
 //! | [`unit`]        | the unit sizes are shown in                               |
@@ -124,6 +125,7 @@ pub mod rehearsal;
 pub mod relaunch;
 mod rows;
 mod ruled;
+pub mod script_fonts;
 mod selection_bar;
 pub mod send;
 mod send_words;

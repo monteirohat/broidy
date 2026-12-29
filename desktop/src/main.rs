@@ -196,6 +196,9 @@ fn main() -> eframe::Result {
     Language::chosen(settings.language.as_deref()).speak();
     let options = eframe::NativeOptions {
         viewport: viewport().with_icon(icon()),
+        // (The app finds the computer's fonts itself, for the letters
+        // Inter hasn't: `broidy_desktop::script_fonts`.)
+        system_font_fallback: false,
         ..Default::default()
     };
     // (Before it's started, as a Mac says then which files it's started

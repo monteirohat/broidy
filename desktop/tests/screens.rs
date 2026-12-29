@@ -43953,3 +43953,73 @@ fn shapes_filled_with_yarn_are_drawn_as_theyre_sewn_and_filled_among_the_shapes(
         std::fs::remove_dir_all(folder).unwrap();
     }
 }
+
+/// A design named in Japanese, Korean or Chinese has its name drawn,
+/// in the computer's own fonts for them: on its tab, in its layers and
+/// on its card among the designs, with no letter left as an empty box.
+/// Inter has none of their letters, and no font for them is carried.
+/// One named in Russian is drawn in Inter, as it always was. Where
+/// this computer has no font for one of the three, that one is said
+/// and left out.
+#[test]
+fn a_design_named_in_japanese_korean_or_chinese_is_drawn_in_the_computers_fonts() {
+    use broidy_desktop::script_fonts::Writing;
+    let folder = folder("scripts");
+    let mut names = vec![(None, "Вышитая роза")];
+    for (writing, name) in [
+        (Writing::Japanese, "刺しゅうのバラ"),
+        (Writing::Korean, "장미 자수"),
+        (Writing::Chinese, "玫瑰刺绣（这是门）"),
+    ] {
+        match writing.has_a_font() {
+            true => names.push((Some(writing), name)),
+            false => eprintln!(
+                "a_design_named_in_japanese_korean_or_chinese_is_drawn_in_the_computers_fonts: skipped for \
+                 {writing:?}, this computer has no font for it"
+            ),
+        }
+    }
+    let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+    harness.run_steps(2);
+    for (writing, name) in &names {
+        let file = folder.join(format!("{name}.svg"));
+        std::fs::write(&file, io::design_to_svg(&flower(name, Color::rgb(0xC8, 0x10, 0x2E)))).unwrap();
+        open_now(&mut harness, &file);
+        harness.run_steps(3);
+        assert!(harness.query_all_by_label(name).count() >= 1, "{name} isn't on its tab");
+        // Drawn, every letter of it: in each of the interface's weights.
+        let drawn = words_drawn(&harness);
+        assert!(
+            drawn.iter().any(|(_, galley)| galley.text() == *name),
+            "{name} isn't drawn"
+        );
+        for family in [
+            egui::FontFamily::Proportional,
+            egui::FontFamily::Name("medium".into()),
+            egui::FontFamily::Name("semibold".into()),
+            egui::FontFamily::Name("bold".into()),
+        ] {
+            let font = egui::FontId::new(13.0, family.clone());
+            let has = harness.ctx.fonts_mut(|fonts| fonts.has_glyphs(&font, name));
+            assert!(has, "{name} has a letter no font draws in {family:?}");
+            // Its own letters are in the computer's font for it, and
+            // none of them in Inter, which hasn't them.
+            let Some(writing) = writing else {
+                continue;
+            };
+            let computers = writing.font(&family).expect("a font, as it has one");
+            let letter = writing.letters().chars().next().unwrap();
+            let faces = harness.ctx.fonts_mut(|fonts| {
+                assert!(fonts.has_glyph(&font, letter));
+                fonts.characters(&family).get(&letter).cloned().unwrap_or_default()
+            });
+            assert!(
+                faces.first().is_some_and(|face| face.starts_with(&computers)),
+                "{writing:?}: {letter} is drawn in {faces:?}, not {computers}"
+            );
+        }
+        let kept = writing.map_or("russian".to_string(), |writing| format!("{writing:?}").to_lowercase());
+        keep(&mut harness, &format!("scripts-{kept}"));
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
