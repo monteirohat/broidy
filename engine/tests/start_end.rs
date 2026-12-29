@@ -1240,6 +1240,18 @@ fn keeps_its_rows(said: &str, design: &Design, id: ObjectId, most_under: f64) ->
 /// The same of any kind whose top hides what's under it, each stitch of
 /// its top no further than `near` from one it has with no point said.
 fn keeps_its_top(said: &str, design: &Design, id: ObjectId, near: f64, most_under: f64) -> (Point, Point) {
+    keeps_its_top_but(said, design, id, (near, most_under, 0.0))
+}
+
+/// The same, of an object that may have `more_seen` mm more carried
+/// thread in sight than with no point said: `(near, most_under,
+/// more_seen)`.
+fn keeps_its_top_but(
+    said: &str,
+    design: &Design,
+    id: ObjectId,
+    (near, most_under, more_seen): (f64, f64, f64),
+) -> (Point, Point) {
     let mut plain = design.clone();
     let object = plain.object_mut(id).unwrap();
     (object.start, object.end) = (None, None);
@@ -1281,12 +1293,12 @@ fn keeps_its_top(said: &str, design: &Design, id: ObjectId, near: f64, most_unde
     );
     let (seen, was_seen) = (carried_in_sight(&sewn, id), carried_in_sight(&was, id));
     assert!(
-        seen <= was_seen + SLACK,
+        seen <= was_seen + more_seen + SLACK,
         "{said}: {seen:.1} mm of carried thread in sight, for {was_seen:.1}"
     );
     let (under, was_under) = (sewn_length(&thread) - length, sewn_length(&own) - was_length);
     println!(
-        "rows: {said}: {} needle points and {:.1} mm (was {} and {:.1}), {under:.1} mm of it under the top (was {was_under:.1})",
+        "rows: {said}: {} needle points and {:.1} mm (was {} and {:.1}), {under:.1} mm of it under the top (was {was_under:.1}), {seen:.1} mm in sight (was {was_seen:.1})",
         all.len(),
         sewn_length(&thread),
         points(&was, id).len(),
@@ -1303,6 +1315,47 @@ fn keeps_its_top(said: &str, design: &Design, id: ObjectId, near: f64, most_unde
         .map(|step| step.layer);
     assert_eq!(last_layer, Some(Layer::Top), "{said}: its last needle point");
     (all[0], all[all.len() - 1])
+}
+
+#[test]
+fn a_fill_with_a_hole_ends_at_its_end_point_and_begins_at_its_start_point() {
+    // A rectangle 40 by 30 with a hole 10 across in its middle: its
+    // rows are in four sections, above the hole, either side of it and
+    // below. Told to end on its outline or on the hole's edge, the
+    // section the point is on is the last and ends there; told to
+    // start, the needle goes in at the point. The thread gets from one
+    // section to the next as it does with no point, which leaves some
+    // of it in sight over rows already sewn (19.8 mm here): with
+    // another section for the last it's the same for three of these
+    // places and up to 9.7 mm more for the other three (on 97439fc it
+    // was 15 mm more for five of them and 6.9 for the sixth). How the
+    // thread gets from section to section isn't changed here.
+    let mut holed = rect(0.0, 0.0, 40.0, 30.0);
+    let hole = [pt(15.0, 10.0), pt(15.0, 20.0), pt(25.0, 20.0), pt(25.0, 10.0)];
+    holed.subpaths.extend(Path::polyline(&hole, true).subpaths);
+    let ends = [
+        ("its far side", pt(17.0, 30.0)),
+        ("its near side", pt(23.0, 0.0)),
+        ("its left side", pt(0.0, 14.0)),
+        ("its right side", pt(40.0, 16.0)),
+        ("the hole's left edge", pt(15.0, 15.0)),
+        ("the hole's far edge", pt(20.0, 20.0)),
+    ];
+    let cases = ends.into_iter().flat_map(|(name, end)| {
+        [(None, Some(end)), (Some(pt(40.0, 11.0)), Some(end))].map(|(start, end)| (name, start, end))
+    });
+    let cases = cases.chain([("a start alone", Some(pt(40.0, 11.0)), None)]);
+    every(cases, |(name, start, end)| {
+        let said = format!("a hole, {name}, from {start:?} to {end:?}");
+        let (design, id) = one(holed.clone(), filled(0.0), start, end);
+        let (first, last) = keeps_its_top_but(&said, &design, id, (ROW, 100.0, 10.0));
+        if let Some(start) = start {
+            assert!(first.distance(start) <= 1.0, "{said}: begun at {first:?}");
+        }
+        if let Some(end) = end {
+            assert!(last.distance(end) <= 1.0, "{said}: ended at {last:?}");
+        }
+    });
 }
 
 /// A fill whose rows turn with its shape.
@@ -1616,8 +1669,10 @@ fn found(path: &Path, stitch: &Stitch, start: Option<Point>, end: Option<Point>)
 /// threads. Their thread is carried from one section, or stripe, to the
 /// next inside the shape, where the stitches to come hide it; kept for
 /// last, the section nearest the end point is come to over more of
-/// what's sewn (15 mm more of it in sight on this fill, 25 on this
-/// tartan). It's what's found of them, and isn't put right here.
+/// what's sewn (25 mm more of it in sight on this tartan; on this fill
+/// none more at this end point since the section is sewn to end at it,
+/// and up to 10 mm more at others, which the fill's own test says).
+/// It's what's found of them, and isn't put right here.
 const MORE_IN_SIGHT: [&str; 2] = ["fill, with a hole", "tartan"];
 
 /// The kinds that aren't taught to reach their points: what each does
@@ -1859,6 +1914,15 @@ fn pictured() -> Vec<(String, Design)> {
         all.push((format!("{file}-start-end"), design.clone()));
         design.object_mut(id).unwrap().end = None;
         all.push((format!("{file}-start"), design));
+    }
+    // A fill with a hole, told to end on its near side and on the
+    // hole's edge.
+    let mut holed = rect(0.0, 0.0, 40.0, 30.0);
+    let hole = [pt(15.0, 10.0), pt(15.0, 20.0), pt(25.0, 20.0), pt(25.0, 10.0)];
+    holed.subpaths.extend(Path::polyline(&hole, true).subpaths);
+    for (file, end) in [("near-side", pt(23.0, 0.0)), ("hole-edge", pt(15.0, 15.0))] {
+        let ended = one(holed.clone(), filled(0.0), None, Some(end)).0;
+        all.push((format!("holed-fill-end-{file}"), ended));
     }
     // A fill whose rows turn: told to end, to start, and both.
     for (name, path, end, start) in turning_shapes() {

@@ -3375,7 +3375,13 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         under it, and one sewn from the brim up on a cap begin and end
         at the end of a row, as before. A fill in several sections (a
         hole, a notch) has the section the point is on for its last;
-        how the thread gets from one section to the next is as it was.
+        how the thread gets from one section to the next is as it was,
+        and so is what that leaves in sight over rows already sewn:
+        with another section for its last that can be more than with
+        no point (on a rectangle 40 by 30 with a hole 10 across, 19.8
+        mm with no point, and with an End Point the same at three
+        places of six tried and 26.7 to 29.5 mm at the others; before
+        0.4.1 it was 34.8 mm at five of them): not put right yet.
       - **Fill whose rows turn** with its shape (since 0.4.1): its
         rows go across the shape as a satin's stitches do, and it
         gets to its points as the satins made whole do. With an End
@@ -3387,7 +3393,8 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         it's still to sew, as a fill's does: at its end nearer the
         point, told to start alone. The rows are the ones it has with
         no point, each sewn once.
-      - **Border, Motifs and Sashiko** (since 0.4.1) as Run: each
+      - **Border, Pattern Fill's motifs and Sashiko** (since 0.4.1)
+        as Run: each
         is a running stitch along lines of its own, and gets to its
         points over its own stitches, in their holes. A border along
         an open line is sewn whole, the needle coming along the line
@@ -3405,14 +3412,22 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
       - **Flow Run** as before: each stroke is a length of thread of
         its own that ends at the shape's edge, and the one that ends
         nearest the point is sewn first, or last.
-      - **Tartan, Pattern Fill and Manual** as before: each turns or
-        reorders its own stitches toward a point and gets as near as
-        those let it (a tartan begins and ends at the end of a row;
-        stitches set by hand don't read the points), and none sews a
-        stitch across itself to get there. A tartan carries more
-        thread in sight over its own rows with both points than with
-        none (82.2 mm for 57.5 on a rectangle 40 by 30): not put right
-        yet.
+      - **Tartan, Photo and Manual** as before. A tartan begins and
+        ends at the end of a row of a stripe, the nearest its threads
+        let it: its rows are half as close as a fill's and hide no
+        thread carried under them, its last thread has no stitch at a
+        point that isn't on one of that thread's stripes, and how the
+        thread gets from stripe to stripe is as it was. It carries
+        more thread in sight over its own rows with both points than
+        with none (82.2 mm for 57.5 on a rectangle 40 by 30): not put
+        right yet. A photo is one line of sewing over the whole
+        picture (rows as wide as the picture is dark there, or one
+        line that wanders over it) and begins and ends where that
+        line does: a part of it gone over again would be darker, and
+        the picture is made of how dark its thread lies. Stitches
+        set by hand are the needle points that were set, in their
+        order, and the Stitch panel shows no Start and no End for
+        them.
     - **Order** (since 0.3.12), a third row under End, as Start and End
       are: the order the parts of the one object picked are sewn in.
       Asked by the user, who typed an I in satin and found its top bar
