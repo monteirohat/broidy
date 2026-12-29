@@ -1040,6 +1040,10 @@ struct Typing {
     /// something that was drawn, and what they stand on, its line from
     /// where it was clicked. They take its place in the design.
     on: Option<(ObjectId, Baseline)>,
+    /// Whether they can be of several lines, Enter starting another:
+    /// not along a line that was drawn, where they're one line and
+    /// Enter sews them.
+    lines: bool,
     /// They haven't been given the keys yet.
     fresh: bool,
     /// Where the caret stands among them, and where what's chosen of
@@ -1136,11 +1140,18 @@ impl Written {
             high = (high.0.max(x), high.1.max(y));
         }
         let tall = high.1 - low.1;
+        // (Of several lines, as tall as the first: a line more makes
+        // the box taller, not wider.)
+        let (mut head, mut foot) = (f64::MAX, f64::MIN);
+        let of_first = carets.iter().filter(|caret| caret.line == first.line);
+        for end in of_first.flat_map(|caret| [caret.foot, caret.head]) {
+            (head, foot) = (head.min(end.dot(down)), foot.max(end.dot(down)));
+        }
         // (Along a line the words go where it goes: the box is round
         // them as they are, with no room kept for more.)
         let least = match lettering.baseline {
             Baseline::Along { .. } => 0.0,
-            _ => tall * LEAST_TYPING,
+            _ => (foot - head) * LEAST_TYPING,
         };
         let wide = (high.0 - low.0).max(least);
         // (What it's wider by than the words is on the side they grow to.)
@@ -1178,6 +1189,28 @@ impl Written {
         (self.carets.iter().find(|caret| caret.at == at))
             .or(self.carets.last())
             .copied()
+    }
+
+    /// Where the caret goes from `at` to the line over it (`up`) or the
+    /// one under it: the place on that line nearest where it stands, as
+    /// the lines lie on the cloth. From the first line up, the start of
+    /// the words; from the last down, their end.
+    fn a_line_from(&self, at: usize, up: bool) -> Option<usize> {
+        let stands = self.caret(at)?;
+        let middle = |caret: &Caret| (caret.foot + caret.head) / 2.0;
+        let away = |caret: &&Caret| middle(caret).distance(middle(&stands));
+        let line = match up {
+            true => stands.line.checked_sub(1),
+            false => Some(stands.line + 1),
+        };
+        let near = line.and_then(|line| {
+            (self.carets.iter().filter(|caret| caret.line == line)).min_by(|a, b| away(a).total_cmp(&away(b)))
+        });
+        match (near, up) {
+            (Some(caret), _) => Some(caret.at),
+            (None, true) => Some(0),
+            (None, false) => self.carets.iter().map(|caret| caret.at).max(),
+        }
     }
 }
 
@@ -3904,12 +3937,21 @@ impl Canvas {
         let end = text.chars().count();
         // (After the last of the ones they begin as.)
         let aim = aim.or((end > 0).then_some(end)).map(|at| (at, at));
+        // (Along a line that was drawn they're one line: new ones typed
+        // along it, and a lettering's own that's on one.)
+        let along = match &words {
+            Some((id, _)) => (document.design.object(*id))
+                .and_then(|object| object.lettering.as_ref())
+                .is_some_and(|lettering| matches!(lettering.baseline, Baseline::Along { .. })),
+            None => on.is_some(),
+        };
         self.work.stale = true;
         self.work.typing = Some(Typing {
             at: p,
             on: on.filter(|_| words.is_none()),
             editing: words.map(|(id, _)| id),
             text,
+            lines: !along,
             fresh: true,
             caret: (end, end),
             aim,
@@ -4614,6 +4656,16 @@ impl Canvas {
     /// The room between words being typed and the box round them, mm.
     fn typing_room(&self) -> (f64, f64) {
         (self.mm(TYPING_ROOM.0), self.mm(TYPING_ROOM.1))
+    }
+
+    /// The box round the words being typed, as it's drawn: its corners
+    /// on the cloth, from over where the first line starts round the
+    /// way a clock's hands go; and where the caret stands among them,
+    /// from its foot to its head. None while none are typed.
+    pub(crate) fn typed_in(&self) -> Option<([Point; 4], [Point; 2])> {
+        let (typing, written) = (self.work.typing.as_ref()?, self.work.written.as_ref()?);
+        let stands = written.caret(typing.caret.0)?;
+        Some((written.corners(self.typing_room()), [stands.foot, stands.head]))
     }
 
     /// Ends the placing of points: what they make is in the design,
@@ -5788,9 +5840,39 @@ impl Canvas {
         visuals.selection.stroke = Stroke::NONE;
         visuals.text_cursor.stroke = Stroke::NONE;
         let now = self.work.now;
+        // The keys that sew them, wherever they're typed: Ctrl+Enter
+        // (⌘Enter on a Mac), since Enter by itself starts a line of
+        // them. (Taken before the field hears of them; and sewn once
+        // it has taken what was typed with them.)
+        let keyed = ui.memory(|memory| memory.has_focus(id));
+        let sewn = keyed && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Enter));
         let Some(typing) = &mut self.work.typing else {
             return;
         };
+        // The arrows up and down take the caret to the line over it or
+        // under it, by where the lines lie on the cloth (the field's
+        // own lines aren't the ones that show); with Shift held, what's
+        // between is chosen.
+        if keyed && typing.lines {
+            let (up, down, chosen) = ui.input_mut(|input| {
+                let held = input.modifiers;
+                // (With another key held they're the field's, as ever.)
+                if !(held.is_none() || held.shift_only()) {
+                    return (0, 0, false);
+                }
+                let up = input.count_and_consume_key(held, Key::ArrowUp);
+                let down = input.count_and_consume_key(held, Key::ArrowDown);
+                (up, down, held.shift)
+            });
+            let (mut caret, from) = typing.aim.unwrap_or(typing.caret);
+            for step in 0..up + down {
+                let over = (self.work.written.as_ref()).and_then(|written| written.a_line_from(caret, step < up));
+                caret = over.unwrap_or(caret);
+            }
+            if up + down > 0 {
+                typing.aim = Some((caret, if chosen { from } else { caret }));
+            }
+        }
         if let Some((caret, from)) = typing.aim.take() {
             // The caret, put where it was pressed for among the words;
             // and what's chosen of them, from where it's to begin.
@@ -5806,9 +5888,28 @@ impl Canvas {
             typing.caret = (caret, from);
             typing.stirred = now;
         }
-        let output = egui::TextEdit::singleline(&mut typing.text)
+        // (Of several lines, a field of lines: Enter starts one there,
+        // and what's pasted keeps its own. Its lines are never broken
+        // to the field's width, which is next to nothing: they're the
+        // words' own.)
+        let font = theme::font(13.0, MEDIUM);
+        let mut unbroken = |ui: &Ui, words: &dyn egui::TextBuffer, _: f32| {
+            let said = words.as_str().to_owned();
+            let mut job = egui::text::LayoutJob::simple(said, font.clone(), Color32::TRANSPARENT, f32::INFINITY);
+            // (As any field has them: the spaces a line ends in are its.)
+            job.keep_trailing_whitespace = true;
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
+        };
+        let lines = typing.lines;
+        let typed = match lines {
+            true => egui::TextEdit::multiline(&mut typing.text)
+                .desired_rows(1)
+                .layouter(&mut unbroken),
+            false => egui::TextEdit::singleline(&mut typing.text),
+        };
+        let output = typed
             .id(id)
-            .font(theme::font(13.0, MEDIUM))
+            .font(font.clone())
             .text_color(Color32::TRANSPARENT)
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
@@ -5816,6 +5917,17 @@ impl Canvas {
             .min_size(field.size())
             .show(&mut inside);
         let response = output.response.response.clone();
+        // (What the system shows of words as they're made, an accent's
+        // or another script's, goes where the caret shows: a field of
+        // lines has its own caret lines down from there.)
+        if lines && response.has_focus() {
+            let shown = (ui.ctx().layer_transform_to_global(ui.layer_id())).unwrap_or_default() * field;
+            ui.ctx().output_mut(|output| {
+                if let Some(made) = &mut output.ime {
+                    (made.rect, made.cursor_rect) = (shown, shown);
+                }
+            });
+        }
         // (Pressed on itself, the field has put its caret where its own
         // words are, which aren't the ones that show.)
         let on_field = (response.is_pointer_button_down_on())
@@ -5837,6 +5949,10 @@ impl Canvas {
         if response.changed() {
             self.work.stale = true;
             ui.ctx().request_repaint();
+        }
+        if sewn {
+            self.commit_typing(document, thread);
+            return;
         }
         // The caret blinks.
         let left = BLINK - (now - typing.stirred).rem_euclid(BLINK);

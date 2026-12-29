@@ -6423,8 +6423,9 @@ fn words_are_typed_onto_the_cloth_where_its_clicked() {
     harness.event(egui::Event::Text("b".into()));
     harness.run_steps(2);
     assert!(objects(&mut harness).is_empty());
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    // (Ctrl+Enter, ⌘Enter on a Mac, sews them: Enter alone starts a
+    // line of them.)
+    sew_typed(&mut harness);
     let typed = objects(&mut harness);
     assert_eq!(typed.len(), 1);
     assert_eq!(typed[0].lettering.as_ref().unwrap().text, "AObi");
@@ -6447,8 +6448,7 @@ fn words_are_typed_onto_the_cloth_where_its_clicked() {
     harness.run_steps(1);
     harness.event(egui::Event::Text("Bom dia".into()));
     harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     let typed = objects(&mut harness);
     assert_eq!(typed.len(), 1);
     assert_eq!(typed[0].lettering.as_ref().unwrap().text, "Bom dia");
@@ -6460,10 +6460,451 @@ fn words_are_typed_onto_the_cloth_where_its_clicked() {
     harness.run_steps(2);
     harness.key_press(egui::Key::Escape);
     harness.run_steps(3);
+    assert_eq!(app(&mut harness).typing(), None);
     click_at(&mut harness, 0.0, 25.0);
     harness.run_steps(2);
+    sew_typed(&mut harness);
+    assert_eq!(app(&mut harness).typing(), None);
+    assert_eq!(objects(&mut harness).len(), 1);
+}
+
+/// Ends words being typed onto the cloth by the keys that sew them:
+/// Ctrl+Enter, ⌘Enter on a Mac.
+fn sew_typed(harness: &mut Harness<'_, App>) {
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    harness.run_steps(3);
+}
+
+/// The box round the words being typed onto the cloth, upright: its
+/// left, top, right and bottom, mm; and the middle of the caret in it.
+fn typing_box(harness: &mut Harness<'_, App>) -> ([f64; 4], Point) {
+    let (corners, caret) = app(harness).typing_box().expect("a box round words being typed");
+    (
+        [corners[0].x, corners[0].y, corners[2].x, corners[2].y],
+        (caret[0] + caret[1]) / 2.0,
+    )
+}
+
+#[test]
+fn enter_starts_a_new_line_in_words_typed_onto_the_cloth_and_theyre_sewn_line_under_line() {
+    for (theme, look) in [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")] {
+        let mut harness = harness_stepping(theme, MenuBar::Systems, 0.1);
+        harness.run_steps(3);
+        app(&mut harness).tools.take(Tool::Type);
+        harness.run_steps(1);
+        click_at(&mut harness, 0.0, -10.0);
+        harness.run_steps(2);
+        harness.event(egui::Event::Text("Bom dia".into()));
+        harness.run_steps(2);
+        let (one, first) = typing_box(&mut harness);
+
+        // Enter starts a second line, and the words go on being typed:
+        // nothing's in the design yet. The box is as much taller,
+        // downward, its top where it was; the caret stands on the new
+        // line, under the middle of the first, as centred lines have it.
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(2);
+        assert_eq!(
+            app(&mut harness).typing(),
+            Some(("Bom dia\n".to_string(), 8, 8)),
+            "Enter starts a second line, and the words go on being typed"
+        );
+        assert!(objects(&mut harness).is_empty());
+        let (begun, second) = typing_box(&mut harness);
+        let tall = one[3] - one[1];
+        assert!((begun[1] - one[1]).abs() < 0.01, "its top: {begun:?} after {one:?}");
+        assert!(begun[3] - one[3] > 0.6 * tall, "its foot: {begun:?} after {one:?}");
+        assert!(
+            second.y - first.y > 0.6 * tall && second.y > one[3] - 0.5,
+            "{second:?} under {first:?}"
+        );
+        assert!(second.x.abs() < 0.01, "{second:?}");
+        harness.event(egui::Event::Text("Ana".into()));
+        harness.run_steps(2);
+        assert_eq!(app(&mut harness).typing(), Some(("Bom dia\nAna".to_string(), 11, 11)));
+        let (two, _) = typing_box(&mut harness);
+        // (A second line shorter than the first: the box is no wider,
+        // and as tall as it was with the line begun, to within what a
+        // line with letters on it is taller by than one with none.)
+        assert!(
+            (two[0] - one[0]).abs() < 0.01 && (two[2] - one[2]).abs() < 0.01,
+            "{two:?} after {one:?}"
+        );
+        assert!((two[3] - begun[3]).abs() < 0.5, "{two:?} after {begun:?}");
+        keep(&mut harness, &format!("type-lines-two-{look}"));
+        // Where the system is told the caret is, for what it shows of
+        // words as they're made (an accent's, another script's): where
+        // the caret shows, on the second line.
+        let (_, caret) = typing_box(&mut harness);
+        let shows = app(&mut harness).on_screen(caret);
+        let told = (harness.output().platform_output.ime.as_ref())
+            .map(|made| made.cursor_rect)
+            .expect("the system told where the caret is");
+        assert!(told.center().distance(shows) < 2.0, "{told:?}, the caret at {shows:?}");
+
+        // With Shift held it starts one too; and the arrow up takes the
+        // caret to the line above.
+        harness.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Enter);
+        harness.run_steps(2);
+        harness.event(egui::Event::Text("!".into()));
+        harness.run_steps(2);
+        assert_eq!(
+            app(&mut harness).typing(),
+            Some(("Bom dia\nAna\n!".to_string(), 13, 13))
+        );
+        let (three, third) = typing_box(&mut harness);
+        assert!((three[1] - one[1]).abs() < 0.01, "its top: {three:?} after {one:?}");
+        assert!(three[3] - two[3] > 0.6 * tall, "its foot: {three:?} after {two:?}");
+        harness.key_press(egui::Key::ArrowUp);
+        harness.run_steps(2);
+        let (_, up) = typing_box(&mut harness);
+        // (A caret among letters stands a little off where one on a
+        // line with none yet does: within a millimetre.)
+        assert!(
+            (up.y - second.y).abs() < 1.0 && third.y - up.y > 0.6 * tall,
+            "{up:?}, from {third:?}, on the line of {second:?}"
+        );
+        let (_, caret, from) = app(&mut harness).typing().unwrap();
+        assert!(caret == from && (8..=11).contains(&caret), "{caret} {from}");
+        keep(&mut harness, &format!("type-lines-three-{look}"));
+
+        // Ctrl+Enter (⌘Enter on a Mac) sews them: one lettering of the
+        // three lines, picked, as tall as the three and as wide as the
+        // longest, its lines centred on where the cloth was clicked.
+        sew_typed(&mut harness);
+        assert_eq!(app(&mut harness).typing(), None);
+        let typed = objects(&mut harness);
+        assert_eq!(typed.len(), 1);
+        assert_eq!(typed[0].lettering.as_ref().unwrap().text, "Bom dia\nAna\n!");
+        assert_eq!(picked(&mut harness), [typed[0].id]);
+        let round = typed[0].path.tight_bounds();
+        assert!(
+            round.min.y > three[1] && round.max.y < three[3] && round.height() > 2.0 * tall,
+            "{round:?} in {three:?}, a line's box {tall} tall"
+        );
+        assert!(
+            round.min.x > three[0] && round.max.x < three[2] && round.center().x.abs() < 1.0,
+            "{round:?} in {three:?}"
+        );
+        let sewn = app(&mut harness).document().plan.extent_of(&[typed[0].id]);
+        assert!(sewn.height() > 2.0 * tall, "{sewn:?}");
+        keep(&mut harness, &format!("type-lines-sewn-{look}"));
+        // All of it was one change.
+        undo(&mut harness);
+        assert!(objects(&mut harness).is_empty());
+    }
+}
+
+#[test]
+fn the_arrows_take_the_caret_from_line_to_line_of_words_typed_onto_the_cloth_to_the_place_nearest() {
+    let mut harness = at_work(Tool::Type);
+    click_at(&mut harness, 0.0, -10.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Bom dia, Ana".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    assert_eq!(
+        app(&mut harness).typing(),
+        Some(("Bom dia, Ana\nOi".to_string(), 15, 15)),
+        "two lines being typed"
+    );
+    let tap = |harness: &mut Harness<'_, App>, held: egui::Modifiers, key: egui::Key| {
+        harness.key_press_modifiers(held, key);
+        harness.run_steps(2);
+        let (_, caret, from) = app(harness).typing().expect("still typed");
+        (caret, from)
+    };
+    let none = egui::Modifiers::NONE;
+
+    // Where a caret stands across each line, by going along it: Home
+    // and End are a line's own.
+    assert_eq!(tap(&mut harness, none, egui::Key::Home), (13, 13));
+    let mut second = vec![typing_box(&mut harness).1];
+    for at in 14..=15 {
+        assert_eq!(tap(&mut harness, none, egui::Key::ArrowRight), (at, at));
+        second.push(typing_box(&mut harness).1);
+    }
+    assert!(tap(&mut harness, none, egui::Key::ArrowUp).0 <= 12, "on the first line");
+    assert_eq!(tap(&mut harness, none, egui::Key::Home), (0, 0));
+    let mut first = vec![typing_box(&mut harness).1];
+    for at in 1..=12 {
+        assert_eq!(tap(&mut harness, none, egui::Key::ArrowRight), (at, at));
+        first.push(typing_box(&mut harness).1);
+    }
+    assert_eq!(tap(&mut harness, none, egui::Key::End), (12, 12));
+    assert!(
+        first.iter().all(|caret| (caret.y - first[0].y).abs() < 0.01),
+        "{first:?}"
+    );
+    assert!(second.iter().all(|caret| caret.y > first[0].y + 1.0), "{second:?}");
+    // (The lines are centred: the second, the shorter, starts and ends
+    // inside the first.)
+    assert!(
+        second[0].x > first[0].x && second[2].x < first[12].x,
+        "{first:?} {second:?}"
+    );
+    let nearest = |line: &[Point], to: Point| {
+        (0..line.len())
+            .min_by(|a, b| (line[*a].x - to.x).abs().total_cmp(&(line[*b].x - to.x).abs()))
+            .unwrap()
+    };
+
+    // Down from the end of the first line: the end of the second, the
+    // nearest place under it. Up from each place of the second, and
+    // down again: the place nearest over it, or under it, as the lines
+    // are seen, not as many letters along.
+    assert_eq!(tap(&mut harness, none, egui::Key::ArrowDown), (15, 15));
+    for from in (0..=2).rev() {
+        while app(&mut harness).typing().unwrap().1 > 13 + from {
+            tap(&mut harness, none, egui::Key::ArrowLeft);
+        }
+        let over = nearest(&first, second[from]);
+        let (caret, _) = tap(&mut harness, none, egui::Key::ArrowUp);
+        assert_eq!(caret, over, "up from {from} of the second line");
+        let (caret, _) = tap(&mut harness, none, egui::Key::ArrowDown);
+        assert_eq!(caret, 13 + nearest(&second, first[over]), "and down again from {over}");
+    }
+    // The second line's places are under the middle of the first, with
+    // the lines centred: it's not a count of letters that's kept.
+    let middle = nearest(&first, second[0]);
+    assert!((4..=7).contains(&middle), "{middle}");
+    // And from each place of the first, down: the nearest of the
+    // second, its start from the left half and its end from the right.
+    for from in [0, 3, 9, 12] {
+        while app(&mut harness).typing().unwrap().1 > 12 {
+            tap(&mut harness, none, egui::Key::ArrowUp);
+        }
+        tap(&mut harness, none, egui::Key::Home);
+        for _ in 0..from {
+            tap(&mut harness, none, egui::Key::ArrowRight);
+        }
+        let (caret, _) = tap(&mut harness, none, egui::Key::ArrowDown);
+        assert_eq!(
+            caret,
+            13 + nearest(&second, first[from]),
+            "down from {from} of the first line"
+        );
+        assert_eq!(
+            caret,
+            if from < 6 { 13 } else { 15 },
+            "down from {from} of the first line"
+        );
+    }
+
+    // Up from the first line there's no line: the caret goes to its
+    // start; and down from the last, to its end.
+    tap(&mut harness, none, egui::Key::ArrowUp);
+    assert_eq!(tap(&mut harness, none, egui::Key::ArrowUp), (0, 0));
+    tap(&mut harness, none, egui::Key::ArrowDown);
+    assert_eq!(tap(&mut harness, none, egui::Key::ArrowDown), (15, 15));
+
+    // With Shift held, what's between is chosen: from where the caret
+    // stood to where it goes. What's typed then is in its place.
+    let (caret, from) = tap(&mut harness, egui::Modifiers::SHIFT, egui::Key::ArrowUp);
+    assert_eq!((caret, from), (nearest(&first, second[2]), 15));
+    harness.event(egui::Event::Text("!".into()));
+    harness.run_steps(2);
+    let (typed, ..) = app(&mut harness).typing().unwrap();
+    assert!(!typed.contains('\n') && typed.ends_with('!'), "{typed:?}");
+    assert!(objects(&mut harness).is_empty());
+}
+
+#[test]
+fn words_of_several_lines_typed_onto_the_cloth_are_given_up_by_escape_and_sewn_by_a_click_elsewhere() {
+    let mut harness = at_work(Tool::Type);
+    let lines = |harness: &mut Harness<'_, App>| {
+        click_at(harness, 0.0, -10.0);
+        harness.run_steps(2);
+        harness.event(egui::Event::Text("Oi".into()));
+        harness.run_steps(2);
+        harness.key_press(egui::Key::Enter);
+        harness.run_steps(2);
+        harness.event(egui::Event::Text("Ana".into()));
+        harness.run_steps(2);
+        assert_eq!(
+            app(harness).typing().map(|typing| typing.0).as_deref(),
+            Some("Oi\nAna"),
+            "two lines being typed"
+        );
+    };
+    // Escape gives them up, both lines: nothing's in the design.
+    lines(&mut harness);
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert_eq!(app(&mut harness).typing(), None);
+    assert!(objects(&mut harness).is_empty());
+
+    // A click anywhere else sews them, as it did one line.
+    lines(&mut harness);
+    click_at(&mut harness, 30.0, 30.0);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).typing(), None);
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 1);
+    assert_eq!(typed[0].lettering.as_ref().unwrap().text, "Oi\nAna");
+
+    // However near the box it's clicked: just past its edge, beside
+    // the caret at the end of the longer line, isn't among the words.
+    undo(&mut harness);
+    click_at(&mut harness, 0.0, -10.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Ana Maria Braga".into()));
+    harness.run_steps(2);
+    let (round, caret) = typing_box(&mut harness);
+    assert!(round[2] - caret.x < 2.0, "{caret:?} in {round:?}");
+    click_at(&mut harness, round[2] + 1.0, caret.y);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).typing(), None, "a click a millimetre past the box");
+    assert_eq!(set_of(&mut harness, 0).text, "Oi\nAna Maria Braga");
+
+    // A line begun and left empty isn't a line of theirs: the words
+    // are sewn as they'd be without it.
+    undo(&mut harness);
+    click_at(&mut harness, 0.0, -10.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    sew_typed(&mut harness);
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 1);
+    assert_eq!(typed[0].lettering.as_ref().unwrap().text, "Oi");
+
+    // And Enter with nothing typed begins a line of nothing: sewn,
+    // there's nothing to add.
+    undo(&mut harness);
+    click_at(&mut harness, 0.0, 20.0);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).typing().map(|typing| typing.0).as_deref(), Some("\n"));
+    sew_typed(&mut harness);
+    assert_eq!(app(&mut harness).typing(), None);
+    assert!(objects(&mut harness).is_empty());
+}
+
+#[test]
+fn lettering_clicked_with_the_type_tool_is_given_a_line_more_by_enter() {
+    let mut harness = at_work(Tool::Type);
+    click_at(&mut harness, 0.0, -10.0);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    click_at(&mut harness, 30.0, 30.0);
+    harness.run_steps(2);
+    let was = objects(&mut harness);
+    assert_eq!(was.len(), 1);
+    assert_eq!(was[0].lettering.as_ref().unwrap().text, "Oi");
+
+    // Clicked on, its words are typed again: Enter, at their end,
+    // starts a line under them, and the lettering is as it was until
+    // they're sewn.
+    let thread = &app(&mut harness).document().threads[0];
+    let on = thread.points[thread.points.len() / 2];
+    click_at(&mut harness, f64::from(on[0]), f64::from(on[1]));
+    harness.run_steps(2);
+    assert_eq!(app(&mut harness).typing().map(|typing| typing.0).as_deref(), Some("Oi"));
+    let (one, _) = typing_box(&mut harness);
+    harness.key_press(egui::Key::End);
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Ana".into()));
+    harness.run_steps(2);
+    assert_eq!(
+        app(&mut harness).typing(),
+        Some(("Oi\nAna".to_string(), 6, 6)),
+        "Enter starts a second line in lettering typed again"
+    );
+    assert_eq!(objects(&mut harness), was);
+    // (So few words are in a box three times as wide as a line of
+    // them is tall: with a line more it's taller, downward, and as
+    // wide as it was.)
+    let (two, _) = typing_box(&mut harness);
+    let (wide, tall) = (one[2] - one[0], one[3] - one[1]);
+    assert!(wide > 2.5 * tall && wide < 3.5 * tall, "{one:?}");
+    assert!(
+        (two[0] - one[0]).abs() < 0.01 && (two[2] - one[2]).abs() < 0.01,
+        "no wider for a line more: {two:?} after {one:?}"
+    );
+    assert!(
+        (two[1] - one[1]).abs() < 0.01 && two[3] - one[3] > 0.6 * tall,
+        "{two:?} after {one:?}"
+    );
+    sew_typed(&mut harness);
+    assert_eq!(app(&mut harness).typing(), None);
+    let now = objects(&mut harness);
+    assert_eq!(now.len(), 1);
+    assert_eq!(now[0].lettering.as_ref().unwrap().text, "Oi\nAna");
+    assert_eq!((now[0].id, picked(&mut harness)), (was[0].id, vec![was[0].id]));
+    // Its first line is where it was, the second under it.
+    let (before, after) = (was[0].path.tight_bounds(), now[0].path.tight_bounds());
+    assert!((after.min.y - before.min.y).abs() < 0.01, "{after:?} after {before:?}");
+    assert!(after.height() > 1.8 * before.height(), "{after:?} after {before:?}");
+    // One change: back over it, the one line.
+    undo(&mut harness);
+    assert_eq!(objects(&mut harness), was);
+}
+
+#[test]
+fn words_typed_along_a_line_are_one_line_and_enter_sews_them() {
+    let mut harness = at_work(Tool::Line);
+    stroke(&mut harness, &[(-30.0, 10.0), (30.0, 10.0)]);
+    app(&mut harness).tools.take(Tool::TypeOnPath);
+    harness.run_steps(2);
+    click_at(&mut harness, -15.0, 10.2);
+    harness.run_steps(2);
+    harness.event(egui::Event::Text("Oi".into()));
+    harness.run_steps(2);
+    // What's pasted of several lines is one there, a space between.
+    harness.event(egui::Event::Paste(" bom\ndia".into()));
+    harness.run_steps(2);
+    assert_eq!(
+        app(&mut harness).typing().map(|typing| typing.0).as_deref(),
+        Some("Oi bom dia")
+    );
+    // Enter sews them: there's no second line along a line.
     harness.key_press(egui::Key::Enter);
     harness.run_steps(3);
+    assert_eq!(app(&mut harness).typing(), None, "Enter sews words typed along a line");
+    let typed = objects(&mut harness);
+    assert_eq!(typed.len(), 1);
+    assert_eq!(set_of(&mut harness, 0).text, "Oi bom dia");
+    along(&mut harness, 0);
+
+    // The same with their words typed again, by a click on them; and
+    // the keys that sew words anywhere sew them here too.
+    let retype = |harness: &mut Harness<'_, App>, more: &str| {
+        let round = app(harness).document().plan.extent_of(&[typed[0].id]);
+        click_at(harness, round.min.x + 0.4, round.center().y);
+        harness.run_steps(2);
+        assert!(app(harness).typing().is_some(), "typed again");
+        harness.key_press(egui::Key::End);
+        harness.run_steps(2);
+        harness.event(egui::Event::Text(more.into()));
+        harness.run_steps(2);
+    };
+    retype(&mut harness, "!");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(3);
+    assert_eq!(
+        app(&mut harness).typing(),
+        None,
+        "Enter sews lettering on a line typed again"
+    );
+    assert_eq!(set_of(&mut harness, 0).text, "Oi bom dia!");
+    retype(&mut harness, "?");
+    sew_typed(&mut harness);
+    assert_eq!(app(&mut harness).typing(), None);
+    assert_eq!(set_of(&mut harness, 0).text, "Oi bom dia!?");
     assert_eq!(objects(&mut harness).len(), 1);
 }
 
@@ -9566,8 +10007,7 @@ fn the_hand_drags_the_cloth_about_as_space_held_does() {
     harness.event(egui::Event::Text("h".into()));
     harness.run_steps(3);
     assert_eq!(app(&mut harness).tools.in_hand(), Tool::Type);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     assert_eq!(objects(&mut harness).len(), 2);
     // Nor with a command's key held.
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::H);
@@ -11704,8 +12144,7 @@ fn lettering_clicked_twice_with_the_arrow_has_its_words_typed_again_and_clicked_
     harness.run_steps(2);
     harness.event(egui::Event::Text("Bom dia".into()));
     harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     let words = objects(&mut harness)[0].id;
     // (A point of their thread some way along them: in a letter past
     // the first.)
@@ -11762,9 +12201,9 @@ fn lettering_clicked_twice_with_the_arrow_has_its_words_typed_again_and_clicked_
     harness.event(egui::Event::Text("Oi".into()));
     harness.run_steps(2);
     assert_eq!(app(&mut harness).typing().map(|typing| typing.0).as_deref(), Some("Oi"));
-    // Enter keeps them: the lettering's, picked, one change.
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    // Ctrl+Enter (⌘Enter on a Mac) keeps them: the lettering's, picked,
+    // one change.
+    sew_typed(&mut harness);
     assert!(app(&mut harness).typing().is_none());
     assert_eq!(
         (text(&mut harness), picked(&mut harness)),
@@ -21376,7 +21815,7 @@ fn paste_adds_a_drawing_copied_in_another_program_to_the_design() {
     harness.run_steps(3);
     assert_eq!(objects(&mut harness).len(), 1);
     assert!(said(&mut harness).is_none());
-    key(&mut harness, egui::Key::Enter);
+    sew_typed(&mut harness);
     let typed = objects(&mut harness);
     assert_eq!(typed.len(), 2);
     assert_eq!(
@@ -22788,6 +23227,33 @@ fn set_of(harness: &mut Harness<'_, App>, at: usize) -> Lettering {
 fn undo(harness: &mut Harness<'_, App>) {
     harness.key_press_modifiers(UNDO, egui::Key::Z);
     harness.run_steps(3);
+}
+
+#[test]
+fn enter_in_the_lettering_panels_field_starts_a_line_and_the_lines_are_sewn_one_under_the_other() {
+    let mut harness = at_lettering();
+    word(&mut harness, &["Oi"]);
+    leave_words(&mut harness);
+    tap_lettering(&mut harness, "Add to Design");
+    let one = objects(&mut harness)[0].path.tight_bounds();
+    // Enter in the field starts a second line, and the keys stay in the
+    // field: what's typed next is on that line.
+    word(&mut harness, &["Oi", "\n", "Ana"]);
+    harness.event(egui::Event::Text("!".into()));
+    harness.run_steps(2);
+    assert_eq!(set_of(&mut harness, 0).text, "Oi\nAna!");
+    leave_words(&mut harness);
+    assert_eq!(set_of(&mut harness, 0).text, "Oi\nAna!");
+    let two = objects(&mut harness)[0].path.tight_bounds();
+    assert!(two.height() > 1.8 * one.height(), "{two:?} after {one:?}");
+    // The next words' too, with nothing picked.
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(3);
+    assert!(picked(&mut harness).is_empty());
+    word(&mut harness, &["Bom", "\n", "dia"]);
+    leave_words(&mut harness);
+    tap_lettering(&mut harness, "Add to Design");
+    assert_eq!(set_of(&mut harness, 1).text, "Bom\ndia");
 }
 
 #[test]
@@ -24774,8 +25240,7 @@ fn lettering_is_put_on_a_path_thats_clicked_and_straightened_again() {
     harness.run_steps(2);
     assert!(harness.query_by_label("Click the path it should follow").is_none());
     harness.event(egui::Event::Text("no".into()));
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     assert_eq!(objects(&mut harness).len(), 2);
     assert_eq!(set_of(&mut harness, 1).baseline, Baseline::Level);
 
@@ -24785,8 +25250,7 @@ fn lettering_is_put_on_a_path_thats_clicked_and_straightened_again() {
     harness.key_press(egui::Key::Escape);
     harness.run_steps(2);
     click_at(&mut harness, 0.0, 0.0);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     assert_eq!(picked(&mut harness), [id]);
     tap_lettering(&mut harness, "Put on a Path");
     click_at(&mut harness, 0.0, 15.0);
@@ -24920,8 +25384,7 @@ fn words_typed_onto_the_cloth_are_set_as_the_panel_has_the_next() {
     harness.event(egui::Event::Text("Oi".into()));
     harness.run_steps(2);
     keep(&mut harness, "lettering-typed-on-the-cloth");
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     let typed = objects(&mut harness);
     assert_eq!(typed.len(), 1);
     let set = set_of(&mut harness, 0);
@@ -24947,8 +25410,7 @@ fn words_typed_onto_the_cloth_are_set_as_the_panel_has_the_next() {
     click_at(&mut harness, 30.0, 30.0);
     harness.run_steps(2);
     harness.event(egui::Event::Text("no".into()));
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     assert_eq!(objects(&mut harness).len(), 1);
     assert_eq!(set_of(&mut harness, 0).text, "Olá");
     undo(&mut harness);
@@ -24966,8 +25428,7 @@ fn words_typed_onto_the_cloth_are_set_as_the_panel_has_the_next() {
     assert_eq!(objects(&mut harness).len(), 1);
     harness.event(egui::Event::Text("!".into()));
     harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     let typed = objects(&mut harness);
     assert_eq!(typed.len(), 2);
     assert_eq!(set_of(&mut harness, 1).text, "Ana!");
@@ -25024,8 +25485,7 @@ fn a_lone_upright_stroke_or_hyphen_in_a_font_of_single_lines_is_typed_picked_mov
             harness.event(egui::Event::Text(words.into()));
             harness.run_steps(2);
             keep(&mut harness, &format!("lone-{name}-typed{dark}"));
-            harness.key_press(egui::Key::Enter);
-            harness.run_steps(3);
+            sew_typed(&mut harness);
             let typed = objects(&mut harness);
             assert_eq!(typed.len(), 1, "{words}");
             let id = typed[0].id;
@@ -25228,8 +25688,7 @@ fn type_on_a_path_types_words_along_the_line_thats_clicked() {
     click_at(&mut harness, 0.0, -20.0);
     harness.run_steps(2);
     harness.event(egui::Event::Text("no".into()));
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     assert_eq!(objects(&mut harness), drawn);
 
     // Over the line, it lights up; clicked, the words are typed along
@@ -25339,8 +25798,7 @@ fn type_takes_an_open_line_thats_clicked_and_no_closed_shape() {
     harness.run_steps(2);
     harness.event(egui::Event::Text("Ana".into()));
     harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     assert_eq!(objects(&mut harness).len(), 2);
     assert_eq!(set_of(&mut harness, 1).text, "Ana");
     assert_eq!(set_of(&mut harness, 1).baseline, Baseline::Level);
@@ -25357,8 +25815,7 @@ fn type_takes_an_open_line_thats_clicked_and_no_closed_shape() {
     harness.run_steps(2);
     harness.event(egui::Event::Text("Oi".into()));
     harness.run_steps(2);
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     let both = objects(&mut harness);
     assert_eq!(both.len(), 2);
     assert_eq!(both[0], ring);
@@ -25482,8 +25939,7 @@ fn type_on_a_path_goes_round_a_shape_from_where_its_edge_is_clicked() {
     click_at(&mut harness, round.center().x, round.center().y);
     harness.run_steps(2);
     harness.event(egui::Event::Text("no".into()));
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    sew_typed(&mut harness);
     assert_eq!(objects(&mut harness), std::slice::from_ref(&ring));
     // On its top: round it from there, the letters outside it.
     click_at(&mut harness, round.center().x, round.min.y);
@@ -37049,13 +37505,13 @@ fn words_copied_somewhere_else_are_pasted_where_the_type_tool_is_typing() {
     harness.run_steps(2);
     assert!(harness.query_by_label("OK").is_none());
     assert!(objects(&mut harness).is_empty());
-    harness.key_press(egui::Key::Enter);
-    harness.run_steps(3);
+    // (Its lines come as lines, where Enter starts a line: the caret
+    // is after the last of them.)
+    assert_eq!(app(&mut harness).typing(), Some(("Oi mundo\nbom".to_string(), 12, 12)));
+    sew_typed(&mut harness);
     let typed = objects(&mut harness);
     assert_eq!(typed.len(), 1);
-    // (Its lines come as one, a space between: Enter is what ends the
-    // typing here.)
-    assert_eq!(typed[0].lettering.as_ref().unwrap().text, "Oi mundo bom");
+    assert_eq!(typed[0].lettering.as_ref().unwrap().text, "Oi mundo\nbom");
 }
 
 #[test]

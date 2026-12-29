@@ -2306,7 +2306,15 @@ impl App {
                 ops.push(Op::Check(Check::Typed(text.clone())));
                 if *enter {
                     ops.push(Op::Wait(0.25));
-                    ops.push(Op::Tap(Key::Enter, Modifiers::NONE));
+                    // (Words typed onto the cloth are entered by the
+                    // keys that sew them: Enter alone starts a line of
+                    // them there.)
+                    let on_cloth = self.tabs[self.current].canvas.work.is_typing();
+                    let held = match on_cloth {
+                        true => Modifiers::COMMAND,
+                        false => Modifiers::NONE,
+                    };
+                    ops.push(Op::Tap(Key::Enter, held));
                     // A field that held something else, which what's
                     // typed isn't a part of, nor it of what's typed: it
                     // going back to that says the typing wasn't taken.

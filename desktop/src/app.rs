@@ -978,6 +978,14 @@ impl App {
         self.tabs[self.current].canvas.work.typed()
     }
 
+    /// The box round the words being typed onto the cloth of the tab
+    /// that's showing, while some are: its corners on the cloth, from
+    /// over where the first line starts round the way a clock's hands
+    /// go; and where the caret stands, from its foot to its head.
+    pub fn typing_box(&self) -> Option<([Point; 4], [Point; 2])> {
+        self.tabs[self.current].canvas.typed_in()
+    }
+
     /// The copies being drawn out with the Repeat tool on the cloth of
     /// the tab that's showing, while some are: how many, and how many
     /// stitches they are.

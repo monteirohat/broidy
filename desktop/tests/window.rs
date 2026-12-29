@@ -698,6 +698,37 @@ fn a_slice_a_flower_and_words_come_out_as_the_guide_says() {
     assert!((about.center().y - 30.0).abs() < 2.0, "{about:?}");
 }
 
+/// Words a lesson types on the cloth are sewn as its `type` enters
+/// them, by the keys that sew them there; Enter, a key of the lesson's
+/// own, starts a line of them as a person's does and sews nothing: the
+/// Escape after it gives them up.
+#[test]
+fn a_lessons_type_sews_the_words_it_types_on_the_cloth_and_its_enter_starts_a_line_of_them() {
+    let mut window = Window::new(MenuBar::InWindow);
+    let told = window.taught(json!({"title": "Lines", "steps": [
+        {"say": "A name, entered.", "do": [
+            {"tool": "Type"},
+            {"click": {"mm": [0, -20]}},
+            {"type": "Ana"},
+            {"key": "Escape"},
+        ]},
+        {"say": "Another, left at Enter and given up.", "do": [
+            {"click": {"mm": [0, 20]}},
+            {"type": "Bia", "enter": false},
+            {"key": "Enter"},
+            {"key": "Escape"},
+        ]},
+    ]}));
+    let told = told.unwrap_or_else(|why| panic!("{why}"));
+    assert!(told.starts_with("The lesson was shown: 2 steps"), "{told}");
+    let design = window.app.persons_design().clone();
+    let said: Vec<&str> = (design.objects.iter())
+        .filter_map(|object| object.lettering.as_ref())
+        .map(|set| set.text.as_str())
+        .collect();
+    assert_eq!(said, ["Ana"], "{told}");
+}
+
 /// As a real teacher wrote a beach ball's first slice (the trial of
 /// 2026-12-21, its third round): the thread and the Curvature tool
 /// taken in one step, and the outline in the next, begun with two

@@ -2185,7 +2185,9 @@ fn type_tool() {
     scene.hold(4);
     scene.type_out(" there");
     scene.hold(6);
-    scene.key(Key::Enter);
+    // (Sewn by Ctrl+Enter, ⌘Enter on a Mac: Enter starts a line.)
+    scene.h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    scene.h.run_steps(2);
     scene.frame(4);
     scene.glide_mm((14.0, 18.0), 6);
     scene.hold(24);
