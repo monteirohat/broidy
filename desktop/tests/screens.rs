@@ -2358,6 +2358,241 @@ fn export_waits_for_something_drawn_and_for_the_work_area() {
     assert_eq!(app(&mut harness).exporting(), None);
 }
 
+/// The words on the screen as it was drawn last, each with where it is:
+/// as they were laid out, so that ones cut short say so.
+fn words_drawn(harness: &Harness<'_, App>) -> Vec<(egui::Rect, std::sync::Arc<egui::Galley>)> {
+    fn gather(shape: &egui::Shape, into: &mut Vec<(egui::Rect, std::sync::Arc<egui::Galley>)>) {
+        match shape {
+            egui::Shape::Text(text) => into.push((text.galley.rect.translate(text.pos.to_vec2()), text.galley.clone())),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| gather(shape, into)),
+            _ => {}
+        }
+    }
+    let mut drawn = Vec::new();
+    for clipped in &harness.output().shapes {
+        gather(&clipped.shape, &mut drawn);
+    }
+    drawn
+}
+
+/// What's wrong with words drawn for a room, if anything is: cut short
+/// with an ellipsis (and how wide they'd be whole), or out of the room
+/// (and how far).
+fn words_fault(
+    harness: &Harness<'_, App>,
+    words: &str,
+    place: egui::Rect,
+    galley: &egui::Galley,
+    room: egui::Rect,
+) -> Option<String> {
+    if galley.elided {
+        let font = galley.job.sections[0].format.font_id.clone();
+        let whole = harness
+            .ctx
+            .debug_painter()
+            .layout_no_wrap(words.to_string(), font, egui::Color32::WHITE);
+        let (needs, has) = (whole.size().x, galley.job.wrap.max_width);
+        return Some(format!(
+            "“{words}” is cut short with “…”: {needs:.1} wide where there's room for {has:.1}, {:.1} too wide",
+            needs - has
+        ));
+    }
+    let out = (room.left() - place.left())
+        .max(place.right() - room.right())
+        .max(room.top() - place.top())
+        .max(place.bottom() - room.bottom());
+    (out > 0.5).then(|| format!("“{words}” is {out:.1} out of its room, at {place:?} for {room:?}"))
+}
+
+/// What's wrong with the words of tiles, each a title over a caption
+/// and found by the two: whichever aren't drawn whole inside their
+/// tile, one over the other.
+fn tiles_faults(harness: &Harness<'_, App>, tiles: &[(String, String)]) -> Vec<String> {
+    let drawn = words_drawn(harness);
+    let mut faults = Vec::new();
+    let places: Vec<egui::Rect> = (tiles.iter())
+        .map(|(title, caption)| harness.get_by_label(&format!("{title}, {caption}")).rect())
+        .collect();
+    for (at, ((title, caption), place)) in tiles.iter().zip(&places).enumerate() {
+        let tile = format!("{title}, {caption}");
+        if places[at + 1..]
+            .iter()
+            .any(|other| place.shrink(0.5).intersects(*other))
+        {
+            faults.push(format!("{tile}: the tile is over another, at {place:?}"));
+        }
+        let mut found = Vec::new();
+        for words in [title, caption] {
+            // (The last drawn: the one on top.)
+            let on_tile = (drawn.iter().rev())
+                .find(|(at, galley)| galley.text() == words.as_str() && place.contains(at.center()));
+            let Some((at, galley)) = on_tile else {
+                faults.push(format!("{tile}: “{words}” isn't drawn on its tile"));
+                continue;
+            };
+            faults.extend(words_fault(harness, words, *at, galley, *place).map(|fault| format!("{tile}: {fault}")));
+            found.push(*at);
+        }
+        if let [over, under] = found[..]
+            && over.bottom() > under.top() + 0.5
+        {
+            faults.push(format!(
+                "{tile}: its two lines are over each other, {over:?} and {under:?}"
+            ));
+        }
+    }
+    faults
+}
+
+/// Export's window in each language the app speaks, light and dark, of
+/// a design with nothing behind it and of one previewed on a fabric;
+/// and Export Sizes' panel, in millimeters and in inches: the words of
+/// every tile are whole inside it, none cut short and none over a
+/// neighbor, and so are the window's other words in the room each has.
+/// With a picture of each, for someone to look them over. The language
+/// is the whole program's, so this is run alone:
+/// `BROIDY_SCREENS=… cargo test -p broidy-desktop --test screens every_language_has_the_words -- --ignored`.
+#[test]
+#[ignore = "speaks each language in turn, which every other test would hear"]
+fn every_language_has_the_words_of_exports_tiles_whole_inside_them() {
+    use broidy_desktop::export::Kind;
+    use broidy_desktop::words::{Language, capitals, words};
+    let folder = folder("export-words");
+    let mut woven = flower("Woven", Color::rgb(0xC8, 0x10, 0x2E));
+    woven.view.weave = Some(Weave::Jersey);
+    std::fs::write(folder.join("Woven.svg"), io::design_to_svg(&woven)).unwrap();
+    // (Never a folder or an archive asked for: nothing's exported.)
+    let opened = |harness: &mut Harness<'_, App>, file: &str| {
+        harness.run_steps(2);
+        app(harness).export_folder = |_| panic!("no folder is asked for");
+        app(harness).export_archive = |_, _| panic!("no archive is asked for");
+        open_now(harness, &folder.join(file));
+        harness.run_steps(2);
+        let ctx = harness.ctx.clone();
+        app(harness).run(Command::Export, &ctx);
+        harness.run_steps(4);
+        assert_eq!(app(harness).exporting(), Some(false));
+    };
+    let mut faults: Vec<String> = Vec::new();
+    for language in Language::ALL {
+        language.speak();
+        let code = language.code();
+        let said = words();
+        for (theme, look) in [(egui::Theme::Light, "light"), (egui::Theme::Dark, "dark")] {
+            for (file, on_fabric) in [("Rose.pes", false), ("Woven.svg", true)] {
+                let name = match on_fabric {
+                    true => format!("export-{code}-{look}-fabric"),
+                    false => format!("export-{code}-{look}"),
+                };
+                let mut harness = harness(theme, MenuBar::InWindow);
+                opened(&mut harness, file);
+                keep(&mut harness, &name);
+
+                // The kinds of file, each on its tile.
+                let tiles: Vec<(String, String)> = (Kind::ALL.iter())
+                    .map(|kind| (kind.title().to_string(), kind.caption(on_fabric).to_string()))
+                    .collect();
+                let found = tiles_faults(&harness, &tiles);
+                faults.extend(found.into_iter().map(|fault| format!("{name}: {fault}")));
+
+                // The window's other words, each in its room: what the
+                // kinds are for over their own tiles, the rest as wide
+                // as the window is; and the two buttons side by side.
+                let place = |at: usize| {
+                    harness
+                        .get_by_label(&format!("{}, {}", tiles[at].0, tiles[at].1))
+                        .rect()
+                };
+                let drawn = words_drawn(&harness);
+                let remembered = (drawn.iter().rev())
+                    .find(|(_, galley)| galley.text() == said.selection_remembered)
+                    .map(|(at, _)| at.bottom())
+                    .expect("the window's last line");
+                let window = egui::Rect::from_min_max(
+                    egui::pos2(place(0).left(), harness.get_by_label(said.close).rect().top()),
+                    egui::pos2(place(3).right(), remembered),
+                );
+                let over = |from: usize, to: usize| {
+                    egui::Rect::from_min_max(
+                        egui::pos2(place(from).left(), window.top()),
+                        egui::pos2(place(to).right(), window.bottom()),
+                    )
+                };
+                let others = [
+                    (said.export.to_string(), window),
+                    (capitals(said.machine_file), window),
+                    (capitals(said.image), over(8, 8)),
+                    (capitals(said.artwork), over(9, 9)),
+                    (capitals(said.production_worksheet), over(10, 11)),
+                    (said.destination.to_string(), window),
+                    (said.choose_folder_next.to_string(), window),
+                    (said.export_sizes.to_string(), window),
+                    (said.export_all_formats.to_string(), window),
+                    (said.export_files(1), window),
+                    (said.selection_remembered.to_string(), window),
+                ];
+                let mut buttons = Vec::new();
+                for (words, room) in &others {
+                    let in_window = (drawn.iter().rev())
+                        .find(|(at, galley)| galley.text() == words.as_str() && window.contains(at.center()));
+                    let Some((at, galley)) = in_window else {
+                        faults.push(format!("{name}: “{words}” isn't drawn in the window"));
+                        continue;
+                    };
+                    faults.extend(
+                        words_fault(&harness, words, *at, galley, *room).map(|fault| format!("{name}: {fault}")),
+                    );
+                    if [said.export_sizes, said.export_all_formats].contains(&words.as_str()) {
+                        buttons.push(*at);
+                    }
+                }
+                if let [sizes, all] = buttons[..]
+                    && sizes.right() > all.left()
+                {
+                    faults.push(format!(
+                        "{name}: the two buttons' words are over each other, {sizes:?} {all:?}"
+                    ));
+                }
+            }
+        }
+
+        // Export Sizes' panel has a tile like them for each hoop: its
+        // size over the size it's sold by in the other measure.
+        for (unit, measure) in [(Unit::Millimeters, "mm"), (Unit::Inches, "in")] {
+            let name = format!("export-sizes-{code}-{measure}");
+            let mut harness = harness(egui::Theme::Light, MenuBar::InWindow);
+            app(&mut harness).settings.unit = unit;
+            opened(&mut harness, "Rose.pes");
+            harness.get_by_label(said.export_sizes).click();
+            harness.run_steps(3);
+            keep(&mut harness, &name);
+            let tiles: Vec<(String, String)> = (harness.query_all_by_role(egui::accesskit::Role::Button))
+                .filter_map(|node| node.accesskit_node().label())
+                .filter(|label| label.contains(" × "))
+                .filter_map(|label| {
+                    let (title, caption) = label.split_once(", ")?;
+                    Some((title.to_string(), caption.to_string()))
+                })
+                .collect();
+            assert_eq!(
+                tiles.len(),
+                broidy_engine::model::Hoop::SIZES.len(),
+                "{name}: {tiles:?}"
+            );
+            let found = tiles_faults(&harness, &tiles);
+            faults.extend(found.into_iter().map(|fault| format!("{name}: {fault}")));
+        }
+    }
+    Language::English.speak();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert!(
+        faults.is_empty(),
+        "{} of the words aren't whole where they're drawn:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
+}
+
 #[test]
 fn the_file_menu_lists_its_commands_and_the_files_opened_lately() {
     let folder = folder("menu");

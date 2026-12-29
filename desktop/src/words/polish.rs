@@ -58,7 +58,7 @@ pub(super) const WORDS: Words = Words {
     machine_file: "Plik maszynowy",
     image: "Obraz",
     artwork: "Grafika",
-    transparent_preview: "Przezroczysty podgląd",
+    transparent_preview: "Podgląd bez tła",
     preview_on_fabric: "Podgląd na materiale",
     broidy_design: "Projekt Broidy",
     destination: "Miejsce docelowe",

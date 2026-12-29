@@ -63,7 +63,7 @@ pub(super) const WORDS: Words = Words {
     image: "Görüntü",
     artwork: "Çizim",
     transparent_preview: "Saydam önizleme",
-    preview_on_fabric: "Kumaşının üzerinde önizleme",
+    preview_on_fabric: "Kumaşında önizleme",
     broidy_design: "Broidy tasarımı",
     destination: "Hedef",
     choose_folder_next: "Klasörü dışa aktarırken seç",

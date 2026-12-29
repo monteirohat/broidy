@@ -14,7 +14,7 @@ use crate::theme::{self, SEMIBOLD, TILE, faded};
 use crate::threads;
 use crate::unit::Unit;
 use crate::widgets;
-use crate::words::words;
+use crate::words::{Words, words};
 use broidy_engine::formats::{self, Format, WriteError};
 use broidy_engine::io::sizes::Sized;
 use broidy_engine::io::{self, Bundle, Paper, Worksheet};
@@ -132,6 +132,11 @@ impl Kind {
     /// Whose it is, or what it is. `on_fabric`: the design is previewed
     /// on a fabric, which its picture has behind it.
     pub fn caption(self, on_fabric: bool) -> &'static str {
+        self.caption_in(words(), on_fabric)
+    }
+
+    /// That, in the words of one language.
+    fn caption_in(self, said: &'static Words, on_fabric: bool) -> &'static str {
         match self {
             Kind::Dst => "Tajima · universal",
             Kind::Exp => "Melco",
@@ -141,11 +146,11 @@ impl Kind {
             Kind::Jef => "Janome · Elna",
             Kind::Vp3 => "Husqvarna · Pfaff",
             Kind::Pen => "Brother Skitch",
-            Kind::Png if on_fabric => words().preview_on_fabric,
-            Kind::Png => words().transparent_preview,
-            Kind::Svg => words().broidy_design,
-            Kind::Worksheet => words().web_page,
-            Kind::WorksheetPdf => words().pdf_document,
+            Kind::Png if on_fabric => said.preview_on_fabric,
+            Kind::Png => said.transparent_preview,
+            Kind::Svg => said.broidy_design,
+            Kind::Worksheet => said.web_page,
+            Kind::WorksheetPdf => said.pdf_document,
         }
     }
 
@@ -1025,14 +1030,30 @@ fn tile(ui: &mut Ui, title: &str, font: egui::FontId, caption: &str, chosen: boo
                 .rect_stroke(rect, corners, Stroke::new(2.0, colors.accent), StrokeKind::Outside);
         }
         let middle = rect.center();
-        let over = widgets::fitted(ui, title, font, colors.text, wide - 12.0);
+        let (over, under) = tile_words(ui, title, font, caption, wide);
         let at = egui::pos2(middle.x - over.size().x / 2.0, middle.y + 3.0 - over.size().y);
         ui.painter().galley(at, over, colors.text);
-        let under = widgets::fitted(ui, caption, theme::regular(11.0), colors.text_secondary, wide - 12.0);
         let at = egui::pos2(middle.x - under.size().x / 2.0, middle.y + 7.0);
         ui.painter().galley(at, under, colors.text_secondary);
     }
     response
+}
+
+/// A tile's two lines as they're laid out for it, each cut short where
+/// it's longer than the tile has room for: what's over, and under it
+/// the caption in Small, secondary.
+fn tile_words(
+    ui: &Ui,
+    title: &str,
+    font: egui::FontId,
+    caption: &str,
+    wide: f32,
+) -> (Arc<egui::Galley>, Arc<egui::Galley>) {
+    let colors = theme::palette(ui.ctx());
+    (
+        widgets::fitted(ui, title, font, colors.text, wide - 12.0),
+        widgets::fitted(ui, caption, theme::regular(11.0), colors.text_secondary, wide - 12.0),
+    )
 }
 
 /// The button that goes ahead, as wide as the window: solid accent.
@@ -1140,5 +1161,46 @@ mod tests {
         assert!(chosen(&settings).is_empty());
         let kept = serde_json::to_string(&settings).unwrap();
         assert!(chosen(&serde_json::from_str(&kept).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn a_kinds_tile_has_room_for_its_words_in_every_language() {
+        // Words laid out as a tile has them, in the app's font: in a
+        // drawing of the window's, its fonts there from the first.
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let wide = (WIDE - (ACROSS - 1) as f32 * BETWEEN) / ACROSS as f32;
+        let mut cut = Vec::new();
+        for _ in 0..2 {
+            cut.clear();
+            let mut drawn = ctx.run_ui(egui::RawInput::default(), |ui| {
+                for language in crate::words::Language::ALL {
+                    let said = language.words();
+                    for (kind, on_fabric) in Kind::ALL.into_iter().flat_map(|kind| [(kind, false), (kind, true)]) {
+                        let (title, caption) = (kind.title(), kind.caption_in(said, on_fabric));
+                        let (over, under) = tile_words(ui, title, theme::code(14.0), caption, wide);
+                        for (words, laid) in [(title, over), (caption, under)] {
+                            if !laid.elided {
+                                continue;
+                            }
+                            let font = laid.job.sections[0].format.font_id.clone();
+                            let whole = ui.painter().layout_no_wrap(words.to_string(), font, egui::Color32::WHITE);
+                            let (needs, has) = (whole.size().x, laid.job.wrap.max_width);
+                            cut.push(format!(
+                                "{language:?}, {title}: “{words}” is {needs:.1} wide where there's room for {has:.1}, {:.1} too wide",
+                                needs - has
+                            ));
+                        }
+                    }
+                }
+            });
+            drawn.textures_delta.clear();
+        }
+        assert!(
+            cut.is_empty(),
+            "{} of the tiles' words are cut short:\n{}",
+            cut.len(),
+            cut.join("\n")
+        );
     }
 }
