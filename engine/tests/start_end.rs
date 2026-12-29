@@ -987,6 +987,17 @@ fn an_applique_begins_at_its_start_point_and_its_cover_ends_at_its_end_point() {
 /// every stitch of it on one of those, from end to end, and every one
 /// of those sewn.
 fn keeps_to_its_own_lines(said: &str, design: &Design, id: ObjectId) -> (Point, Point, Vec<Sewn>) {
+    keeps_to_its_lines(said, design, id, (0, ON))
+}
+
+/// The same, of an object that may have more cuts than with no point
+/// said, and stitches off its own by more: `(more, near)`.
+fn keeps_to_its_lines(
+    said: &str,
+    design: &Design,
+    id: ObjectId,
+    (more, near): (usize, f64),
+) -> (Point, Point, Vec<Sewn>) {
     let mut plain = design.clone();
     let object = plain.object_mut(id).unwrap();
     (object.start, object.end) = (None, None);
@@ -994,11 +1005,12 @@ fn keeps_to_its_own_lines(said: &str, design: &Design, id: ObjectId) -> (Point, 
     let sewn = plan::plan(design);
     let thread = stitches(&sewn, id);
     let all = points(&sewn, id);
-    assert_eq!(cuts(&sewn), cuts(&plan::plan(&plain)), "{said}: cuts");
+    let (cut, was_cut) = (cuts(&sewn), cuts(&plan::plan(&plain)));
+    assert!(cut <= was_cut + more, "{said}: {cut} cuts, for {was_cut}");
     let off = furthest_off(&thread, &as_lines(&own));
-    assert!(off <= ON, "{said}: a stitch {off:.2} mm off its own lines");
+    assert!(off <= near, "{said}: a stitch {off:.2} mm off its own lines");
     let bare = furthest_unsewn(&as_lines(&own), &thread);
-    assert!(bare <= ON, "{said}: {bare:.2} mm of its lines from any stitch");
+    assert!(bare <= near, "{said}: {bare:.2} mm of its lines from any stitch");
     assert!(
         longest(&thread) <= longest(&own) + SLACK,
         "{said}: a stitch {:.2} mm long",
@@ -1042,6 +1054,118 @@ fn a_meander_begins_at_its_start_point_and_ends_at_its_end_point_over_its_own_li
             );
         }
     }
+}
+
+// ------------------------------- The other kinds sewn along lines
+
+/// The kinds sewn along lines of their own that are neither a running
+/// stitch, a blanket stitch nor a meander: each on a line or a shape,
+/// with a place on it to start at and one to end at.
+fn other_lines() -> Vec<(&'static str, Path, Stitch, Point, Point)> {
+    use broidy_engine::model::{BorderStitch, FlowStitch, MotifStitch, SashikoStitch};
+    let open = Path::polyline(&[pt(0.0, 0.0), pt(40.0, 0.0), pt(40.0, 30.0)], false);
+    let shape = rect(0.0, 0.0, 40.0, 30.0);
+    let (right, far) = (pt(40.0, 11.0), pt(17.0, 30.0));
+    let border = |passes: u32| {
+        Stitch::Border(BorderStitch {
+            passes,
+            ..BorderStitch::default()
+        })
+    };
+    let along = Stitch::Motif(MotifStitch {
+        outline: true,
+        ..MotifStitch::default()
+    });
+    vec![
+        ("border, open", open.clone(), border(2), pt(15.0, 0.0), pt(40.0, 10.0)),
+        ("border, open, once", open, border(1), pt(15.0, 0.0), pt(40.0, 10.0)),
+        ("border, closed", shape.clone(), border(2), right, far),
+        ("border, closed, once", shape.clone(), border(1), right, far),
+        (
+            "motif",
+            shape.clone(),
+            Stitch::Motif(MotifStitch::default()),
+            right,
+            far,
+        ),
+        ("motif, along its outline", shape.clone(), along, right, far),
+        (
+            "sashiko",
+            shape.clone(),
+            Stitch::Sashiko(SashikoStitch::default()),
+            right,
+            far,
+        ),
+        ("flow", shape, Stitch::Flow(FlowStitch::default()), right, far),
+    ]
+}
+
+#[test]
+fn the_other_kinds_sewn_along_lines_begin_and_end_at_their_points_over_their_own_stitches() {
+    // A border, motifs in rows and along an outline, a sashiko and a
+    // Flow Run: each begins at the place on its stitches nearest its
+    // Start Point and ends at the place nearest its End Point, and gets
+    // there over its own stitches, in their holes.
+    let cases = (other_lines().into_iter()).flat_map(|(name, path, stitch, start, end)| {
+        [(Some(start), None), (None, Some(end)), (Some(start), Some(end))]
+            .map(|(start, end)| (name, path.clone(), stitch.clone(), start, end))
+    });
+    every(cases, |(name, path, stitch, start, end)| {
+        let said = format!("{name}, from {start:?} to {end:?}");
+        let (design, id) = one(path, stitch, start, end);
+        // (A Flow Run's strokes are lengths of thread of their own,
+        // sewn each after the nearest, and one that ends within a
+        // millimetre of the next is sewn on to it by a stitch: begun
+        // with another than it would be, they come in another order,
+        // which here has one cut more, and such a stitch between two
+        // others. It had both before it was taught to reach its points.)
+        let but = if name == "flow" && start.is_some() {
+            (1, 0.5)
+        } else {
+            (0, ON)
+        };
+        let (first, last, own) = keeps_to_its_lines(&said, &design, id, but);
+        let (thread, was) = (stitches(&plan::plan(&design), id), &own);
+        let length = |some: &[Sewn]| some.iter().map(Sewn::length).sum::<f64>();
+        println!(
+            "lines: {said}: {} stitches and {:.1} mm (was {} and {:.1})",
+            thread.len(),
+            length(&thread),
+            was.len(),
+            length(was)
+        );
+        if let Some(start) = start {
+            let near = nearest_on(&own, start);
+            assert!(
+                first.distance(near) <= AT,
+                "{said}: begun at {first:?}, {near:?} being nearest"
+            );
+        }
+        if let Some(end) = end {
+            let near = nearest_on(&own, end);
+            assert!(
+                last.distance(near) <= AT,
+                "{said}: ended at {last:?}, {near:?} being nearest"
+            );
+        }
+        // (No more gone over than half way round the shape for each
+        // point, and the corners on the way; and of motifs round a
+        // closed line, begun at the point, none but from the one point
+        // to the other.)
+        // A border round a shape too, which goes on one stitch to
+        // the hole it began at, where it stops short of it.
+        let most = if name == "motif, along its outline" || name.starts_with("border, closed") {
+            if start.is_some() && end.is_some() { 90.0 } else { 3.0 }
+        } else {
+            80.0 * (usize::from(start.is_some()) + usize::from(end.is_some())) as f64
+        };
+        assert!(
+            length(&thread) <= length(was) + most,
+            "{said}: {:.1} mm of thread, for {:.1}",
+            length(&thread),
+            length(was)
+        );
+    });
 }
 
 // ------------------------------------------------------- Cross stitch
@@ -1438,7 +1562,8 @@ const MORE_IN_SIGHT: [&str; 2] = ["fill, with a hole", "tartan"];
 #[test]
 fn the_other_kinds_only_turn_their_own_stitches_toward_their_points() {
     let reached = [
-        "run", "blanket", "satin", "contour", "ripple", "meander", "cross", "applique", "couching",
+        "run", "blanket", "satin", "contour", "ripple", "meander", "cross", "applique", "couching", "border", "motif",
+        "sashiko",
     ];
     for (name, path, stitch) in every_kind() {
         if reached.iter().any(|kind| name.starts_with(kind)) {
@@ -1665,6 +1790,14 @@ fn pictured() -> Vec<(String, Design)> {
         all.push((format!("{file}-start-end"), design.clone()));
         design.object_mut(id).unwrap().end = None;
         all.push((format!("{file}-start"), design));
+    }
+    // The other kinds sewn along lines: told to end, and to start too.
+    for (name, path, stitch, start, end) in other_lines() {
+        let file = name.replace(", ", "-").replace(' ', "-");
+        let ended = one(path.clone(), stitch.clone(), None, Some(end)).0;
+        all.push((format!("lines-{file}-end"), ended));
+        let both = one(path, stitch, Some(start), Some(end)).0;
+        all.push((format!("lines-{file}-start-end"), both));
     }
     all
 }
@@ -2080,10 +2213,16 @@ fn more_kinds() -> Vec<(&'static str, Path, Stitch)> {
         all.push((name, object.path.clone(), object.stitch.clone()));
     }
     all.push(("in two threads", Path::line(pt(0.0, 0.0), pt(40.0, 0.0)), two_threads()));
+    // A border that goes over its line once.
+    for (name, path, stitch, _, _) in other_lines() {
+        if name.ends_with("once") {
+            all.push((name, path, stitch));
+        }
+    }
     all
 }
 
-const WAS_MORE: [(&str, Figures); 9] = [
+const WAS_MORE: [(&str, Figures); 11] = [
     ("fill, slanted", (2373, 1, 5817.49, (39.33, -0.14))),
     ("fill, a disc", (1390, 1, 3403.63, (-2.09, -14.88))),
     ("leaning", (220, 1, 962.32, (-0.03, -2.15))),
@@ -2093,6 +2232,8 @@ const WAS_MORE: [(&str, Figures); 9] = [
     ("between two closed sides", (579, 1, 2393.53, (17.15, 0.00))),
     ("a letter O", (376, 1, 1062.41, (-7.50, -15.06))),
     ("in two threads", (440, 2, 1418.92, (0.00, -0.15))),
+    ("border, open, once", (31, 1, 70.00, (40.00, 30.00))),
+    ("border, closed, once", (61, 1, 140.00, (18.82, 0.00))),
 ];
 
 const WAS: [(&str, Figures); 35] = [

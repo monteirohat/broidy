@@ -348,8 +348,18 @@ fn sew_whole(
                 2.. => 3,
                 _ => 1,
             };
+            // (Round a closed line, of an object told where to start
+            // or to end: a ring, begun at the place nearest the point,
+            // see `plan::reach`. With neither it's as it was.)
+            let told = m.outline && (object.start.is_some() || object.end.is_some());
             let pieces = (rows.into_iter())
-                .map(|row| Piece::top(running::bean(&row, times), Ends::Reversible))
+                .map(|row| {
+                    let round = told && row.len() > 3 && row[0].distance(row[row.len() - 1]) < 1e-6;
+                    Piece::top(
+                        running::bean(&row, times),
+                        if round { Ends::Ring } else { Ends::Reversible },
+                    )
+                })
                 .collect();
             Sewn {
                 groups: vec![Group::of(pieces)],
@@ -469,19 +479,21 @@ fn sew_whole(
             // Each line of the path on its own, begun where the rule
             // has it begin: away from the corners.
             let most = b.length.unwrap_or(BORDER_LENGTH);
+            let told = object.start.is_some() || object.end.is_some();
             let pieces = object
                 .path
                 .flatten(BORDER_TOLERANCE)
                 .iter()
                 .map(|f| {
                     if f.closed {
-                        border(&polyline::closed(&f.points), most, b.passes)
+                        let round = border(&polyline::closed(&f.points), most, b.passes);
+                        if told { border_ring(round) } else { (round, Ends::Fixed) }
                     } else {
-                        border(&f.points, most, b.passes)
+                        (border(&f.points, most, b.passes), Ends::Fixed)
                     }
                 })
-                .filter(|line| line.len() >= 2)
-                .map(|line| Piece::top(line, Ends::Fixed))
+                .filter(|(line, _)| line.len() >= 2)
+                .map(|(line, ends)| Piece::top(line, ends))
                 .collect();
             Sewn {
                 groups: vec![Group::of(pieces)],
@@ -1121,6 +1133,29 @@ fn sew_fill(
 /// A fill whose rows turn with the shape: each way through it a column
 /// sewn across, in stitches of the fill's length. None, of a shape with
 /// no way through it.
+/// A border round a shape, of an object told where to start or to end:
+/// gone round to the hole it began at, where it stops short of it, so
+/// it's a ring that can be begun at any place on it (see
+/// [`super::reach`]). As it is, where it doesn't come round to where it
+/// began.
+fn border_ring(mut round: Vec<Point>) -> (Vec<Point>, Ends) {
+    let same = |a: Point, b: Point| a.distance(b) < 1e-6;
+    let Some(holes) = (1..round.len()).find(|i| same(round[*i], round[0])) else {
+        return (round, Ends::Fixed);
+    };
+    for _ in 0..holes {
+        if same(round[round.len() - 1], round[0]) {
+            break;
+        }
+        round.push(round[round.len() % holes]);
+    }
+    if round.len() > 3 && same(round[round.len() - 1], round[0]) {
+        (round, Ends::Ring)
+    } else {
+        (round, Ends::Fixed)
+    }
+}
+
 fn sew_turning(area: &Area, f: &FillStitch, cloth: &FabricPreset) -> Option<Sewn> {
     let rails = columns::columns(area).rails;
     if rails.is_empty() {

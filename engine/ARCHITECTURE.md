@@ -701,7 +701,11 @@ neither is sewn stitch for stitch as before (`tests/start_end.rs`
 holds a plan of every kind to that).
 
 - **Lines of their own** (`plan::reach`: a running stitch, a blanket
-  stitch, a meander, cross stitch). A piece's needle points are places
+  stitch, a meander, a border, motifs, a sashiko, cross stitch; a
+  border round a shape and motifs along a closed line are `Ends::Ring`
+  where the object has a point, `sew::border_ring` going on to the hole
+  a border began at where it stops short of it, and are as they were
+  where it has none). A piece's needle points are places
   and its stitches the ways between them (`Net`, a place by the bits of
   its point), and the way to a point is the shortest over those, one
   way taken for another only where it's shorter by a millionth of a

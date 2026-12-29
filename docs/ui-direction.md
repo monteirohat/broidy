@@ -3376,15 +3376,32 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         at the end of a row, as before. A fill in several sections (a
         hole, a notch) has the section the point is on for its last;
         how the thread gets from one section to the next is as it was.
-      - **Tartan, Pattern Fill, Flow Run and Manual** as before:
-        each turns or reorders its own stitches toward a point and
-        gets as near as those let it (a tartan begins and ends at the
-        end of a row, a flow at the end of a stroke; a border, a motif
-        along an outline and stitches set by hand don't read the
-        points), and none sews a stitch across itself to get there. A
-        tartan carries more thread in sight over its own rows with
-        both points than with none (82.2 mm for 57.5 on a rectangle 40
-        by 30): not put right yet.
+      - **Border, Motifs and Sashiko** (since 0.4.1) as Run: each
+        is a running stitch along lines of its own, and gets to its
+        points over its own stitches, in their holes. A border along
+        an open line is sewn whole, the needle coming along the line
+        from the Start Point first and going back along it to the End
+        Point after. A border round a shape, and motifs along a closed
+        line, are begun at the place nearest the point, go round and
+        end there (a border that goes round more than once stops one
+        hole short of where it began with no point said; told where
+        to start or to end it makes that one stitch more); with both
+        points they go round from the Start Point and on along
+        themselves to the End Point, the shorter way. Motifs in rows
+        and a sashiko have the line the point is on for their first,
+        or their last, and go along it, and back along it, to the
+        place nearest the point.
+      - **Flow Run** as before: each stroke is a length of thread of
+        its own that ends at the shape's edge, and the one that ends
+        nearest the point is sewn first, or last.
+      - **Tartan, Pattern Fill and Manual** as before: each turns or
+        reorders its own stitches toward a point and gets as near as
+        those let it (a tartan begins and ends at the end of a row;
+        stitches set by hand don't read the points), and none sews a
+        stitch across itself to get there. A tartan carries more
+        thread in sight over its own rows with both points than with
+        none (82.2 mm for 57.5 on a rectangle 40 by 30): not put right
+        yet.
     - **Order** (since 0.3.12), a third row under End, as Start and End
       are: the order the parts of the one object picked are sewn in.
       Asked by the user, who typed an I in satin and found its top bar

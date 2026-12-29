@@ -1,7 +1,8 @@
 //! A line begun at the start point and ended at the end point of its
 //! object (since 0.4.1), where the kind of stitch is sewn along lines
-//! of its own: a running stitch, a blanket stitch, a meander, and
-//! cross stitch, whose lines are the legs of its crosses.
+//! of its own: a running stitch, a blanket stitch, a meander, a
+//! border, motifs (in rows or along a line), a sashiko, and cross
+//! stitch, whose lines are the legs of its crosses.
 //!
 //! The needle gets to the point over the line's own stitches, and by
 //! no stitch across the object from where the line would begin or end
@@ -63,6 +64,12 @@ const MARGIN: f64 = 1e-6;
 pub(super) fn of(stitch: &Stitch) -> Option<Reach> {
     match stitch {
         Stitch::Run(_) | Stitch::Blanket(_) | Stitch::Meander(_) => Some(Reach::Place),
+        // (A border, motifs and a sashiko: running stitches too, that
+        // go over their own holes anyway or may. Not a Flow Run, whose
+        // strokes are lengths of thread of their own that end at the
+        // shape's edge: the one that ends nearest the point is sewn
+        // first, or last, and ends there.)
+        Stitch::Border(_) | Stitch::Motif(_) | Stitch::Sashiko(_) => Some(Reach::Place),
         Stitch::Cross(cross) => Some(Reach::Corner {
             within: cross.cell.unwrap_or(CROSS_CELL).max(1.0),
         }),
