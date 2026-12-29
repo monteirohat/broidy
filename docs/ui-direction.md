@@ -3376,6 +3376,17 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         at the end of a row, as before. A fill in several sections (a
         hole, a notch) has the section the point is on for its last;
         how the thread gets from one section to the next is as it was.
+      - **Fill whose rows turn** with its shape (since 0.4.1): its
+        rows go across the shape as a satin's stitches do, and it
+        gets to its points as the satins made whole do. With an End
+        Point the rows are sewn as far as the one nearest the point,
+        the thread is carried along the middle of the shape, under
+        the rows still to come, to its far end, and the rest are sewn
+        back to end there. With a Start Point the needle goes in
+        there and comes to where its stitches begin under everything
+        it's still to sew, as a fill's does: at its end nearer the
+        point, told to start alone. The rows are the ones it has with
+        no point, each sewn once.
       - **Border, Motifs and Sashiko** (since 0.4.1) as Run: each
         is a running stitch along lines of its own, and gets to its
         points over its own stitches, in their holes. A border along

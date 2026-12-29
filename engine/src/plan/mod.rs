@@ -438,6 +438,10 @@ impl Builder {
         // only where it won't show.
         let satin = matches!(object.stitch, Stitch::Satin(_));
         // (How many threads it's in, a strip of every column in each.)
+        // (A fill whose rows turn with its shape is columns made whole,
+        // as a satin's are, and ends as they do: see `under`. It
+        // begins as a fill does, the thread led in over its cloth.)
+        let columns = satin || matches!(&object.stitch, Stitch::Fill(fill) if fill.turning);
         let strips = match &object.stitch {
             Stitch::Satin(satin) => satin.threads(object.thread).len(),
             _ => 1,
@@ -518,7 +522,7 @@ impl Builder {
                 };
                 // (A column of a satin that's made whole, where the
                 // point is on it: its top is sewn to end there.)
-                let whole = (satin && !branches.iter().any(|lot| lot.partway(end)))
+                let whole = (columns && !branches.iter().any(|lot| lot.partway(end)))
                     .then(|| under::on_top(&left, end, &may, strips))
                     .flatten()
                     .filter(|k| !branches.iter().any(|lot| lot.pieces.contains(&origin[*k])));

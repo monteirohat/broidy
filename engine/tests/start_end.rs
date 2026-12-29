@@ -1266,8 +1266,14 @@ fn keeps_its_top(said: &str, design: &Design, id: ObjectId, near: f64, most_unde
         bare <= near,
         "{said}: {bare:.2} mm of its top from any stitch of its top now"
     );
+    // (Thread carried under the top is in stitches of 3 mm, as it's
+    // carried anywhere: longer than the stitches of a top whose own
+    // are shorter.)
     let long = longest(&thread);
-    assert!(long <= longest(&own) + SLACK, "{said}: a stitch {long:.2} mm long");
+    assert!(
+        long <= longest(&own).max(3.0) + SLACK,
+        "{said}: a stitch {long:.2} mm long"
+    );
     let (length, was_length) = (sewn_length(&top), sewn_length(&own_top));
     assert!(
         (length - was_length).abs() <= was_length * 0.01,
@@ -1297,6 +1303,69 @@ fn keeps_its_top(said: &str, design: &Design, id: ObjectId, near: f64, most_unde
         .map(|step| step.layer);
     assert_eq!(last_layer, Some(Layer::Top), "{said}: its last needle point");
     (all[0], all[all.len() - 1])
+}
+
+/// A fill whose rows turn with its shape.
+fn turning() -> Stitch {
+    Stitch::Fill(FillStitch {
+        turning: true,
+        ..FillStitch::default()
+    })
+}
+
+/// Shapes for a fill whose rows turn: each with a place on its edge to
+/// end at and one to start at.
+fn turning_shapes() -> Vec<(&'static str, Path, Point, Point)> {
+    // A crescent: the rows fan round it.
+    let mut bow = Vec::new();
+    for k in 0..=24 {
+        let a = std::f64::consts::PI * k as f64 / 24.0;
+        bow.push(pt(20.0 - 20.0 * a.cos(), 20.0 * a.sin()));
+    }
+    for k in (0..=24).rev() {
+        let a = std::f64::consts::PI * k as f64 / 24.0;
+        bow.push(pt(20.0 - 12.0 * a.cos(), 12.0 * a.sin()));
+    }
+    vec![
+        ("a bar", rect(0.0, 0.0, 40.0, 8.0), pt(17.0, 8.0), pt(25.0, 0.0)),
+        ("a wide bar", rect(0.0, 0.0, 40.0, 20.0), pt(17.0, 20.0), pt(25.0, 0.0)),
+        (
+            "a bow",
+            Path::polyline(&bow, true),
+            pt(20.0, 20.0),
+            pt(30.0, 12.0 * 0.866),
+        ),
+    ]
+}
+
+#[test]
+fn a_fill_whose_rows_turn_begins_at_its_start_point_and_ends_at_its_end_point() {
+    // Its rows go across the shape and turn with it, as a satin's
+    // stitches do: told to end part way along, it ends there with the
+    // rows it has anyway, the thread carried along the shape under the
+    // rows still to come; told to start part way along, the needle
+    // goes in there and comes under the rows to where they begin.
+    let cases = (turning_shapes().into_iter()).flat_map(|(name, path, end, start)| {
+        [(None, Some(end)), (Some(start), None), (Some(start), Some(end))]
+            .map(|(start, end)| (name, path.clone(), start, end))
+    });
+    every(cases, |(name, path, start, end)| {
+        let said = format!("{name}, from {start:?} to {end:?}");
+        let (design, id) = one(path, turning(), start, end);
+        // (Carried: from the edge to the middle of the shape, along it
+        // and out to the edge again, to end; and along the edge from
+        // the start. Told to start and not where to end, it's begun at
+        // its end nearer the point, as it was: sewn from its other end
+        // its rows are the same rows a hair along, as a satin's are.)
+        let near = if end.is_none() { 0.2 } else { ON };
+        let (first, last) = keeps_its_top(&said, &design, id, near, 80.0);
+        if let Some(start) = start {
+            assert!(first.distance(start) <= 1.0, "{said}: begun at {first:?}");
+        }
+        if let Some(end) = end {
+            assert!(last.distance(end) <= 1.0, "{said}: ended at {last:?}");
+        }
+    });
 }
 
 #[test]
@@ -1791,6 +1860,16 @@ fn pictured() -> Vec<(String, Design)> {
         design.object_mut(id).unwrap().end = None;
         all.push((format!("{file}-start"), design));
     }
+    // A fill whose rows turn: told to end, to start, and both.
+    for (name, path, end, start) in turning_shapes() {
+        let file = name.replace(' ', "-");
+        let ended = one(path.clone(), turning(), None, Some(end)).0;
+        all.push((format!("turning-{file}-end"), ended));
+        let begun = one(path.clone(), turning(), Some(start), None).0;
+        all.push((format!("turning-{file}-start"), begun));
+        let both = one(path, turning(), Some(start), Some(end)).0;
+        all.push((format!("turning-{file}-start-end"), both));
+    }
     // The other kinds sewn along lines: told to end, and to start too.
     for (name, path, stitch, start, end) in other_lines() {
         let file = name.replace(", ", "-").replace(' ', "-");
@@ -2213,6 +2292,12 @@ fn more_kinds() -> Vec<(&'static str, Path, Stitch)> {
         all.push((name, object.path.clone(), object.stitch.clone()));
     }
     all.push(("in two threads", Path::line(pt(0.0, 0.0), pt(40.0, 0.0)), two_threads()));
+    // A fill whose rows turn, in a wide shape and round a bend.
+    for (name, path, _, _) in turning_shapes() {
+        if name != "a bar" {
+            all.push((name, path, turning()));
+        }
+    }
     // A border that goes over its line once.
     for (name, path, stitch, _, _) in other_lines() {
         if name.ends_with("once") {
@@ -2222,7 +2307,7 @@ fn more_kinds() -> Vec<(&'static str, Path, Stitch)> {
     all
 }
 
-const WAS_MORE: [(&str, Figures); 11] = [
+const WAS_MORE: [(&str, Figures); 13] = [
     ("fill, slanted", (2373, 1, 5817.49, (39.33, -0.14))),
     ("fill, a disc", (1390, 1, 3403.63, (-2.09, -14.88))),
     ("leaning", (220, 1, 962.32, (-0.03, -2.15))),
@@ -2232,6 +2317,8 @@ const WAS_MORE: [(&str, Figures); 11] = [
     ("between two closed sides", (579, 1, 2393.53, (17.15, 0.00))),
     ("a letter O", (376, 1, 1062.41, (-7.50, -15.06))),
     ("in two threads", (440, 2, 1418.92, (0.00, -0.15))),
+    ("a wide bar", (3104, 1, 7129.06, (40.00, 20.20))),
+    ("a bow", (2185, 1, 4638.15, (-0.20, 0.00))),
     ("border, open, once", (31, 1, 70.00, (40.00, 30.00))),
     ("border, closed, once", (61, 1, 140.00, (18.82, 0.00))),
 ];

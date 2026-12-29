@@ -733,21 +733,25 @@ holds a plan of every kind to that).
   along a line has no `Sewn::ground`). A closed line that's one column
   is made from the line begun at the place nearest the point
   (`sew::satin_rails`, `polyline::begun_near`).
-- **Satin made whole** (`plan::under`): the columns `branch` doesn't
-  walk (a closed one, a strip of one in several threads, one that
-  leans, an S stitch, one with a pattern, a zigzag) keep their needle
+- **Satin made whole, and a fill whose rows turn** (`plan::under`):
+  the columns `branch` doesn't walk (a closed one, a strip of one in
+  several threads, one that leans, an S stitch, one with a pattern, a
+  zigzag, and every column of a fill whose rows turn with its shape,
+  which `sew_turning` makes as a satin's and which is told to end;
+  its start is the fill's lead-in) keep their needle
   points as written, since sewn from their other end they aren't the
   same stitches. `on_top` says which column a point is on (a needle
   point of its top within 1.5 mm, and for the end a stitch's length
   more for each further thread), `top_ending` sews it to end there:
   its underlay, its top as far as the needle point nearest, the thread
   down the middle of the column to its far end as `Layer::Travel`
-  (`down_the_middle`: half way between the two of six needle points of
-  the top that are furthest apart, in
+  (`down_the_middle`, along `middle_line`: the middles of its rows
+  across, a row being the stitches from one needle point where the top
+  turns back to the next, one of them every 3 mm of the way; in
   stitches of 3 mm), and the rest of the top the other way; `under_top`
   is the way from a start point down the middle to its first needle
   point, put before it by `lead_in`. A top that goes more than 0.4 mm
-  along with each stitch is `open` and has nothing carried under it:
+  along with each row is `open` and has nothing carried under it:
   `in_two` splits its underlay, where that's one line down the middle,
   at the middle of the stitch after the one to end with, and sews each
   part before the top over it; `open_from` begins one so at a start
