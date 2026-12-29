@@ -98,7 +98,11 @@ Design ──plan::plan──▶ StitchPlan ──Stream::from_plan──▶ Str
    short gap, runs hidden travel under the object's own cover when a
    route exists (`plan::travel`, a small graph inside the object's
    area), and otherwise ends the run, which becomes a cut (but see
-   "Thread sewn over a fill", below). A change of
+   "Thread sewn over a fill", below; and from one pass to the next of
+   a satin's columns that meet, which have no cover known where
+   they're drawn as lines, the needle goes straight on under satin
+   still to come, since 0.4.1: "A satin's columns that branch",
+   below). A change of
    thread or a stop starts a new `ColorBlock`. Where the design's
    `blend` is set, a gap up to that long is sewn across instead of cut
    wherever the thread can't be told from what it lies on (the cloth,
@@ -689,6 +693,48 @@ first of them comes up, sews the passes one after another, each with
 what it'll cover for the way to the next, and names the parts in the
 order their tops are first sewn. Not walked: a group whose parts are
 put in an order (`Object::order`).
+
+From one pass of the walk to the next the planner looks for a way as
+it does between any two pieces: a gap of 1 mm (`HOP`) or less is sewn
+across, a longer one over the cloth the object is known to cover
+(`Sewn::ground`, `plan::travel`), out of sight under what's still to
+be sewn (`shows_on`). A satin along a line (`SatinColumn::Centerline`)
+has no cloth known, so there every longer gap was a cut: at the far
+end of a stretch, where its underlay ends on its middle line and its
+top begins at its edge, half its width away. A T of two lines 4 mm
+wide was cut twice, an E four times. Since 0.4.1 the needle goes
+straight on there (`plan::under_coming`, asked last in
+`Builder::object`, after the way over the cloth and a pass's own lead)
+where all of the straight way lies under satin still to come: it's
+looked at every eighth of a millimetre from its very beginning to its
+end, 0.15 mm (`WAY_SIDE`) to either side, and each of those places is
+to be within 0.2 mm (`HALF_THREAD`, half a thread's width) of a stitch
+of a top the walk has still to sew (`Sewing::follows` says a pass
+follows another of a walk; the tops are the `Lid`s of that pass and of
+those after it). The way is sewn in stitches of 3 mm or less
+(`LED_LENGTH`) in the travel layer; one of a single stitch from a
+top's last needle point to the next top's first has no needle point of
+its own, and is in the plan as a stitch of the top. A way that would
+lie along the edge of the satin to come, half under it, or begin
+beside it on stitches sewn already, isn't taken, and the thread is cut
+there as before: 0.3 mm (`UNDER`, what `shows_on` allows) was tried
+first and left such thread in sight, which the measures by layers
+don't count. A column that isn't one of a walk asks the same of its
+own top alone (`plan::under_own`), no further than that top's longest
+stitch and not under an open one (`under::open`): a column begun a
+little way from where the one before it ended. The walk's count of the
+cuts it would take (above) isn't taught these ways, and counts as it
+did. `tests/columns_meet.rs` plans lines that meet in fifteen ways at
+eight widths, with each underlay and in each style, and lettering in
+fonts of shapes and of single lines, and measures every stitch: cuts
+that needn't be (none left in a walk), the carried thread in sight and
+not covered (no more than before in any plan), where the thread was
+cut and what joins it now (all of it under top stitches sewn after),
+and what had no such cut, pinned as it was. Of 2253 plans 469 moved,
+each by fewer cuts and the ways that join them, 2385 cuts to 941; the
+top stitches are the same needle points, and a line of twenty letters
+takes as long to plan as it did (3.5 ms in a font of single lines 3 mm
+wide, built for release).
 
 ## Where an object is told to start and to end
 

@@ -3626,6 +3626,73 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         what isn't an open column in plain satin with its stitches
         straight across, in one thread (a loop, a figure, stitches
         that lean, several threads side by side).
+      - **A satin along lines that meet isn't cut where the needle can
+        go on under satin still to come** (since 0.4.1, item 150 of
+        the list). The walk above carries its thread from pass to
+        pass over the cloth an object is known to cover, and a satin
+        along a line has none known (one found in a shape has): so
+        wherever a pass ended more than a millimetre from where the
+        next began, the thread was cut. A T of two lines in satin 4 mm
+        wide was cut twice, at the far end of its bar and at the foot
+        of its stem, where a column's underlay ends on its middle
+        line and its top begins at its edge, half its width away,
+        though the stitch from one to the other lies under the top's
+        first stitches; an E four times, a comb of three teeth four,
+        and so every letter that branches in a font of single lines
+        sewn in a satin 2 mm wide or wider, each of its lines being a
+        column.
+        - Now the needle goes straight on from where a pass ends to
+          where the next begins, in stitches of 3 mm or less, where
+          all of that way lies under satin the walk has still to sew:
+          from its very beginning to its end, and to both its sides,
+          thread having a width (each place of it, 0.15 mm to either
+          side, within 0.2 mm of a stitch still to come). Nothing else
+          is sewn otherwise: the top stitches are needle point for
+          needle point as they were, and so is every design with no
+          such cut.
+        - Still cut, where there's no such way: one that would lie
+          along the edge of the satin to come, half under it and half
+          out, or begin beside it on stitches sewn already, shows, and
+          isn't taken. So an H of lines keeps one cut of its four (the
+          way up the middle of its second stem lies on stitches sewn
+          already), an E 8 mm wide in split satin three of eight
+          (along its stem's seams), a small a 12 mm high in satin 1 mm
+          wide its one (the way begins beside the satin to come); a T
+          with no underlay at 3 to 6 mm wide, or with the edge
+          underlay alone at 4 and 6, one of its two, and five lines at
+          one place one of five at 4 mm and three of four from 5. And
+          what isn't walked is cut as it was, but for a column here
+          and there sewn on to under its own top (below): two lines
+          that only cross, or meet end to end as an L (once), zigzag,
+          an S stitch or a figure, stitches that lean, two threads
+          side by side.
+        - What it comes to, of 2253 designs planned before and after
+          (lines that meet in fifteen ways at eight widths, with each
+          underlay and in each style, 62 letters in six fonts at three
+          sizes and three lines of text in each, the catalog's designs
+          and the shapes): 469 are sewn otherwise, each with fewer
+          cuts and none with more thread in sight, 2385 cuts to 941;
+          the other 1784 are the same needle points. The T at 2 to 8
+          mm wide 2 cuts to none, with its stem drawn first 3 to none
+          at 2 to 4 mm, a Y 3 to none (5 to none from 5 mm), an E 4 to
+          none (7 to none at 5 and 6 mm), an H 4 to 1. The 62 letters
+          of Relief SingleLine 20 mm high in satin 3 mm wide 81 cuts
+          to 8 (one each in A, B, K, X, j, k, x and 3), of Hershey
+          Sans 88 to 29, of EMS Readability 13 to 5; "FETCH THE KILT"
+          in the first two 29 and 32 cuts to 12, one between each two
+          letters and one more (in the K of the first, at the corner
+          of the L of the second).
+          In satin 1 mm wide, as lettering in a font of single lines
+          is first sewn, lines were within the millimetre already and
+          next to nothing changes (none to three letters of the 62).
+          Lettering in the fonts of shapes (their satin found in the
+          shape, the cloth known) is as it was, as are the catalog's
+          eight designs and the 154 shapes.
+        - A column that isn't one of a walk and begins a little way
+          from where the one before it ended (a D's bowl after its
+          stem, in Hershey Sans 30 mm high) is sewn on to in the same
+          way, under its own top alone and no further than its longest
+          stitch.
       - **Thread carried between a fill's parts** (since 0.4.1, item
         148 of the list) lies under rows still to come, and not on
         rows sewn already. A fill with a hole in it, or one its
