@@ -17,6 +17,7 @@
 //!    already.
 
 mod branch;
+mod hide;
 pub mod order;
 mod pick;
 mod reach;
@@ -453,6 +454,9 @@ impl Builder {
         let crosses = |from: Point, to: Point| {
             (gates.iter()).any(|(foot, head, _)| crate::geom::segment_intersection(from, to, *foot, *head).is_some())
         };
+        // The rows of a fill sewn in more than one part: what thread
+        // carried from part to part would lie on in sight (see `hide`).
+        let rows = hide::Rows::of(object, &sewn.groups, self.min_stitch);
         for (g, group) in sewn.groups.into_iter().enumerate() {
             if group.stop_before && sewn_any {
                 self.stop_next = true;
@@ -549,12 +553,26 @@ impl Builder {
                     kept = Some((left.remove(index), points));
                 }
             }
+            // A fill's parts, in the order that keeps the thread
+            // carried between them out of sight, where the usual one
+            // (the nearest next) would leave some on rows sewn already:
+            // not where an order of its parts is said by hand.
+            let mut tour = (rows.as_ref())
+                .filter(|_| said.is_none() && named.iter().all(Option::is_none))
+                .and_then(|rows| {
+                    let carried = sewn_any && !self.breaks(thread);
+                    let reach = HOP.max(self.connect);
+                    hide::tour(rows, g, &left, self.cursor, carried, reach, &mut cloth)
+                })
+                .map(Vec::into_iter);
             while !left.is_empty() || kept.is_some() {
                 // (Each point's layer, of a column sewn in stretches.)
                 let mut layers: Option<Vec<Layer>> = None;
                 // (The way from the start point to the first needle
                 // point, of a satin's column made whole.)
                 let mut lead: Option<Vec<Point>> = None;
+                // (The way to a fill's part, where their order is set.)
+                let mut toured: Option<Option<Vec<Point>>> = None;
                 // What's sewn next: a piece, or a lot of columns as
                 // one walk, pass by pass.
                 let passes: Vec<branch::Sewing> = if left.is_empty() {
@@ -607,6 +625,17 @@ impl Builder {
                         }
                     }
                     let (mut index, mut points) = nearest(&left, from, &may);
+                    // (A fill's parts in the order set for them.)
+                    if let Some(step) = tour.as_mut().and_then(Iterator::next)
+                        && let Some(k) = origin.iter().position(|piece| *piece == step.piece)
+                    {
+                        (index, points) = (k, left[k].points.clone());
+                        if step.turned {
+                            points.reverse();
+                        }
+                        let from = self.cursor.unwrap_or(points[0]);
+                        toured = Some((step.way).map(|way| hide::short_of(way, from, points[0], self.min_stitch)));
+                    }
                     // Of a kind sewn along lines of its own, the first
                     // of them is the one the start point is on, begun
                     // there (see `reach`).
@@ -894,6 +923,9 @@ impl Builder {
                     let sewn_so_far: Vec<&Lid> = done.iter().collect();
                     let seen = satin.then_some((&sewn_so_far[..], &coming[..]));
                     let way = match (self.cursor, sewn_any, said) {
+                        // To a fill's part in the order set for them:
+                        // by the way found for it, or none (see `hide`).
+                        _ if toured.is_some() => toured.take().flatten(),
                         // What the group says of the thread between its
                         // pieces is done, and no way looked for.
                         (Some(_), true, Some(Joins::Cut)) => {

@@ -1326,12 +1326,15 @@ fn a_fill_with_a_hole_ends_at_its_end_point_and_begins_at_its_start_point() {
     // below. Told to end on its outline or on the hole's edge, the
     // section the point is on is the last and ends there; told to
     // start, the needle goes in at the point. The thread gets from one
-    // section to the next as it does with no point, which leaves some
-    // of it in sight over rows already sewn (19.8 mm here): with
-    // another section for the last it's the same for three of these
-    // places and up to 9.7 mm more for the other three (on 97439fc it
-    // was 15 mm more for five of them and 6.9 for the sixth). How the
-    // thread gets from section to section isn't changed here.
+    // section to the next as it always did, the nearest next by the
+    // shortest way, which leaves some of it in sight over rows already
+    // sewn: 19.5 to 29.5 mm at these places (on 97439fc 34.8 mm at five
+    // of them and 26.7 at the sixth). With no point the sections are
+    // sewn in an order that leaves none in sight (`tests/carried.rs`),
+    // which isn't done yet for a fill told where to start or to end:
+    // so the 30 mm more than with no point that's let pass here is
+    // what such a fill is short of, to come down to nothing when it's
+    // sewn in such an order too.
     let mut holed = rect(0.0, 0.0, 40.0, 30.0);
     let hole = [pt(15.0, 10.0), pt(15.0, 20.0), pt(25.0, 20.0), pt(25.0, 10.0)];
     holed.subpaths.extend(Path::polyline(&hole, true).subpaths);
@@ -1350,7 +1353,7 @@ fn a_fill_with_a_hole_ends_at_its_end_point_and_begins_at_its_start_point() {
     every(cases, |(name, start, end)| {
         let said = format!("a hole, {name}, from {start:?} to {end:?}");
         let (design, id) = one(holed.clone(), filled(0.0), start, end);
-        let (first, last) = keeps_its_top_but(&said, &design, id, (ROW, 100.0, 10.0));
+        let (first, last) = keeps_its_top_but(&said, &design, id, (ROW, 100.0, 30.0));
         if let Some(start) = start {
             assert!(first.distance(start) <= 1.0, "{said}: begun at {first:?}");
         }
@@ -1675,6 +1678,8 @@ fn found(path: &Path, stitch: &Stitch, start: Option<Point>, end: Option<Point>)
 /// none more at this end point since the section is sewn to end at it,
 /// and up to 10 mm more at others, which the fill's own test says).
 /// It's what's found of them, and isn't put right here.
+/// (With neither point the fill has none in sight now,
+/// `tests/carried.rs`.)
 const MORE_IN_SIGHT: [&str; 2] = ["fill, with a hole", "tartan"];
 
 /// The kinds that aren't taught to reach their points: what each does
@@ -2306,7 +2311,10 @@ fn bits(sewn: &StitchPlan) -> u64 {
 
 /// Every kind with no point said is sewn as it was before any kind was
 /// taught to reach its points: what each plan comes to, taken on the
-/// commit before the first of those changes (9f435cc).
+/// commit before the first of those changes (9f435cc). But the fill
+/// with a hole: its parts are sewn in another order since the thread
+/// carried between them was put out of sight (`tests/carried.rs`), and
+/// its figures are of that (they were 2121, 1, 5285.36, (-0.20, 29.88)).
 #[test]
 fn with_neither_point_every_kind_is_sewn_as_it_was() {
     as_it_was(&every_kind(), &WAS);
@@ -2403,7 +2411,7 @@ const WAS: [(&str, Figures); 35] = [
     ("satin line, mitred", (519, 1, 2315.45, (42.50, -2.50))),
     ("satin, found in a shape", (278, 1, 1343.01, (40.00, 5.15))),
     ("fill", (2159, 1, 5662.24, (-0.20, 29.88))),
-    ("fill, with a hole", (2121, 1, 5285.36, (-0.20, 29.88))),
+    ("fill, with a hole", (2114, 1, 5267.29, (-0.20, 0.12))),
     ("fill, turning", (1377, 1, 2919.77, (0.00, 8.20))),
     ("contour, rings", (519, 1, 1219.80, (14.50, 15.50))),
     ("contour, a spiral", (545, 1, 1284.32, (14.50, 15.50))),
