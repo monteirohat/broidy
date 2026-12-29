@@ -510,6 +510,8 @@ struct Ready {
     /// A press on the picture itself being dragged, to crop it.
     held: Option<Held>,
     asked: Asked,
+    /// And as it was first set: what each of its sliders comes set to.
+    usual: Asked,
     /// How its subject is found, and as far as it has been.
     means: Means,
     subject: Subject,
@@ -727,6 +729,40 @@ impl Ready {
                 name: String::new(),
                 color: traced.thread,
             });
+        let asked = Asked {
+            crop: Crop::WHOLE,
+            width,
+            reef: false,
+            angle: rows.angle,
+            spacing: rows.spacing,
+            winding: line.winding,
+            loops: line.spacing,
+            detail: line.detail,
+            contrast: 0.0,
+            dark: false,
+            background: None,
+            way: Way::Photo,
+            threads: how.threads,
+            // (To the tenth of a millimetre, as it's set.)
+            smallest: (how.smallest.sqrt() * 10.0).round() / 10.0,
+            lines: Some(how.lines),
+            bare: !how.ground,
+            smoothing: how.smoothing,
+            hue: 0.0,
+            saturation: 0.0,
+            brightness: 0.0,
+            subject: false,
+            source: traced.source,
+            threshold: traced.threshold * 100.0,
+            faint: traced.detail * 100.0,
+            shortest: traced.shortest,
+            smoothness: traced.smoothness * 100.0,
+            stitch: traced.stitch,
+            length: traced.length,
+            satin: traced.satin,
+            lines_bare: traced.bare,
+            thread: thread.color,
+        };
         Ready {
             original: ctx.load_texture("photo-original", read.original, TextureOptions::LINEAR),
             picture: Arc::new(read.picture),
@@ -736,40 +772,8 @@ impl Ready {
             size: read.size,
             cropped: None,
             held: None,
-            asked: Asked {
-                crop: Crop::WHOLE,
-                width,
-                reef: false,
-                angle: rows.angle,
-                spacing: rows.spacing,
-                winding: line.winding,
-                loops: line.spacing,
-                detail: line.detail,
-                contrast: 0.0,
-                dark: false,
-                background: None,
-                way: Way::Photo,
-                threads: how.threads,
-                // (To the tenth of a millimetre, as it's set.)
-                smallest: (how.smallest.sqrt() * 10.0).round() / 10.0,
-                lines: Some(how.lines),
-                bare: !how.ground,
-                smoothing: how.smoothing,
-                hue: 0.0,
-                saturation: 0.0,
-                brightness: 0.0,
-                subject: false,
-                source: traced.source,
-                threshold: traced.threshold * 100.0,
-                faint: traced.detail * 100.0,
-                shortest: traced.shortest,
-                smoothness: traced.smoothness * 100.0,
-                stitch: traced.stitch,
-                length: traced.length,
-                satin: traced.satin,
-                lines_bare: traced.bare,
-                thread: thread.color,
-            },
+            asked,
+            usual: asked,
             means,
             subject: Subject::Unasked,
             tolerance: PhotoStitch::BACKGROUND_TOLERANCE,
@@ -1415,9 +1419,10 @@ impl Ready {
         // then how wide that part is.
         self.crop_row(ui);
         let (least, most) = self.design.hoop.photo_widths(self.aspect());
+        let usual = self.usual;
         let asked = &mut self.asked;
         let shown = said.setting(asked.width, 1, unit);
-        if let Some(width) = slider_row(ui, said.width, asked.width, least..=most, 0.5, &shown) {
+        if let Some(width) = slider_row(ui, said.width, asked.width, usual.width, least..=most, 0.5, &shown) {
             asked.width = width;
         }
         if asked.way == Way::Lines {
@@ -1425,11 +1430,27 @@ impl Ready {
         }
         if asked.way == Way::Shapes {
             let shown = said.figure(asked.threads as f64, 0);
-            if let Some(threads) = slider_row(ui, said.colors, asked.threads as f64, 2.0..=16.0, 1.0, &shown) {
+            if let Some(threads) = slider_row(
+                ui,
+                said.colors,
+                asked.threads as f64,
+                usual.threads as f64,
+                2.0..=16.0,
+                1.0,
+                &shown,
+            ) {
                 asked.threads = threads.round() as usize;
             }
             let (shown, sizes) = (said.setting(asked.smallest, 1, unit), SMALLEST.0..=SMALLEST.1);
-            if let Some(smallest) = slider_row(ui, said.smallest_shape, asked.smallest, sizes, 0.1, &shown) {
+            if let Some(smallest) = slider_row(
+                ui,
+                said.smallest_shape,
+                asked.smallest,
+                usual.smallest,
+                sizes,
+                0.1,
+                &shown,
+            ) {
                 asked.smallest = smallest;
             }
             // (Grain smoothed out of a photograph, not only the specks
@@ -1439,7 +1460,15 @@ impl Ready {
                 false => said.none.to_string(),
             };
             let amounts = SMOOTHING.0..=SMOOTHING.1;
-            if let Some(smoothing) = slider_row(ui, said.smoothing, asked.smoothing, amounts, 0.1, &shown) {
+            if let Some(smoothing) = slider_row(
+                ui,
+                said.smoothing,
+                asked.smoothing,
+                usual.smoothing,
+                amounts,
+                0.1,
+                &shown,
+            ) {
                 asked.smoothing = smoothing;
             }
             // (Turned on again, a line can be as wide as when it was
@@ -1449,7 +1478,7 @@ impl Ready {
             }
             if let Some(widest) = asked.lines {
                 let (shown, widths) = (said.setting(widest, 1, unit), WIDEST_LINE.0..=WIDEST_LINE.1);
-                if let Some(widest) = slider_row(ui, said.widest_line, widest, widths, 0.1, &shown) {
+                if let Some(widest) = slider_row(ui, said.widest_line, widest, usual.lines, widths, 0.1, &shown) {
                     asked.lines = Some(widest);
                     self.line = widest;
                 }
@@ -1471,15 +1500,39 @@ impl Ready {
             let asked = &mut self.asked;
             // The picture's colors adjusted before it's made shapes, to
             // tell those that are near apart.
-            if let Some(hue) = slider_row(ui, said.hue, asked.hue, -180.0..=180.0, 1.0, &degrees(asked.hue)) {
+            if let Some(hue) = slider_row(
+                ui,
+                said.hue,
+                asked.hue,
+                usual.hue,
+                -180.0..=180.0,
+                1.0,
+                &degrees(asked.hue),
+            ) {
                 asked.hue = hue;
             }
             let shown = percent(asked.saturation);
-            if let Some(more) = slider_row(ui, said.saturation, asked.saturation, -100.0..=100.0, 1.0, &shown) {
+            if let Some(more) = slider_row(
+                ui,
+                said.saturation,
+                asked.saturation,
+                usual.saturation,
+                -100.0..=100.0,
+                1.0,
+                &shown,
+            ) {
                 asked.saturation = more;
             }
             let shown = percent(asked.brightness);
-            if let Some(more) = slider_row(ui, said.brightness, asked.brightness, -100.0..=100.0, 1.0, &shown) {
+            if let Some(more) = slider_row(
+                ui,
+                said.brightness,
+                asked.brightness,
+                usual.brightness,
+                -100.0..=100.0,
+                1.0,
+                &shown,
+            ) {
                 asked.brightness = more;
             }
             ui.add_space(4.0);
@@ -1496,27 +1549,43 @@ impl Ready {
                 asked.winding = if line == 1 { ReefLine::MAZE } else { ReefLine::CORAL };
             }
             let shown = said.setting(asked.loops, 2, unit);
-            if let Some(loops) = slider_row(ui, said.spacing, asked.loops, reef::SPACING, 0.05, &shown) {
+            if let Some(loops) = slider_row(ui, said.spacing, asked.loops, usual.loops, reef::SPACING, 0.05, &shown) {
                 asked.loops = loops;
             }
             let shown = said.figure(asked.detail, 1);
-            if let Some(detail) = slider_row(ui, said.detail, asked.detail, reef::DETAIL, 0.1, &shown) {
+            if let Some(detail) = slider_row(ui, said.detail, asked.detail, usual.detail, reef::DETAIL, 0.1, &shown) {
                 asked.detail = detail;
             }
         } else {
-            if let Some(angle) = slider_row(ui, said.angle, asked.angle, -90.0..=90.0, 1.0, &degrees(asked.angle)) {
+            if let Some(angle) = slider_row(
+                ui,
+                said.angle,
+                asked.angle,
+                usual.angle,
+                -90.0..=90.0,
+                1.0,
+                &degrees(asked.angle),
+            ) {
                 asked.angle = angle;
             }
             let (shown, spacings) = (
                 said.setting(asked.spacing, 2, unit),
                 FLASH_SPACINGS.0..=FLASH_SPACINGS.1,
             );
-            if let Some(spacing) = slider_row(ui, said.spacing, asked.spacing, spacings, 0.05, &shown) {
+            if let Some(spacing) = slider_row(ui, said.spacing, asked.spacing, usual.spacing, spacings, 0.05, &shown) {
                 asked.spacing = spacing;
             }
         }
         let shown = said.figure(asked.contrast, 0);
-        if let Some(contrast) = slider_row(ui, said.contrast, asked.contrast, -100.0..=100.0, 1.0, &shown) {
+        if let Some(contrast) = slider_row(
+            ui,
+            said.contrast,
+            asked.contrast,
+            usual.contrast,
+            -100.0..=100.0,
+            1.0,
+            &shown,
+        ) {
             asked.contrast = contrast;
         }
         let cloths = [said.light, said.dark];
@@ -1538,7 +1607,15 @@ impl Ready {
         let by_edge = !asked.subject;
         if let Some(tolerance) = asked.background.filter(|_| by_edge) {
             let share = tolerance * 100.0;
-            if let Some(share) = slider_row(ui, said.tolerance, share, 0.0..=100.0, 1.0, &percent(share)) {
+            if let Some(share) = slider_row(
+                ui,
+                said.tolerance,
+                share,
+                PhotoStitch::BACKGROUND_TOLERANCE * 100.0,
+                0.0..=100.0,
+                1.0,
+                &percent(share),
+            ) {
                 asked.background = Some(share / 100.0);
                 self.tolerance = share / 100.0;
             }
@@ -1572,6 +1649,7 @@ impl Ready {
     fn line_rows(&mut self, ui: &mut Ui, settings: &mut Settings) -> Option<Wish> {
         let said = words();
         let (lines, unit) = (&said.lines, settings.unit);
+        let usual = self.usual;
         let asked = &mut self.asked;
         let sources = [lines.drawn, lines.edges];
         let source = usize::from(asked.source == LineSource::Edges);
@@ -1585,23 +1663,39 @@ impl Ready {
         match asked.source {
             LineSource::Drawn => {
                 let shown = percent(asked.threshold);
-                if let Some(threshold) = slider_row(ui, lines.threshold, asked.threshold, 1.0..=99.0, 1.0, &shown) {
+                if let Some(threshold) = slider_row(
+                    ui,
+                    lines.threshold,
+                    asked.threshold,
+                    usual.threshold,
+                    1.0..=99.0,
+                    1.0,
+                    &shown,
+                ) {
                     asked.threshold = threshold;
                 }
             }
             LineSource::Edges => {
                 let shown = percent(asked.faint);
-                if let Some(faint) = slider_row(ui, said.detail, asked.faint, 0.0..=100.0, 1.0, &shown) {
+                if let Some(faint) = slider_row(ui, said.detail, asked.faint, usual.faint, 0.0..=100.0, 1.0, &shown) {
                     asked.faint = faint;
                 }
             }
         }
         let (shown, lengths) = (said.setting(asked.shortest, 1, unit), SHORTEST_LINE.0..=SHORTEST_LINE.1);
-        if let Some(shortest) = slider_row(ui, lines.shortest, asked.shortest, lengths, 0.5, &shown) {
+        if let Some(shortest) = slider_row(ui, lines.shortest, asked.shortest, usual.shortest, lengths, 0.5, &shown) {
             asked.shortest = shortest;
         }
         let shown = percent(asked.smoothness);
-        if let Some(smoothness) = slider_row(ui, said.smoothness, asked.smoothness, 0.0..=100.0, 1.0, &shown) {
+        if let Some(smoothness) = slider_row(
+            ui,
+            said.smoothness,
+            asked.smoothness,
+            usual.smoothness,
+            0.0..=100.0,
+            1.0,
+            &shown,
+        ) {
             asked.smoothness = smoothness;
         }
         let stitches = [LineStitch::Run, LineStitch::Bean, LineStitch::Satin];
@@ -1617,12 +1711,12 @@ impl Ready {
                 LineSource::Edges => lines.satin_width,
             };
             let (shown, widths) = (said.setting(asked.satin, 1, unit), LINE_SATIN.0..=LINE_SATIN.1);
-            if let Some(satin) = slider_row(ui, title, asked.satin, widths, 0.1, &shown) {
+            if let Some(satin) = slider_row(ui, title, asked.satin, usual.satin, widths, 0.1, &shown) {
                 asked.satin = satin;
             }
         } else {
             let (shown, lengths) = (said.setting(asked.length, 1, unit), LINE_STITCH.0..=LINE_STITCH.1);
-            if let Some(length) = slider_row(ui, said.stitch_length, asked.length, lengths, 0.1, &shown) {
+            if let Some(length) = slider_row(ui, said.stitch_length, asked.length, usual.length, lengths, 0.1, &shown) {
                 asked.length = length;
             }
         }

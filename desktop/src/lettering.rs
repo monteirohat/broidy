@@ -65,9 +65,9 @@ const LIKED: [&str; 7] = [
 const WORDS: &str = "Text";
 /// How tall their capitals are, mm; the room added between their
 /// letters, mm; and from one line of them to the next, in capitals.
-const TALL: f64 = 8.0;
-const TRACKING: f64 = 0.4;
-const LEADING: f64 = 1.5;
+pub(crate) const TALL: f64 = 8.0;
+pub(crate) const TRACKING: f64 = 0.4;
+pub(crate) const LEADING: f64 = 1.5;
 /// The radius an arc is given when words are first set round one, mm:
 /// a gentle curve, in the middle of the radius's rail, where the
 /// letters of words of any usual size stand clear of one another, to
@@ -1426,24 +1426,33 @@ impl Hand<'_> {
     }
 
     /// A length to set, shown in the unit: to two places of a
-    /// millimetre where its steps are finer than a tenth.
-    fn length(&mut self, ui: &mut Ui, title: &str, mm: f64, range: RangeInclusive<f64>, step: f64) -> Option<f64> {
+    /// millimetre where its steps are finer than a tenth. `mm` is what
+    /// it is, and what it comes set to (see [`slider_row`]).
+    fn length(
+        &mut self,
+        ui: &mut Ui,
+        title: &str,
+        mm: (f64, f64),
+        range: RangeInclusive<f64>,
+        step: f64,
+    ) -> Option<f64> {
+        let (mm, usual) = mm;
         let places = if step < 0.1 { 2 } else { 1 };
         let shown = words().setting(mm, places, self.unit);
-        slider_row(ui, title, mm, range, step, &shown)
+        slider_row(ui, title, mm, usual, range, step, &shown)
     }
 
     /// The radius of the circle the words stand round, to set: on a
     /// rail that goes on to where they're as good as straight again
-    /// ([`RADII`]).
-    fn radius(&mut self, ui: &mut Ui, title: &str, mm: f64) -> Option<f64> {
+    /// ([`RADII`]). `usual` is the radius an arc comes with.
+    fn radius(&mut self, ui: &mut Ui, title: &str, mm: f64, usual: f64) -> Option<f64> {
         let shown = words().setting(mm, 1, self.unit);
         let scale = widgets::Scale {
             share: &radius_share,
             value: &radius_at,
             stepped: &radius_stepped,
         };
-        slider_row_by(ui, title, mm, &scale, &shown)
+        slider_row_by(ui, title, mm, usual, &scale, &shown)
     }
 }
 
@@ -1645,18 +1654,18 @@ impl LetteringPanel {
         self.words_row(ui, hand, shown);
         self.font_row(ui, hand, shown);
         self.style_row(ui, hand, shown, settings);
-        if let Some(tall) = hand.length(ui, said.capital_height, height(shown), 3.0..=40.0, 0.5) {
+        if let Some(tall) = hand.length(ui, said.capital_height, (height(shown), TALL), 3.0..=40.0, 0.5) {
             hand.adjust(|lettering| set_height(lettering, tall));
         }
         let rail = closest(shown)..=furthest(shown);
-        if let Some(room) = hand.length(ui, said.tracking, shown.letter_spacing, rail, 0.1) {
+        if let Some(room) = hand.length(ui, said.tracking, (shown.letter_spacing, TRACKING), rail, 0.1) {
             hand.adjust(|lettering| lettering.letter_spacing = room);
         }
         self.kerning(ui, hand, shown);
         if shown.text.contains('\n') {
             let apart = leading(shown);
             let figure = format!("{} ×", fixed(apart, 2));
-            if let Some(apart) = slider_row(ui, said.leading, apart, 0.5..=5.0, 0.05, &figure) {
+            if let Some(apart) = slider_row(ui, said.leading, apart, LEADING, 0.5..=5.0, 0.05, &figure) {
                 hand.adjust(|lettering| set_leading(lettering, apart));
             }
         }
@@ -1665,7 +1674,15 @@ impl LetteringPanel {
         let on_path = matches!(shown.baseline, Baseline::Along { .. });
         let (wide, tall) = (shown.stretch.0 * 100.0, shown.stretch.1 * 100.0);
         if !on_path && (wide.round() != 100.0 || tall.round() != 100.0) {
-            if let Some(wide) = slider_row(ui, said.width, wide, 50.0..=200.0, 1.0, &percent(wide)) {
+            if let Some(wide) = slider_row(
+                ui,
+                said.width,
+                wide,
+                Lettering::new("", "", 1.0).stretch.0 * 100.0,
+                50.0..=200.0,
+                1.0,
+                &percent(wide),
+            ) {
                 hand.adjust(|lettering| lettering.stretch.0 = wide.round() / 100.0);
             }
             let room = titled(ui, "");
@@ -1921,7 +1938,13 @@ impl LetteringPanel {
             return;
         }
         let at = self.pair.clamp(1, letters.len() - 1);
-        if let Some(room) = hand.length(ui, said.kern, shown.kern(at), -3.0..=3.0, 0.05) {
+        if let Some(room) = hand.length(
+            ui,
+            said.kern,
+            (shown.kern(at), Lettering::new("", "", 1.0).kern(at)),
+            -3.0..=3.0,
+            0.05,
+        ) {
             hand.adjust(|lettering| lettering.set_kern(at, room));
         }
         let room = titled(ui, said.pair);
@@ -2014,10 +2037,18 @@ impl LetteringPanel {
             let align = shown.align;
             let (start, end) = (from * 100.0, to.unwrap_or(1.0) * 100.0);
             let mut set = None;
-            if let Some(start) = slider_row(ui, said.path_start, start, 0.0..=100.0, 1.0, &percent(start)) {
+            if let Some(start) = slider_row(
+                ui,
+                said.path_start,
+                start,
+                None::<f64>,
+                0.0..=100.0,
+                1.0,
+                &percent(start),
+            ) {
                 set = Some(had.started(start.round() / 100.0, closed));
             }
-            if let Some(end) = slider_row(ui, said.path_end, end, 0.0..=100.0, 1.0, &percent(end)) {
+            if let Some(end) = slider_row(ui, said.path_end, end, None::<f64>, 0.0..=100.0, 1.0, &percent(end)) {
                 set = Some(had.ended(end.round() / 100.0, closed));
             }
             if let Some(room) = set {
@@ -2065,7 +2096,7 @@ impl LetteringPanel {
             hand.change(|lettering| lettering.baseline = baseline.clone());
         }
         if radius != 0.0
-            && let Some(round) = hand.radius(ui, said.arc_radius, radius.abs())
+            && let Some(round) = hand.radius(ui, said.arc_radius, radius.abs(), ARC)
         {
             let radius = radius.signum() * round;
             hand.adjust(|lettering| lettering.baseline = Baseline::Arc { radius });

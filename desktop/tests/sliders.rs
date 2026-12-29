@@ -207,6 +207,20 @@ fn tap(harness: &mut Harness<'_, App>, name: &str) {
     harness.run_steps(3);
 }
 
+/// Sets the first few sliders the window shows otherwise than they are:
+/// each by a click three quarters of the way along it, or a quarter.
+fn set_otherwise(harness: &mut Harness<'_, App>, few: usize) {
+    for nth in 0..few {
+        let Some(slider) = (harness.query_all_by_role(egui::accesskit::Role::Slider)).nth(nth) else {
+            return;
+        };
+        let rail = slider.rect();
+        let to = if nth % 2 == 0 { 0.75 } else { 0.25 };
+        click(harness, along(rail, to));
+        harness.run_steps(8);
+    }
+}
+
 /// The eraser's Size, in the bar under the cloth: 1 to 40 mm by halves,
 /// 3 mm as it comes.
 const ERASER: (f64, f64) = (1.0, 40.0);
@@ -301,6 +315,34 @@ fn a_slider_marks_where_it_comes_set_and_one_that_comes_nowhere_has_no_mark() {
             stripe.expand(8.0),
             6,
         );
+
+        // Whole panels, to be looked at: a fill's and a satin's settings,
+        // an eye's, and the next words', the first few sliders of each
+        // set otherwise than they come, so their marks show.
+        let mut harness = at_stitches(theme, "square");
+        set_otherwise(&mut harness, 4);
+        keep(&mut harness, &format!("panel-fill-{named}"));
+        tap(&mut harness, "Satin");
+        set_otherwise(&mut harness, 4);
+        keep(&mut harness, &format!("panel-satin-{named}"));
+        for tool in [Tool::Eye, Tool::Flower] {
+            let mut harness = at_work(theme, tool);
+            for over in [Panel::Layers, Panel::Sequence] {
+                app(&mut harness).settings.collapses(over.name(), true);
+            }
+            let middle = app(&mut harness).on_screen(pt(0.0, 0.0));
+            click(&mut harness, middle);
+            harness.run_steps(3);
+            set_otherwise(&mut harness, 4);
+            keep(&mut harness, &format!("panel-{tool:?}-{named}"));
+        }
+        let mut harness = at_work(theme, Tool::Type);
+        for over in [Panel::Layers, Panel::Sequence] {
+            app(&mut harness).settings.collapses(over.name(), true);
+        }
+        harness.run_steps(3);
+        set_otherwise(&mut harness, 2);
+        keep(&mut harness, &format!("panel-lettering-{named}"));
     }
 }
 
@@ -498,4 +540,203 @@ fn two_clicks_on_a_slider_put_it_back_where_it_comes_set_as_one_change() {
         "one Undo after two clicks that did nothing: {:?}",
         sewn(&mut harness)
     );
+}
+
+/// What two clicks on a slider can have changed: the design, and the
+/// tools as they're set.
+fn state(harness: &mut Harness<'_, App>) -> (broidy_engine::model::Design, ToolSettings) {
+    let app = app(harness);
+    (app.document().design.clone(), app.tools.set)
+}
+
+/// What a slider is told by: its name, before what it's set to.
+fn told(node: &egui_kittest::Node<'_>) -> String {
+    let label = node.accesskit_node().label().unwrap_or_default();
+    label
+        .split_once(": ")
+        .map_or(label.as_str(), |(name, _)| name)
+        .to_string()
+}
+
+/// One of the sliders that go by a name: the first, or one after it.
+fn nth_slider<'a>(harness: &'a Harness<'_, App>, name: &str, nth: usize) -> egui_kittest::Node<'a> {
+    (harness.query_all_by_role(egui::accesskit::Role::Slider))
+        .filter(|node| told(node) == name)
+        .nth(nth)
+        .unwrap_or_else(|| panic!("a slider for {name}, {nth} after the first"))
+}
+
+/// Two clicks on every slider the window shows, one slider after
+/// another, each at an end of its rail its knob isn't at. Gives each by
+/// name, with whether the two clicks left everything as it came: which
+/// is so only where they put it back where a new one comes set.
+fn gone_through(made: &dyn Fn() -> Harness<'static, App>) -> Vec<(String, bool)> {
+    let mut harness = made();
+    let fresh = state(&mut harness);
+    let mut all: Vec<(String, usize)> = Vec::new();
+    for node in harness.query_all_by_role(egui::accesskit::Role::Slider) {
+        let name = told(&node);
+        let nth = all.iter().filter(|(other, _)| *other == name).count();
+        all.push((name, nth));
+    }
+    let mut gone = Vec::new();
+    for (name, nth) in all {
+        nth_slider(&harness, &name, nth).scroll_to_me();
+        harness.run_steps(4);
+        let rail = nth_slider(&harness, &name, nth).rect();
+        // (The end its knob is further from, where it says how far along
+        // it is.)
+        let slider = nth_slider(&harness, &name, nth);
+        let said = slider.accesskit_node();
+        let low = match (said.numeric_value(), said.min_numeric_value(), said.max_numeric_value()) {
+            (Some(now), Some(least), Some(most)) if most > least => (now - least) / (most - least) < 0.5,
+            _ => false,
+        };
+        let mut at = along(rail, if low { 0.92 } else { 0.08 });
+        click(&mut harness, at);
+        if state(&mut harness) == fresh {
+            // (Its knob was at that end: the other, then, as a click of
+            // its own.)
+            harness.run_steps(12);
+            at = along(rail, if low { 0.08 } else { 0.92 });
+            click(&mut harness, at);
+        }
+        assert!(
+            state(&mut harness) != fresh,
+            "{name}: a click at neither end of it set it otherwise"
+        );
+        click(&mut harness, at);
+        harness.run_steps(3);
+        let back = state(&mut harness) == fresh;
+        gone.push((name, back));
+        if !back {
+            harness = made();
+            assert!(state(&mut harness) == fresh);
+        }
+    }
+    gone
+}
+
+/// The sliders that come set nowhere, by where they are and their name:
+/// two clicks on one of these are two clicks.
+const NOWHERE: [(&str, &str); 2] = [("Tartan", "Stripe 1"), ("Tartan", "Stripe 2")];
+
+/// How many sliders each place shows, as the test below goes through
+/// them: a place that shows another, or one fewer, says so there.
+const COUNTED: &str = "Fill 7, Satin 6, Run 1, Contour 2, Blanket 2, Appliqué 3, Meander 8, Cross-stitch 1, \
+                       Tartan 4, Pattern Fill 4, Flow Run 14, Couching 2, Run 1, Line 1, Polygon 1, Star 2, Satin 2, \
+                       Fill 2, Eraser 1, BlobBrush 2, Brush 1, Fill, its style 10, Contour, open 2, Eye, Anime 14, \
+                       Eye, Sleeping 7, Flower, Peony 21";
+
+#[test]
+fn every_slider_that_comes_set_somewhere_is_put_back_where_a_new_one_comes() {
+    type Made = Box<dyn Fn() -> Harness<'static, App>>;
+    let mut places: Vec<(String, Made)> = Vec::new();
+    // What's drawn, sewn as each kind there is, as that kind comes.
+    for kind in [
+        "Fill",
+        "Satin",
+        "Run",
+        "Contour",
+        "Blanket",
+        "Appliqué",
+        "Meander",
+        "Cross-stitch",
+        "Tartan",
+        "Pattern Fill",
+        "Flow Run",
+        "Couching",
+    ] {
+        let made = move || {
+            let mut harness = at_stitches(egui::Theme::Light, "square");
+            if kind != "Fill" {
+                tap(&mut harness, kind);
+            }
+            harness
+        };
+        places.push((kind.to_string(), Box::new(made)));
+    }
+    // The tools, as each is first taken up.
+    for tool in [
+        Tool::Run,
+        Tool::Line,
+        Tool::Polygon,
+        Tool::Star,
+        Tool::Satin,
+        Tool::Fill,
+        Tool::Eraser,
+        Tool::BlobBrush,
+        Tool::Brush,
+    ] {
+        let made = move || at_work(egui::Theme::Light, tool);
+        places.push((format!("{tool:?}"), Box::new(made)));
+    }
+    // A fill with its style's own rows opened, and a contour that
+    // stands open.
+    let made = || {
+        let mut harness = at_stitches(egui::Theme::Light, "square");
+        harness.get_by_label("Adjust Style").click();
+        harness.run_steps(3);
+        harness
+    };
+    places.push(("Fill, its style".to_string(), Box::new(made)));
+    let made = || {
+        let mut harness = at_stitches(egui::Theme::Light, "square");
+        tap(&mut harness, "Contour");
+        tap(&mut harness, "Open");
+        harness
+    };
+    places.push(("Contour, open".to_string(), Box::new(made)));
+    // An eye and a flower of each style, as the generators make them.
+    let generated = |tool: Tool, set: Box<dyn Fn(&mut ToolSettings)>| {
+        move || {
+            let mut harness = at_work(egui::Theme::Light, tool);
+            for over in [Panel::Layers, Panel::Sequence] {
+                app(&mut harness).settings.collapses(over.name(), true);
+            }
+            set(&mut app(&mut harness).tools.set);
+            harness.run_steps(2);
+            let middle = app(&mut harness).on_screen(pt(0.0, 0.0));
+            click(&mut harness, middle);
+            harness.run_steps(3);
+            harness
+        }
+    };
+    // (Every style of each was gone through once, as this was written:
+    // these are the ones with the most to set, and a closed eye. Each of
+    // their sliders makes the eye or the flower again four times over.)
+    use broidy_engine::model::{EyeStyle, FlowerStyle};
+    for style in [EyeStyle::Anime, EyeStyle::Sleeping] {
+        let set = move |set: &mut ToolSettings| (set.eye_style, set.eye_preset) = (style, None);
+        places.push((format!("Eye, {style:?}"), Box::new(generated(Tool::Eye, Box::new(set)))));
+    }
+    let style = FlowerStyle::Peony;
+    let set = move |set: &mut ToolSettings| (set.flower_style, set.flower_preset) = (style, None);
+    places.push((
+        format!("Flower, {style:?}"),
+        Box::new(generated(Tool::Flower, Box::new(set))),
+    ));
+    let (mut wrong, mut counted) = (Vec::new(), Vec::new());
+    for (place, made) in &places {
+        let gone = gone_through(made.as_ref());
+        counted.push(format!("{place} {}", gone.len()));
+        for (name, back) in gone {
+            let nowhere = NOWHERE.contains(&(place.as_str(), name.as_str()));
+            match (back, nowhere) {
+                (false, false) => wrong.push(format!(
+                    "{place}, {name}: two clicks left it set otherwise than it came"
+                )),
+                (true, true) => wrong.push(format!("{place}, {name}: put back, and it comes set nowhere")),
+                _ => {}
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of them ({}):\n{}",
+        wrong.len(),
+        counted.join(", "),
+        wrong.join("\n")
+    );
+    assert_eq!(counted.join(", "), COUNTED);
 }

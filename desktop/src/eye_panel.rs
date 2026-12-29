@@ -237,6 +237,8 @@ impl EyePanel {
         let theirs = &said.eye;
         let unit = settings.unit;
         let eye = &self.shown(picked);
+        // (As an eye of its style comes: what each slider comes set to.)
+        let usual = &Eye::of(eye.style);
         let pair = match picked {
             Picked::Pair(pair) => Some(pair),
             Picked::Eye(_) => None,
@@ -269,13 +271,37 @@ impl EyePanel {
                 wanted = Some(Wanted::Made(preset));
             }
             let (least, most) = SIZES;
-            if let Some(width) = slider_row(ui, said.width, eye.width, least..=most, 0.5, &length(eye.width)) {
+            if let Some(width) = slider_row(
+                ui,
+                said.width,
+                eye.width,
+                usual.width,
+                least..=most,
+                0.5,
+                &length(eye.width),
+            ) {
                 wanted = Some(Wanted::Tried(Eye { width, ..eye.clone() }));
             }
-            if let Some(height) = slider_row(ui, said.height, eye.height, least..=most, 0.5, &length(eye.height)) {
+            if let Some(height) = slider_row(
+                ui,
+                said.height,
+                eye.height,
+                usual.height,
+                least..=most,
+                0.5,
+                &length(eye.height),
+            ) {
                 wanted = Some(Wanted::Tried(Eye { height, ..eye.clone() }));
             }
-            if let Some(turn) = slider_row(ui, said.rotation, eye.turn, -180.0..=180.0, 1.0, &degrees(eye.turn)) {
+            if let Some(turn) = slider_row(
+                ui,
+                said.rotation,
+                eye.turn,
+                usual.turn,
+                -180.0..=180.0,
+                1.0,
+                &degrees(eye.turn),
+            ) {
                 wanted = Some(Wanted::Tried(Eye { turn, ..eye.clone() }));
             }
             if pair.is_none() {
@@ -291,7 +317,15 @@ impl EyePanel {
         // How round it is, and (open) where it looks.
         if self.section(ui, "shape", theirs.shape, None).0 {
             let round = eye.roundness * 100.0;
-            if let Some(round) = slider_row(ui, theirs.roundness, round, 0.0..=100.0, 1.0, &percent(round)) {
+            if let Some(round) = slider_row(
+                ui,
+                theirs.roundness,
+                round,
+                usual.roundness * 100.0,
+                0.0..=100.0,
+                1.0,
+                &percent(round),
+            ) {
                 wanted = Some(Wanted::Tried(Eye {
                     roundness: round / 100.0,
                     ..eye.clone()
@@ -302,7 +336,7 @@ impl EyePanel {
                 // the handle on the cloth sets it too, and the field and
                 // the slider go with it.)
                 let [typed_across, typed_down] = &mut self.looks;
-                let comes = Eye::of(eye.style).look;
+                let comes = usual.look;
                 if let Some(across) = look_row(ui, theirs.look_across, eye.look.x, comes.x, typed_across) {
                     wanted = Some(across.wanted(Eye {
                         look: pt(across.share(), eye.look.y),
@@ -345,7 +379,15 @@ impl EyePanel {
             if shown && eye.iris {
                 self.color_row(ui, settings, eye, Strands::Iris, coloring, &mut wanted);
                 let size = eye.iris_size * 100.0;
-                if let Some(size) = slider_row(ui, said.size, size, 10.0..=100.0, 1.0, &percent(size)) {
+                if let Some(size) = slider_row(
+                    ui,
+                    said.size,
+                    size,
+                    usual.iris_size * 100.0,
+                    10.0..=100.0,
+                    1.0,
+                    &percent(size),
+                ) {
                     wanted = Some(Wanted::Tried(Eye {
                         iris_size: size / 100.0,
                         ..eye.clone()
@@ -397,8 +439,20 @@ impl EyePanel {
                 if eye.limbus {
                     let (least, most) = LIMBUS_WIDTH;
                     let wide = eye.limbus_width_sewn();
+                    let unsaid = Eye {
+                        limbus_width: None,
+                        ..eye.clone()
+                    };
                     let widened = ui.push_id("rim-width", |ui| {
-                        slider_row(ui, theirs.rim_width, wide, least..=most, 0.1, &length(wide))
+                        slider_row(
+                            ui,
+                            theirs.rim_width,
+                            wide,
+                            unsaid.limbus_width_sewn(),
+                            least..=most,
+                            0.1,
+                            &length(wide),
+                        )
                     });
                     if let Some(wide) = widened.inner {
                         wanted = Some(Wanted::Tried(Eye {
@@ -440,7 +494,15 @@ impl EyePanel {
             if shown && eye.pupil {
                 self.color_row(ui, settings, eye, Strands::Pupil, coloring, &mut wanted);
                 let size = eye.pupil_size * 100.0;
-                if let Some(size) = slider_row(ui, said.size, size, 5.0..=100.0, 1.0, &percent(size)) {
+                if let Some(size) = slider_row(
+                    ui,
+                    said.size,
+                    size,
+                    usual.pupil_size * 100.0,
+                    5.0..=100.0,
+                    1.0,
+                    &percent(size),
+                ) {
                     wanted = Some(Wanted::Tried(Eye {
                         pupil_size: size / 100.0,
                         ..eye.clone()
@@ -475,7 +537,15 @@ impl EyePanel {
                 if eye.highlights > 0 {
                     self.color_row(ui, settings, eye, Strands::Highlight, coloring, &mut wanted);
                     let size = eye.highlight_size * 100.0;
-                    if let Some(size) = slider_row(ui, said.size, size, 5.0..=60.0, 1.0, &percent(size)) {
+                    if let Some(size) = slider_row(
+                        ui,
+                        said.size,
+                        size,
+                        usual.highlight_size * 100.0,
+                        5.0..=60.0,
+                        1.0,
+                        &percent(size),
+                    ) {
                         wanted = Some(Wanted::Tried(Eye {
                             highlight_size: size / 100.0,
                             ..eye.clone()
@@ -483,7 +553,15 @@ impl EyePanel {
                     }
                     if eye.highlights > 1 {
                         let size = eye.highlight_2_size * 100.0;
-                        if let Some(size) = slider_row(ui, theirs.second_size, size, 5.0..=30.0, 1.0, &percent(size)) {
+                        if let Some(size) = slider_row(
+                            ui,
+                            theirs.second_size,
+                            size,
+                            usual.highlight_2_size * 100.0,
+                            5.0..=30.0,
+                            1.0,
+                            &percent(size),
+                        ) {
                             wanted = Some(Wanted::Tried(Eye {
                                 highlight_2_size: size / 100.0,
                                 ..eye.clone()
@@ -491,7 +569,9 @@ impl EyePanel {
                         }
                     }
                     let shown = degrees(eye.light);
-                    if let Some(light) = slider_row(ui, theirs.light_from, eye.light, 0.0..=360.0, 5.0, &shown) {
+                    if let Some(light) =
+                        slider_row(ui, theirs.light_from, eye.light, usual.light, 0.0..=360.0, 5.0, &shown)
+                    {
                         wanted = Some(Wanted::Tried(Eye { light, ..eye.clone() }));
                     }
                 }
@@ -513,7 +593,7 @@ impl EyePanel {
             let (least, most) = LINE_WIDTHS;
             let wide = eye.outline_width;
             let shown = said.setting(wide, 1, unit);
-            if let Some(wide) = slider_row(ui, said.width, wide, least..=most, 0.1, &shown) {
+            if let Some(wide) = slider_row(ui, said.width, wide, usual.outline_width, least..=most, 0.1, &shown) {
                 wanted = Some(Wanted::Tried(Eye {
                     outline_width: wide,
                     ..eye.clone()
@@ -556,7 +636,15 @@ impl EyePanel {
         if self.section(ui, "lashes", part(EyePart::Lashes), None).0 {
             let count = f64::from(eye.lashes);
             let shown = eye.lashes.to_string();
-            if let Some(count) = slider_row(ui, said.count, count, 0.0..=LASHES, 1.0, &shown) {
+            if let Some(count) = slider_row(
+                ui,
+                said.count,
+                count,
+                f64::from(usual.lashes),
+                0.0..=LASHES,
+                1.0,
+                &shown,
+            ) {
                 wanted = Some(Wanted::Tried(Eye {
                     lashes: count.round().max(0.0) as u32,
                     ..eye.clone()
@@ -565,7 +653,15 @@ impl EyePanel {
             if eye.lashes > 0 {
                 let (least, most) = LASH_LENGTHS;
                 let long = eye.lash_length;
-                if let Some(long) = slider_row(ui, said.length, long, least..=most, 0.1, &length(long)) {
+                if let Some(long) = slider_row(
+                    ui,
+                    said.length,
+                    long,
+                    usual.lash_length,
+                    least..=most,
+                    0.1,
+                    &length(long),
+                ) {
                     wanted = Some(Wanted::Tried(Eye {
                         lash_length: long,
                         ..eye.clone()
@@ -589,7 +685,15 @@ impl EyePanel {
                 let count = f64::from(eye.lower_lash_count);
                 let shown = eye.lower_lash_count.to_string();
                 let counted = ui.push_id("lower-lash-count", |ui| {
-                    slider_row(ui, said.count, count, 1.0..=LASHES, 1.0, &shown)
+                    slider_row(
+                        ui,
+                        said.count,
+                        count,
+                        f64::from(usual.lower_lash_count),
+                        1.0..=LASHES,
+                        1.0,
+                        &shown,
+                    )
                 });
                 if let Some(count) = counted.inner {
                     wanted = Some(Wanted::Tried(Eye {
@@ -600,7 +704,15 @@ impl EyePanel {
                 let (least, most) = LASH_LENGTHS;
                 let long = eye.lower_lash_length;
                 let lengthened = ui.push_id("lower-lash-length", |ui| {
-                    slider_row(ui, said.length, long, least..=most, 0.1, &length(long))
+                    slider_row(
+                        ui,
+                        said.length,
+                        long,
+                        usual.lower_lash_length,
+                        least..=most,
+                        0.1,
+                        &length(long),
+                    )
                 });
                 if let Some(long) = lengthened.inner {
                     wanted = Some(Wanted::Tried(Eye {
@@ -699,6 +811,10 @@ impl EyePanel {
         }
         let mut wanted = None;
         let (expression, k) = eye.expression_sewn();
+        let unsaid = Eye {
+            expression_intensity: None,
+            ..eye.clone()
+        };
         let now = (Expression::ALL.iter())
             .position(|each| *each == expression)
             .unwrap_or(0);
@@ -714,7 +830,15 @@ impl EyePanel {
         if expression != Expression::Neutral {
             let strong = k * 100.0;
             let slid = ui.push_id("intensity", |ui| {
-                slider_row(ui, theirs.intensity, strong, 0.0..=100.0, 1.0, &percent(strong))
+                slider_row(
+                    ui,
+                    theirs.intensity,
+                    strong,
+                    unsaid.expression_sewn().1 * 100.0,
+                    0.0..=100.0,
+                    1.0,
+                    &percent(strong),
+                )
             });
             if let Some(strong) = slid.inner {
                 wanted = Some(Wanted::Tried(Eye {
@@ -774,6 +898,7 @@ impl EyePanel {
                 ui,
                 theirs.thickness,
                 thick,
+                Eyebrow::default().thickness,
                 least..=most,
                 0.1,
                 &said.setting(thick, 1, unit),
@@ -792,6 +917,7 @@ impl EyePanel {
                 ui,
                 theirs.brow_height,
                 high,
+                Eyebrow::default().rise * 100.0,
                 least * 100.0..=most * 100.0,
                 1.0,
                 &percent(high),
@@ -836,6 +962,16 @@ impl EyePanel {
             return wanted;
         }
         let texture = eye.texture();
+        // (And as its pattern comes, with nothing of it said.)
+        let unsaid = Eye {
+            texture_amount: None,
+            texture_variation: None,
+            fibre_spacing: None,
+            fibre_length: None,
+            spiral_turn: None,
+            ..eye.clone()
+        };
+        let comes = unsaid.texture();
         let amount = texture.amount * 100.0;
         let (least, most) = TEXTURE_AMOUNT;
         let slid = ui.push_id("texture-amount", |ui| {
@@ -843,6 +979,7 @@ impl EyePanel {
                 ui,
                 theirs.amount,
                 amount,
+                comes.amount * 100.0,
                 least * 100.0..=most * 100.0,
                 1.0,
                 &percent(amount),
@@ -856,7 +993,15 @@ impl EyePanel {
         }
         let unlike = texture.variation * 100.0;
         let slid = ui.push_id("texture-variation", |ui| {
-            slider_row(ui, theirs.variation, unlike, 0.0..=100.0, 1.0, &percent(unlike))
+            slider_row(
+                ui,
+                theirs.variation,
+                unlike,
+                comes.variation * 100.0,
+                0.0..=100.0,
+                1.0,
+                &percent(unlike),
+            )
         });
         if let Some(unlike) = slid.inner {
             wanted = Some(Wanted::Tried(Eye {
@@ -871,6 +1016,7 @@ impl EyePanel {
                 ui,
                 said.spacing,
                 apart,
+                comes.spacing,
                 least..=most,
                 0.1,
                 &said.setting(apart, 1, unit),
@@ -885,7 +1031,15 @@ impl EyePanel {
         let (least, most) = FIBRE_LENGTH;
         let long = texture.length * 100.0;
         let slid = ui.push_id("fibre-length", |ui| {
-            slider_row(ui, said.length, long, least * 100.0..=most * 100.0, 1.0, &percent(long))
+            slider_row(
+                ui,
+                said.length,
+                long,
+                comes.length * 100.0,
+                least * 100.0..=most * 100.0,
+                1.0,
+                &percent(long),
+            )
         });
         if let Some(long) = slid.inner {
             wanted = Some(Wanted::Tried(Eye {
@@ -900,6 +1054,7 @@ impl EyePanel {
                     ui,
                     theirs.spiral_turn,
                     turn,
+                    comes.turn,
                     -SPIRAL_MOST..=SPIRAL_MOST,
                     1.0,
                     &degrees(turn),
@@ -962,15 +1117,33 @@ impl EyePanel {
         }
         let (least, most) = SEPARATION;
         let apart = pair.separation;
+        // (A pair comes as far apart as its eye is wide, and not turned.)
+        let comes = EyePair::of(&pair.single());
         let shown = said.setting(apart, 1, unit);
-        if let Some(separation) = slider_row(ui, theirs.separation, apart, least..=most, 0.5, &shown) {
+        if let Some(separation) = slider_row(
+            ui,
+            theirs.separation,
+            apart,
+            comes.separation,
+            least..=most,
+            0.5,
+            &shown,
+        ) {
             asked = Some(Paired::Tried(EyePair {
                 separation,
                 ..pair.clone()
             }));
         }
         let turned = degrees(pair.turn);
-        if let Some(turn) = slider_row(ui, theirs.pair_rotation, pair.turn, -180.0..=180.0, 1.0, &turned) {
+        if let Some(turn) = slider_row(
+            ui,
+            theirs.pair_rotation,
+            pair.turn,
+            Eye::of(pair.eye.style).turn,
+            -180.0..=180.0,
+            1.0,
+            &turned,
+        ) {
             asked = Some(Paired::Tried(EyePair { turn, ..pair.clone() }));
         }
         if let Some(mirror) = toggle_row(ui, theirs.mirror, "", pair.mirror) {

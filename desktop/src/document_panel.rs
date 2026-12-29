@@ -665,7 +665,8 @@ impl DocumentPanel {
         let top = ui.cursor().left_top();
         let narrow = set.narrow_satin;
         let shown = said.setting(narrow, 1, unit);
-        let slid = slider_row(ui, said.narrow_satin, narrow, 0.0..=3.0, 0.1, &shown);
+        let usual = broidy_engine::model::Settings::default().narrow_satin;
+        let slid = slider_row(ui, said.narrow_satin, narrow, usual, 0.0..=3.0, 0.1, &shown);
         // (What it's for, to hover for on its name: the slider under it
         // is the pointer's to drag.)
         let name = Rect::from_min_size(top, vec2(ui.available_width(), 18.0));

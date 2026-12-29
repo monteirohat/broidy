@@ -756,23 +756,27 @@ pub(crate) fn note(ui: &mut Ui, text: &str) {
 /// A setting that's a number: its name with what it's at over a slider
 /// as wide as the room. Dragged past the ends it usually has, a value
 /// that's there already keeps them that far apart. Gives what it's set
-/// to, when it's set otherwise.
+/// to, when it's set otherwise. `usual` is what it comes set to, where
+/// it comes set to anything: what a new object's is, the one this kind,
+/// this cloth and this object make it (see [`widgets::slider_by`]).
 pub(crate) fn slider_row(
     ui: &mut Ui,
     title: &str,
     value: f64,
+    usual: impl Into<Option<f64>>,
     range: RangeInclusive<f64>,
     step: f64,
     shown: &str,
 ) -> Option<f64> {
+    let usual = usual.into();
     slider_head(ui, title, shown);
     let range = range.start().min(value)..=range.end().max(value);
     let mut now = value;
     let wide = ui.available_width();
-    let slider = widgets::slider(ui, title, &mut now, None, range, step, wide, shown);
+    let slider = widgets::slider(ui, title, &mut now, usual, range, step, wide, shown);
     ui.add_space(6.0);
     // (To what a step can say, and no further.)
-    let now = (now * 1e4).round() / 1e4;
+    let now = stepped(now, usual);
     (slider.changed() && now != value).then_some(now)
 }
 
@@ -791,15 +795,17 @@ pub(crate) fn slider_row_by(
     ui: &mut Ui,
     title: &str,
     value: f64,
+    usual: impl Into<Option<f64>>,
     scale: &widgets::Scale<'_>,
     shown: &str,
 ) -> Option<f64> {
+    let usual = usual.into();
     slider_head(ui, title, shown);
     let mut now = value;
     let wide = ui.available_width();
-    let slider = widgets::slider_by(ui, title, &mut now, None, scale, wide, shown);
+    let slider = widgets::slider_by(ui, title, &mut now, usual, scale, wide, shown);
     ui.add_space(6.0);
-    let now = (now * 1e4).round() / 1e4;
+    let now = stepped(now, usual);
     (slider.changed() && now != value).then_some(now)
 }
 
@@ -986,11 +992,20 @@ impl Form<'_> {
     }
 
     /// A length to set, shown in the unit: to two places of a
-    /// millimetre where its steps are finer than a tenth.
-    fn length(&mut self, ui: &mut Ui, title: &str, mm: f64, range: RangeInclusive<f64>, step: f64) -> Option<f64> {
+    /// millimetre where its steps are finer than a tenth. `usual` is
+    /// what it comes set to (see [`slider_row`]).
+    fn length(
+        &mut self,
+        ui: &mut Ui,
+        title: &str,
+        mm: f64,
+        usual: impl Into<Option<f64>>,
+        range: RangeInclusive<f64>,
+        step: f64,
+    ) -> Option<f64> {
         let places = if step < 0.1 { 2 } else { 1 };
         let shown = words().setting(mm, places, self.unit);
-        slider_row(ui, title, mm, range, step, &shown)
+        slider_row(ui, title, mm, usual, range, step, &shown)
     }
 
     /// A length to set (see [`Form::length`]), with what it sets said
@@ -1302,14 +1317,34 @@ fn style_rows(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, cloth: &Fabri
     let spacing = fill.spacing.unwrap_or(cloth.fill_spacing);
     let rows = f64::from(fill.stagger_rows(spacing, fill.length_on(cloth)));
     let shown = format!("{}", rows as u32);
-    if let Some(rows) = slider_row(ui, said.stagger, rows, STAGGERS.0..=STAGGERS.1, 1.0, &shown) {
+    let unsaid = FillStitch {
+        stagger: None,
+        ..fill.clone()
+    };
+    let comes = f64::from(unsaid.stagger_rows(spacing, fill.length_on(cloth)));
+    if let Some(rows) = slider_row(ui, said.stagger, rows, comes, STAGGERS.0..=STAGGERS.1, 1.0, &shown) {
         adjust!(form, Fill, |fill| fill.stagger = Some(rows.round().max(1.0) as u32));
     }
     let wander = fill.randomness;
-    if let Some(wander) = slider_row(ui, said.randomness, wander, 0.0..=100.0, 1.0, &percent(wander)) {
+    if let Some(wander) = slider_row(
+        ui,
+        said.randomness,
+        wander,
+        FillStitch::default().randomness,
+        0.0..=100.0,
+        1.0,
+        &percent(wander),
+    ) {
         adjust!(form, Fill, |fill| fill.randomness = wander);
     }
-    if let Some(deep) = form.length(ui, said.feather, fill.feather, FEATHERS.0..=FEATHERS.1, 0.1) {
+    if let Some(deep) = form.length(
+        ui,
+        said.feather,
+        fill.feather,
+        FillStitch::default().feather,
+        FEATHERS.0..=FEATHERS.1,
+        0.1,
+    ) {
         adjust!(form, Fill, |fill| fill.feather = deep);
     }
     // (With no feather there are no ragged ends to say anything of.)
@@ -1433,7 +1468,15 @@ fn yarn_rows(
                 .and_then(|place| YarnCorner::ALL.get(place).copied());
             change!(form, Couching, |yarn| yarn.corner = corner);
         }
-        if let Some(angle) = slider_row(ui, said.angle, yarn.angle, -90.0..=90.0, 1.0, &degrees(yarn.angle)) {
+        if let Some(angle) = slider_row(
+            ui,
+            said.angle,
+            yarn.angle,
+            CouchingStitch::default().angle,
+            -90.0..=90.0,
+            1.0,
+            &degrees(yarn.angle),
+        ) {
             form.adjust(|object| {
                 object.turn_rows(angle);
             });
@@ -1462,19 +1505,35 @@ fn yarn_rows(
 /// and what's sewn under it.
 fn fill_rows(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, cloth: &FabricPreset) {
     let said = words();
-    if let Some(angle) = slider_row(ui, said.angle, fill.angle, -90.0..=90.0, 1.0, &degrees(fill.angle)) {
+    if let Some(angle) = slider_row(
+        ui,
+        said.angle,
+        fill.angle,
+        FillStitch::default().angle,
+        -90.0..=90.0,
+        1.0,
+        &degrees(fill.angle),
+    ) {
         form.adjust(|object| {
             object.turn_rows(angle);
         });
     }
     let spacing = fill.spacing.unwrap_or(cloth.fill_spacing);
-    if let Some(spacing) = form.length(ui, said.spacing, spacing, 0.15..=0.8, 0.01) {
+    if let Some(spacing) = form.length(ui, said.spacing, spacing, cloth.fill_spacing, 0.15..=0.8, 0.01) {
         adjust!(form, Fill, |fill| fill.spacing = Some(spacing));
     }
     // Thinning out toward one side: and, with Flip, toward the other.
     let fade = fill.fade.abs();
     let toward = if fill.fade < 0.0 { -1.0 } else { 1.0 };
-    if let Some(fade) = slider_row(ui, said.fade, fade, 0.0..=100.0, 1.0, &percent(fade)) {
+    if let Some(fade) = slider_row(
+        ui,
+        said.fade,
+        fade,
+        FillStitch::default().fade.abs(),
+        0.0..=100.0,
+        1.0,
+        &percent(fade),
+    ) {
         adjust!(form, Fill, |fill| fill.fade = toward * fade);
     }
     if fill.fade != 0.0 {
@@ -1485,11 +1544,15 @@ fn fill_rows(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, cloth: &Fabric
         }
     }
     let length = fill.length_on(cloth);
-    if let Some(length) = form.length(ui, said.length, length, 1.5..=7.0, 0.1) {
+    let unsaid = FillStitch {
+        length: None,
+        ..fill.clone()
+    };
+    if let Some(length) = form.length(ui, said.length, length, unsaid.length_on(cloth), 1.5..=7.0, 0.1) {
         adjust!(form, Fill, |fill| fill.length = Some(length));
     }
     let pull = fill.pull.unwrap_or(cloth.fill_pull);
-    if let Some(pull) = form.length(ui, said.pull_comp, pull, 0.0..=0.6, 0.05) {
+    if let Some(pull) = form.length(ui, said.pull_comp, pull, cloth.fill_pull, 0.0..=0.6, 0.05) {
         adjust!(form, Fill, |fill| fill.pull = Some(pull));
     }
     // (A fill that fades has nothing under it to show through.)
@@ -1508,7 +1571,14 @@ fn fill_rows(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, cloth: &Fabric
     }
     if sewn.edge || sewn.rows {
         let inset = fill.underlay_inset.unwrap_or(defaults::UNDERLAY_INSET);
-        if let Some(inset) = form.length(ui, said.inset, inset, 0.0..=defaults::UNDERLAY_INSET_MOST, 0.05) {
+        if let Some(inset) = form.length(
+            ui,
+            said.inset,
+            inset,
+            defaults::UNDERLAY_INSET,
+            0.0..=defaults::UNDERLAY_INSET_MOST,
+            0.05,
+        ) {
             adjust!(form, Fill, |fill| fill.underlay_inset = Some(inset));
         }
     }
@@ -1516,7 +1586,7 @@ fn fill_rows(ui: &mut Ui, form: &mut Form<'_>, fill: &FillStitch, cloth: &Fabric
     // under it.
     if sewn.rows {
         let gap = fill.underlay_spacing.unwrap_or(cloth.fill_underlay_spacing);
-        if let Some(gap) = form.length(ui, said.row_gap, gap, UNDERLAY_GAPS, 0.1) {
+        if let Some(gap) = form.length(ui, said.row_gap, gap, cloth.fill_underlay_spacing, UNDERLAY_GAPS, 0.1) {
             adjust!(form, Fill, |fill| fill.underlay_spacing = Some(gap));
         }
     }
@@ -1555,7 +1625,7 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
     // (A column drawn as its sides, or found in a shape, is as wide as
     // that makes it.)
     let along = satin.column == SatinColumn::Centerline;
-    if along && let Some(width) = form.length(ui, said.width, satin.width, 1.0..=10.0, 0.1) {
+    if along && let Some(width) = form.length(ui, said.width, satin.width, SatinStitch::USUAL_WIDTH, 1.0..=10.0, 0.1) {
         adjust!(form, Satin, |satin| satin.width = width);
     }
     // What it does at a sharp corner: its stitches turn round it, or
@@ -1591,7 +1661,7 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
         }
     }
     let spacing = satin.spacing.unwrap_or(cloth.satin_spacing);
-    if let Some(spacing) = form.length(ui, said.density, spacing, 0.2..=1.0, 0.01) {
+    if let Some(spacing) = form.length(ui, said.density, spacing, cloth.satin_spacing, 0.2..=1.0, 0.01) {
         adjust!(form, Satin, |satin| satin.spacing = Some(spacing));
     }
     // Where across the column that's measured, from the outside of each
@@ -1599,14 +1669,23 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
     // the older word for the middle with it.)
     let at = satin.measured_at();
     let shown = percent(at * 100.0);
-    if let Some(at) = slider_row(ui, said.spacing_at, at, 0.0..=defaults::SPACING_AT_MOST, 0.01, &shown) {
+    let comes = SatinStitch::of_width(SatinStitch::USUAL_WIDTH);
+    if let Some(at) = slider_row(
+        ui,
+        said.spacing_at,
+        at,
+        comes.measured_at(),
+        0.0..=defaults::SPACING_AT_MOST,
+        0.01,
+        &shown,
+    ) {
         adjust!(form, Satin, |satin| {
             satin.spacing_at = (at > 0.0).then_some(at);
             satin.even = false;
         });
     }
     let pull = satin.pull.unwrap_or(cloth.satin_pull);
-    if let Some(pull) = form.length(ui, said.pull_comp, pull, 0.0..=0.6, 0.05) {
+    if let Some(pull) = form.length(ui, said.pull_comp, pull, cloth.satin_pull, 0.0..=0.6, 0.05) {
         adjust!(form, Satin, |satin| satin.pull = Some(pull));
     }
     let width = if along { satin.width } else { SatinStitch::USUAL_WIDTH };
@@ -1622,14 +1701,21 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
     }
     if sewn.edge || sewn.zigzag {
         let inset = satin.underlay_inset.unwrap_or(defaults::UNDERLAY_INSET);
-        if let Some(inset) = form.length(ui, said.inset, inset, 0.0..=defaults::UNDERLAY_INSET_MOST, 0.05) {
+        if let Some(inset) = form.length(
+            ui,
+            said.inset,
+            inset,
+            defaults::UNDERLAY_INSET,
+            0.0..=defaults::UNDERLAY_INSET_MOST,
+            0.05,
+        ) {
             adjust!(form, Satin, |satin| satin.underlay_inset = Some(inset));
         }
     }
     // How far apart the zigzag's points under it are, along the column.
     if sewn.zigzag {
         let gap = satin.underlay_spacing.unwrap_or(defaults::UNDERLAY_SPACING);
-        if let Some(gap) = form.length(ui, said.zigzag_gap, gap, UNDERLAY_GAPS, 0.1) {
+        if let Some(gap) = form.length(ui, said.zigzag_gap, gap, defaults::UNDERLAY_SPACING, UNDERLAY_GAPS, 0.1) {
             adjust!(form, Satin, |satin| satin.underlay_spacing = Some(gap));
         }
     }
@@ -1640,7 +1726,15 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
     if let Some(even) = toggle_row(ui, said.stitches_row, said.even, !satin.square) {
         change!(form, Satin, |satin| satin.square = !even);
     }
-    if let Some(lean) = slider_row(ui, said.lean, satin.lean, -60.0..=60.0, 1.0, &degrees(satin.lean)) {
+    if let Some(lean) = slider_row(
+        ui,
+        said.lean,
+        satin.lean,
+        SatinStitch::of_width(SatinStitch::USUAL_WIDTH).lean,
+        -60.0..=60.0,
+        1.0,
+        &degrees(satin.lean),
+    ) {
         adjust!(form, Satin, |satin| satin.lean = lean);
     }
     // A stitch longer than this is sewn in parts: or never, with it off.
@@ -1650,7 +1744,7 @@ fn satin_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f64
     }
     if splits {
         let over = satin.split.unwrap_or(defaults::SATIN_SPLIT);
-        if let Some(over) = form.length(ui, said.split_over, over, 3.0..=12.0, 0.1) {
+        if let Some(over) = form.length(ui, said.split_over, over, defaults::SATIN_SPLIT, 3.0..=12.0, 0.1) {
             adjust!(form, Satin, |satin| satin.split = Some(over));
         }
     }
@@ -1689,12 +1783,17 @@ fn figure_rows(ui: &mut Ui, form: &mut Form<'_>, satin: &SatinStitch, column: f6
         return;
     }
     let length = satin.figure_length(column);
-    if let Some(length) = form.length(ui, said.size, length, 1.0..=40.0, 0.1) {
+    let suits = SatinStitch {
+        pattern_length: None,
+        pattern_margin: None,
+        ..satin.clone()
+    };
+    if let Some(length) = form.length(ui, said.size, length, suits.figure_length(column), 1.0..=40.0, 0.1) {
         adjust!(form, Satin, |satin| satin.pattern_length = Some(length));
     }
     let margin = satin.figure_margin(column);
     let range = defaults::PATTERN_MARGIN_LEAST..=defaults::PATTERN_MARGIN_MOST;
-    if let Some(margin) = form.length(ui, said.margin, margin, range, 0.05) {
+    if let Some(margin) = form.length(ui, said.margin, margin, suits.figure_margin(column), range, 0.05) {
         adjust!(form, Satin, |satin| satin.pattern_margin = Some(margin));
     }
     if let Some(flip) = toggle_row(ui, said.flip, "", satin.pattern_flip) {
@@ -1784,13 +1883,22 @@ fn motif_rows(ui: &mut Ui, form: &mut Form<'_>, motif: &MotifStitch, mode: Patte
     }
     let (wide, tall) = motif.figure_size();
     let longer = wide.max(tall);
+    // (One of the engine's patterns comes as large, its copies as far
+    // apart, as the pattern has it; one drawn here comes as it was drawn.)
+    let comes = (motif.named.as_deref()).and_then(broidy_engine::patterns::named);
+    let comes = comes.and_then(|pattern| pattern.motif());
+    let size = comes
+        .as_ref()
+        .map(|comes| comes.figure_size())
+        .map(|(wide, tall)| wide.max(tall));
+    let apart = comes.as_ref().map(|comes| comes.tile_laid());
     if longer > 0.001
-        && let Some(longer) = form.length(ui, said.size, longer, 1.0..=30.0, 0.1)
+        && let Some(longer) = form.length(ui, said.size, longer, size, 1.0..=30.0, 0.1)
     {
         tune!(form, Motif, |motif| motif.resize(longer));
     }
     let tile = motif.tile_laid();
-    if let Some(across) = form.length(ui, said.tile_width, tile.0, 1.0..=50.0, 0.1) {
+    if let Some(across) = form.length(ui, said.tile_width, tile.0, apart.map(|tile| tile.0), 1.0..=50.0, 0.1) {
         tune!(form, Motif, |motif| {
             *motif = motif.as_drawn();
             motif.tile = Some((across, motif.tile_laid().1));
@@ -1800,12 +1908,12 @@ fn motif_rows(ui: &mut Ui, form: &mut Form<'_>, motif: &MotifStitch, mode: Patte
     // how far apart they are along it is all there is to lay out.
     if mode == PatternMode::Outline {
         let length = motif.length.unwrap_or(cloth.run_length);
-        if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+        if let Some(length) = form.length(ui, said.length, length, cloth.run_length, 1.0..=5.0, 0.1) {
             tune!(form, Motif, |motif| motif.length = Some(length));
         }
         return;
     }
-    if let Some(down) = form.length(ui, said.tile_height, tile.1, 1.0..=50.0, 0.1) {
+    if let Some(down) = form.length(ui, said.tile_height, tile.1, apart.map(|tile| tile.1), 1.0..=50.0, 0.1) {
         tune!(form, Motif, |motif| {
             *motif = motif.as_drawn();
             motif.tile = Some((motif.tile_laid().0, down));
@@ -1845,7 +1953,7 @@ fn motif_rows(ui: &mut Ui, form: &mut Form<'_>, motif: &MotifStitch, mode: Patte
     }
     if mode == PatternMode::Motif {
         let length = motif.length.unwrap_or(cloth.run_length);
-        if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+        if let Some(length) = form.length(ui, said.length, length, cloth.run_length, 1.0..=5.0, 0.1) {
             tune!(form, Motif, |motif| motif.length = Some(length));
         }
     }
@@ -1861,7 +1969,14 @@ fn sashiko_rows(ui: &mut Ui, form: &mut Form<'_>, sashiko: &SashikoStitch, mode:
     // Along the outline: how far in from it the band of the pattern
     // goes.
     if let Some(band) = sashiko.band
-        && let Some(band) = form.length(ui, said.pattern_band, band, 1.0..=30.0, 0.5)
+        && let Some(band) = form.length(
+            ui,
+            said.pattern_band,
+            band,
+            sashiko.size.unwrap_or(defaults::SASHIKO_SIZE),
+            1.0..=30.0,
+            0.5,
+        )
     {
         tune!(form, Sashiko, |sashiko| sashiko.band = Some(band));
     }
@@ -1875,18 +1990,33 @@ fn sashiko_rows(ui: &mut Ui, form: &mut Form<'_>, sashiko: &SashikoStitch, mode:
         }
     }
     let size = sashiko.size.unwrap_or(defaults::SASHIKO_SIZE);
-    if let Some(size) = form.length(ui, said.scale, size, SASHIKO_SIZES.0..=SASHIKO_SIZES.1, 0.5) {
+    if let Some(size) = form.length(
+        ui,
+        said.scale,
+        size,
+        defaults::SASHIKO_SIZE,
+        SASHIKO_SIZES.0..=SASHIKO_SIZES.1,
+        0.5,
+    ) {
         tune!(form, Sashiko, |sashiko| sashiko.size = Some(size));
     }
     if running {
         let length = sashiko.length.unwrap_or(cloth.run_length);
         let lengths = SASHIKO_LENGTHS.0..=SASHIKO_LENGTHS.1;
-        if let Some(length) = form.length(ui, said.stitch_length, length, lengths, 0.1) {
+        if let Some(length) = form.length(ui, said.stitch_length, length, cloth.run_length, lengths, 0.1) {
             tune!(form, Sashiko, |sashiko| sashiko.length = Some(length));
         }
     }
     let angle = sashiko.angle;
-    if let Some(angle) = slider_row(ui, said.pattern_angle, angle, 0.0..=360.0, 1.0, &degrees(angle)) {
+    if let Some(angle) = slider_row(
+        ui,
+        said.pattern_angle,
+        angle,
+        SashikoStitch::default().angle,
+        0.0..=360.0,
+        1.0,
+        &degrees(angle),
+    ) {
         tune!(form, Sashiko, |sashiko| sashiko.angle = angle);
     }
 }
@@ -1962,7 +2092,14 @@ fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
                 }
             });
         }
-        if let Some(spacing) = form.length(ui, said.spacing, line.spacing, reef::SPACING, 0.05) {
+        if let Some(spacing) = form.length(
+            ui,
+            said.spacing,
+            line.spacing,
+            ReefLine::default().spacing,
+            reef::SPACING,
+            0.05,
+        ) {
             adjust!(form, Photo, |photo| {
                 if let PhotoStyle::Reef(line) = &mut photo.style {
                     line.spacing = spacing;
@@ -1970,7 +2107,15 @@ fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
             });
         }
         let detail = said.figure(line.detail, 1);
-        if let Some(detail) = slider_row(ui, said.detail, line.detail, reef::DETAIL, 0.1, &detail) {
+        if let Some(detail) = slider_row(
+            ui,
+            said.detail,
+            line.detail,
+            ReefLine::default().detail,
+            reef::DETAIL,
+            0.1,
+            &detail,
+        ) {
             adjust!(form, Photo, |photo| {
                 if let PhotoStyle::Reef(line) = &mut photo.style {
                     line.detail = detail;
@@ -1979,7 +2124,15 @@ fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
         }
     }
     if let PhotoStyle::Flash(rows) = &photo.style {
-        if let Some(angle) = slider_row(ui, said.angle, rows.angle, -90.0..=90.0, 1.0, &degrees(rows.angle)) {
+        if let Some(angle) = slider_row(
+            ui,
+            said.angle,
+            rows.angle,
+            broidy_engine::model::FlashRows::default().angle,
+            -90.0..=90.0,
+            1.0,
+            &degrees(rows.angle),
+        ) {
             adjust!(form, Photo, |photo| {
                 if let PhotoStyle::Flash(rows) = &mut photo.style {
                     rows.angle = angle;
@@ -1987,7 +2140,14 @@ fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
             });
         }
         let spacings = FLASH_SPACINGS.0..=FLASH_SPACINGS.1;
-        if let Some(spacing) = form.length(ui, said.spacing, rows.spacing, spacings, 0.05) {
+        if let Some(spacing) = form.length(
+            ui,
+            said.spacing,
+            rows.spacing,
+            broidy_engine::model::FlashRows::default().spacing,
+            spacings,
+            0.05,
+        ) {
             adjust!(form, Photo, |photo| {
                 if let PhotoStyle::Flash(rows) = &mut photo.style {
                     rows.spacing = spacing;
@@ -1996,7 +2156,15 @@ fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
         }
     }
     let contrast = words().figure(photo.contrast, 0);
-    if let Some(contrast) = slider_row(ui, said.contrast, photo.contrast, -100.0..=100.0, 1.0, &contrast) {
+    if let Some(contrast) = slider_row(
+        ui,
+        said.contrast,
+        photo.contrast,
+        PhotoStitch::of(photo.image).contrast,
+        -100.0..=100.0,
+        1.0,
+        &contrast,
+    ) {
         adjust!(form, Photo, |photo| photo.contrast = contrast);
     }
     let cloths = [said.light, said.dark];
@@ -2018,7 +2186,15 @@ fn photo_rows(ui: &mut Ui, form: &mut Form<'_>, photo: &PhotoStitch) {
     }
     if let Some(tolerance) = photo.background {
         let share = tolerance * 100.0;
-        if let Some(share) = slider_row(ui, said.tolerance, share, 0.0..=100.0, 1.0, &percent(share)) {
+        if let Some(share) = slider_row(
+            ui,
+            said.tolerance,
+            share,
+            PhotoStitch::BACKGROUND_TOLERANCE * 100.0,
+            0.0..=100.0,
+            1.0,
+            &percent(share),
+        ) {
             adjust!(form, Photo, |photo| photo.background = Some(share / 100.0));
         }
     }
@@ -2401,9 +2577,22 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool)
         change!(form, Flow, |flow| *flow = preset.applied(flow));
     }
     // (Another number, other strokes of the same pattern.)
+    // (As its pattern comes, for what each slider comes set to.)
+    let comes = FlowStitch {
+        pattern: flow.pattern,
+        ..FlowStitch::default()
+    };
     let seed = f64::from(flow.seed.clamp(FLOW_SEEDS.0, FLOW_SEEDS.1));
     let seeds = f64::from(FLOW_SEEDS.0)..=f64::from(FLOW_SEEDS.1);
-    if let Some(seed) = slider_row(ui, said.seed, seed, seeds, 1.0, &format!("{seed:.0}")) {
+    if let Some(seed) = slider_row(
+        ui,
+        said.seed,
+        seed,
+        f64::from(comes.seed),
+        seeds,
+        1.0,
+        &format!("{seed:.0}"),
+    ) {
         adjust!(form, Flow, |flow| flow.seed = seed.round() as u32);
     }
     if widgets::capsule(ui, said.regenerate, false, true).clicked() {
@@ -2481,7 +2670,7 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool)
         // (The angle, where nothing else says the way.)
         if !pointed && !outlined && !drawn {
             let angle = flow.angle;
-            if let Some(angle) = slider_row(ui, said.angle, angle, 0.0..=360.0, 1.0, &degrees(angle)) {
+            if let Some(angle) = slider_row(ui, said.angle, angle, comes.angle, 0.0..=360.0, 1.0, &degrees(angle)) {
                 adjust!(form, Flow, |flow| flow.angle = angle);
             }
         }
@@ -2489,7 +2678,15 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool)
         // outline gives.)
         if pointed || outlined {
             let turn = flow.turn.clamp(-180.0, 180.0);
-            if let Some(turn) = slider_row(ui, said.angular_offset, turn, -180.0..=180.0, 1.0, &degrees(turn)) {
+            if let Some(turn) = slider_row(
+                ui,
+                said.angular_offset,
+                turn,
+                comes.turn,
+                -180.0..=180.0,
+                1.0,
+                &degrees(turn),
+            ) {
                 adjust!(form, Flow, |flow| flow.turn = turn);
             }
         }
@@ -2498,11 +2695,26 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool)
     part(ui, said.geometry);
     let stroke = flow.stroke_sewn();
     let long = if curls { said.curl_size } else { said.stroke_length };
-    if let Some(stroke) = form.length(ui, long, stroke, FLOW_STROKES.0..=FLOW_STROKES.1, 0.5) {
+    if let Some(stroke) = form.length(
+        ui,
+        long,
+        stroke,
+        comes.stroke_sewn(),
+        FLOW_STROKES.0..=FLOW_STROKES.1,
+        0.5,
+    ) {
         adjust!(form, Flow, |flow| flow.stroke = Some(stroke));
     }
     let varies = flow.stroke_variation_sewn();
-    if let Some(varies) = slider_row(ui, said.length_variation, varies, 0.0..=100.0, 1.0, &percent(varies)) {
+    if let Some(varies) = slider_row(
+        ui,
+        said.length_variation,
+        varies,
+        comes.stroke_variation_sewn(),
+        0.0..=100.0,
+        1.0,
+        &percent(varies),
+    ) {
         adjust!(form, Flow, |flow| flow.stroke_variation = Some(varies));
     }
     // A pattern's own.
@@ -2512,6 +2724,7 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool)
             ui,
             said.turns,
             turns,
+            comes.turns_sewn(),
             FLOW_TURNS.0..=FLOW_TURNS.1,
             0.25,
             &format!("{turns:.2}"),
@@ -2525,6 +2738,7 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool)
             ui,
             said.branch_angle,
             branch,
+            comes.branch_sewn(),
             FLOW_BRANCHES.0..=FLOW_BRANCHES.1,
             1.0,
             &degrees(branch),
@@ -2536,33 +2750,87 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool)
         }
     }
     let spacing = flow.spacing_sewn();
-    if let Some(spacing) = form.length(ui, said.spacing, spacing, FLOW_SPACINGS.0..=FLOW_SPACINGS.1, 0.1) {
+    if let Some(spacing) = form.length(
+        ui,
+        said.spacing,
+        spacing,
+        comes.spacing_sewn(),
+        FLOW_SPACINGS.0..=FLOW_SPACINGS.1,
+        0.1,
+    ) {
         adjust!(form, Flow, |flow| flow.spacing = Some(spacing));
     }
     let varies = flow.spacing_variation_sewn();
-    if let Some(varies) = slider_row(ui, said.spacing_variation, varies, 0.0..=100.0, 1.0, &percent(varies)) {
+    if let Some(varies) = slider_row(
+        ui,
+        said.spacing_variation,
+        varies,
+        comes.spacing_variation_sewn(),
+        0.0..=100.0,
+        1.0,
+        &percent(varies),
+    ) {
         adjust!(form, Flow, |flow| flow.spacing_variation = Some(varies));
     }
     if !curls {
         let varies = flow.angle_variation_sewn();
-        if let Some(varies) = slider_row(ui, said.angle_variation, varies, 0.0..=180.0, 1.0, &degrees(varies)) {
+        if let Some(varies) = slider_row(
+            ui,
+            said.angle_variation,
+            varies,
+            comes.angle_variation_sewn(),
+            0.0..=180.0,
+            1.0,
+            &degrees(varies),
+        ) {
             adjust!(form, Flow, |flow| flow.angle_variation = Some(varies));
         }
     }
     let curvature = flow.curvature_sewn();
-    if let Some(curvature) = slider_row(ui, said.curvature, curvature, 0.0..=100.0, 1.0, &percent(curvature)) {
+    if let Some(curvature) = slider_row(
+        ui,
+        said.curvature,
+        curvature,
+        comes.curvature_sewn(),
+        0.0..=100.0,
+        1.0,
+        &percent(curvature),
+    ) {
         adjust!(form, Flow, |flow| flow.curvature = Some(curvature));
     }
     let varies = flow.curvature_variation_sewn();
-    if let Some(varies) = slider_row(ui, said.curvature_variation, varies, 0.0..=100.0, 1.0, &percent(varies)) {
+    if let Some(varies) = slider_row(
+        ui,
+        said.curvature_variation,
+        varies,
+        comes.curvature_variation_sewn(),
+        0.0..=100.0,
+        1.0,
+        &percent(varies),
+    ) {
         adjust!(form, Flow, |flow| flow.curvature_variation = Some(varies));
     }
     let jitter = flow.jitter_sewn();
-    if let Some(jitter) = slider_row(ui, said.position_jitter, jitter, 0.0..=100.0, 1.0, &percent(jitter)) {
+    if let Some(jitter) = slider_row(
+        ui,
+        said.position_jitter,
+        jitter,
+        comes.jitter_sewn(),
+        0.0..=100.0,
+        1.0,
+        &percent(jitter),
+    ) {
         adjust!(form, Flow, |flow| flow.jitter = Some(jitter));
     }
     let padding = flow.padding_sewn();
-    if let Some(padding) = form.length(ui, said.edge_padding, padding, 0.0..=FLOW_PADDING, 0.1) {
+    if let Some(padding) = form.length(
+        ui,
+        said.edge_padding,
+        padding,
+        comes.padding_sewn(),
+        0.0..=FLOW_PADDING,
+        0.1,
+    ) {
         adjust!(form, Flow, |flow| flow.padding = Some(padding));
     }
     if let Some(overlap) = toggle_row(ui, said.allow_overlap, "", flow.overlap) {
@@ -2571,7 +2839,14 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool)
 
     part(ui, said.stitch_part);
     let length = flow.length_sewn();
-    if let Some(length) = form.length(ui, said.stitch_length, length, FLOW_LENGTHS.0..=FLOW_LENGTHS.1, 0.1) {
+    if let Some(length) = form.length(
+        ui,
+        said.stitch_length,
+        length,
+        comes.length_sewn(),
+        FLOW_LENGTHS.0..=FLOW_LENGTHS.1,
+        0.1,
+    ) {
         adjust!(form, Flow, |flow| flow.length = Some(length));
     }
     let shortest = flow.shortest_sewn();
@@ -2579,6 +2854,7 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool)
         ui,
         said.min_stitch_length,
         shortest,
+        comes.shortest_sewn(),
         FLOW_SHORTEST.0..=FLOW_SHORTEST.1,
         0.1,
     ) {
@@ -2606,7 +2882,14 @@ fn flow_rows(ui: &mut Ui, form: &mut Form<'_>, flow: &FlowStitch, guiding: bool)
     // (Cut after every stroke, no way is jumped.)
     if flow.connection != FlowJoin::Trim {
         let jump = flow.jump_sewn();
-        if let Some(jump) = form.length(ui, said.max_jump, jump, FLOW_JUMPS.0..=FLOW_JUMPS.1, 0.5) {
+        if let Some(jump) = form.length(
+            ui,
+            said.max_jump,
+            jump,
+            comes.jump_sewn(),
+            FLOW_JUMPS.0..=FLOW_JUMPS.1,
+            0.5,
+        ) {
             adjust!(form, Flow, |flow| flow.jump = Some(jump));
         }
     }
@@ -2623,7 +2906,7 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
     match stitch {
         Stitch::Run(run) => {
             let length = run.length.unwrap_or(cloth.run_length);
-            if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+            if let Some(length) = form.length(ui, said.length, length, cloth.run_length, 1.0..=5.0, 0.1) {
                 adjust!(form, Run, |run| run.length = Some(length));
             }
             // (As a border's: once along, there and back, or three times.)
@@ -2635,7 +2918,7 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
         }
         Stitch::Border(border) => {
             let length = border.length.unwrap_or(defaults::BORDER_LENGTH);
-            if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+            if let Some(length) = form.length(ui, said.length, length, defaults::BORDER_LENGTH, 1.0..=5.0, 0.1) {
                 adjust!(form, Border, |border| border.length = Some(length));
             }
             let passes = [said.single, said.double, said.triple];
@@ -2650,21 +2933,21 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
                 change!(form, Contour, |contour| contour.spiral = spiral == 1);
             }
             let spacing = contour.spacing.unwrap_or(defaults::CONTOUR_SPACING);
-            if let Some(spacing) = form.length(ui, said.spacing, spacing, 0.25..=1.5, 0.05) {
+            if let Some(spacing) = form.length(ui, said.spacing, spacing, defaults::CONTOUR_SPACING, 0.25..=1.5, 0.05) {
                 adjust!(form, Contour, |contour| contour.spacing = Some(spacing));
             }
             let length = contour.length.unwrap_or(cloth.run_length);
-            if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+            if let Some(length) = form.length(ui, said.length, length, cloth.run_length, 1.0..=5.0, 0.1) {
                 adjust!(form, Contour, |contour| contour.length = Some(length));
             }
         }
         Stitch::Blanket(blanket) => {
             let spacing = blanket.spacing.unwrap_or(defaults::BLANKET_SPACING);
-            if let Some(spacing) = form.length(ui, said.spacing, spacing, 1.0..=6.0, 0.1) {
+            if let Some(spacing) = form.length(ui, said.spacing, spacing, defaults::BLANKET_SPACING, 1.0..=6.0, 0.1) {
                 adjust!(form, Blanket, |blanket| blanket.spacing = Some(spacing));
             }
             let prong = blanket.width.unwrap_or(defaults::BLANKET_WIDTH);
-            if let Some(prong) = form.length(ui, said.prong, prong, 0.8..=6.0, 0.1) {
+            if let Some(prong) = form.length(ui, said.prong, prong, defaults::BLANKET_WIDTH, 0.8..=6.0, 0.1) {
                 adjust!(form, Blanket, |blanket| blanket.width = Some(prong));
             }
         }
@@ -2691,7 +2974,7 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
         }
         Stitch::Applique(applique) => {
             let cover = applique.width.unwrap_or(defaults::APPLIQUE_WIDTH);
-            if let Some(cover) = form.length(ui, said.cover, cover, 1.5..=6.0, 0.1) {
+            if let Some(cover) = form.length(ui, said.cover, cover, defaults::APPLIQUE_WIDTH, 1.5..=6.0, 0.1) {
                 adjust!(form, Applique, |applique| applique.width = Some(cover));
             }
             // Where the cover sits on the edge: as far in or out as
@@ -2701,14 +2984,26 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
             if most > least {
                 let position = applique.position_sewn();
                 let shown = percent(position);
-                if let Some(position) = slider_row(ui, said.position, position, least..=most, 1.0, &shown) {
+                let unsaid = AppliqueStitch {
+                    position: None,
+                    ..applique.clone()
+                };
+                if let Some(position) = slider_row(
+                    ui,
+                    said.position,
+                    position,
+                    unsaid.position_sewn(),
+                    least..=most,
+                    1.0,
+                    &shown,
+                ) {
                     adjust!(form, Applique, |applique| applique.position = Some(position));
                 }
                 note(ui, said.applique_position_note);
                 ui.add_space(8.0);
             }
             let spacing = applique.spacing.unwrap_or(cloth.satin_spacing);
-            if let Some(spacing) = form.length(ui, said.density, spacing, 0.2..=1.0, 0.01) {
+            if let Some(spacing) = form.length(ui, said.density, spacing, cloth.satin_spacing, 0.2..=1.0, 0.01) {
                 adjust!(form, Applique, |applique| applique.spacing = Some(spacing));
             }
             let under = applique.underlay.unwrap_or(true);
@@ -2729,43 +3024,90 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
             {
                 change!(form, Meander, |meander| *meander = meander.with_pattern(pattern));
             }
+            let comes = broidy_engine::model::MeanderStitch::default().with_pattern(meander.pattern);
             let scale = meander.scale_sewn();
-            if let Some(scale) = form.length(ui, said.scale, scale, MEANDER_SCALES.0..=MEANDER_SCALES.1, 0.5) {
+            if let Some(scale) = form.length(
+                ui,
+                said.scale,
+                scale,
+                comes.scale_sewn(),
+                MEANDER_SCALES.0..=MEANDER_SCALES.1,
+                0.5,
+            ) {
                 adjust!(form, Meander, |meander| meander.scale = Some(scale));
             }
             let spacing = meander.spacing_sewn();
-            if let Some(spacing) = form.length(ui, said.spacing, spacing, 1.0..=8.0, 0.1) {
+            if let Some(spacing) = form.length(ui, said.spacing, spacing, comes.spacing_sewn(), 1.0..=8.0, 0.1) {
                 adjust!(form, Meander, |meander| meander.spacing = Some(spacing));
             }
             let length = meander.length.unwrap_or(cloth.run_length);
-            if let Some(length) = form.length(ui, said.stitch_length, length, 1.0..=5.0, 0.1) {
+            if let Some(length) = form.length(ui, said.stitch_length, length, cloth.run_length, 1.0..=5.0, 0.1) {
                 adjust!(form, Meander, |meander| meander.length = Some(length));
             }
             let smoothness = meander.smoothness_sewn();
             let shown = percent(smoothness);
-            if let Some(smoothness) = slider_row(ui, said.smoothness, smoothness, 0.0..=100.0, 1.0, &shown) {
+            if let Some(smoothness) = slider_row(
+                ui,
+                said.smoothness,
+                smoothness,
+                comes.smoothness_sewn(),
+                0.0..=100.0,
+                1.0,
+                &shown,
+            ) {
                 adjust!(form, Meander, |meander| meander.smoothness = Some(smoothness));
             }
             let randomness = meander.randomness_sewn();
             let shown = percent(randomness);
-            if let Some(randomness) = slider_row(ui, said.randomness, randomness, 0.0..=100.0, 1.0, &shown) {
+            if let Some(randomness) = slider_row(
+                ui,
+                said.randomness,
+                randomness,
+                comes.randomness_sewn(),
+                0.0..=100.0,
+                1.0,
+                &shown,
+            ) {
                 adjust!(form, Meander, |meander| meander.randomness = Some(randomness));
             }
             let rotation = meander.rotation;
-            if let Some(rotation) = slider_row(ui, said.rotation, rotation, 0.0..=360.0, 1.0, &degrees(rotation)) {
+            if let Some(rotation) = slider_row(
+                ui,
+                said.rotation,
+                rotation,
+                comes.rotation,
+                0.0..=360.0,
+                1.0,
+                &degrees(rotation),
+            ) {
                 adjust!(form, Meander, |meander| meander.rotation = rotation);
             }
             // (Another number, another line of the same pattern.)
             let seed = f64::from(meander.seed.min(MEANDER_SEEDS));
             let shown = format!("{seed:.0}");
-            if let Some(seed) = slider_row(ui, said.seed, seed, 0.0..=f64::from(MEANDER_SEEDS), 1.0, &shown) {
+            if let Some(seed) = slider_row(
+                ui,
+                said.seed,
+                seed,
+                comes.seed as f64,
+                0.0..=f64::from(MEANDER_SEEDS),
+                1.0,
+                &shown,
+            ) {
                 adjust!(form, Meander, |meander| meander.seed = seed.round() as u32);
             }
             if let Some(crossings) = toggle_row(ui, said.allow_crossings, "", meander.crossings_sewn()) {
                 change!(form, Meander, |meander| meander.crossings = Some(crossings));
             }
             let padding = meander.padding_sewn();
-            if let Some(padding) = form.length(ui, said.edge_padding, padding, 0.0..=MEANDER_PADDING, 0.1) {
+            if let Some(padding) = form.length(
+                ui,
+                said.edge_padding,
+                padding,
+                comes.padding_sewn(),
+                0.0..=MEANDER_PADDING,
+                0.1,
+            ) {
                 adjust!(form, Meander, |meander| meander.padding = Some(padding));
             }
         }
@@ -2774,27 +3116,37 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
                 change!(form, Ripple, |ripple| ripple.spiral = spiral == 1);
             }
             let spacing = ripple.spacing.unwrap_or(defaults::RIPPLE_SPACING);
-            if let Some(spacing) = form.length(ui, said.spacing, spacing, 0.5..=6.0, 0.1) {
+            // (A ripple comes with its lines as far apart as said, not unsaid.)
+            let comes = broidy_engine::model::RippleStitch::USUAL_SPACING;
+            if let Some(spacing) = form.length(ui, said.spacing, spacing, comes, 0.5..=6.0, 0.1) {
                 adjust!(form, Ripple, |ripple| ripple.spacing = Some(spacing));
             }
             let length = ripple.length.unwrap_or(cloth.run_length);
-            if let Some(length) = form.length(ui, said.length, length, 1.0..=5.0, 0.1) {
+            if let Some(length) = form.length(ui, said.length, length, cloth.run_length, 1.0..=5.0, 0.1) {
                 adjust!(form, Ripple, |ripple| ripple.length = Some(length));
             }
         }
         Stitch::Cross(cross) => {
             let cell = cross.cell.unwrap_or(defaults::CROSS_CELL);
-            if let Some(cell) = form.length(ui, said.cell, cell, 1.0..=8.0, 0.1) {
+            if let Some(cell) = form.length(ui, said.cell, cell, defaults::CROSS_CELL, 1.0..=8.0, 0.1) {
                 adjust!(form, Cross, |cross| cross.cell = Some(cell));
             }
         }
         Stitch::Tartan(tartan) => {
             let shown = degrees(tartan.angle);
-            if let Some(angle) = slider_row(ui, said.angle, tartan.angle, -90.0..=90.0, 1.0, &shown) {
+            if let Some(angle) = slider_row(
+                ui,
+                said.angle,
+                tartan.angle,
+                TartanStitch::default().angle,
+                -90.0..=90.0,
+                1.0,
+                &shown,
+            ) {
                 adjust!(form, Tartan, |tartan| tartan.angle = angle);
             }
             let spacing = tartan.spacing.unwrap_or(cloth.fill_spacing);
-            if let Some(spacing) = form.length(ui, said.spacing, spacing, 0.2..=0.8, 0.01) {
+            if let Some(spacing) = form.length(ui, said.spacing, spacing, cloth.fill_spacing, 0.2..=0.8, 0.01) {
                 adjust!(form, Tartan, |tartan| tartan.spacing = Some(spacing));
             }
         }

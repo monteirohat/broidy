@@ -563,19 +563,19 @@ impl FontBrowser {
         }
         let tall = lettering::height(&self.set);
         let figure = said.setting(tall, 1, unit);
-        if let Some(tall) = slider_row(ui, said.capital_height, tall, 3.0..=40.0, 0.5, &figure) {
+        if let Some(tall) = slider_row(ui, said.capital_height, tall, lettering::TALL, 3.0..=40.0, 0.5, &figure) {
             lettering::set_height(&mut self.set, tall);
         }
         let apart = self.set.letter_spacing;
         let figure = said.setting(apart, 1, unit);
         let rail = lettering::closest(&self.set)..=lettering::furthest(&self.set);
-        if let Some(apart) = slider_row(ui, said.tracking, apart, rail, 0.1, &figure) {
+        if let Some(apart) = slider_row(ui, said.tracking, apart, lettering::TRACKING, rail, 0.1, &figure) {
             self.set.letter_spacing = apart;
         }
         if self.set.text.contains('\n') {
             let apart = lettering::leading(&self.set);
             let figure = format!("{} ×", lettering::fixed(apart, 2));
-            if let Some(apart) = slider_row(ui, said.leading, apart, 0.5..=5.0, 0.05, &figure) {
+            if let Some(apart) = slider_row(ui, said.leading, apart, lettering::LEADING, 0.5..=5.0, 0.05, &figure) {
                 lettering::set_leading(&mut self.set, apart);
             }
         }

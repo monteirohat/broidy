@@ -205,6 +205,8 @@ impl FlowerPanel {
         let theirs = &said.flower;
         let unit = settings.unit;
         let length = |mm: f64| said.setting(mm, 1, unit);
+        // (As a flower of its style comes: what each slider comes set to.)
+        let usual = &Flower::of(flower.style);
         let part = |part: FlowerPart| theirs.parts[FlowerPart::ALL.iter().position(|each| *each == part).unwrap_or(0)];
         // (A part's threads are open only as long as its row shows.)
         let coloring = self.coloring.begin();
@@ -225,13 +227,29 @@ impl FlowerPanel {
                 wanted = Some(Wanted::Made(preset.on(flower)));
             }
             let sizes = FLOWER_LEAST..=FLOWER_MOST;
-            if let Some(width) = slider_row(ui, said.width, flower.width, sizes.clone(), 0.5, &length(flower.width)) {
+            if let Some(width) = slider_row(
+                ui,
+                said.width,
+                flower.width,
+                usual.width,
+                sizes.clone(),
+                0.5,
+                &length(flower.width),
+            ) {
                 wanted = Some(Wanted::Tried(Flower {
                     width,
                     ..flower.clone()
                 }));
             }
-            if let Some(height) = slider_row(ui, said.height, flower.height, sizes, 0.5, &length(flower.height)) {
+            if let Some(height) = slider_row(
+                ui,
+                said.height,
+                flower.height,
+                usual.height,
+                sizes,
+                0.5,
+                &length(flower.height),
+            ) {
                 wanted = Some(Wanted::Tried(Flower {
                     height,
                     ..flower.clone()
@@ -241,6 +259,7 @@ impl FlowerPanel {
                 ui,
                 said.rotation,
                 flower.turn,
+                usual.turn,
                 -180.0..=180.0,
                 1.0,
                 &degrees(flower.turn),
@@ -277,7 +296,15 @@ impl FlowerPanel {
             };
             let count = f64::from(flower.petals);
             let range = f64::from(least)..=f64::from(most);
-            if let Some(count) = slider_row(ui, said.count, count, range, 1.0, &flower.petals.to_string()) {
+            if let Some(count) = slider_row(
+                ui,
+                said.count,
+                count,
+                f64::from(usual.petals),
+                range,
+                1.0,
+                &flower.petals.to_string(),
+            ) {
                 wanted = Some(Wanted::Tried(Flower {
                     petals: count.round() as u32,
                     ..flower.clone()
@@ -309,7 +336,8 @@ impl FlowerPanel {
                 let now = share * 100.0;
                 let shown = percent(now);
                 let row = ui.push_id(("petal-share", which), |ui| {
-                    slider_row(ui, title, now, range, 1.0, &shown)
+                    let comes = [usual.petal_length, usual.petal_width, usual.root_width][which] * 100.0;
+                    slider_row(ui, title, now, comes, range, 1.0, &shown)
                 });
                 if let Some(now) = row.inner {
                     let mut new = flower.clone();
@@ -319,7 +347,15 @@ impl FlowerPanel {
             }
             if flower.profile == PetalProfile::Notched && flower.arrangement == FlowerArrangement::Radial {
                 let now = flower.notch * 100.0;
-                if let Some(now) = slider_row(ui, theirs.notch, now, 0.0..=50.0, 1.0, &percent(now)) {
+                if let Some(now) = slider_row(
+                    ui,
+                    theirs.notch,
+                    now,
+                    usual.notch * 100.0,
+                    0.0..=50.0,
+                    1.0,
+                    &percent(now),
+                ) {
                     wanted = Some(Wanted::Tried(Flower {
                         notch: now / 100.0,
                         ..flower.clone()
@@ -328,7 +364,15 @@ impl FlowerPanel {
             }
             let turned = degrees(flower.petal_turn);
             let row = ui.push_id("petal-turn", |ui| {
-                slider_row(ui, said.rotation, flower.petal_turn, -180.0..=180.0, 1.0, &turned)
+                slider_row(
+                    ui,
+                    said.rotation,
+                    flower.petal_turn,
+                    usual.petal_turn,
+                    -180.0..=180.0,
+                    1.0,
+                    &turned,
+                )
             });
             if let Some(petal_turn) = row.inner {
                 wanted = Some(Wanted::Tried(Flower {
@@ -340,7 +384,15 @@ impl FlowerPanel {
                 let (least, most) = RINGS;
                 let rings = f64::from(flower.rings);
                 let range = f64::from(least)..=f64::from(most);
-                if let Some(rings) = slider_row(ui, theirs.rings, rings, range, 1.0, &flower.rings.to_string()) {
+                if let Some(rings) = slider_row(
+                    ui,
+                    theirs.rings,
+                    rings,
+                    f64::from(usual.rings),
+                    range,
+                    1.0,
+                    &flower.rings.to_string(),
+                ) {
                     wanted = Some(Wanted::Tried(Flower {
                         rings: rings.round() as u32,
                         ..flower.clone()
@@ -350,15 +402,30 @@ impl FlowerPanel {
                     let (least, most) = RING_REACHES;
                     let reach = flower.ring_reach * 100.0;
                     let range = least * 100.0..=most * 100.0;
-                    if let Some(reach) = slider_row(ui, theirs.ring_reach, reach, range, 1.0, &percent(reach)) {
+                    if let Some(reach) = slider_row(
+                        ui,
+                        theirs.ring_reach,
+                        reach,
+                        usual.ring_reach * 100.0,
+                        range,
+                        1.0,
+                        &percent(reach),
+                    ) {
                         wanted = Some(Wanted::Tried(Flower {
                             ring_reach: reach / 100.0,
                             ..flower.clone()
                         }));
                     }
                     let stagger = flower.ring_stagger * 100.0;
-                    if let Some(stagger) = slider_row(ui, theirs.stagger, stagger, 0.0..=100.0, 1.0, &percent(stagger))
-                    {
+                    if let Some(stagger) = slider_row(
+                        ui,
+                        theirs.stagger,
+                        stagger,
+                        usual.ring_stagger * 100.0,
+                        0.0..=100.0,
+                        1.0,
+                        &percent(stagger),
+                    ) {
                         wanted = Some(Wanted::Tried(Flower {
                             ring_stagger: stagger / 100.0,
                             ..flower.clone()
@@ -380,7 +447,15 @@ impl FlowerPanel {
             if flower.arrangement != FlowerArrangement::Spiral {
                 let bent = flower.curvature * 100.0;
                 let row = ui.push_id("petal-curvature", |ui| {
-                    slider_row(ui, theirs.curvature, bent, -100.0..=100.0, 1.0, &percent(bent))
+                    slider_row(
+                        ui,
+                        theirs.curvature,
+                        bent,
+                        usual.curvature * 100.0,
+                        -100.0..=100.0,
+                        1.0,
+                        &percent(bent),
+                    )
                 });
                 if let Some(bent) = row.inner {
                     wanted = Some(Wanted::Tried(Flower {
@@ -392,7 +467,15 @@ impl FlowerPanel {
                 for (which, (title, share)) in edges.into_iter().enumerate() {
                     let now = share * 100.0;
                     let row = ui.push_id(("petal-edge", which), |ui| {
-                        slider_row(ui, title, now, 0.0..=100.0, 1.0, &percent(now))
+                        slider_row(
+                            ui,
+                            title,
+                            now,
+                            [usual.wave, usual.scallop][which] * 100.0,
+                            0.0..=100.0,
+                            1.0,
+                            &percent(now),
+                        )
                     });
                     if let Some(now) = row.inner {
                         let mut new = flower.clone();
@@ -427,7 +510,7 @@ impl FlowerPanel {
             let (smallest, largest) = CENTER_SIZES;
             let now = flower.center_size * 100.0;
             let sizes = smallest * 100.0..=largest * 100.0;
-            if let Some(now) = slider_row(ui, said.size, now, sizes, 1.0, &percent(now)) {
+            if let Some(now) = slider_row(ui, said.size, now, usual.center_size * 100.0, sizes, 1.0, &percent(now)) {
                 wanted = Some(Wanted::Tried(Flower {
                     center_size: now / 100.0,
                     ..flower.clone()
@@ -441,7 +524,8 @@ impl FlowerPanel {
             for (which, (title, share)) in offsets.into_iter().enumerate() {
                 let now = share * 100.0;
                 let row = ui.push_id(("center-offset", which), |ui| {
-                    slider_row(ui, title, now, -away..=away, 1.0, &percent(now))
+                    let comes = [usual.center_offset.x, usual.center_offset.y][which] * 100.0;
+                    slider_row(ui, title, now, comes, -away..=away, 1.0, &percent(now))
                 });
                 if let Some(now) = row.inner {
                     let mut new = flower.clone();
@@ -472,7 +556,14 @@ impl FlowerPanel {
                         count => count.to_string(),
                     };
                     let range = f64::from(least - 1)..=f64::from(most);
-                    if let Some(count) = slider_row(ui, title, count, range, 1.0, &shown) {
+                    // (As many as suit it is none, kept as 0 and set at the
+                    // rail's left end, one under the least: the mark is
+                    // where the knob is for it.)
+                    let comes = match usual.center_count {
+                        0 if flower.center_count > 0 => f64::from(least - 1),
+                        count => f64::from(count),
+                    };
+                    if let Some(count) = slider_row(ui, title, count, comes, range, 1.0, &shown) {
                         let count = count.round() as u32;
                         wanted = Some(Wanted::Tried(Flower {
                             center_count: if count < least { 0 } else { count },
@@ -484,7 +575,9 @@ impl FlowerPanel {
                     let (least, most) = SPIRAL_TURNS;
                     let turns = flower.spiral_turns;
                     let shown = format!("{turns:.1}");
-                    if let Some(turns) = slider_row(ui, theirs.turns, turns, least..=most, 0.5, &shown) {
+                    if let Some(turns) =
+                        slider_row(ui, theirs.turns, turns, usual.spiral_turns, least..=most, 0.5, &shown)
+                    {
                         wanted = Some(Wanted::Tried(Flower {
                             spiral_turns: turns,
                             ..flower.clone()
@@ -526,7 +619,15 @@ impl FlowerPanel {
                 let (least, most) = FIBRE_LENGTHS;
                 let long = flower.fibre_length * 100.0;
                 let row = ui.push_id("fibre-length", |ui| {
-                    slider_row(ui, said.length, long, least * 100.0..=most * 100.0, 1.0, &percent(long))
+                    slider_row(
+                        ui,
+                        said.length,
+                        long,
+                        usual.fibre_length * 100.0,
+                        least * 100.0..=most * 100.0,
+                        1.0,
+                        &percent(long),
+                    )
                 });
                 if let Some(long) = row.inner {
                     wanted = Some(Wanted::Tried(Flower {
@@ -548,7 +649,15 @@ impl FlowerPanel {
             let (least, most) = STEM_LENGTHS;
             let long = flower.stem_length;
             let row = ui.push_id("stem-length", |ui| {
-                slider_row(ui, said.length, long, least..=most, 0.5, &length(long))
+                slider_row(
+                    ui,
+                    said.length,
+                    long,
+                    usual.stem_length,
+                    least..=most,
+                    0.5,
+                    &length(long),
+                )
             });
             if let Some(stem_length) = row.inner {
                 wanted = Some(Wanted::Tried(Flower {
@@ -559,7 +668,7 @@ impl FlowerPanel {
             let (least, most) = STEM_WIDTHS;
             let wide = flower.stem_width;
             let row = ui.push_id("stem-width", |ui| {
-                slider_row(ui, said.width, wide, least..=most, 0.1, &length(wide))
+                slider_row(ui, said.width, wide, usual.stem_width, least..=most, 0.1, &length(wide))
             });
             if let Some(stem_width) = row.inner {
                 wanted = Some(Wanted::Tried(Flower {
@@ -568,14 +677,30 @@ impl FlowerPanel {
                 }));
             }
             let bow = flower.stem_curve * 100.0;
-            if let Some(bow) = slider_row(ui, theirs.curve, bow, -100.0..=100.0, 1.0, &percent(bow)) {
+            if let Some(bow) = slider_row(
+                ui,
+                theirs.curve,
+                bow,
+                usual.stem_curve * 100.0,
+                -100.0..=100.0,
+                1.0,
+                &percent(bow),
+            ) {
                 wanted = Some(Wanted::Tried(Flower {
                     stem_curve: bow / 100.0,
                     ..flower.clone()
                 }));
             }
             let taper = flower.stem_taper * 100.0;
-            if let Some(taper) = slider_row(ui, theirs.taper, taper, 0.0..=100.0, 1.0, &percent(taper)) {
+            if let Some(taper) = slider_row(
+                ui,
+                theirs.taper,
+                taper,
+                usual.stem_taper * 100.0,
+                0.0..=100.0,
+                1.0,
+                &percent(taper),
+            ) {
                 wanted = Some(Wanted::Tried(Flower {
                     stem_taper: taper / 100.0,
                     ..flower.clone()
@@ -585,7 +710,15 @@ impl FlowerPanel {
             let (least, most) = STEM_ANGLES;
             let lean = flower.stem_angle;
             let row = ui.push_id("stem-angle", |ui| {
-                slider_row(ui, theirs.angle, lean, least..=most, 1.0, &degrees(lean))
+                slider_row(
+                    ui,
+                    theirs.angle,
+                    lean,
+                    usual.stem_angle,
+                    least..=most,
+                    1.0,
+                    &degrees(lean),
+                )
             });
             if let Some(stem_angle) = row.inner {
                 wanted = Some(Wanted::Tried(Flower {
@@ -610,7 +743,15 @@ impl FlowerPanel {
                 let count = f64::from(flower.leaf_count);
                 let shown = flower.leaf_count.to_string();
                 let row = ui.push_id("leaf-count", |ui| {
-                    slider_row(ui, said.count, count, 1.0..=f64::from(LEAVES_MOST), 1.0, &shown)
+                    slider_row(
+                        ui,
+                        said.count,
+                        count,
+                        f64::from(usual.leaf_count),
+                        1.0..=f64::from(LEAVES_MOST),
+                        1.0,
+                        &shown,
+                    )
                 });
                 if let Some(count) = row.inner {
                     wanted = Some(Wanted::Tried(Flower {
@@ -631,7 +772,15 @@ impl FlowerPanel {
                 let (least, most) = LEAF_LENGTHS;
                 let long = flower.leaf_length;
                 let row = ui.push_id("leaf-length", |ui| {
-                    slider_row(ui, said.length, long, least..=most, 0.5, &length(long))
+                    slider_row(
+                        ui,
+                        said.length,
+                        long,
+                        usual.leaf_length,
+                        least..=most,
+                        0.5,
+                        &length(long),
+                    )
                 });
                 if let Some(leaf_length) = row.inner {
                     wanted = Some(Wanted::Tried(Flower {
@@ -641,7 +790,15 @@ impl FlowerPanel {
                 }
                 let wide = flower.leaf_width * 100.0;
                 let row = ui.push_id("leaf-width", |ui| {
-                    slider_row(ui, said.width, wide, 15.0..=100.0, 1.0, &percent(wide))
+                    slider_row(
+                        ui,
+                        said.width,
+                        wide,
+                        usual.leaf_width * 100.0,
+                        15.0..=100.0,
+                        1.0,
+                        &percent(wide),
+                    )
                 });
                 if let Some(wide) = row.inner {
                     wanted = Some(Wanted::Tried(Flower {
@@ -701,7 +858,9 @@ impl FlowerPanel {
             }
             if flower.optimize {
                 let shown = said.setting(flower.margin, 2, unit);
-                if let Some(margin) = slider_row(ui, theirs.overlap, flower.margin, 0.0..=1.0, 0.05, &shown) {
+                if let Some(margin) =
+                    slider_row(ui, theirs.overlap, flower.margin, usual.margin, 0.0..=1.0, 0.05, &shown)
+                {
                     wanted = Some(Wanted::Tried(Flower {
                         margin,
                         ..flower.clone()
@@ -715,7 +874,15 @@ impl FlowerPanel {
         if self.section(ui, "variation", theirs.variation, None).0 {
             let now = flower.variation * 100.0;
             let row = ui.push_id("variation", |ui| {
-                slider_row(ui, theirs.variation, now, 0.0..=100.0, 1.0, &percent(now))
+                slider_row(
+                    ui,
+                    theirs.variation,
+                    now,
+                    usual.variation * 100.0,
+                    0.0..=100.0,
+                    1.0,
+                    &percent(now),
+                )
             });
             if let Some(now) = row.inner {
                 wanted = Some(Wanted::Tried(Flower {
@@ -724,7 +891,15 @@ impl FlowerPanel {
                 }));
             }
             let seed = f64::from(flower.seed);
-            if let Some(seed) = slider_row(ui, said.seed, seed, 0.0..=SEEDS, 1.0, &format!("{seed:.0}")) {
+            if let Some(seed) = slider_row(
+                ui,
+                said.seed,
+                seed,
+                f64::from(usual.seed),
+                0.0..=SEEDS,
+                1.0,
+                &format!("{seed:.0}"),
+            ) {
                 wanted = Some(Wanted::Tried(Flower {
                     seed: seed.round() as u32,
                     ..flower.clone()
@@ -895,9 +1070,18 @@ impl FlowerPanel {
             (said.width, own.width, OWN_WIDTHS, 1),
         ];
         for (title, share, (least, most), which) in shares {
-            let now = share.unwrap_or(1.0) * 100.0;
+            let said_or = |share: Option<f64>| share.unwrap_or(1.0) * 100.0;
+            let now = said_or(share);
             let row = ui.push_id(("own-share", which), |ui| {
-                slider_row(ui, title, now, least * 100.0..=most * 100.0, 1.0, &percent(now))
+                slider_row(
+                    ui,
+                    title,
+                    now,
+                    said_or(None),
+                    least * 100.0..=most * 100.0,
+                    1.0,
+                    &percent(now),
+                )
             });
             if let Some(now) = row.inner {
                 let mut set = own.clone();
@@ -906,9 +1090,18 @@ impl FlowerPanel {
             }
         }
         let (least, most) = OWN_TURNS;
-        let turn = own.turn.unwrap_or(0.0);
+        let said_or = |turn: Option<f64>| turn.unwrap_or(0.0);
+        let turn = said_or(own.turn);
         let row = ui.push_id("own-turn", |ui| {
-            slider_row(ui, said.rotation, turn, least..=most, 1.0, &degrees(turn))
+            slider_row(
+                ui,
+                said.rotation,
+                turn,
+                said_or(None),
+                least..=most,
+                1.0,
+                &degrees(turn),
+            )
         });
         if let Some(turn) = row.inner {
             *wanted = Some(Wanted::Tried(flower.with_petal(PetalOverride {
@@ -951,6 +1144,7 @@ impl FlowerPanel {
     ) {
         let said = words();
         let theirs = &said.flower;
+        let usual = &Flower::of(flower.style);
         let placed = (LeafArrangement::ALL.iter())
             .position(|each| *each == flower.leaf_arrangement)
             .unwrap_or(0);
@@ -966,7 +1160,15 @@ impl FlowerPanel {
         let (least, most) = LEAF_ANGLES;
         let lean = flower.leaf_angle;
         let row = ui.push_id("leaf-angle", |ui| {
-            slider_row(ui, theirs.angle, lean, least..=most, 1.0, &degrees(lean))
+            slider_row(
+                ui,
+                theirs.angle,
+                lean,
+                usual.leaf_angle,
+                least..=most,
+                1.0,
+                &degrees(lean),
+            )
         });
         if let Some(leaf_angle) = row.inner {
             *wanted = Some(Wanted::Tried(Flower {
@@ -981,7 +1183,15 @@ impl FlowerPanel {
         for (title, share, (least, most), which) in shares {
             let now = share * 100.0;
             let row = ui.push_id(("leaf-place", which), |ui| {
-                slider_row(ui, title, now, least * 100.0..=most * 100.0, 1.0, &percent(now))
+                slider_row(
+                    ui,
+                    title,
+                    now,
+                    [usual.leaf_from, usual.leaf_spread][which] * 100.0,
+                    least * 100.0..=most * 100.0,
+                    1.0,
+                    &percent(now),
+                )
             });
             if let Some(now) = row.inner {
                 let mut new = flower.clone();
@@ -1003,7 +1213,15 @@ impl FlowerPanel {
             let count = f64::from(flower.vein_count);
             let shown = flower.vein_count.to_string();
             let range = 0.0..=f64::from(VEINS_MOST);
-            if let Some(count) = slider_row(ui, theirs.branches, count, range, 1.0, &shown) {
+            if let Some(count) = slider_row(
+                ui,
+                theirs.branches,
+                count,
+                f64::from(usual.vein_count),
+                range,
+                1.0,
+                &shown,
+            ) {
                 *wanted = Some(Wanted::Tried(Flower {
                     vein_count: count.round() as u32,
                     ..flower.clone()
