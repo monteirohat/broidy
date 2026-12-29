@@ -91,6 +91,11 @@ pub(super) struct Sewing {
     /// under this pass's own first stitch, and is sewn straight on
     /// where there's no cloth known to carry it over.
     pub led: bool,
+    /// It's sewn after another pass of the same walk (since 0.4.1):
+    /// where no way over cloth is found from that one to this, the
+    /// thread is sewn straight on where all of it lies under satin of
+    /// the walk still to come, and isn't cut.
+    pub follows: bool,
 }
 
 /// Columns of a satin that meet, one to another: the places where they
@@ -608,6 +613,7 @@ impl Branches {
             let led = branches.told && sewn.last().is_some_and(|before| before.column == stretch.column);
             sewn.push(Sewing {
                 led,
+                follows: !sewn.is_empty(),
                 lid: (step.pass != Pass::Under).then(|| {
                     let top: Vec<Point> = (points.iter().zip(&layers))
                         .filter(|(_, layer)| **layer == Layer::Top)

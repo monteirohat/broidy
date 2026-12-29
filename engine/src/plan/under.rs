@@ -297,7 +297,7 @@ fn length_of(top: &[Point]) -> f64 {
 
 /// Whether a column's top is open: its stitches further apart than a
 /// thread is wide, and what's under them in sight between them.
-fn open(top: &[Point]) -> bool {
+pub(super) fn open(top: &[Point]) -> bool {
     let rows = (1..top.len()).filter(|i| turns(top, *i)).count();
     length_of(top) > OPEN * rows as f64
 }

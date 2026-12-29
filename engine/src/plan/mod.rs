@@ -893,10 +893,13 @@ impl Builder {
                 // it's sewn straight on along its column.
                 let mut ahead: Vec<Option<Lid>> = Vec::with_capacity(passes.len());
                 let mut led: Vec<bool> = Vec::with_capacity(passes.len());
+                // (And whether it's sewn after another pass of its walk.)
+                let mut follows: Vec<bool> = Vec::with_capacity(passes.len());
                 let mut passes: Vec<(Vec<Point>, Vec<Layer>)> = (passes.into_iter())
                     .map(|pass| {
                         ahead.push(pass.lid);
                         led.push(pass.led);
+                        follows.push(pass.follows);
                         (pass.points, pass.layers)
                     })
                     .collect();
@@ -949,12 +952,26 @@ impl Builder {
                             // (A column gone on along, of an object told
                             // where to start or to end, with no cloth
                             // known to it: in stitches down the column.)
-                            hidden(&mut cloth, (from, points[0]), seen).or_else(|| {
-                                led[k].then(|| {
-                                    let sewn = running::run(&[from, points[0]], LED_LENGTH);
-                                    sewn[1..sewn.len().saturating_sub(1).max(1)].to_vec()
+                            hidden(&mut cloth, (from, points[0]), seen)
+                                .or_else(|| {
+                                    led[k].then(|| {
+                                        let sewn = running::run(&[from, points[0]], LED_LENGTH);
+                                        sewn[1..sewn.len().saturating_sub(1).max(1)].to_vec()
+                                    })
                                 })
-                            })
+                                // (No way over cloth, since 0.4.1: straight
+                                // on where that's under satin still to
+                                // come. From one pass of a walk to the
+                                // next, the walk's own; to a column sewn
+                                // by itself, its own, a stitch's reach.)
+                                .or_else(|| {
+                                    if follows[k] {
+                                        let walk: Vec<&Lid> = ahead[k..].iter().flatten().collect();
+                                        under_coming(from, points[0], &walk)
+                                    } else {
+                                        under_own(from, points[0], ahead[k].as_ref()?)
+                                    }
+                                })
                         }
                         _ => None,
                     };
@@ -1059,6 +1076,7 @@ impl Builder {
             // (Of no lot of columns.)
             column: 0,
             led: false,
+            follows: false,
         }]
     }
 
@@ -1409,6 +1427,84 @@ fn hidden(cloth: &mut Cloth, ends: (Point, Point), seen: Option<(&[&Lid], &[&Lid
         Some((sewn, coming)) if shows_on(from, &way, to, sewn, coming) => None,
         _ => Some(way),
     }
+}
+
+/// How long the parts are that the way from one pass of a walk to the
+/// next is looked at in, mm: each of them under satin still to come, at
+/// its two ends and in its middle.
+const UNDER_LOOK: f64 = 0.25;
+/// How far to either side of its middle such a way is looked at, mm:
+/// its thread has a width.
+const WAY_SIDE: f64 = 0.15;
+/// How near a stitch still to come each side of such a way is to be for
+/// the way to be under it, mm: half a thread's width. Nearer than
+/// [`UNDER`], which is for thread among a satin's stitches: this is for
+/// thread that may lie along the edge of the satin that's to cover it,
+/// half under its first stitch and half out, where it would show.
+const HALF_THREAD: f64 = 0.2;
+
+/// The way straight from where one pass of a walk over a satin's
+/// columns ends (`from`) to where the next begins (`to`; see
+/// [`branch`]), where all of it lies under satin of the walk that's
+/// still to be sewn (`coming`: what this pass and those after it
+/// cover): the needle points between the two, in stitches of
+/// [`LED_LENGTH`] at most. Since 0.4.1, for where no way is found over
+/// cloth known to the planner (columns drawn as centerlines have none):
+/// an underlay that ends in the middle of its column, half a width from
+/// where the top over it begins at the column's edge, is sewn on from as
+/// it is in a column sewn whole, under the top's first stitch, and a
+/// top that ends at one column's side from where the next column's
+/// underlay begins under that column's top. None where any of the way
+/// would lie in the open, on bare cloth or on what's sewn already, from
+/// its very beginning, where the needle comes up, to its end; or where
+/// either side of it would ([`WAY_SIDE`], [`HALF_THREAD`]: a way along
+/// the edge of the satin to come, as from one side of a column to the
+/// other just before where its next stretch begins): the thread is cut
+/// there as before.
+fn under_coming(from: Point, to: Point, coming: &[&Lid]) -> Option<Vec<Point>> {
+    let far = from.distance(to);
+    let under = |at: Point| {
+        (coming.iter()).any(|lid| {
+            lid.bounds.contains(at) && polyline::nearest(&lid.line, at).is_some_and(|near| near.distance <= HALF_THREAD)
+        })
+    };
+    // (Across the way, a step to one side of it.)
+    let aside = if far > 0.0 {
+        Point::new(-(to.y - from.y) / far * WAY_SIDE, (to.x - from.x) / far * WAY_SIDE)
+    } else {
+        Point::new(0.0, 0.0)
+    };
+    // (A way that begins beside the satin to come shows where the
+    // needle comes up, though the rest of it is under.)
+    let looks = 2 * (far / UNDER_LOOK).ceil().max(1.0) as usize;
+    let hidden = (0..=looks).all(|k| {
+        let at = from.lerp(to, k as f64 / looks as f64);
+        under(at + aside) && under(at - aside)
+    });
+    if !hidden {
+        return None;
+    }
+    let sewn = running::run(&[from, to], LED_LENGTH);
+    Some(sewn[1..sewn.len().saturating_sub(1).max(1)].to_vec())
+}
+
+/// The way straight from where the needle is (`from`) to where a
+/// satin's column that's sewn by itself begins (`to`), where the two
+/// are no further apart than the column's longest stitch and all of the
+/// way lies under the column's own top (`own`; see [`under_coming`]).
+/// Since 0.4.1, for columns that meet end to end with no cloth known
+/// (an N's strokes drawn as three lines): the one before ends at the
+/// side of this one's end, half a width from where its underlay begins
+/// in the middle. None of a column whose top is open, a zigzag's, which
+/// hides nothing under it; nor further than a stitch of its top is
+/// long, which isn't columns that meet but thread carried along one.
+fn under_own(from: Point, to: Point, own: &Lid) -> Option<Vec<Point>> {
+    let longest = (own.line.windows(2))
+        .map(|two| two[0].distance(two[1]))
+        .fold(0.0, f64::max);
+    (from.distance(to) <= longest && !under::open(&own.line))
+        .then(|| under_coming(from, to, &[own]))
+        .flatten()
 }
 
 /// How near a column another piece begins, or the needle is, to meet
@@ -3917,6 +4013,54 @@ mod tests {
         // A ring is sewn in one piece, with no cut, as it was.
         let sewn = plan(&set("O").0);
         assert_eq!((cuts(&sewn), carried_in_sight(&sewn)), (0, 0.0));
+    }
+
+    #[test]
+    fn a_way_straight_on_is_taken_only_under_satin_still_to_come() {
+        // The top of a column 4 mm wide and 10 long, from its end at
+        // y 0: a stitch across every 0.35 mm, the first along the end.
+        let mut top: Vec<Point> = Vec::new();
+        for row in 0..=29 {
+            let y = row as f64 * 0.35;
+            let (left, right) = (pt(-2.0, y), pt(2.0, y));
+            top.extend(if row % 2 == 0 { [right, left] } else { [left, right] });
+        }
+        let column = lid_of(top);
+        // From the middle of its end to where its top begins at the
+        // edge, under its first stitch: one stitch, no needle point
+        // between.
+        assert_eq!(under_coming(pt(0.0, 0.0), pt(2.0, 0.0), &[&column]), Some(vec![]));
+        // Across it under its stitches, 5 mm: in stitches of 3 mm at
+        // most.
+        assert_eq!(
+            under_coming(pt(0.0, 1.0), pt(0.0, 6.0), &[&column]),
+            Some(vec![pt(0.0, 3.5)])
+        );
+        // Not where any of it is off the column, on bare cloth, nor
+        // with nothing still to come.
+        assert_eq!(under_coming(pt(0.0, 0.0), pt(3.0, 0.0), &[&column]), None);
+        assert_eq!(under_coming(pt(0.0, -1.0), pt(0.0, 1.0), &[&column]), None);
+        assert_eq!(under_coming(pt(0.0, 0.0), pt(2.0, 0.0), &[]), None);
+        // Nor along its end a quarter of a millimetre before it, from
+        // one side to the other, nor along its edge: half of the thread
+        // would lie out from under its stitches. Nor from a place beside
+        // it, though all the rest of the way is under it: the thread
+        // would show where the needle comes up.
+        assert_eq!(under_coming(pt(0.0, -0.3), pt(0.0, 3.0), &[&column]), None);
+        assert_eq!(under_coming(pt(-2.0, -0.25), pt(2.0, 0.0), &[&column]), None);
+        assert_eq!(under_coming(pt(2.0, 1.0), pt(2.0, 3.0), &[&column]), None);
+        // To a column sewn by itself: no further than its longest
+        // stitch, 4 mm, though it's all under its top.
+        assert_eq!(under_own(pt(0.0, 0.0), pt(2.0, 0.0), &column), Some(vec![]));
+        assert_eq!(under_own(pt(0.0, 1.0), pt(0.0, 5.0), &column), Some(vec![pt(0.0, 3.0)]));
+        assert_eq!(under_own(pt(0.0, 1.0), pt(0.0, 6.0), &column), None);
+        // Nor under an open top, a stitch every 1.2 mm, which hides
+        // nothing: not even along one of its stitches.
+        let open: Vec<Point> = (0..=8)
+            .map(|k| pt(if k % 2 == 0 { 2.0 } else { -2.0 }, k as f64 * 1.2))
+            .collect();
+        let zigzag = lid_of(open);
+        assert_eq!(under_own(pt(0.0, 0.6), pt(2.0, 0.0), &zigzag), None);
     }
 
     #[test]
