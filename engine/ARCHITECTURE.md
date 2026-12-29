@@ -1667,7 +1667,16 @@ last place of its sines, makes the same parts of them:
    more across, what's covered is cut back to reach only `margin` under
    it (`optimize`); a sliver of cloth between two filled petals, or a
    petal and the center, too narrow to sew cleanly, is filled by the
-   petal before it.
+   petal before it, and so is (since 0.4.1) the pocket of cloth two
+   petals' feet and the center close in between them, however wide,
+   with the slivers it narrows down to (`cloth_between`: the gaps
+   between the three are closed up, grown by half a gap that looks a
+   mistake and shrunk again, `Closed`, and a pocket is a hole that
+   leaves; a sliver that isn't the petal's own and leads on to open
+   cloth is the next petal's. Until then only the pocket's end between
+   the two petals was filled, and the checks told of a gap beside the
+   center from where another end was 3 mm long: 498 of the 12,350
+   flowers of `flower_sweep.rs`'s table, 21 since).
 4. **Stitches** (`FlowerMode`). Auto: a satin from root to tip between
    the petal's sides where it's up to 6 mm wide, a fill where it's
    wider, a running stitch out and back where it's narrower on the
@@ -1677,11 +1686,26 @@ last place of its sines, makes the same parts of them:
    came first, up to 3.5 mm, whose stitches fanned out from one place
    under the notch: a Cherry Blossom from 8 to 11.7 mm across had over
    20 mm of thread to the mm² there, somewhere on the cloth at every
-   size; `engine/tests/flower_sweep.rs` sweeps its sizes). Satin: a
+   size; `engine/tests/flower_sweep.rs` sweeps its sizes). A satin cut
+   back under the center begins across its foot (since 0.4.1,
+   `across_the_foot`): its first section is from side to side where
+   both sides have come out from under the center, found to a hair,
+   where the foot is 1.5 mm wide or more there (`FOOT_FAN`) and the
+   corner that came out first is within the margin of it; until then
+   it began at that corner, both sides from the one point, and its
+   stitches, spaced along the longer side, fanned out from there over
+   the whole foot, up to 25.8 mm of thread to the mm² on a Sunflower of
+   80 mm (17.9 since). Satin: a
    satin wherever it can be, up to 9 mm (`SatinStitch::split` sews the longest stitches in two), a fill
    where a petal is wider or too round for one. Fill: a fill with its
    rows `Along` or `Across` (`PetalDirection`) where it's wide enough to
-   fill well. Outline: each petal's line where it shows. A center too
+   fill well. Outline: each petal's line where it shows; one that's a
+   length of thread by itself (the thread running on neither to it nor
+   from it, and the way to the next longer than `plan::HOP`) and would
+   be sewn in fewer than the four stitches a run needs to hold has
+   shorter ones, its length in four and a half, and isn't sewn where
+   what's sewn of it would be under 2 mm even so (since 0.4.1, in
+   `Flower::make` once the thread between the petals is known). A center too
    small to fill is a dot, a star of stitches across it twice round; a
    stem is a satin narrowing to its foot where it's wide enough, a line
    where it isn't.
@@ -1695,7 +1719,16 @@ last place of its sines, makes the same parts of them:
 Then the whole is flipped, turned and moved to where the flower is
 (`Flower::made`). `engine/tests/flower_sampler.rs` keeps
 `docs/samples/flower-sampler.svg`, every style at six sizes from 5 to
-35 mm, sewing with nothing to tell of.
+35 mm, sewing with nothing to tell of. And `engine/tests/flower_sweep.rs`
+has a table of what the checks tell of every flower (since 0.4.1,
+`the_table_of_what_every_flower_is_told_of`, ignored and run for
+release, 2 to 5 minutes; written with a line a flower, its stitches and
+a number of its parts and of its needle points, where
+`BROIDY_FLOWER_TABLE` says): the eight styles and the eleven presets,
+each sewn the five ways, at 130 sizes from 3 to 150 mm, 12,350 flowers.
+It told of 605 before 0.4.1's changes above and tells of 67 since,
+which `STILL_TOLD` lists with why each is left, and it fails where
+anything else is told of.
 
 Since 0.3.16 the center can be off the head's middle
 (`Flower::center_offset`, across and down as a share of the head's half
