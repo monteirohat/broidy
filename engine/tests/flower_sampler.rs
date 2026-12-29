@@ -161,9 +161,9 @@ fn the_flower_sampler_is_kept_as_the_engine_makes_it_and_sews_as_it_did() {
 /// How many stitches each flower had, a row for each style, from the
 /// smallest to the largest.
 const STITCHES: [usize; 30] = [
-    34, 102, 264, 593, 850, 1442, // Daisy
+    34, 102, 264, 593, 850, 1347, // Daisy
     36, 53, 84, 131, 193, 288, // Wildflower
     106, 149, 271, 759, 1258, 2135, // Forget-me-not
     106, 152, 425, 761, 1307, 2244, // Cherry Blossom
-    49, 141, 282, 807, 1267, 1833, // Sunflower
+    49, 141, 282, 807, 1267, 1720, // Sunflower
 ];

@@ -1687,11 +1687,15 @@ impl Flower {
         // it that its sections cut across: a fill, or satins along it.)
         let fanned = self.newer() && (fans(&sections) || self.arrangement == FlowerArrangement::Spiral);
         let strip = self.arrangement == FlowerArrangement::Cup && shown.area() < 0.5 * blade.area.area();
+        // (A satin between its sides, begun across its foot where it comes
+        // out from under what's over it: see [`across_the_foot`].)
+        let footed = across_the_foot(&sections, &blade.sections, under.as_ref(), self.margin);
+        let sides = footed.as_deref().unwrap_or(&sections);
         let rails = || match (strip, fanned) {
             (true, _) => (fill().or_else(|| auto_satin(&shown, thread, most)))
-                .unwrap_or_else(|| rails_satin(&sections, thread, widest, true).unwrap_or_else(spine)),
-            (_, true) => fill().unwrap_or_else(|| rails_satin(&sections, thread, widest, true).unwrap_or_else(spine)),
-            _ => rails_satin(&sections, thread, widest, false).unwrap_or_else(spine),
+                .unwrap_or_else(|| rails_satin(sides, thread, widest, true).unwrap_or_else(spine)),
+            (_, true) => fill().unwrap_or_else(|| rails_satin(sides, thread, widest, true).unwrap_or_else(spine)),
+            _ => rails_satin(sides, thread, widest, false).unwrap_or_else(spine),
         };
         let mut object = match self.mode {
             // (Too narrow for a fill: as Auto has it.)
@@ -2458,6 +2462,67 @@ fn shown_sections(sections: &[(Point, Point)], under: Option<&Area>) -> Vec<(Poi
     }
     kept.dedup_by(|a, b| a.0.distance(b.0) < 1e-6 && a.1.distance(b.1) < 1e-6);
     kept
+}
+
+/// How wide a blade's foot is at the least, mm, for a satin between its
+/// sides to begin across it and not at the corner that comes out first
+/// (see [`across_the_foot`]).
+const FOOT_FAN: f64 = 1.5;
+
+/// The sections a satin between a blade's sides is sewn from (since
+/// 0.4.1), where the blade comes out from under what's over its foot:
+/// the first of them across the foot from side to side, where both its
+/// sides have come out. As [`shown_sections`] has them (`shown`, of all
+/// the blade's `sections`), the first is the stretch that shows first:
+/// what's over a foot being round, a point at the corner that comes out
+/// first, and a satin begun there fans out from that corner across the
+/// whole foot, every stitch of the fan through the one place, as many
+/// times a satin's thread there as the foot is millimetres wide.
+///
+/// None, where they're sewn from as they are: nothing's over its foot;
+/// what shows of it begins with a section whole, or is cut along (as a
+/// petal under the next one is) and has none whole; its foot is narrower
+/// than [`FOOT_FAN`]; or its sides come out further apart along it than
+/// `margin`, so that beginning where the second does would leave cloth
+/// showing beside what's over it (within the margin, what's left is
+/// under it).
+fn across_the_foot(
+    shown: &[(Point, Point)],
+    sections: &[(Point, Point)],
+    under: Option<&Area>,
+    margin: f64,
+) -> Option<Vec<(Point, Point)>> {
+    let under = under.filter(|under| !under.is_empty())?;
+    let bounds = under.bounds();
+    let inside = |p: Point| bounds.contains(p) && under.contains(p);
+    let out = |(one, other): (Point, Point)| !inside(one) && !inside(other);
+    // The first of them that's a section of the blade's whole, after
+    // those of which a stretch shows; and from it back toward the foot,
+    // the sections with both their ends out (their middles under still).
+    let whole = (1..shown.len()).find(|j| sections.contains(&shown[*j]))?;
+    let k = sections.iter().position(|section| *section == shown[whole])?;
+    let from = (0..k).rev().take_while(|m| out(sections[*m])).last().unwrap_or(k);
+    let (hidden, showing) = (*sections.get(from.checked_sub(1)?)?, sections[from]);
+    // Between the one whose end is under still and the one with both
+    // out: the first with both out, to a hair.
+    let between = |s: f64| (hidden.0.lerp(showing.0, s), hidden.1.lerp(showing.1, s));
+    let (mut under_still, mut clear) = (0.0, 1.0);
+    for _ in 0..14 {
+        let half = (under_still + clear) / 2.0;
+        if out(between(half)) {
+            clear = half;
+        } else {
+            under_still = half;
+        }
+    }
+    let foot = between(clear);
+    let came_out_first = shown[0].0.midpoint(shown[0].1);
+    let apart = came_out_first.distance(foot.0).min(came_out_first.distance(foot.1));
+    (foot.0.distance(foot.1) >= FOOT_FAN && apart <= margin).then(|| {
+        (std::iter::once(foot).chain(sections[from..k].iter().copied()))
+            .chain(shown[whole..].iter().copied())
+            .collect()
+    })
 }
 
 /// What shows of the line across from `one` to `other`, where `inside`
@@ -3245,6 +3310,41 @@ mod tests {
         let made = small.made();
         assert!(petals(&made).iter().all(|petal| kind(petal) == "satin"));
         assert!(made.left_out.is_empty(), "{:?}", made.left_out);
+    }
+
+    /// (Until 0.4.1 a satin between a petal's sides began, where the petal
+    /// came out from under the center, at the one corner of its foot that
+    /// came out first, and its stitches fanned out from there across the
+    /// whole foot, all of them meeting in that corner: a sunflower's
+    /// petals from 54 mm across, with more thread there than the cloth
+    /// takes.)
+    #[test]
+    fn a_satin_petal_begins_across_its_foot_where_it_comes_out_from_under_the_center() {
+        for (style, mode, across) in [
+            (FlowerStyle::Sunflower, FlowerMode::Auto, 56.0),
+            (FlowerStyle::Sunflower, FlowerMode::Satin, 80.0),
+            (FlowerStyle::Wildflower, FlowerMode::Satin, 41.0),
+        ] {
+            let mut flower = flower(style, across);
+            flower.mode = mode;
+            let made = flower.made();
+            let satins: Vec<&Object> = (petals(&made).into_iter())
+                .filter(|petal| kind(petal) == "satin")
+                .collect();
+            assert!(satins.len() >= 6, "{style:?} {mode:?} {across}: {}", satins.len());
+            // Its two sides begin apart, either side of its foot: 2.7 mm
+            // wide and more, of these.
+            let apart: Vec<f64> = (satins.iter())
+                .map(|petal| {
+                    let sides = petal.path.flatten(crate::geom::FLATTEN_TOLERANCE);
+                    sides[0].points[0].distance(sides[1].points[0])
+                })
+                .collect();
+            assert!(
+                apart.iter().all(|apart| *apart > 1.5),
+                "{style:?} {mode:?} {across}: its petals' sides begin {apart:.2?} mm apart"
+            );
+        }
     }
 
     #[test]

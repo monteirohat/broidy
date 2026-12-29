@@ -276,8 +276,11 @@ fn inner_rings_stand_inside_the_outer_staggered_and_are_sewn_over_it() {
     let step = std::f64::consts::TAU / count as f64;
     let between = (way(inner) - way(outer)).rem_euclid(std::f64::consts::TAU);
     assert!((between - step / 2.0).abs() < 0.12, "{between} {}", step / 2.0);
-    // The outer ring's petals are cut back under the inner's.
-    assert!(made.part("petal-1").unwrap().area().area() < one.part("petal-1").unwrap().area().area() - 1.0);
+    // The outer ring's petals are cut back under the inner's. (What each
+    // covers, between its two sides: they begin apart, across its foot,
+    // and what each side encloses by itself says nothing of it.)
+    let covers = |made: &FlowerMade| made.part("petal-1").unwrap().covered().unwrap().area();
+    assert!(covers(&made) < covers(&one) - 1.0);
     // In a thread of their own, where one's given; else the petals'.
     assert_eq!(inner.thread, sunflower.petal_thread.color);
     sunflower.inner_thread = Some(Box::new(red()));
