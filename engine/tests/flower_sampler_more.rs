@@ -154,6 +154,6 @@ fn the_second_flower_sampler_is_kept_as_the_engine_makes_it_and_sews_cleanly() {
 /// smallest to the largest.
 const STITCHES: [usize; 18] = [
     23, 97, 256, 636, 1482, 2529, // Rose
-    107, 155, 518, 827, 1738, 2900, // Peony
+    107, 155, 518, 855, 1738, 2900, // Peony
     49, 88, 308, 634, 1071, 1790, // Tulip
 ];

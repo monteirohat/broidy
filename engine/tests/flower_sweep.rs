@@ -24,6 +24,17 @@
 //! every tenth from 8 to 12 mm, by
 //! `cargo test -p broidy-engine --release --test flower_sweep -- --ignored`
 //! (21 minutes on a computer busy with other work).
+//!
+//! And every other flower (since 0.4.1): the eight styles and the eleven
+//! presets, each sewn the five ways, at 130 sizes from 3 to 150 mm with
+//! the flower at the middle of the cloth, 12,350 flowers, in a table of
+//! what's told of each (`the_table_of_what_every_flower_is_told_of`,
+//! ignored: 2 to 5 minutes in release, written where `BROIDY_FLOWER_TABLE`
+//! says). Before, 605 of them were told of; the lists below
+//! are the ones each cause was found in, with nothing told of now, some of
+//! each swept with the rest of the tests; and `STILL_TOLD` is what's left
+//! as found, 82 flowers, each with why: the table fails where anything
+//! else is told of.
 
 use broidy_engine::checks;
 use broidy_engine::geom::pt;
@@ -625,10 +636,154 @@ fn flowers_whose_satin_petals_fanned_out_from_a_corner_of_their_foot_have_nothin
     assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
 }
 
+/// The sizes the table is made at that `stretches` names, as the table
+/// writes them: "47–48, 53–58, 60" is 47, 48, 53 to 58 and 60.
+fn stretched(stretches: &str) -> Vec<f64> {
+    let all = table_sizes();
+    let size = |text: &str| text.trim().parse::<f64>().expect("a size");
+    let mut found = Vec::new();
+    for stretch in stretches.split(',') {
+        let (from, to) = match stretch.split_once('–') {
+            Some((from, to)) => (size(from), size(to)),
+            None => (size(stretch), size(stretch)),
+        };
+        found.extend(all.iter().copied().filter(|each| (from..=to).contains(each)));
+    }
+    found
+}
+
+/// Each flower of `list` (what it goes by, the ways it's sewn, and its
+/// sizes as [`stretched`] reads them) that anything's told of, with
+/// what; and how many flowers the list has.
+fn told_of_stretches(list: &[(&str, &[&str], &str)]) -> (Vec<String>, usize) {
+    let mut all = Vec::new();
+    for (name, ways, stretches) in list {
+        for way in *ways {
+            for across in stretched(stretches) {
+                all.push((format!("{name} {way} at {across}"), asked(name, way, across)));
+            }
+        }
+    }
+    let found = each(&all, |flower| {
+        let said = told(flower);
+        (!said.is_empty()).then(|| format!("{said:?}"))
+    });
+    (found, all.len())
+}
+
+/// The flowers the table tells are too dense beside their center, at the
+/// sizes the table is made at: small ones whose petals' flat feet stand
+/// a little way off the center, the sliver of cloth between each foot
+/// and the center filled by its own petal and by the petal before it as
+/// well, two fills and their margins under a small center, 20.1 to
+/// 22.4 mm of thread to the mm². Not put right yet: taking a petal's own
+/// slivers out of what the petal before it fills left hairs between the
+/// two for the planner, and gaps told of at 247 other flowers.
+const TOLD_OF_A_SLIVER_FILLED_TWICE: &[(&str, &[&str], &str)] = &[
+    ("Peony", FILLED, "10–11, 12.5, 13.5"),
+    ("Botanical Cosmos preset", &["Fill"], "11.5–13"),
+];
+
+#[test]
+#[ignore = "not put right yet: 19 flowers told too dense beside a small center, where two petals fill one sliver"]
+fn flowers_whose_slivers_beside_the_center_were_filled_twice_have_nothing_to_tell_of() {
+    let (found, of) = told_of_stretches(TOLD_OF_A_SLIVER_FILLED_TWICE);
+    assert_eq!(of, 19);
+    assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
+}
+
+/// The three ways a petal can be a fill.
+const FILLED: &[&str] = &["Auto", "Satin", "Fill"];
+
+/// The flowers the table told had a gap beside their center until 0.4.1,
+/// at the sizes the table is made at: where two petals' feet and the
+/// center leave a pocket of cloth between them wider than a gap that
+/// looks a mistake, its ends narrow down to nothing between a petal and
+/// the center, and only an end between the petal and the next one was
+/// filled; from where such an end is 3 mm long, the checks tell of it,
+/// 0.39 to 0.88 mm wide. (423 of the 438: the Botanical Cosmos at 120,
+/// 122 and 148 mm and the Soft Poppy at 70 and 136 have that gap no
+/// longer and are told of another, see [`STILL_TOLD`].)
+const TOLD_OF_A_GAP_BESIDE_THE_CENTER: &[(&str, &[&str], &str)] = &[
+    ("Cherry Blossom", FILLED, "102–104, 108, 112–142, 146–150"),
+    (
+        "Cherry Blossom preset",
+        FILLED,
+        "102–104, 108, 112–118, 122–142, 146–150",
+    ),
+    ("Forget-me-not preset", FILLED, "88–102, 106–126, 130–150"),
+    ("Botanical Cosmos preset", FILLED, "104–118, 124–146, 150"),
+    (
+        "Soft Poppy preset",
+        FILLED,
+        "47–48, 53–58, 60–66, 72–112, 116–118, 122–124, 130–134, 138–150",
+    ),
+];
+
+/// A few of them, swept with the rest of the tests.
+const SOME_TOLD_OF_A_GAP_BESIDE_THE_CENTER: &[(&str, &[&str], &str)] = &[
+    ("Cherry Blossom", &["Auto"], "102"),
+    ("Cherry Blossom preset", &["Fill"], "112"),
+    ("Forget-me-not preset", &["Auto"], "88"),
+    ("Botanical Cosmos preset", &["Auto"], "104"),
+    ("Soft Poppy preset", &["Auto", "Satin"], "47, 60"),
+];
+
+#[test]
+fn flowers_with_a_sliver_of_cloth_between_a_petal_and_the_center_have_nothing_to_tell_of() {
+    let (found, of) = told_of_stretches(SOME_TOLD_OF_A_GAP_BESIDE_THE_CENTER);
+    assert_eq!(of, 8);
+    assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
+}
+
+#[test]
+#[ignore = "minutes in release: 423 flowers told of a gap beside their center"]
+fn every_flower_told_of_a_gap_beside_its_center_has_nothing_to_tell_of() {
+    let (found, of) = told_of_stretches(TOLD_OF_A_GAP_BESIDE_THE_CENTER);
+    assert_eq!(of, 423);
+    assert!(found.is_empty(), "{} told of:\n{}", found.len(), found.join("\n"));
+}
+
 /// The table of what's told of every flower the generator makes: written
 /// to the folder `BROIDY_FLOWER_TABLE` names, as `flower-table.txt` (the
 /// table) and `flower-rows.tsv` (a line a flower), and on the error
 /// output.
+/// What the table still tells of, left as found, 82 flowers:
+///
+/// - a rose in Texture at four sizes: thread carried 2.5 to 3.7 mm in
+///   sight between the strokes of its Flow Run, the stitch's own joins;
+/// - a Peony's slivers beside its center filled twice (see
+///   [`TOLD_OF_A_SLIVER_FILLED_TWICE`], and the Botanical Cosmos in Fill
+///   from 11.5 to 13 mm); its inner petals sewn as satin where the next
+///   one cuts a side at a slant, the stitches counted along that side,
+///   20.2 to 27.2 mm to the mm² (at 23.5 mm each way, and in Satin from
+///   40 to 52), as the Tiny Baby Flower's petals are at 11.5 and 12.5 mm,
+///   20.2 to 20.6; and at 130 mm a sliver its eighth petal fills, sewn
+///   as a part of its own in three stitches;
+/// - the Cherry Blossom preset at 15 mm and the Soft Poppy at 43, 70 and
+///   136: the notch in the flower's outline where its last petal's edge
+///   meets its first's, 0.6 to 0.8 mm wide at its tip;
+/// - the Botanical Cosmos at 120, 122 and 148 mm: 0.6 mm between a petal
+///   and the center where they and the next petal meet;
+/// - a rose in Outline from 6.5 to 9.5 mm and the Tiny Baby Flower at
+///   4 mm: a petal's line by itself in two or three stitches, a run too
+///   short to hold.
+const STILL_TOLD: &[(&str, &[&str], &str)] = &[
+    ("Rose", &["Outline"], "6.5–9.5"),
+    ("Garden Rose preset", &["Outline"], "6.5–9.5"),
+    ("Tiny Baby Flower preset", &["Outline"], "4"),
+    ("Rose", &["Texture"], "25.5, 27, 28–28.5"),
+    ("Garden Rose preset", &["Texture"], "25.5, 27, 28–28.5"),
+    ("Peony", FILLED, "10–11, 12.5, 13.5, 23.5, 130"),
+    ("Peony", &["Satin"], "40, 44–45, 47–48, 50–52"),
+    ("Tiny Baby Flower preset", &["Auto", "Satin"], "11.5, 12.5"),
+    ("Tiny Baby Flower preset", &["Fill"], "11.5"),
+    ("Cherry Blossom preset", FILLED, "15"),
+    ("Botanical Cosmos preset", FILLED, "120–122, 148"),
+    ("Botanical Cosmos preset", &["Fill"], "11.5–13"),
+    ("Soft Poppy preset", FILLED, "43, 70, 136"),
+];
+
 #[test]
 #[ignore = "long in release: every style and preset, the five ways, at 130 sizes from 3 to 150 mm"]
 fn the_table_of_what_every_flower_is_told_of() {
@@ -642,4 +797,24 @@ fn the_table_of_what_every_flower_is_told_of() {
         std::fs::write(folder.join("flower-table.txt"), &table).expect("the table written");
         std::fs::write(folder.join("flower-rows.tsv"), rows(&flowers, &all)).expect("the rows written");
     }
+    // Nothing told of but what's left as found, and all of that still.
+    let mut left: Vec<String> = Vec::new();
+    for (name, ways, stretches) in STILL_TOLD {
+        for way in *ways {
+            let sizes = stretched(stretches);
+            left.extend(sizes.iter().map(|across| format!("{name} {way} at {across}")));
+        }
+    }
+    let found: Vec<String> = (flowers.iter().zip(&all))
+        .filter(|(_, measured)| !measured.told.is_empty())
+        .map(|((name, mode, across, _), _)| format!("{name} {mode:?} at {across}"))
+        .collect();
+    let new: Vec<&String> = found.iter().filter(|each| !left.contains(each)).collect();
+    let gone: Vec<&String> = left.iter().filter(|each| !found.contains(each)).collect();
+    assert!(
+        new.is_empty() && gone.is_empty(),
+        "{} told of that weren't: {new:?}; {} of those left as found told of no longer: {gone:?}",
+        new.len(),
+        gone.len()
+    );
 }

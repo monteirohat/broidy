@@ -1587,7 +1587,9 @@ impl Flower {
     /// back under, to reach the margin under it (a line, to where it
     /// meets it). `beside`: the petal next round and the center, where a
     /// sliver of cloth between it and them too narrow to show cleanly is
-    /// filled, where it's a fill. None, where nothing of it shows.
+    /// filled, and a pocket of cloth they close in all round (see
+    /// [`cloth_between`]), where it's a fill. None, where nothing of it
+    /// shows.
     fn blade_sewn(
         &self,
         blade: &Blade,
@@ -1656,14 +1658,15 @@ impl Flower {
             PetalDirection::Across => along + 90.0,
         };
         // A fill reaches over a sliver of cloth between it and the next
-        // petal, as narrow as a gap that looks a mistake.
+        // petal, as narrow as a gap that looks a mistake, and over a
+        // pocket of cloth closed in between them and the center.
         let filled = || {
             let slivers = beside.map(|(next, center)| {
                 let all = blade.area.union(&match center {
                     Some(center) => next.union(center),
                     None => next.clone(),
                 });
-                let between = slivers(&blade.area, next, center);
+                let between = cloth_between(&blade.area, next, center);
                 // Reaching under what's round it as far as it's cut
                 // back to.
                 let reach = (between.offset(self.margin.max(0.1))).intersection(&all.union(&between));
@@ -2588,30 +2591,84 @@ const ISLAND_LEAST: f64 = 3.0;
 const SLIVER_IN: f64 = 0.05;
 const SLIVER_LEAST: f64 = 0.01;
 
-/// The slivers of cloth between a petal and the next one round (and
-/// the center, where there's one) too narrow to show cleanly: what of
-/// the gaps between them closes up when they're grown by half a gap
-/// and shrunk again, of what touches both the petal and the next (the
-/// next's other side is the one after's). Closing them up leaves
-/// threads along the edges no wider than drawing them twice, whose
-/// touching both is the last place of a sine, not the same on every
-/// system: only what's wider than a tenth of a millimetre somewhere is
-/// a sliver.
-fn slivers(petal: &Area, next: &Area, center: Option<&Area>) -> Area {
-    let gap = crate::checks::GAP;
-    let all = petal.union(&match center {
-        Some(center) => next.union(center),
-        None => next.clone(),
-    });
-    let closed = all.offset(gap / 2.0).offset(-gap / 2.0).difference(&all);
-    let touches = |piece: &Area, other: &Area| !piece.offset(0.05).intersection(other).is_empty();
-    (closed.polygons.iter())
-        .map(|piece| Area {
-            polygons: vec![piece.clone()],
-        })
-        .filter(|piece| piece.offset(-SLIVER_IN).area() >= SLIVER_LEAST)
-        .filter(|piece| touches(piece, petal) && touches(piece, next))
-        .fold(Area::empty(), |kept, piece| kept.union(&piece))
+/// The gaps between a petal, the next one round and the center (where
+/// there's one) closed up: grown by half a gap that looks a mistake and
+/// shrunk again. What that covers, and each piece of it that's a gap
+/// between them. Closing them up leaves threads along the edges no
+/// wider than drawing them twice, whose touching both is the last place
+/// of a sine, not the same on every system: only what's wider than a
+/// tenth of a millimetre somewhere is a piece.
+struct Closed {
+    closing: Area,
+    pieces: Vec<Area>,
+}
+
+impl Closed {
+    fn of(petal: &Area, next: &Area, center: Option<&Area>) -> Closed {
+        let gap = crate::checks::GAP;
+        let all = petal.union(&match center {
+            Some(center) => next.union(center),
+            None => next.clone(),
+        });
+        let closing = all.offset(gap / 2.0).offset(-gap / 2.0);
+        let pieces = (closing.difference(&all).polygons.iter())
+            .map(|piece| Area {
+                polygons: vec![piece.clone()],
+            })
+            .filter(Closed::wide)
+            .collect();
+        Closed { closing, pieces }
+    }
+
+    fn wide(piece: &Area) -> bool {
+        piece.offset(-SLIVER_IN).area() >= SLIVER_LEAST
+    }
+
+    fn touches(piece: &Area, other: &Area) -> bool {
+        !piece.offset(0.05).intersection(other).is_empty()
+    }
+
+    /// The pockets: the cloth still closed in all round once the gaps
+    /// are closed up, however wide.
+    fn pockets(&self) -> Area {
+        (self.closing.polygons.iter())
+            .flat_map(|piece| piece.holes.iter())
+            .map(|hole| Area::from_rings(std::slice::from_ref(hole), FillRule::NonZero))
+            .filter(Closed::wide)
+            .fold(Area::empty(), |kept, pocket| kept.union(&pocket))
+    }
+}
+
+/// The cloth between a petal and the next one round (and the center,
+/// where there's one) that the petal fills with itself: the slivers
+/// between it and the next, too narrow to show cleanly, what of the gaps
+/// closed up touches both the petal and the next (the next's other side
+/// is the one after's); and (since 0.4.1) the pockets the three close in
+/// all round, which the slivers only closed the ends of, between the
+/// petal and the next: two petals' feet standing off the center, the
+/// cloth between them and it wider than a gap that looks a mistake, was
+/// left showing, and the checks told of the ends it narrows down to
+/// beside the center from where they're 3 mm long. With a pocket go the
+/// slivers it narrows down to, but one that isn't the petal's own and
+/// leads on to open cloth: the way to the next pocket round, between the
+/// next petal and the center, that petal's to fill. (With no pocket, the
+/// slivers are found as they were, bit for bit.)
+fn cloth_between(petal: &Area, next: &Area, center: Option<&Area>) -> Area {
+    let closed = Closed::of(petal, next, center);
+    let between = |piece: &Area| Closed::touches(piece, petal) && Closed::touches(piece, next);
+    let slivers = (closed.pieces.iter())
+        .filter(|piece| between(piece))
+        .fold(Area::empty(), |kept, piece| kept.union(piece));
+    let pockets = closed.pockets();
+    if pockets.is_empty() {
+        return slivers;
+    }
+    let closed_in = closed.closing.union(&pockets);
+    let leads_on = |piece: &Area| piece.offset(2.0 * SLIVER_IN).difference(&closed_in).area() >= SLIVER_LEAST;
+    (closed.pieces.iter())
+        .filter(|piece| !between(piece) && Closed::touches(piece, &pockets))
+        .filter(|piece| Closed::touches(piece, petal) || !leads_on(piece))
+        .fold(slivers.union(&pockets), |kept, piece| kept.union(piece))
 }
 
 /// A satin across a blade, between its two sides, from its root to its
@@ -3749,7 +3806,7 @@ mod tests {
             let center = oval(Point::ZERO, radii);
             for (i, petal) in petals.iter().enumerate() {
                 let next = &petals[(i + 1) % petals.len()];
-                let found = slivers(&petal.area, &next.area, Some(&center));
+                let found = cloth_between(&petal.area, &next.area, Some(&center));
                 for piece in &found.polygons {
                     let piece = Area {
                         polygons: vec![piece.clone()],
