@@ -3287,11 +3287,36 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
         other. Columns that meet end to end (a line with corners) are
         one length of thread that ends at the point. A closed line
         that's one column (a circle) is begun, and so ends, at the
-        place nearest the End Point, or else the Start Point. As
-        before, at an end of a column: a closed column between two
-        drawn sides or found in a shape (an O), a satin in several
-        threads, and one whose stitches lean, or that's a zigzag or an
-        S stitch, or has a pattern.
+        place nearest the End Point, or else the Start Point. The
+        other satins are made whole, each column as it's written (a
+        closed column between two drawn sides or found in a shape, an
+        O; a satin in several threads; one whose stitches lean, an S
+        stitch, one with a pattern), and since 0.4.1 they get to
+        their points too, with the stitches they have anyway in
+        another order. With an End Point the column it's on is sewn
+        last: its top as far as the needle point nearest the point,
+        then the thread is carried down the middle of the column,
+        under the satin still to come, to its far end, and the rest
+        is sewn back, the last stitch ending in the hole the first
+        part ended in. With a Start Point the needle goes in there and
+        comes down the middle of the column, under its satin, to
+        where its stitches begin (round a closed column the shorter
+        way). With both it begins at the one and ends at the other. A
+        satin in several threads ends on the strip of its last
+        thread: at the point where that's the side the point is on,
+        and else across the column from it.
+        A **zigzag** hides nothing under it, and no thread is carried
+        under one: where it has a line of underlay down its middle
+        and no other, that line is sewn in two parts, each before the
+        zigzag over it, from the point out to one end and back in
+        zigzag, then out to the other end and back, so it has no
+        thread more than with no point (but from its edge to its
+        middle, under the stitch sewn there after). It ends at the
+        End Point; with a Start Point alone it begins there and ends
+        there too; with both the End Point is the one kept, since the
+        way from one to the other would be in sight. A zigzag with
+        another underlay, or none, begins and ends at an end of its
+        column as before.
       - **Contour**, its rings and its ripple: with an End Point it's
         sewn from the middle out and finishes on its outside ring
         beside the point, each ring begun and ended one step further

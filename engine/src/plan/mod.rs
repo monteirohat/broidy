@@ -437,6 +437,11 @@ impl Builder {
         // sight, so what's sewn of it so far is kept, to carry thread
         // only where it won't show.
         let satin = matches!(object.stitch, Stitch::Satin(_));
+        // (How many threads it's in, a strip of every column in each.)
+        let strips = match &object.stitch {
+            Stitch::Satin(satin) => satin.threads(object.thread).len(),
+            _ => 1,
+        };
         // How its lines get to where it's told to start, or to end, of
         // a kind that's sewn along lines of its own (see `reach`).
         let reach = reach::of(&object.stitch).filter(|_| object.start.is_some() || object.end.is_some());
@@ -488,6 +493,9 @@ impl Builder {
             // those named, only the last of them can be. Where that's
             // one of a lot of columns that meet, the lot is sewn last.
             let mut kept: Option<(Piece, Vec<Point>)> = None;
+            // (It's a satin's column made whole, to be sewn as it's
+            // written with its top ending where the object is told to.)
+            let mut kept_whole = false;
             let mut last_lot: Option<Vec<usize>> = None;
             if let Some(end) = object.end
                 && Some(g) == last_group
@@ -508,6 +516,17 @@ impl Builder {
                         None => ending_nearest(&left, end, &may),
                     },
                 };
+                // (A column of a satin that's made whole, where the
+                // point is on it: its top is sewn to end there.)
+                let whole = (satin && !branches.iter().any(|lot| lot.partway(end)))
+                    .then(|| under::on_top(&left, end, &may, strips))
+                    .flatten()
+                    .filter(|k| !branches.iter().any(|lot| lot.pieces.contains(&origin[*k])));
+                let (index, points) = match whole {
+                    Some(k) => (k, left[k].points.clone()),
+                    None => (index, points),
+                };
+                kept_whole = whole.is_some();
                 // (A lot of columns the point is part way along one of
                 // is the one to end with, whichever column can end
                 // nearest it by itself.)
@@ -525,6 +544,9 @@ impl Builder {
             while !left.is_empty() || kept.is_some() {
                 // (Each point's layer, of a column sewn in stretches.)
                 let mut layers: Option<Vec<Layer>> = None;
+                // (The way from the start point to the first needle
+                // point, of a satin's column made whole.)
+                let mut lead: Option<Vec<Point>> = None;
                 // What's sewn next: a piece, or a lot of columns as
                 // one walk, pass by pass.
                 let passes: Vec<branch::Sewing> = if left.is_empty() {
@@ -539,6 +561,22 @@ impl Builder {
                     let ending = object.end.and_then(|end| under::ending(&piece, end, self.cursor));
                     if let Some((sewn, in_layers)) = ending {
                         (points, layers) = (sewn, Some(in_layers));
+                    }
+                    // (A satin's column made whole: its top to end there,
+                    // and where it's the first thing sewn of an object
+                    // told to start on it, the way down its middle to
+                    // where its stitches begin.)
+                    if kept_whole
+                        && let Some((sewn, in_layers)) = object.end.and_then(|end| under::top_ending(&piece, end))
+                    {
+                        (points, layers) = (sewn, Some(in_layers));
+                    }
+                    if satin
+                        && !sewn_any
+                        && let Some(start) = object.start
+                        && points.first() == piece.points.first()
+                    {
+                        lead = under::under_top(&piece, start);
                     }
                     self.one(object, parted, piece, points, kept_lid.take(), layers.take())
                 } else {
@@ -574,6 +612,22 @@ impl Builder {
                         && let Some(k) = (0..left.len()).find(|k| may[*k] && lot.pieces.contains(&origin[*k]))
                     {
                         (index, points) = (k, left[k].points.clone());
+                    } else if satin
+                        && !sewn_any
+                        && let Some(start) = object.start
+                        && let Some(k) = under::on_top(&left, start, &may, 1)
+                        && !branches.iter().any(|lot| lot.pieces.contains(&origin[k]))
+                    {
+                        // (On a column that's made whole: that one, as
+                        // it's written, the needle coming down its
+                        // middle from the point to where it begins; an
+                        // open one, in two parts from the point.)
+                        if let Some((sewn, in_layers)) = under::open_from(&left[k], start) {
+                            (index, points, layers) = (k, sewn, Some(in_layers));
+                        } else if let Some(way) = under::under_top(&left[k], start) {
+                            (index, points) = (k, left[k].points.clone());
+                            lead = Some(way);
+                        }
                     }
                     // A satin's columns lie side by side, and one over
                     // another's end: thread carried over one that's
@@ -811,11 +865,14 @@ impl Builder {
                 // point: from there to its first stitches under what
                 // it's still to sew (see `under`).
                 if !sewn_any
-                    && under::leads(&object.stitch)
                     && let Some(start) = object.start
                     && let Some(first) = passes.first_mut()
                 {
-                    under::lead_in(start, |to| cloth.route(start, to), first);
+                    if let Some(way) = lead.take() {
+                        under::lead_in(start, |_| Some(way), first);
+                    } else if under::leads(&object.stitch) {
+                        under::lead_in(start, |to| cloth.route(start, to), first);
+                    }
                 }
                 for (k, (points, layers)) in passes.into_iter().enumerate() {
                     // What thread carried to it would lie on in sight, and

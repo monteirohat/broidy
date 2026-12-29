@@ -1,5 +1,6 @@
 //! An object begun at its start point and ended at its end point (since
-//! 0.4.1), of the kinds that cover their shape: a fill.
+//! 0.4.1), of the kinds that cover their shape: a fill, and the satins
+//! that aren't sewn in stretches (see [`super::branch`]).
 //!
 //! What covers its shape hides thread sewn before it: the needle goes
 //! in at the start point and comes to where the object's stitches begin
@@ -8,11 +9,46 @@
 //! end point is on is kept for last and sewn to end there, the thread
 //! carried under its own rows still to come (see
 //! [`crate::stitch::fill::Rows`]) and over none that's sewn.
+//!
+//! A satin column that's made whole (one whose stitches lean, a zigzag,
+//! an S stitch, one with a figure, a closed one, a strip of one in
+//! several threads) ends part way along with the stitches it has
+//! anyway, in another order: its top as far as the needle point nearest
+//! the end point, the thread then carried down the middle of the column
+//! under the rest of its top to the far end, and the rest sewn back, the
+//! last stitch ending in the hole the first part ended in. Told to start
+//! part way along, it's begun there and the thread comes down the middle
+//! of the column to where its stitches begin.
+//!
+//! A zigzag hides nothing under it, and no thread is carried under one:
+//! where it has a line of underlay down its middle and no other, that
+//! line is sewn in two parts, each before the part of the zigzag over
+//! it, from the place out to one end and back in zigzag, then out to the
+//! other end and back: every stitch it has, once, and none more.
 
 use super::HOP;
-use crate::geom::Point;
+use super::travel::TRAVEL_LENGTH;
+use crate::geom::{Point, polyline};
 use crate::model::Stitch;
-use crate::stitch::{Layer, Piece};
+use crate::stitch::{Ends, Layer, Piece, running};
+
+/// How near a place a needle point of a column's top is for the place
+/// to be on that column, mm: a point on its edge has the stitches that
+/// end there no further from it than they are from one another, and
+/// the pull they're carried past the edge by.
+const ON_TOP: f64 = 1.5;
+/// How many needle points of a column's top, before a place and after
+/// it, its middle there is found among: a stitch there and back, of an
+/// S stitch too, which goes across in three, and of one with a pattern,
+/// whose stitches have needle points along them.
+const ACROSS: usize = 3;
+/// How far along its column a top goes with each stitch, mm, from which
+/// it's open: a thread's width, the stitches then leaving the cloth
+/// between them in sight, and whatever is under them.
+const OPEN: f64 = 0.4;
+/// How far from a line of underlay the middle of a stitch of the top
+/// may be for the line to be the one down the middle of the column, mm.
+const ON_MIDDLE: f64 = 0.5;
 
 /// Whether a kind of stitch is begun at its start point by stitches
 /// under its own, where the planner knows the cloth it covers.
@@ -71,4 +107,205 @@ pub(super) fn lead_in(
     let lead: Vec<Point> = std::iter::once(start).chain(way).collect();
     sewn.1.splice(0..0, std::iter::repeat_n(Layer::Travel, lead.len()));
     sewn.0.splice(0..0, lead);
+}
+
+/// A piece's top, where it has one of three needle points or more.
+fn top_of(piece: &Piece) -> Option<&[Point]> {
+    piece.points.get(piece.underlay..).filter(|top| top.len() >= 3)
+}
+
+/// The needle point of `top` nearest `at` (the first of several as
+/// near): which, and how far.
+fn nearest_in(top: &[Point], at: Point) -> Option<(usize, f64)> {
+    let mut best: Option<(usize, f64)> = None;
+    for (i, point) in top.iter().enumerate() {
+        let far = point.distance(at);
+        if best.is_none_or(|(_, least)| far < least - 1e-9) {
+            best = Some((i, far));
+        }
+    }
+    best
+}
+
+/// The middle of the column where its top's needle point `i` is: half
+/// way between the two needle points there that are furthest apart,
+/// which are on its two edges (the first such two, of several as far).
+fn middle(top: &[Point], i: usize) -> Point {
+    let from = i.saturating_sub(ACROSS).min(top.len().saturating_sub(2 * ACROSS));
+    let some = &top[from..(from + 2 * ACROSS).min(top.len())];
+    let mut widest = (some[0], some[0], 0.0);
+    for (k, a) in some.iter().enumerate() {
+        for b in &some[k + 1..] {
+            if a.distance(*b) > widest.2 + 1e-9 {
+                widest = (*a, *b, a.distance(*b));
+            }
+        }
+    }
+    widest.0.midpoint(widest.1)
+}
+
+/// The needle points between `from` and `to` that carry the thread
+/// from one to the other down the middle of a column, under its top,
+/// from where needle point `first` of it is to where `last` is.
+fn down_the_middle(top: &[Point], from: Point, first: usize, last: usize, to: Point) -> Vec<Point> {
+    let mut line = vec![from];
+    if first <= last {
+        line.extend((first..=last).map(|i| middle(top, i)));
+    } else {
+        line.extend((last..=first).rev().map(|i| middle(top, i)));
+    }
+    line.push(to);
+    let sewn = running::run(&polyline::simplify(&line, 0.3), TRAVEL_LENGTH);
+    match sewn.len() {
+        0..=2 => Vec::new(),
+        n => sewn[1..n - 1].to_vec(),
+    }
+}
+
+/// Of a satin's pieces that `may` be chosen, the column `at` is on: the
+/// one with a needle point of its top nearest it, within [`ON_TOP`]
+/// (the first of several as near). `strips`: how many threads the satin
+/// is in, each sewn as a strip of every column: a place on the column's
+/// edge is as far from the nearest needle point of a strip as the other
+/// strips are wide together.
+pub(super) fn on_top(pieces: &[Piece], at: Point, may: &[bool], strips: usize) -> Option<usize> {
+    let mut best: Option<(f64, usize)> = None;
+    for (i, piece) in pieces.iter().enumerate() {
+        if !may.get(i).copied().unwrap_or(true) {
+            continue;
+        }
+        let Some(top) = top_of(piece) else { continue };
+        let Some((k, far)) = nearest_in(top, at) else { continue };
+        let stitch = top[k].distance(top[if k + 1 < top.len() { k + 1 } else { k - 1 }]);
+        let reach = ON_TOP + strips.saturating_sub(1) as f64 * stitch;
+        if far <= reach && best.is_none_or(|(least, _)| far < least - 1e-6) {
+            best = Some((far, i));
+        }
+    }
+    best.map(|(_, i)| i)
+}
+
+/// A column sewn as it's written, but for its top ending at its needle
+/// point nearest `end` (see the module): its needle points, and the
+/// layer each is in. None, where it ends there as it is, or within a hop
+/// of as near.
+pub(super) fn top_ending(piece: &Piece, end: Point) -> Option<(Vec<Point>, Vec<Layer>)> {
+    let top = top_of(piece)?;
+    let last = top.len() - 1;
+    let (k, far) = nearest_in(top, end)?;
+    if k == last || top[last].distance(end) <= far + HOP {
+        return None;
+    }
+    if open(top) {
+        return in_two(piece, k, None);
+    }
+    let under = &piece.points[..piece.underlay];
+    let carried = down_the_middle(top, top[k], k, last, top[last]);
+    let mut points: Vec<Point> = Vec::with_capacity(piece.points.len() + carried.len() + 1);
+    let mut layers: Vec<Layer> = Vec::with_capacity(points.capacity());
+    points.extend(under);
+    layers.resize(points.len(), Layer::Underlay);
+    points.extend(&top[..=k]);
+    layers.resize(points.len(), Layer::Top);
+    points.extend(carried);
+    layers.resize(points.len(), Layer::Travel);
+    points.extend(top[k..].iter().rev());
+    layers.resize(points.len(), Layer::Top);
+    Some((points, layers))
+}
+
+/// The needle points that bring the thread from `start`, a place on a
+/// column, to the column's first needle point as it's written, down its
+/// middle and under its top: of a closed column, the shorter way round.
+/// None, where the place isn't on it, and of an open one, which would
+/// leave the thread in sight.
+pub(super) fn under_top(piece: &Piece, start: Point) -> Option<Vec<Point>> {
+    let top = top_of(piece)?;
+    let first = piece.points[0];
+    let (from, far) = nearest_in(top, start)?;
+    if far > ON_TOP || open(top) {
+        return None;
+    }
+    let (to, _) = nearest_in(top, first)?;
+    let last = top.len() - 1;
+    let direct = down_the_middle(top, start, from, to, first);
+    // (Round by where its top begins and ends, of one that comes back
+    // to where it began.)
+    let closed = piece.ends == Ends::Fixed && top[0].distance(top[last]) <= top[0].distance(top[1]) + HOP;
+    if !closed {
+        return Some(direct);
+    }
+    let (out, back) = if from <= to { (0, last) } else { (last, 0) };
+    let mut round = vec![start];
+    round.extend(down_the_middle(top, start, from, out, middle(top, out)));
+    round.extend(down_the_middle(top, middle(top, out), back, to, first));
+    let length = |way: &[Point]| polyline::length(way) + way.last().map_or(0.0, |at| at.distance(first));
+    let direct_length = start.distance(*direct.first().unwrap_or(&first)) + length(&direct);
+    if length(&round) < direct_length - 1e-6 {
+        Some(round[1..].to_vec())
+    } else {
+        Some(direct)
+    }
+}
+
+/// How long the middle of a column is, by its top.
+fn length_of(top: &[Point]) -> f64 {
+    let middles: Vec<Point> = (0..top.len()).step_by(ACROSS).map(|i| middle(top, i)).collect();
+    polyline::length(&middles)
+}
+
+/// Whether a column's top is open: its stitches further apart than a
+/// thread is wide, and what's under them in sight between them.
+fn open(top: &[Point]) -> bool {
+    length_of(top) > OPEN * (top.len() - 1) as f64
+}
+
+/// An open column sewn in two parts, to end at needle point `k` of its
+/// top (not its last): its line of underlay from the middle of the
+/// stitch after that one out to where its top begins, the top as far
+/// as `k`, the rest of the underlay from there out to the other end,
+/// and the rest of the top back; `begun`: the needle point of that
+/// stitch it's begun at, of one told to start there, the thread from it
+/// to the underlay under that stitch. None, where its underlay isn't
+/// one line down its middle from where its top ends to where it
+/// begins.
+fn in_two(piece: &Piece, k: usize, begun: Option<usize>) -> Option<(Vec<Point>, Vec<Layer>)> {
+    let top = top_of(piece)?;
+    let under = &piece.points[..piece.underlay];
+    let (first, last) = (*under.first()?, *under.last()?);
+    let at = top[k].midpoint(top[k + 1]);
+    let near = polyline::nearest(under, at)?;
+    let one_line = polyline::length(under) <= 1.2 * length_of(top) + HOP
+        && last.distance(top[0]) < first.distance(top[0])
+        && near.distance <= ON_MIDDLE;
+    if !one_line {
+        return None;
+    }
+    let mut points: Vec<Point> = Vec::with_capacity(piece.points.len() + 3);
+    let mut layers: Vec<Layer> = Vec::with_capacity(points.capacity());
+    points.extend(begun.map(|i| top[i]));
+    points.push(at);
+    points.extend(&under[near.segment + 1..]);
+    layers.resize(points.len(), Layer::Underlay);
+    points.extend(&top[..=k]);
+    layers.resize(points.len(), Layer::Top);
+    points.push(at);
+    points.extend(under[..=near.segment].iter().rev());
+    layers.resize(points.len(), Layer::Underlay);
+    points.extend(top[k..].iter().rev());
+    layers.resize(points.len(), Layer::Top);
+    Some((points, layers))
+}
+
+/// An open column begun at the needle point of its top nearest `start`,
+/// a place on it, and sewn in two parts from there (see [`in_two`]): it
+/// ends where it began. None of a column that isn't open, or whose
+/// underlay isn't one line down its middle.
+pub(super) fn open_from(piece: &Piece, start: Point) -> Option<(Vec<Point>, Vec<Layer>)> {
+    let top = top_of(piece)?;
+    let (k, far) = nearest_in(top, start)?;
+    if far > ON_TOP || !open(top) {
+        return None;
+    }
+    in_two(piece, k.min(top.len() - 2), Some(k))
 }

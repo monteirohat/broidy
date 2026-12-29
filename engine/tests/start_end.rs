@@ -168,6 +168,20 @@ fn carried_in_sight(sewn: &StitchPlan, id: ObjectId) -> f64 {
     seen
 }
 
+/// Looks at every one of `cases`, and says of each that fails what was
+/// found of it: not only of the first.
+fn every<T>(cases: impl IntoIterator<Item = T>, check: impl Fn(T)) {
+    let mut wrong: Vec<String> = Vec::new();
+    for case in cases {
+        if let Err(why) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(case))) {
+            let said = (why.downcast_ref::<String>().cloned())
+                .or_else(|| why.downcast_ref::<&str>().map(|said| said.to_string()));
+            wrong.push(said.unwrap_or_default());
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 fn rect(x: f64, y: f64, w: f64, h: f64) -> Path {
     Path::rect(Rect::new(pt(x, y), pt(x + w, y + h)))
 }
@@ -587,6 +601,144 @@ fn a_closed_satin_is_sewn_from_its_end_point_and_back_to_it() {
     assert!(carried_in_sight(&sewn, id) < 1.0);
 }
 
+/// The satins that are entered and left only at an end of a column as
+/// they're made: one whose stitches lean, a zigzag, an S stitch, one
+/// with a figure, a closed column between two drawn sides, and one
+/// found in a shape (a letter O). Each with a place part way along it
+/// to end at, and another to start at, both on its edge.
+fn other_satins() -> Vec<(&'static str, Design, ObjectId, Point, Point)> {
+    use broidy_engine::model::{SatinPattern, SatinStyle};
+    let line = || Path::line(pt(0.0, 0.0), pt(40.0, 0.0));
+    let of = |satin: SatinStitch| one(line(), Stitch::Satin(satin), None, None);
+    let mut all = Vec::new();
+    let (design, id) = of(SatinStitch {
+        lean: 20.0,
+        ..SatinStitch::of_width(4.0)
+    });
+    all.push(("leaning", design, id, pt(15.0, 2.0), pt(25.0, -2.0)));
+    let (design, id) = of(SatinStitch {
+        style: SatinStyle::Zigzag,
+        ..SatinStitch::of_width(4.0)
+    });
+    all.push(("a zigzag", design, id, pt(15.0, 2.0), pt(25.0, -2.0)));
+    let (design, id) = of(SatinStitch {
+        style: SatinStyle::SStitch,
+        ..SatinStitch::of_width(6.0)
+    });
+    all.push(("an S stitch", design, id, pt(15.0, 3.0), pt(25.0, -3.0)));
+    let (design, id) = of(SatinStitch {
+        pattern: Some(SatinPattern::Chevron),
+        ..SatinStitch::of_width(6.0)
+    });
+    all.push(("with a figure", design, id, pt(15.0, 3.0), pt(25.0, -3.0)));
+    // A ring between two circles, 4 mm wide.
+    let mut ring = Path::circle(pt(0.0, 0.0), 17.0);
+    ring.subpaths.extend(Path::circle(pt(0.0, 0.0), 13.0).subpaths);
+    let (design, id) = one(ring, Stitch::Satin(SatinStitch::between_rails()), None, None);
+    all.push(("between two closed sides", design, id, pt(0.0, 17.0), pt(0.0, -17.0)));
+    // A capital O, its one column found in it: the foot of its outline,
+    // and its left side.
+    let fonts = fonts();
+    let mut letter = text::object(Lettering::new("O", "Graduate", 30.0), &fonts, RED).unwrap();
+    letter.stitch = Stitch::Satin(SatinStitch::auto());
+    let bounds = letter.bounds();
+    let outline = lines(&letter.path);
+    let on_outline = |at: Point| {
+        (outline.iter())
+            .filter_map(|line| polyline::nearest(line, at))
+            .min_by(|a, b| a.distance.total_cmp(&b.distance))
+            .unwrap()
+            .point
+    };
+    let foot = on_outline(pt(bounds.center().x + 1.0, bounds.max.y));
+    let side = on_outline(pt(bounds.min.x, bounds.center().y + 1.0));
+    let mut design = Design::new("t");
+    let id = design.add(letter);
+    all.push(("a letter O", design, id, foot, side));
+    all
+}
+
+/// A column 6 mm wide in two threads.
+fn two_threads() -> Stitch {
+    Stitch::Satin(SatinStitch {
+        colors: vec![Color::rgb(30, 60, 200)],
+        ..SatinStitch::of_width(6.0)
+    })
+}
+
+#[test]
+fn the_other_satins_end_at_their_end_point() {
+    // Each is sewn toward the point from both sides of it, its top the
+    // stitches it has with no point said, every one of them once, and
+    // the thread carried under those still to come.
+    every(other_satins(), |(name, mut design, id, end, _)| {
+        design.object_mut(id).unwrap().end = Some(end);
+        // (A zigzag hides nothing: it has no thread more but from its
+        // edge to its middle and back under one stitch, see below.)
+        let most_under = if name == "a zigzag" { 5.0 } else { 60.0 };
+        let (_, last) = keeps_its_top(name, &design, id, ON, most_under);
+        assert!(last.distance(end) <= 1.0, "{name}: ended at {last:?}");
+    });
+}
+
+#[test]
+fn the_other_satins_begin_at_their_start_point() {
+    // Told to start part way along: the needle goes in there, and comes
+    // to where the column's stitches begin under them. And told both.
+    let cases = (other_satins().into_iter())
+        .flat_map(|(name, design, id, end, start)| [None, Some(end)].map(|end| (name, design.clone(), id, end, start)));
+    every(cases, |(name, mut design, id, end, start)| {
+        let said = format!("{name}, to {end:?}");
+        let object = design.object_mut(id).unwrap();
+        (object.start, object.end) = (Some(start), end);
+        // (A zigzag hides nothing, and no thread is carried under it:
+        // it's sewn in two parts from the point, each over its own part
+        // of the underlay, so it has no more thread than with no point
+        // but from its edge to its middle, each time under the stitch
+        // that's sewn there after: 2 mm, three times. Told both, the
+        // end point is the one kept, since the way from one to the
+        // other would be in sight.)
+        let open = name == "a zigzag";
+        let most_under = if open { 7.0 } else { 70.0 };
+        let (first, last) = keeps_its_top(&said, &design, id, ON, most_under);
+        if !(open && end.is_some()) {
+            assert!(first.distance(start) <= 1.0, "{said}: begun at {first:?}");
+        }
+        if let Some(end) = end {
+            assert!(last.distance(end) <= 1.0, "{said}: ended at {last:?}");
+        }
+    });
+}
+
+#[test]
+fn a_satin_in_two_threads_ends_beside_its_end_point() {
+    // A column 6 mm wide in two threads, a strip each: its second
+    // thread is sewn last, on its second side. Told to end part way
+    // along that side, it ends there; told to end on the other side, it
+    // ends across from the point on the edge of its second strip, half
+    // the column's width away.
+    let path = Path::line(pt(0.0, 0.0), pt(40.0, 0.0));
+    let satin = two_threads();
+    let (plain, id) = one(path.clone(), satin.clone(), None, None);
+    let last_strip: Vec<Point> = plan::plan(&plain).runs().last().unwrap().points.clone();
+    let _ = id;
+    // (The side its second thread is on.)
+    let far_side = if last_strip.iter().map(|at| at.y).sum::<f64>() > 0.0 {
+        3.0
+    } else {
+        -3.0
+    };
+    every(
+        [(pt(15.0, far_side), 1.0), (pt(15.0, -far_side), 3.0 + 1.0)],
+        |(end, near)| {
+            let said = format!("to {},{}", end.x, end.y);
+            let (design, id) = one(path.clone(), satin.clone(), None, Some(end));
+            let (_, last) = keeps_its_top(&said, &design, id, ON, 60.0);
+            assert!(last.distance(end) <= near, "{said}: ended at {last:?}");
+        },
+    );
+}
+
 // ------------------------------------------------------------ Contour
 
 #[test]
@@ -958,6 +1110,12 @@ const ROW: f64 = 0.5;
 /// carried under it no more than `most_under` mm longer; and its last
 /// needle point one of its top. Its first and last needle points.
 fn keeps_its_rows(said: &str, design: &Design, id: ObjectId, most_under: f64) -> (Point, Point) {
+    keeps_its_top(said, design, id, ROW, most_under)
+}
+
+/// The same of any kind whose top hides what's under it, each stitch of
+/// its top no further than `near` from one it has with no point said.
+fn keeps_its_top(said: &str, design: &Design, id: ObjectId, near: f64, most_under: f64) -> (Point, Point) {
     let mut plain = design.clone();
     let object = plain.object_mut(id).unwrap();
     (object.start, object.end) = (None, None);
@@ -971,8 +1129,8 @@ fn keeps_its_rows(said: &str, design: &Design, id: ObjectId, most_under: f64) ->
     for stitch in &top {
         let off = furthest_off(&[*stitch], &own_lines);
         assert!(
-            off <= ROW,
-            "{said}: a stitch of its top from {:.2},{:.2} to {:.2},{:.2} is {off:.2} mm off its own rows",
+            off <= near,
+            "{said}: a stitch of its top from {:.2},{:.2} to {:.2},{:.2} is {off:.2} mm off its own",
             stitch.from.x,
             stitch.from.y,
             stitch.to.x,
@@ -981,8 +1139,8 @@ fn keeps_its_rows(said: &str, design: &Design, id: ObjectId, most_under: f64) ->
     }
     let bare = furthest_unsewn(&as_lines(&own_top), &top);
     assert!(
-        bare <= ROW,
-        "{said}: {bare:.2} mm of its rows from any stitch of its top"
+        bare <= near,
+        "{said}: {bare:.2} mm of its top from any stitch of its top now"
     );
     let long = longest(&thread);
     assert!(long <= longest(&own) + SLACK, "{said}: a stitch {long:.2} mm long");
@@ -1486,7 +1644,39 @@ fn picture(title: &str, design: &Design) -> String {
 /// The designs the pictures are of: each kind told where to end, or to
 /// start and to end, away from where it would by itself; the last few
 /// with an object sewn on to from the end point.
-fn pictured() -> Vec<(&'static str, Design)> {
+fn pictured() -> Vec<(String, Design)> {
+    let mut all = pictured_before();
+    // The satins that are made whole: told to end, and to start too.
+    let names = [
+        ("leaning", "satin-leaning"),
+        ("a zigzag", "satin-zigzag"),
+        ("an S stitch", "satin-s-stitch"),
+        ("with a figure", "satin-figure"),
+        ("between two closed sides", "satin-closed-sides"),
+        ("a letter O", "satin-letter-o"),
+    ];
+    for (name, mut design, id, end, start) in other_satins() {
+        let Some((_, file)) = names.iter().find(|(of, _)| *of == name) else {
+            continue;
+        };
+        design.object_mut(id).unwrap().end = Some(end);
+        all.push((format!("{file}-end"), design.clone()));
+        design.object_mut(id).unwrap().start = Some(start);
+        all.push((format!("{file}-start-end"), design.clone()));
+        design.object_mut(id).unwrap().end = None;
+        all.push((format!("{file}-start"), design));
+    }
+    all
+}
+
+fn pictured_before() -> Vec<(String, Design)> {
+    pictured_first()
+        .into_iter()
+        .map(|(name, design)| (name.to_string(), design))
+        .collect()
+}
+
+fn pictured_first() -> Vec<(&'static str, Design)> {
     let shape = || rect(0.0, 0.0, 40.0, 30.0);
     let open = || Path::polyline(&[pt(0.0, 0.0), pt(40.0, 0.0), pt(40.0, 30.0)], false);
     let (right, far) = (pt(40.0, 11.0), pt(17.0, 30.0));
@@ -1648,6 +1838,10 @@ fn pictured() -> Vec<(&'static str, Design)> {
             of(Path::circle(pt(0.0, 0.0), 15.0), filled(0.0), None, Some(pt(8.3, 12.5))),
         ),
         ("on-fill", sewn_on(shape(), filled(0.0), far, pt(17.0, 32.0))),
+        ("satin-two-threads-end", {
+            let line = Path::line(pt(0.0, 0.0), pt(40.0, 0.0));
+            of(line, two_threads(), None, Some(pt(15.0, 3.0)))
+        }),
         ("on-run-open", sewn_on(open(), run(1, 1), along, pt(15.0, -2.0))),
         ("on-blanket-closed", sewn_on(shape(), blanket(), far, pt(17.0, 32.0))),
         (
@@ -1678,7 +1872,7 @@ fn pictures_of_each_kind_reaching_its_points() {
     let folder = std::path::PathBuf::from(folder);
     std::fs::create_dir_all(&folder).expect("the pictures' folder");
     for (name, design) in pictured() {
-        std::fs::write(folder.join(format!("{name}.svg")), picture(name, &design)).expect("a picture written");
+        std::fs::write(folder.join(format!("{name}.svg")), picture(&name, &design)).expect("a picture written");
         // (And what each comes to, for telling one version from another.)
         let sewn = plan::plan(&design);
         let (points, lengths, thread, last) = figures(&sewn);
@@ -1876,15 +2070,29 @@ fn as_it_was(kinds: &[(&'static str, Path, Stitch)], was: &[(&str, Figures)]) {
 /// settings than [`every_kind`] has them.
 fn more_kinds() -> Vec<(&'static str, Path, Stitch)> {
     let shape = rect(0.0, 0.0, 40.0, 30.0);
-    vec![
+    let mut all = vec![
         ("fill, slanted", shape.clone(), filled(45.0)),
         ("fill, a disc", Path::circle(pt(0.0, 0.0), 15.0), filled(0.0)),
-    ]
+    ];
+    // The satins that are made whole.
+    for (name, design, id, _, _) in other_satins() {
+        let object = design.object(id).unwrap();
+        all.push((name, object.path.clone(), object.stitch.clone()));
+    }
+    all.push(("in two threads", Path::line(pt(0.0, 0.0), pt(40.0, 0.0)), two_threads()));
+    all
 }
 
-const WAS_MORE: [(&str, Figures); 2] = [
+const WAS_MORE: [(&str, Figures); 9] = [
     ("fill, slanted", (2373, 1, 5817.49, (39.33, -0.14))),
     ("fill, a disc", (1390, 1, 3403.63, (-2.09, -14.88))),
+    ("leaning", (220, 1, 962.32, (-0.03, -2.15))),
+    ("a zigzag", (87, 1, 341.61, (0.00, 2.15))),
+    ("an S stitch", (702, 1, 1595.35, (0.00, 3.15))),
+    ("with a figure", (668, 1, 1584.64, (0.00, 3.15))),
+    ("between two closed sides", (579, 1, 2393.53, (17.15, 0.00))),
+    ("a letter O", (376, 1, 1062.41, (-7.50, -15.06))),
+    ("in two threads", (440, 2, 1418.92, (0.00, -0.15))),
 ];
 
 const WAS: [(&str, Figures); 35] = [
