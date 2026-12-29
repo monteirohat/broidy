@@ -1706,7 +1706,8 @@ fn opacity_slider(button: &Response, percent: f64) -> (Option<f64>, bool) {
                 };
                 end(ui, "0%");
                 let mut value = percent;
-                if widgets::slider(ui, said.opacity, &mut value, 0.0..=100.0, 1.0, OPACITY, &set_to).changed() {
+                let usual = Some(broidy_engine::model::Reference::USUAL_STRENGTH * 100.0);
+                if widgets::slider(ui, said.opacity, &mut value, usual, 0.0..=100.0, 1.0, OPACITY, &set_to).changed() {
                     set = Some(value);
                 }
                 end(ui, "100%");

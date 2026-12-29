@@ -359,7 +359,10 @@ impl SelectionBar {
                         );
                     };
                     end(ui, "-180°");
-                    let slider = widgets::slider(ui, said.angle, &mut angle, -180.0..=180.0, 1.0, SLIDER, &set_to);
+                    // (What's drawn comes not turned at all.)
+                    let usual = Some(0.0);
+                    let slider =
+                        widgets::slider(ui, said.angle, &mut angle, usual, -180.0..=180.0, 1.0, SLIDER, &set_to);
                     end(ui, "180°");
                     if slider.changed() {
                         // From what it was at first each time, so nothing drifts.
@@ -441,7 +444,9 @@ impl SelectionBar {
                     let far = most(self.corner);
                     end(ui, "0");
                     let name = said.corner_radius;
-                    let slider = widgets::slider(ui, name, &mut radius, 0.0..=far, 0.1, SLIDER, &set_to);
+                    // (Corners come as they are, with nothing taken off.)
+                    let usual = Some(0.0);
+                    let slider = widgets::slider(ui, name, &mut radius, usual, 0.0..=far, 0.1, SLIDER, &set_to);
                     end(ui, &said.figure(unit.of(far), unit.places()));
                     changed |= slider.changed();
                 });

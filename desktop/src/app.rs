@@ -5972,6 +5972,18 @@ impl eframe::App for App {
             self.yarn = true;
         }
         self.show(ui);
+        // (Two clicks on a slider put it back where it comes set: what
+        // they changed in the design is one change to go back over.)
+        let slider = widgets::slider_asked(ui.ctx());
+        if slider.pressed || slider.put_back.is_some() {
+            let document = &mut self.tabs[self.current].document;
+            if slider.pressed {
+                document.slider_pressed();
+            }
+            if let Some(as_it_was) = slider.put_back {
+                document.slider_put_back(as_it_was);
+            }
+        }
         // (What's asked for from here to the next drawing isn't asked
         // for in the window.)
         self.teacher.showing = false;

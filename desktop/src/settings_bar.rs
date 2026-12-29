@@ -261,9 +261,20 @@ fn repeat(ui: &mut Ui, set: &mut ToolSettings, unit: Unit, repeating: Repeating)
         );
         return None;
     }
+    let usual = ToolSettings::default();
     let gap = |ui: &mut Ui, set: &mut ToolSettings| {
         let shown = said.setting(set.repeat_gap, 1, unit);
-        measure(ui, said.gap, &mut set.repeat_gap, REPEAT_GAPS, 0.5, &shown, 130.0);
+        let comes = Some(usual.repeat_gap);
+        measure(
+            ui,
+            said.gap,
+            &mut set.repeat_gap,
+            comes,
+            REPEAT_GAPS,
+            0.5,
+            &shown,
+            130.0,
+        );
     };
     let mut asked = None;
     match set.repeat_way {
@@ -277,6 +288,7 @@ fn repeat(ui: &mut Ui, set: &mut ToolSettings, unit: Unit, repeating: Repeating)
                 ui,
                 said.turn_copies,
                 &mut set.repeat_turn,
+                Some(usual.repeat_turn),
                 REPEAT_TURNS,
                 5.0,
                 &shown,
@@ -293,7 +305,8 @@ fn repeat(ui: &mut Ui, set: &mut ToolSettings, unit: Unit, repeating: Repeating)
             } else {
                 let mut count = set.repeat_count as f64;
                 let shown = said.number(set.repeat_count);
-                measure(ui, said.count, &mut count, REPEAT_COUNTS, 1.0, &shown, 130.0);
+                let comes = Some(usual.repeat_count as f64);
+                measure(ui, said.count, &mut count, comes, REPEAT_COUNTS, 1.0, &shown, 130.0);
                 set.repeat_count = count.round() as usize;
             }
             // (A kaleidoscope's are turned as they go, every other
@@ -324,6 +337,7 @@ fn repeat(ui: &mut Ui, set: &mut ToolSettings, unit: Unit, repeating: Repeating)
                 ui,
                 said.distance,
                 &mut set.mirror_apart,
+                Some(usual.mirror_apart),
                 MIRROR_APARTS,
                 0.5,
                 &shown,
@@ -515,6 +529,7 @@ impl Rows {
 fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
     let said = words();
     let length = |mm: f64, places: usize| said.setting(mm, places, unit);
+    let usual = ToolSettings::default();
     match tool {
         Tool::Run | Tool::Line => {
             let shown = length(set.stitch_length, 1);
@@ -522,6 +537,7 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
                 ui,
                 said.stitch_length,
                 &mut set.stitch_length,
+                Some(usual.stitch_length),
                 1.0..=5.0,
                 0.5,
                 &shown,
@@ -538,6 +554,7 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
                 ui,
                 said.sides,
                 &mut sides,
+                Some(usual.polygon_sides as f64),
                 least as f64..=most as f64,
                 1.0,
                 &shown,
@@ -553,6 +570,7 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
                 ui,
                 said.star_points,
                 &mut points,
+                Some(usual.star_points as f64),
                 least as f64..=most as f64,
                 1.0,
                 &shown,
@@ -566,6 +584,7 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
                 ui,
                 said.star_inner,
                 &mut inner,
+                Some((usual.star_inner * 100.0).round()),
                 least * 100.0..=most * 100.0,
                 5.0,
                 &shown,
@@ -575,21 +594,71 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
         }
         Tool::Satin => {
             let shown = length(set.satin_width, 1);
-            measure(ui, said.width, &mut set.satin_width, 1.0..=8.0, 0.5, &shown, 150.0);
+            let comes = Some(usual.satin_width);
+            measure(
+                ui,
+                said.width,
+                &mut set.satin_width,
+                comes,
+                1.0..=8.0,
+                0.5,
+                &shown,
+                150.0,
+            );
             let shown = length(set.satin_spacing, 2);
-            measure(ui, said.spacing, &mut set.satin_spacing, 0.3..=1.0, 0.05, &shown, 150.0);
+            let comes = Some(usual.satin_spacing);
+            measure(
+                ui,
+                said.spacing,
+                &mut set.satin_spacing,
+                comes,
+                0.3..=1.0,
+                0.05,
+                &shown,
+                150.0,
+            );
         }
         Tool::Fill => {
             // Which way its rows run, and how far apart they are.
             let shown = format!("{}°", set.fill_angle.round() as i64);
-            measure(ui, said.angle, &mut set.fill_angle, -90.0..=90.0, 5.0, &shown, 130.0);
+            let comes = Some(usual.fill_angle);
+            measure(
+                ui,
+                said.angle,
+                &mut set.fill_angle,
+                comes,
+                -90.0..=90.0,
+                5.0,
+                &shown,
+                130.0,
+            );
             let shown = length(set.fill_spacing, 2);
-            measure(ui, said.spacing, &mut set.fill_spacing, 0.2..=0.8, 0.05, &shown, 150.0);
+            let comes = Some(usual.fill_spacing);
+            measure(
+                ui,
+                said.spacing,
+                &mut set.fill_spacing,
+                comes,
+                0.2..=0.8,
+                0.05,
+                &shown,
+                150.0,
+            );
         }
         Tool::Eraser => {
             // How wide it rubs out.
             let shown = length(set.eraser_size, 1);
-            measure(ui, said.size, &mut set.eraser_size, 1.0..=40.0, 0.5, &shown, 170.0);
+            let comes = Some(usual.eraser_size);
+            measure(
+                ui,
+                said.size,
+                &mut set.eraser_size,
+                comes,
+                1.0..=40.0,
+                0.5,
+                &shown,
+                170.0,
+            );
             widgets::rule(ui, 22.0);
             // What it rubs out as it goes: a square, or a disc.
             ui.horizontal(|ui| {
@@ -604,12 +673,23 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
         }
         Tool::BlobBrush => {
             let shown = length(set.brush_size, 1);
-            measure(ui, said.size, &mut set.brush_size, 1.0..=40.0, 0.5, &shown, 130.0);
+            let comes = Some(usual.brush_size);
+            measure(
+                ui,
+                said.size,
+                &mut set.brush_size,
+                comes,
+                1.0..=40.0,
+                0.5,
+                &shown,
+                130.0,
+            );
             let shown = format!("{}%", set.brush_smoothness.round() as i64);
             measure(
                 ui,
                 said.smoothness,
                 &mut set.brush_smoothness,
+                Some(usual.brush_smoothness),
                 0.0..=100.0,
                 5.0,
                 &shown,
@@ -635,6 +715,7 @@ fn settings(ui: &mut Ui, tool: Tool, set: &mut ToolSettings, unit: Unit) {
                 ui,
                 said.size,
                 &mut set.paint_size,
+                Some(usual.paint_size),
                 sizes.0..=sizes.1,
                 0.5,
                 &shown,
@@ -687,7 +768,13 @@ fn figure(ui: &mut Ui, set: &mut ToolSettings, unit: Unit) {
     let mut size = satin.figure_length(set.satin_width);
     let was = size;
     let shown = said.setting(size, 1, unit);
-    measure(ui, said.size, &mut size, 1.0..=40.0, 0.1, &shown, FIGURE_SLIDER);
+    let suits = broidy_engine::model::SatinStitch {
+        pattern_length: None,
+        pattern_margin: None,
+        ..satin.clone()
+    };
+    let comes = Some(suits.figure_length(set.satin_width));
+    measure(ui, said.size, &mut size, comes, 1.0..=40.0, 0.1, &shown, FIGURE_SLIDER);
     if size != was {
         set.satin_pattern_length = Some(size);
     }
@@ -695,7 +782,8 @@ fn figure(ui: &mut Ui, set: &mut ToolSettings, unit: Unit) {
     let was = margin;
     let shown = said.setting(margin, 2, unit);
     let range = defaults::PATTERN_MARGIN_LEAST..=defaults::PATTERN_MARGIN_MOST;
-    measure(ui, said.margin, &mut margin, range, 0.05, &shown, FIGURE_SLIDER);
+    let comes = Some(suits.figure_margin(set.satin_width));
+    measure(ui, said.margin, &mut margin, comes, range, 0.05, &shown, FIGURE_SLIDER);
     if margin != was {
         set.satin_pattern_margin = Some(margin);
     }
@@ -990,7 +1078,19 @@ fn style_button(ui: &mut Ui, style: BrushStyle, name: &str, on: bool) -> Respons
 
 /// Something to set along a slider: its name, the slider, and what it's
 /// set to.
-fn measure(ui: &mut Ui, name: &str, value: &mut f64, range: RangeInclusive<f64>, step: f64, shown: &str, slider: f32) {
+/// `usual` is what it comes set to: marked on the slider, which is
+/// caught there and put back there by two clicks (since 0.4.1).
+#[allow(clippy::too_many_arguments)]
+fn measure(
+    ui: &mut Ui,
+    name: &str,
+    value: &mut f64,
+    usual: Option<f64>,
+    range: RangeInclusive<f64>,
+    step: f64,
+    shown: &str,
+    slider: f32,
+) {
     let colors = theme::palette(ui.ctx());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
@@ -999,7 +1099,7 @@ fn measure(ui: &mut Ui, name: &str, value: &mut f64, range: RangeInclusive<f64>,
                 .font(theme::regular(13.0))
                 .color(colors.text_secondary),
         );
-        widgets::slider(ui, name, value, range, step, slider, shown);
+        widgets::slider(ui, name, value, usual, range, step, slider, shown);
         let (rect, _) = ui.allocate_exact_size(vec2(VALUE_WIDE, 22.0), Sense::hover());
         widgets::words_at(
             ui,

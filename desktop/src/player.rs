@@ -345,7 +345,20 @@ fn controls(ui: &mut Ui, player: &mut Player, threads: &[(Color, usize)], total:
     let mut doubled = player.speed.log2();
     let range = SPEEDS.start().log2()..=SPEEDS.end().log2();
     let fast = said.stitches_a_second(player.speed);
-    if widgets::slider(ui, said.speed, &mut doubled, range, SPEED_STEP, SLIDER_WIDE, &fast).changed() {
+    // (It comes at the speed this design is opened at.)
+    let usual = Some(Player::open(total).speed.log2());
+    if widgets::slider(
+        ui,
+        said.speed,
+        &mut doubled,
+        usual,
+        range,
+        SPEED_STEP,
+        SLIDER_WIDE,
+        &fast,
+    )
+    .changed()
+    {
         player.set_speed(doubled.exp2());
     }
     picture(ui, Icon::Fast);

@@ -178,14 +178,18 @@ impl SidesPopover {
                     }
                     changed = true;
                 }
+                // (Each comes as the tool that draws it does when it's
+                // first taken up: said after its least and its most.)
+                let usual = tools::ToolSettings::default();
                 let row =
-                    |ui: &mut Ui, name: &str, value: &mut f64, (least, most): (f64, f64), step: f64, set: &str| {
+                    |ui: &mut Ui, name: &str, value: &mut f64, [least, most, usual]: [f64; 3], step: f64, set: &str| {
+                        let (range, usual) = (least..=most, Some(usual));
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 12.0;
                             let (room, _) = ui.allocate_exact_size(vec2(wide, 22.0), Sense::hover());
                             let at = room.left_center();
                             widgets::words_at(ui, at, Align2::LEFT_CENTER, name, font.clone(), colors.text_secondary);
-                            let slider = widgets::slider(ui, name, value, least..=most, step, SIDES_SLIDER, set);
+                            let slider = widgets::slider(ui, name, value, usual, range, step, SIDES_SLIDER, set);
                             let (room, _) = ui.allocate_exact_size(vec2(SIDES_SET, 22.0), Sense::hover());
                             let at = room.right_center();
                             widgets::words_at(
@@ -208,7 +212,7 @@ impl SidesPopover {
                         ui,
                         said.sides,
                         &mut set,
-                        (least as f64, most as f64),
+                        [least as f64, most as f64, usual.polygon_sides as f64],
                         1.0,
                         &sides.to_string(),
                     ) {
@@ -224,7 +228,7 @@ impl SidesPopover {
                         ui,
                         said.star_points,
                         &mut set,
-                        (least as f64, most as f64),
+                        [least as f64, most as f64, usual.star_points as f64],
                         1.0,
                         &points.to_string(),
                     ) {
@@ -235,7 +239,8 @@ impl SidesPopover {
                     let share = (self.sided.inner).unwrap_or(star.inner_share().unwrap_or(least));
                     let mut set = (share.clamp(least, most) * 100.0).round();
                     let says = format!("{}%", set as i64);
-                    if row(ui, said.star_inner, &mut set, (least * 100.0, most * 100.0), 5.0, &says) {
+                    let ends = [least * 100.0, most * 100.0, (usual.star_inner * 100.0).round()];
+                    if row(ui, said.star_inner, &mut set, ends, 5.0, &says) {
                         self.sided.inner = Some((set / 100.0).clamp(least, most));
                         changed = true;
                     }

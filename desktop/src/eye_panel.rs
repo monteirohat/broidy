@@ -302,13 +302,14 @@ impl EyePanel {
                 // the handle on the cloth sets it too, and the field and
                 // the slider go with it.)
                 let [typed_across, typed_down] = &mut self.looks;
-                if let Some(across) = look_row(ui, theirs.look_across, eye.look.x, typed_across) {
+                let comes = Eye::of(eye.style).look;
+                if let Some(across) = look_row(ui, theirs.look_across, eye.look.x, comes.x, typed_across) {
                     wanted = Some(across.wanted(Eye {
                         look: pt(across.share(), eye.look.y),
                         ..eye.clone()
                     }));
                 }
-                if let Some(down) = look_row(ui, theirs.look_down, eye.look.y, typed_down) {
+                if let Some(down) = look_row(ui, theirs.look_down, eye.look.y, comes.y, typed_down) {
                     wanted = Some(down.wanted(Eye {
                         look: pt(eye.look.x, down.share()),
                         ..eye.clone()
@@ -1240,7 +1241,7 @@ pub(crate) fn where_it_looks(look: Point) -> String {
 /// name with what it's at in a field at its right, to type in, over a
 /// slider. Gives where it's asked to look, slid or typed (Enter, or the
 /// keys leaving the field with something else in it; Escape leaves it).
-fn look_row(ui: &mut Ui, title: &str, share: f64, typed: &mut Typed) -> Option<Look> {
+fn look_row(ui: &mut Ui, title: &str, share: f64, usual: f64, typed: &mut Typed) -> Option<Look> {
     let colors = theme::palette(ui.ctx());
     let shown = look_shown(share);
     let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), LOOK_FIELD.y + 2.0), Sense::hover());
@@ -1262,7 +1263,8 @@ fn look_row(ui: &mut Ui, title: &str, share: f64, typed: &mut Typed) -> Option<L
     let mut asked = look_field(ui, field, title, &shown, typed).map(Look::Typed);
     let mut now = share * 100.0;
     let wide = ui.available_width();
-    let slider = widgets::slider(ui, title, &mut now, -100.0..=100.0, 1.0, wide, &shown);
+    let usual = Some(usual * 100.0);
+    let slider = widgets::slider(ui, title, &mut now, usual, -100.0..=100.0, 1.0, wide, &shown);
     ui.add_space(6.0);
     let now = (now * 1e4).round() / 1e4 / 100.0;
     if slider.changed() && now != share {

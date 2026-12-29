@@ -157,6 +157,10 @@ pub struct Document {
     /// The design as it was before a change began to be tried out: what
     /// each try starts from, and what's gone back to once it's settled.
     trying: Option<Design>,
+    /// Where the changes had got to when a slider was last pressed: the
+    /// first, it may be, of two clicks (see
+    /// [`Document::slider_put_back`]).
+    slider_pressed: Option<usize>,
     /// What's likely to go wrong when it's sewn, the most serious
     /// first, as last found; and which working out of its stitches that
     /// was found for.
@@ -525,6 +529,7 @@ impl Document {
             history: History::new(REMEMBERED),
             changes: 0,
             trying: None,
+            slider_pressed: None,
             issues: Vec::new(),
             checked: None,
             spacings: HashMap::new(),
@@ -701,6 +706,50 @@ impl Document {
         self.keep_smart_picked_from(smart);
         self.replan();
         true
+    }
+
+    /// A slider was pressed (since 0.4.1): the first, it may be, of two
+    /// clicks that put it back where it comes set. Told after whatever
+    /// the press did was tried out, and before it's settled.
+    pub fn slider_pressed(&mut self) {
+        self.slider_pressed = Some(self.history.mark());
+    }
+
+    /// Two clicks put a slider back where it comes set (since 0.4.1):
+    /// told once whoever has the slider has done with both. The first
+    /// click set it where it landed, as any click does, and the second
+    /// where it comes set, which is two changes to go back over where
+    /// each was settled as it was let go of: they're made one, from the
+    /// design as it was before the first click. Where the slider was
+    /// set there already before the first (`as_it_was`), the design is
+    /// put back as it was then, with nothing of either to go back over.
+    /// Nothing is done where the changes since the press aren't the two
+    /// clicks' (none, as in a tool's bar, or what's still being tried
+    /// out, which is settled as one by whoever tries it).
+    pub fn slider_put_back(&mut self, as_it_was: bool) {
+        let Some(mark) = self.slider_pressed.take() else {
+            return;
+        };
+        let made = self.history.mark().saturating_sub(mark);
+        if self.trying.is_some() || !(1..=2).contains(&made) {
+            return;
+        }
+        if as_it_was {
+            for _ in 0..made {
+                self.undo();
+            }
+            self.history.forget_since(mark);
+            return;
+        }
+        let mut before = self.design.clone();
+        for _ in 0..made {
+            self.history.undo(&mut before);
+        }
+        self.history.forget_since(mark);
+        before.view = self.design.view.clone();
+        if before != self.design {
+            self.history.record(before);
+        }
     }
 
     /// How many changes there have been to the design: each one made
@@ -3973,6 +4022,78 @@ mod tests {
         assert!(document.reset_stitch());
         assert_eq!(spacing(&document), None);
         assert!(!document.reset_stitch());
+    }
+
+    #[test]
+    fn two_clicks_that_put_a_slider_back_are_one_change_or_none_where_it_was_there() {
+        let (mut document, square, _) = square_and_line();
+        document.select(&[square]);
+        let spacing = |document: &Document| match &document.design.object(square).unwrap().stitch {
+            Stitch::Fill(fill) => fill.spacing,
+            other => panic!("{other:?}"),
+        };
+        // (What a slider does as it's pressed or dragged, and as it's
+        // let go of.)
+        let slid = |document: &mut Document, wide: f64| {
+            document.adjust_picked(|object| {
+                if let Stitch::Fill(fill) = &mut object.stitch {
+                    fill.spacing = Some(wide);
+                }
+            });
+        };
+        let steps = document.history.mark();
+        // Where it was there already, two clicks leave the design as it
+        // was, with nothing to go back over: not even the number written
+        // where none was said.
+        slid(&mut document, 0.3);
+        document.slider_pressed();
+        document.settle();
+        slid(&mut document, 0.25);
+        document.settle();
+        assert_eq!(document.history.mark(), steps + 2);
+        document.slider_put_back(true);
+        assert_eq!(spacing(&document), None);
+        assert_eq!(document.history.mark(), steps);
+        assert!(!document.can_redo());
+        // Dragged elsewhere, then put back by two clicks: the drag is a
+        // change and the two clicks are one, from where it was dragged
+        // to and not from where the first of them landed.
+        slid(&mut document, 0.5);
+        document.settle();
+        slid(&mut document, 0.3);
+        document.slider_pressed();
+        document.settle();
+        slid(&mut document, 0.25);
+        document.settle();
+        document.slider_put_back(false);
+        assert_eq!(spacing(&document), Some(0.25));
+        assert_eq!(document.history.mark(), steps + 2);
+        assert!(document.undo());
+        assert_eq!(spacing(&document), Some(0.5));
+        assert!(document.redo());
+        assert_eq!(spacing(&document), Some(0.25));
+        assert!(document.undo() && document.undo());
+        assert_eq!(spacing(&document), None);
+        assert_eq!(document.history.mark(), steps);
+        // Told of with nothing changed since the press (a slider that
+        // isn't the design's), nothing is done; nor is it told of twice.
+        slid(&mut document, 0.5);
+        document.settle();
+        document.slider_pressed();
+        document.slider_put_back(false);
+        document.slider_put_back(true);
+        assert_eq!((spacing(&document), document.history.mark()), (Some(0.5), steps + 1));
+        // While what the clicks did is still being tried out, it's left
+        // to whoever settles it: one change then, as it would be.
+        document.slider_pressed();
+        slid(&mut document, 0.3);
+        slid(&mut document, 0.25);
+        document.slider_put_back(false);
+        assert_eq!(document.history.mark(), steps + 1);
+        assert!(document.settle());
+        assert_eq!(document.history.mark(), steps + 2);
+        assert!(document.undo());
+        assert_eq!(spacing(&document), Some(0.5));
     }
 
     #[test]

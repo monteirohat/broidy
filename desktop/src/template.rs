@@ -212,7 +212,17 @@ impl Window {
                         );
                         let widest = 0.0..=Template::WIDEST;
                         let step = Template::STEP;
-                        widgets::slider(ui, said.margin, &mut template.margin, widest, step, wide, &set_to);
+                        let usual = Some(Template::MARGIN);
+                        widgets::slider(
+                            ui,
+                            said.margin,
+                            &mut template.margin,
+                            usual,
+                            widest,
+                            step,
+                            wide,
+                            &set_to,
+                        );
                         ui.add_space(10.0);
                         widgets::quiet(ui, own.paper, 12.0);
                         let mut at = usize::from(template.paper == Paper::Letter);

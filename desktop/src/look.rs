@@ -329,7 +329,8 @@ pub(crate) fn thickness(ui: &mut Ui, look: Look, shown: &str, wide: f32) -> Opti
     let range = f64::from(thinnest) / 100.0..=f64::from(thickest) / 100.0;
     let step = f64::from(Look::THICKNESS_STEP) / 100.0;
     let mut mm = look.thickness_mm();
-    let slider = widgets::slider(ui, said.thread_thickness, &mut mm, range, step, wide, shown);
+    let usual = Some(Look::default().thickness_mm());
+    let slider = widgets::slider(ui, said.thread_thickness, &mut mm, usual, range, step, wide, shown);
     let mut other = look;
     other.set_thickness(mm);
     (slider.changed() && other != look).then_some(other)

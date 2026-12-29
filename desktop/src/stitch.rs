@@ -769,11 +769,20 @@ pub(crate) fn slider_row(
     let range = range.start().min(value)..=range.end().max(value);
     let mut now = value;
     let wide = ui.available_width();
-    let slider = widgets::slider(ui, title, &mut now, range, step, wide, shown);
+    let slider = widgets::slider(ui, title, &mut now, None, range, step, wide, shown);
     ui.add_space(6.0);
     // (To what a step can say, and no further.)
     let now = (now * 1e4).round() / 1e4;
     (slider.changed() && now != value).then_some(now)
+}
+
+/// What a slider is set to, to what a step can say and no further:
+/// where that's what it comes set to (`usual`), that exactly.
+fn stepped(now: f64, usual: Option<f64>) -> f64 {
+    if usual == Some(now) {
+        return now;
+    }
+    (now * 1e4).round() / 1e4
 }
 
 /// A setting that's a number, as [`slider_row`] has it, on a rail that
@@ -788,7 +797,7 @@ pub(crate) fn slider_row_by(
     slider_head(ui, title, shown);
     let mut now = value;
     let wide = ui.available_width();
-    let slider = widgets::slider_by(ui, title, &mut now, scale, wide, shown);
+    let slider = widgets::slider_by(ui, title, &mut now, None, scale, wide, shown);
     ui.add_space(6.0);
     let now = (now * 1e4).round() / 1e4;
     (slider.changed() && now != value).then_some(now)
@@ -990,7 +999,7 @@ impl Form<'_> {
         &mut self,
         ui: &mut Ui,
         (title, hint): (&str, &str),
-        mm: f64,
+        (mm, usual): (f64, Option<f64>),
         range: RangeInclusive<f64>,
         step: f64,
     ) -> Option<f64> {
@@ -998,9 +1007,9 @@ impl Form<'_> {
         slider_head(ui, title, &shown).on_hover_text(hint);
         let mut now = mm;
         let wide = ui.available_width();
-        let slider = widgets::slider(ui, title, &mut now, range, step, wide, &shown).on_hover_text(hint);
+        let slider = widgets::slider(ui, title, &mut now, usual, range, step, wide, &shown).on_hover_text(hint);
         ui.add_space(6.0);
-        let now = (now * 1e4).round() / 1e4;
+        let now = stepped(now, usual);
         (slider.changed() && now != mm).then_some(now)
     }
 }
@@ -2233,7 +2242,9 @@ impl StitchPanel {
             let takes = if several { 26.0 } else { 0.0 };
             let wide = (inside.available_width() - takes).max(40.0);
             let mut now = stripe.width;
-            let slider = widgets::slider_by(&mut inside, &name, &mut now, &scale, wide, &shown);
+            // (A stripe is as wide as its sett has it: it comes at no
+            // width of its own.)
+            let slider = widgets::slider_by(&mut inside, &name, &mut now, None, &scale, wide, &shown);
             let now = (now * 1e4).round() / 1e4;
             if slider.changed() && now != stripe.width {
                 adjust!(form, Tartan, |tartan| if let Some(stripe) = tartan.sett.get_mut(at) {
@@ -2664,12 +2675,15 @@ fn plain_rows(ui: &mut Ui, form: &mut Form<'_>, stitch: &Stitch, cloth: &FabricP
             let (closest, furthest) = CouchingStitch::SPACINGS;
             let spacing = couching.spacing_sewn();
             let named = (said.spacing, said.couching.spacing_hint);
+            let comes = CouchingStitch::default();
+            let spacing = (spacing, Some(comes.spacing_sewn()));
             if let Some(spacing) = form.length_hinted(ui, named, spacing, closest..=furthest, 0.1) {
                 adjust!(form, Couching, |couching| couching.spacing = Some(spacing));
             }
             let (narrowest, widest) = CouchingStitch::WIDTHS;
             let width = couching.width_sewn();
             let named = (said.width, said.couching.width_hint);
+            let width = (width, Some(comes.width_sewn()));
             if let Some(width) = form.length_hinted(ui, named, width, narrowest..=widest, 0.1) {
                 adjust!(form, Couching, |couching| couching.width = Some(width));
             }

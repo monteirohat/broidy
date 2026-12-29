@@ -5,8 +5,8 @@ use crate::theme::{self, MEDIUM, SEMIBOLD, faded};
 use crate::words::words;
 use broidy_engine::model::Color;
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, Key, Layout, Modifiers, Rect, Response, Role, Sense, Stroke,
-    StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    self, Align, Align2, Color32, CornerRadius, Id, Key, Layout, Modifiers, Rect, Response, Role, Sense, Stroke,
+    StrokeKind, Ui, Vec2, WidgetInfo, emath::GuiRounding as _, pos2, vec2,
 };
 use std::ops::RangeInclusive;
 
@@ -456,10 +456,14 @@ pub fn capsule_pictured(ui: &mut Ui, icon: Icon, ink: Color32, word: &str, name:
 /// far as the knob. Pressed or dragged, the value goes where the pointer
 /// is, to the nearest `step`; with the keys on it (Tab), the arrows step
 /// it. `shown` is what it's set to, in words, for a screen reader.
+/// `usual` is what it comes set to, where it comes set to anything (see
+/// [`slider_by`]).
+#[allow(clippy::too_many_arguments)]
 pub fn slider(
     ui: &mut Ui,
     name: &str,
     value: &mut f64,
+    usual: Option<f64>,
     range: RangeInclusive<f64>,
     step: f64,
     wide: f32,
@@ -472,7 +476,7 @@ pub fn slider(
         value: &|share| stepped(low + (high - low) * share),
         stepped: &|value, steps| stepped(value + steps * step),
     };
-    let response = slider_by(ui, name, value, &scale, wide, shown);
+    let response = slider_by(ui, name, value, usual, &scale, wide, shown);
     // (What it goes from and to, for whoever reads the window: a place
     // along it is that share of the way between the two.)
     ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -485,6 +489,50 @@ pub fn slider(
 /// Half the width of a slider's knob: its middle stops that far short
 /// of each end of the slider, so that's where its rail begins and ends.
 pub const SLIDER_KNOB: f32 = 8.0;
+
+/// The mark on a slider's rail where it comes set (since 0.4.1): a tick
+/// across the rail, this wide and this tall, its middle on the rail's.
+pub const SLIDER_MARK: Vec2 = vec2(2.0, 10.0);
+
+/// How near where a slider comes set its knob is caught there (since
+/// 0.4.1): pressed or dragged to within this of its mark, either side,
+/// it's set to what it comes set to.
+pub const SLIDER_CATCH: f32 = 4.0;
+
+/// What the sliders drawn since it was last asked had done to them, for
+/// whoever keeps the changes to go back over (see [`slider_asked`]).
+#[derive(Clone, Copy, Default)]
+pub struct SliderAsked {
+    /// One was pressed: the first of what may be two clicks, or a drag.
+    pub pressed: bool,
+    /// One was put back where it comes set by two clicks: whether it
+    /// was there already before the first of them.
+    pub put_back: Option<bool>,
+}
+
+/// A click on a slider, kept between its frames to tell a second from:
+/// what the slider was set to before it was pressed, where, and when it
+/// was let go of (not yet, while it's held).
+#[derive(Clone, Copy, Default)]
+struct SliderClick {
+    before: f64,
+    at: egui::Pos2,
+    let_go: Option<f64>,
+}
+
+fn slider_asking() -> Id {
+    Id::unique("what was asked of a slider")
+}
+
+/// What the sliders have had done to them since this was last asked:
+/// asked once a frame, after everything is drawn. Two clicks on a slider
+/// set it twice, where the first landed and then where it comes set,
+/// which whoever keeps its changes may have as two: with this they can
+/// be made one, from before the first click (see
+/// `Document::slider_put_back`).
+pub fn slider_asked(ctx: &egui::Context) -> SliderAsked {
+    ctx.data_mut(|data| data.remove_temp(slider_asking()).unwrap_or_default())
+}
 
 /// How far apart the places the light on thread can come from are set
 /// out, middle to middle.
@@ -542,18 +590,117 @@ pub struct Scale<'a> {
 
 /// A slider whose rail is read by `scale`: as [`slider`] is, which is
 /// one read evenly.
-pub fn slider_by(ui: &mut Ui, name: &str, value: &mut f64, scale: &Scale<'_>, wide: f32, shown: &str) -> Response {
+///
+/// `usual` is what it comes set to, where it comes set to anything: the
+/// value a new object, a new design or the tool as first taken up has
+/// (since 0.4.1). That place on its rail is marked with a tick
+/// ([`SLIDER_MARK`]), under the knob when it's set there. Pressed or
+/// dragged to within [`SLIDER_CATCH`] of the mark, it's set to `usual`
+/// exactly, whatever its steps; with Command held (Ctrl), as wherever
+/// the app lines things up, it's caught nowhere, nor is it while a
+/// lesson's teacher is at the window. Two clicks on it, as near in time
+/// and place as a double-click's, set it to `usual`: the first has set
+/// it where it landed, as any click does, and what was asked is kept
+/// for [`slider_asked`]. One with no `usual`, or whose `usual` is off
+/// its rail, has no mark, is caught nowhere and takes two clicks as two.
+pub fn slider_by(
+    ui: &mut Ui,
+    name: &str,
+    value: &mut f64,
+    usual: Option<f64>,
+    scale: &Scale<'_>,
+    wide: f32,
+    shown: &str,
+) -> Response {
     const KNOB: f32 = SLIDER_KNOB;
     let colors = theme::palette(ui.ctx());
     let (rect, mut response) = ui.allocate_exact_size(vec2(wide, 22.0), Sense::click_and_drag());
     // (The knob's middle stops its own half short of each end.)
     let rail = rect.shrink2(vec2(KNOB, 0.0));
     let before = *value;
+    // What it comes set to and where along the rail that is: none where
+    // that's off the rail.
+    let marked = usual.and_then(|usual| {
+        let share = (scale.share)(usual);
+        (share.is_finite() && (-1e-6..=1.0 + 1e-6).contains(&share))
+            .then(|| (usual, rail.left() + rail.width() * share.clamp(0.0, 1.0) as f32))
+    });
+    let taught = crate::teacher::acting();
     if response.is_pointer_button_down_on()
         && let Some(at) = response.interact_pointer_pos()
     {
-        let share = ((at.x - rail.left()) / rail.width()).clamp(0.0, 1.0);
-        *value = (scale.value)(f64::from(share));
+        let free = taught || ui.input(|input| input.modifiers.command);
+        match marked {
+            Some((usual, mark)) if !free && (at.x - mark).abs() <= SLIDER_CATCH => *value = usual,
+            _ => {
+                let share = ((at.x - rail.left()) / rail.width()).clamp(0.0, 1.0);
+                *value = (scale.value)(f64::from(share));
+            }
+        }
+    }
+    if let Some((usual, _)) = marked
+        && !taught
+    {
+        // Two clicks: the second is one let go of within a double-click's
+        // time of the first, and its reach.
+        let id = response.id.with("clicked");
+        let (within, reach) = (ui.ctx()).options(|options| {
+            let options = &options.input_options;
+            (options.max_double_click_delay, options.max_click_dist)
+        });
+        let (now, pressed, pointer) = ui.input(|input| {
+            (
+                input.time,
+                input.pointer.primary_pressed(),
+                input.pointer.interact_pos(),
+            )
+        });
+        let second = |first: &SliderClick| {
+            (first.let_go).is_some_and(|let_go| now - let_go < within)
+                && pointer.is_some_and(|at| at.distance(first.at) < reach)
+        };
+        let last: Option<SliderClick> = ui.data(|data| data.get_temp(id));
+        if pressed
+            && (response.is_pointer_button_down_on() || response.clicked())
+            && !last.as_ref().is_some_and(second)
+            && let Some(at) = pointer
+        {
+            let first = SliderClick {
+                before,
+                at,
+                let_go: None,
+            };
+            ui.data_mut(|data| {
+                data.insert_temp(id, first);
+                data.get_temp_mut_or_default::<SliderAsked>(slider_asking()).pressed = true;
+            });
+        }
+        if response.clicked() {
+            match ui.data(|data| data.get_temp::<SliderClick>(id)) {
+                Some(first) if second(&first) => {
+                    *value = usual;
+                    let there = (first.before - usual).abs() < 1e-9;
+                    ui.data_mut(|data| {
+                        data.remove_temp::<SliderClick>(id);
+                        data.get_temp_mut_or_default::<SliderAsked>(slider_asking()).put_back = Some(there);
+                    });
+                }
+                Some(first) if first.let_go.is_none() => {
+                    let first = SliderClick {
+                        let_go: Some(now),
+                        ..first
+                    };
+                    ui.data_mut(|data| data.insert_temp(id, first));
+                }
+                _ => ui.data_mut(|data| {
+                    data.remove_temp::<SliderClick>(id);
+                }),
+            }
+        } else if response.drag_stopped() {
+            ui.data_mut(|data| {
+                data.remove_temp::<SliderClick>(id);
+            });
+        }
     }
     if response.has_focus() {
         // The arrows are the slider's while the keys are on it: they
@@ -588,6 +735,13 @@ pub fn slider_by(ui: &mut Ui, name: &str, value: &mut f64, scale: &Scale<'_>, wi
         let painter = ui.painter();
         painter.rect_filled(line(rect.left(), rect.right()), 2.0, colors.pressed_fill());
         painter.rect_filled(line(rect.left(), knob.x), 2.0, colors.accent);
+        if let Some((_, mark)) = marked {
+            // (Under the knob, which is drawn after it: set where it
+            // comes set, the knob is all there is to see.)
+            let tick = Rect::from_center_size(pos2(mark, knob.y), SLIDER_MARK);
+            let tick = tick.round_to_pixels(ui.pixels_per_point());
+            painter.rect_filled(tick, 1.0, colors.text_secondary);
+        }
         painter.circle_filled(knob + vec2(0.0, 1.0), KNOB, Color32::from_black_alpha(36));
         painter.circle_filled(knob, KNOB, Color32::WHITE);
         painter.circle_stroke(knob, KNOB - 0.5, Stroke::new(1.0, Color32::from_black_alpha(46)));
