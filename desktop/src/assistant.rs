@@ -267,9 +267,14 @@ pub(crate) fn stop(child: &mut Child) {
     }
     #[cfg(unix)]
     {
-        // (It was started in a group of its own, which goes by its number.)
+        // (It was started in a group of its own, which goes by its number
+        // with a minus before it: after `--`, or procps `kill` parses the
+        // negative PGID as options. procps 4.0.2/4.0.4 reads -1234 as -1
+        // — every process the user can signal — and -2345 as -2; procps
+        // 3.3.17 reads any multi-digit PGID as 0, signaling Broidy's own
+        // process group.)
         let _ = Command::new("/bin/kill")
-            .args(["-TERM", &format!("-{}", child.id())])
+            .args(["-TERM", "--", &format!("-{}", child.id())])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
@@ -3548,5 +3553,44 @@ mod tests {
             assert_eq!(said.doing(Doing::Redoing), *said.doing.last().unwrap());
             assert!(said.doing.iter().all(|doing| !doing.is_empty()));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_thats_stopped_is_stopped_with_what_it_started_and_nothing_else() {
+        use std::os::unix::process::CommandExt as _;
+        let started = |script: &str| {
+            let mut child = Command::new("/bin/sh")
+                .args(["-c", script])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let mut said = String::new();
+            let mut out = BufReader::new(child.stdout.take().unwrap());
+            out.read_line(&mut said).unwrap();
+            (child, said.trim().to_string())
+        };
+        let runs = |number: &str| {
+            let mut asked = Command::new("/bin/kill");
+            asked.args(["-0", number]).stderr(Stdio::null());
+            asked.status().unwrap().success()
+        };
+        // One that waits for another it started, and says its number;
+        // and one that has nothing to do with either.
+        let (mut child, within) = started("sleep 60 & echo $!; wait");
+        let (mut other, _) = started("echo; exec sleep 60");
+        assert!(runs(&within));
+        stop(&mut child);
+        // (It's gone once the system has seen to it, a moment after.)
+        let until = Instant::now() + Duration::from_secs(5);
+        while runs(&within) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!runs(&within), "what it started is running still");
+        assert!(other.try_wait().unwrap().is_none(), "another program was stopped");
+        stop(&mut other);
     }
 }
