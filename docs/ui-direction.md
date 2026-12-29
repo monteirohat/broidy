@@ -4557,6 +4557,59 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
   - **A slider** is a rail 4 tall with a white knob 16 across, the rail in
     the accent as far as the knob. Pressed or dragged, it's set to where
     the pointer is; with the keys on it (Tab), the arrows step it.
+    Since 0.4.1 a slider that comes set to something says where, here
+    and in every panel, popover and window of the app:
+    - **Its mark.** Where it comes set is a tick across the rail: 2 wide
+      and 10 tall (3 over the rail and 3 under it), its ends rounded, in
+      the secondary text's color (`text_secondary`), the same in the
+      light look and the dark. It's drawn over the rail and under the
+      knob, so a slider set where it comes shows its knob and nothing
+      else, and one set otherwise shows how far it is from there.
+      Nothing else of a slider is drawn otherwise than it was.
+    - **Its catch.** Pressed or dragged to within 4 of the mark, either
+      side, it's set to what it comes set to exactly, whatever its
+      steps; dragged on past that it goes where the pointer is, as
+      before. With Command held (Ctrl) it's caught nowhere, as nothing
+      on the cloth is lined up with it held, so what's beside the mark
+      can still be set by dragging. The arrows step it as they did,
+      through the mark and past it, and a number typed in a field
+      beside a slider (an eye's Look) is the number typed.
+    - **Two clicks put it back.** Two clicks on it, on its rail or its
+      knob, as near in time and place as a double-click's, set it to
+      what it comes set to. The first of them has set it where it
+      landed, as any click does: the two are one change all the same,
+      which Undo takes back in one step to what it was before the
+      first. On one that's where it comes set already they do nothing,
+      and leave nothing to go back over. A third click is a click
+      again, and two slow ones are two.
+    - **What it comes set to** is what a new one of its kind has, taken
+      from where that's said and not written again beside the slider.
+      In the bar under the cloth, the tool as it's first taken up; a
+      satin figure's Size and Margin, what suits the satin with neither
+      said. In the Stitch panel, the kind as it first comes on this
+      cloth (a fill's Spacing, Length and Pull comp. are the cloth's,
+      a satin's Density too), and where a setting follows from
+      another, the one for that case: a fill's Stagger for its spacing
+      and length, an appliqué's Position for its cover, a sashiko's band
+      for its size, a satin figure's Size for its column, a meander's
+      and a flow's for their pattern, a pattern fill's Size and tiles as
+      that pattern comes. An eye's and a flower's are those of a new one
+      of its style (not of a preset, which an eye or a flower set
+      otherwise is no longer); one petal's own are the flower's. The
+      Photo window's are what it opened with for that picture.
+      Lettering's are the next words' as they first are (8 mm, 0.4 mm,
+      1.5 lines, an arc of 200 mm, no stretch, no room added to a
+      pair). Thread's Thickness, a template's Margin, a picture's
+      Opacity (50%), Narrow satin (1 mm), and the speed the player
+      opens this design at, are theirs; Sides and Points come as the
+      Polygon and Star tools do; what's picked comes turned 0°, with 0
+      taken off its corners.
+    - **One that comes set nowhere** has no mark, is caught nowhere and
+      takes two clicks as two: a tartan's stripes, each as wide as its
+      sett has it; where lettering begins and ends along its line; a
+      pattern fill's Size and tiles where the figure is one drawn by
+      hand. So does one whose place for it is off its rail (a value
+      from a file past the slider's ends).
   - The ring round the pointer, and what's shown rubbed or painted, are as
     wide as the tool is set; a square eraser's are square.
   - The tools with nothing to set (Select, Hand, Border, Satin Column,
@@ -8987,6 +9040,9 @@ Not there yet, and set out part by part after this:
   width at each end), so [(7 − 3) / 27, 0.5] on a star's Points, 3 to
   30, makes them seven. (Taken across the whole slider, as it was, 0.1
   made four points, 0.16 six and 0.13 five in a real teacher's lesson.)
+  While the teacher is at the window a slider's knob isn't caught at its
+  mark, and two of its clicks are two (since 0.4.1): it goes where the
+  step says.
 - **The bar under the cloth, in `screen`** (since 0.4.0). What
   `gui_guide`'s `screen` lists had the tools' bar, the panels and what's
   open over the rest, and never the bar under the cloth, where the tool
