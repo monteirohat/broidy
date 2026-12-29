@@ -14,6 +14,7 @@
         "nl": "Basis",
         "pl": "Podstawowe",
         "pt-BR": "Básicas",
+        "ru": "Основные",
         "tr": "Temel",
         "zh-Hans": "基本"
       }
@@ -31,6 +32,7 @@
         "nl": "Symbolen",
         "pl": "Symbole",
         "pt-BR": "Símbolos",
+        "ru": "Символы",
         "tr": "Semboller",
         "zh-Hans": "符号"
       }
@@ -48,6 +50,7 @@
         "nl": "Natuur",
         "pl": "Natura",
         "pt-BR": "Natureza",
+        "ru": "Природа",
         "tr": "Doğa",
         "zh-Hans": "自然"
       }
@@ -65,6 +68,7 @@
         "nl": "Dieren",
         "pl": "Zwierzęta",
         "pt-BR": "Animais",
+        "ru": "Животные",
         "tr": "Hayvanlar",
         "zh-Hans": "动物"
       }
@@ -82,6 +86,7 @@
         "nl": "Voorwerpen",
         "pl": "Przedmioty",
         "pt-BR": "Objetos",
+        "ru": "Предметы",
         "tr": "Nesneler",
         "zh-Hans": "物品"
       }
@@ -99,6 +104,7 @@
         "nl": "Sterren",
         "pl": "Gwiazdy",
         "pt-BR": "Estrelas",
+        "ru": "Звезды",
         "tr": "Yıldızlar",
         "zh-Hans": "星形"
       }
@@ -116,6 +122,7 @@
         "nl": "Bloemen",
         "pl": "Kwiaty",
         "pt-BR": "Flores",
+        "ru": "Цветы",
         "tr": "Çiçekler",
         "zh-Hans": "花朵"
       }
@@ -133,6 +140,7 @@
         "nl": "Emblemen",
         "pl": "Odznaki",
         "pt-BR": "Selos",
+        "ru": "Эмблемы",
         "tr": "Rozetler",
         "zh-Hans": "徽章"
       }
@@ -150,6 +158,7 @@
         "nl": "Etiketten",
         "pl": "Etykiety",
         "pt-BR": "Etiquetas",
+        "ru": "Этикетки",
         "tr": "Etiketler",
         "zh-Hans": "标签"
       }
@@ -167,6 +176,7 @@
         "nl": "Patches",
         "pl": "Naszywki",
         "pt-BR": "Patches",
+        "ru": "Нашивки",
         "tr": "Armalar",
         "zh-Hans": "布贴"
       }
@@ -184,6 +194,7 @@
         "nl": "Vlekken",
         "pl": "Plamy",
         "pt-BR": "Manchas",
+        "ru": "Кляксы",
         "tr": "Lekeler",
         "zh-Hans": "斑块"
       }
@@ -201,6 +212,7 @@
         "nl": "Abstract",
         "pl": "Abstrakcyjne",
         "pt-BR": "Abstratas",
+        "ru": "Абстракция",
         "tr": "Soyut",
         "zh-Hans": "抽象"
       }
@@ -218,6 +230,7 @@
         "nl": "Kerst",
         "pl": "Boże Narodzenie",
         "pt-BR": "Natal",
+        "ru": "Рождество",
         "tr": "Noel",
         "zh-Hans": "圣诞"
       }
@@ -235,6 +248,7 @@
         "nl": "Sneeuwvlokken",
         "pl": "Płatki śniegu",
         "pt-BR": "Flocos de neve",
+        "ru": "Снежинки",
         "tr": "Kar taneleri",
         "zh-Hans": "雪花"
       }
@@ -256,6 +270,7 @@
         "nl": "Cirkel",
         "pl": "Koło",
         "pt-BR": "Círculo",
+        "ru": "Круг",
         "tr": "Daire",
         "zh-Hans": "圆形"
       },
@@ -276,6 +291,7 @@
         "nl": "Ellips",
         "pl": "Elipsa",
         "pt-BR": "Elipse",
+        "ru": "Эллипс",
         "tr": "Elips",
         "zh-Hans": "椭圆"
       },
@@ -296,6 +312,7 @@
         "nl": "Vierkant",
         "pl": "Kwadrat",
         "pt-BR": "Quadrado",
+        "ru": "Квадрат",
         "tr": "Kare",
         "zh-Hans": "正方形"
       },
@@ -316,6 +333,7 @@
         "nl": "Rechthoek",
         "pl": "Prostokąt",
         "pt-BR": "Retângulo",
+        "ru": "Прямоугольник",
         "tr": "Dikdörtgen",
         "zh-Hans": "矩形"
       },
@@ -336,6 +354,7 @@
         "nl": "Driehoek",
         "pl": "Trójkąt",
         "pt-BR": "Triângulo",
+        "ru": "Треугольник",
         "tr": "Üçgen",
         "zh-Hans": "三角形"
       },
@@ -356,6 +375,7 @@
         "nl": "Ruit",
         "pl": "Romb",
         "pt-BR": "Losango",
+        "ru": "Ромб",
         "tr": "Eşkenar Dörtgen",
         "zh-Hans": "菱形"
       },
@@ -376,6 +396,7 @@
         "nl": "Vijfhoek",
         "pl": "Pięciokąt",
         "pt-BR": "Pentágono",
+        "ru": "Пятиугольник",
         "tr": "Beşgen",
         "zh-Hans": "五边形"
       },
@@ -396,6 +417,7 @@
         "nl": "Zeshoek",
         "pl": "Sześciokąt",
         "pt-BR": "Hexágono",
+        "ru": "Шестиугольник",
         "tr": "Altıgen",
         "zh-Hans": "六边形"
       },
@@ -416,6 +438,7 @@
         "nl": "Ster",
         "pl": "Gwiazda",
         "pt-BR": "Estrela",
+        "ru": "Звезда",
         "tr": "Yıldız",
         "zh-Hans": "星形"
       },
@@ -436,6 +459,7 @@
         "nl": "Hart",
         "pl": "Serce",
         "pt-BR": "Coração",
+        "ru": "Сердце",
         "tr": "Kalp",
         "zh-Hans": "心形"
       },
@@ -456,6 +480,7 @@
         "nl": "Bloem",
         "pl": "Kwiat",
         "pt-BR": "Flor",
+        "ru": "Цветок",
         "tr": "Çiçek",
         "zh-Hans": "花朵"
       },
@@ -476,6 +501,7 @@
         "nl": "Wolk",
         "pl": "Chmura",
         "pt-BR": "Nuvem",
+        "ru": "Облако",
         "tr": "Bulut",
         "zh-Hans": "云朵"
       },
@@ -496,6 +522,7 @@
         "nl": "Druppel",
         "pl": "Kropla",
         "pt-BR": "Gota",
+        "ru": "Капля",
         "tr": "Damla",
         "zh-Hans": "水滴"
       },
@@ -516,6 +543,7 @@
         "nl": "Maan",
         "pl": "Księżyc",
         "pt-BR": "Lua",
+        "ru": "Луна",
         "tr": "Ay",
         "zh-Hans": "月亮"
       },
@@ -536,6 +564,7 @@
         "nl": "Pijl",
         "pl": "Strzałka",
         "pt-BR": "Seta",
+        "ru": "Стрелка",
         "tr": "Ok",
         "zh-Hans": "箭头"
       },
@@ -556,6 +585,7 @@
         "nl": "Plus",
         "pl": "Plus",
         "pt-BR": "Cruz",
+        "ru": "Плюс",
         "tr": "Artı",
         "zh-Hans": "加号"
       },
@@ -576,6 +606,7 @@
         "nl": "Vuur",
         "pl": "Ogień",
         "pt-BR": "Fogo",
+        "ru": "Огонь",
         "tr": "Ateş",
         "zh-Hans": "火焰"
       },
@@ -596,6 +627,7 @@
         "nl": "Palmboom",
         "pl": "Palma",
         "pt-BR": "Palmeira",
+        "ru": "Пальма",
         "tr": "Palmiye",
         "zh-Hans": "棕榈树"
       },
@@ -616,6 +648,7 @@
         "nl": "Cactus",
         "pl": "Kaktus",
         "pt-BR": "Cacto",
+        "ru": "Кактус",
         "tr": "Kaktüs",
         "zh-Hans": "仙人掌"
       },
@@ -636,6 +669,7 @@
         "nl": "Boom",
         "pl": "Drzewo",
         "pt-BR": "Árvore",
+        "ru": "Дерево",
         "tr": "Ağaç",
         "zh-Hans": "树"
       },
@@ -656,6 +690,7 @@
         "nl": "Kers",
         "pl": "Wiśnia",
         "pt-BR": "Cereja",
+        "ru": "Вишня",
         "tr": "Kiraz",
         "zh-Hans": "樱桃"
       },
@@ -676,6 +711,7 @@
         "nl": "Sneeuwvlok",
         "pl": "Płatek śniegu",
         "pt-BR": "Floco de neve",
+        "ru": "Снежинка",
         "tr": "Kar Tanesi",
         "zh-Hans": "雪花"
       },
@@ -696,6 +732,7 @@
         "nl": "Monstera",
         "pl": "Monstera",
         "pt-BR": "Costela-de-adão",
+        "ru": "Монстера",
         "tr": "Deve Tabanı",
         "zh-Hans": "龟背竹"
       },
@@ -716,6 +753,7 @@
         "nl": "Wolken",
         "pl": "Chmury",
         "pt-BR": "Nuvens",
+        "ru": "Облака",
         "tr": "Bulutlar",
         "zh-Hans": "云团"
       },
@@ -736,6 +774,7 @@
         "nl": "Saturnus",
         "pl": "Saturn",
         "pt-BR": "Saturno",
+        "ru": "Сатурн",
         "tr": "Satürn",
         "zh-Hans": "土星"
       },
@@ -756,6 +795,7 @@
         "nl": "Paddenstoel",
         "pl": "Grzyb",
         "pt-BR": "Cogumelo",
+        "ru": "Гриб",
         "tr": "Mantar",
         "zh-Hans": "蘑菇"
       },
@@ -776,6 +816,7 @@
         "nl": "Blad",
         "pl": "Liść",
         "pt-BR": "Folha",
+        "ru": "Лист",
         "tr": "Yaprak",
         "zh-Hans": "叶子"
       },
@@ -796,6 +837,7 @@
         "nl": "Zon",
         "pl": "Słońce",
         "pt-BR": "Sol",
+        "ru": "Солнце",
         "tr": "Güneş",
         "zh-Hans": "太阳"
       },
@@ -816,6 +858,7 @@
         "nl": "Walvis",
         "pl": "Wieloryb",
         "pt-BR": "Baleia",
+        "ru": "Кит",
         "tr": "Balina",
         "zh-Hans": "鲸鱼"
       },
@@ -836,6 +879,7 @@
         "nl": "Walvisstaart",
         "pl": "Ogon wieloryba",
         "pt-BR": "Cauda de baleia",
+        "ru": "Хвост кита",
         "tr": "Balina Kuyruğu",
         "zh-Hans": "鲸尾"
       },
@@ -856,6 +900,7 @@
         "nl": "Springende walvis",
         "pl": "Skaczący wieloryb",
         "pt-BR": "Baleia saltando",
+        "ru": "Кит в прыжке",
         "tr": "Sıçrayan Balina",
         "zh-Hans": "跃起的鲸鱼"
       },
@@ -876,6 +921,7 @@
         "nl": "Kever",
         "pl": "Żuk",
         "pt-BR": "Besouro",
+        "ru": "Жук",
         "tr": "Böcek",
         "zh-Hans": "甲虫"
       },
@@ -896,6 +942,7 @@
         "nl": "Vlinder",
         "pl": "Motyl",
         "pt-BR": "Borboleta",
+        "ru": "Бабочка",
         "tr": "Kelebek",
         "zh-Hans": "蝴蝶"
       },
@@ -916,6 +963,7 @@
         "nl": "Kolibrie",
         "pl": "Koliber",
         "pt-BR": "Beija-flor",
+        "ru": "Колибри",
         "tr": "Sinek Kuşu",
         "zh-Hans": "蜂鸟"
       },
@@ -936,6 +984,7 @@
         "nl": "Vis",
         "pl": "Ryba",
         "pt-BR": "Peixe",
+        "ru": "Рыба",
         "tr": "Balık",
         "zh-Hans": "鱼"
       },
@@ -956,6 +1005,7 @@
         "nl": "Kat",
         "pl": "Kot",
         "pt-BR": "Gato",
+        "ru": "Кошка",
         "tr": "Kedi",
         "zh-Hans": "猫"
       },
@@ -976,6 +1026,7 @@
         "nl": "Bladwijzer",
         "pl": "Zakładka",
         "pt-BR": "Marcador",
+        "ru": "Закладка",
         "tr": "Yer İmi",
         "zh-Hans": "书签"
       },
@@ -996,6 +1047,7 @@
         "nl": "Banier",
         "pl": "Szarfa",
         "pt-BR": "Faixa",
+        "ru": "Баннер",
         "tr": "Şerit",
         "zh-Hans": "横幅"
       },
@@ -1016,6 +1068,7 @@
         "nl": "Gebogen banier",
         "pl": "Szarfa łukowa",
         "pt-BR": "Faixa em arco",
+        "ru": "Баннер дугой",
         "tr": "Kavisli Şerit",
         "zh-Hans": "拱形横幅"
       },
@@ -1036,6 +1089,7 @@
         "nl": "Lint",
         "pl": "Wstążka",
         "pt-BR": "Fita",
+        "ru": "Лента",
         "tr": "Kurdele",
         "zh-Hans": "丝带"
       },
@@ -1056,6 +1110,7 @@
         "nl": "Paperclip",
         "pl": "Spinacz",
         "pt-BR": "Clipe",
+        "ru": "Скрепка",
         "tr": "Ataş",
         "zh-Hans": "回形针"
       },
@@ -1076,6 +1131,7 @@
         "nl": "Windmolentje",
         "pl": "Wiatraczek",
         "pt-BR": "Cata-vento",
+        "ru": "Вертушка",
         "tr": "Fırıldak",
         "zh-Hans": "风车"
       },
@@ -1096,6 +1152,7 @@
         "nl": "Open boek",
         "pl": "Otwarta książka",
         "pt-BR": "Livro aberto",
+        "ru": "Открытая книга",
         "tr": "Açık Kitap",
         "zh-Hans": "打开的书"
       },
@@ -1116,6 +1173,7 @@
         "nl": "Boek",
         "pl": "Książka",
         "pt-BR": "Livro",
+        "ru": "Книга",
         "tr": "Kitap",
         "zh-Hans": "书"
       },
@@ -1136,6 +1194,7 @@
         "nl": "Kroon",
         "pl": "Korona",
         "pt-BR": "Coroa",
+        "ru": "Корона",
         "tr": "Taç",
         "zh-Hans": "皇冠"
       },
@@ -1156,6 +1215,7 @@
         "nl": "Huis",
         "pl": "Dom",
         "pt-BR": "Casa",
+        "ru": "Дом",
         "tr": "Ev",
         "zh-Hans": "房子"
       },
@@ -1176,6 +1236,7 @@
         "nl": "Bel",
         "pl": "Dzwonek",
         "pt-BR": "Sino",
+        "ru": "Колокольчик",
         "tr": "Çan",
         "zh-Hans": "铃铛"
       },
@@ -1196,6 +1257,7 @@
         "nl": "Paraplu",
         "pl": "Parasol",
         "pt-BR": "Guarda-chuva",
+        "ru": "Зонт",
         "tr": "Şemsiye",
         "zh-Hans": "雨伞"
       },
@@ -1216,6 +1278,7 @@
         "nl": "Raket",
         "pl": "Rakieta",
         "pt-BR": "Foguete",
+        "ru": "Ракета",
         "tr": "Roket",
         "zh-Hans": "火箭"
       },
@@ -1236,6 +1299,7 @@
         "nl": "Bliksem",
         "pl": "Błyskawica",
         "pt-BR": "Raio",
+        "ru": "Молния",
         "tr": "Şimşek",
         "zh-Hans": "闪电"
       },
@@ -1256,6 +1320,7 @@
         "nl": "Ster 1",
         "pl": "Gwiazda 1",
         "pt-BR": "Estrela 1",
+        "ru": "Звезда 1",
         "tr": "Yıldız 1",
         "zh-Hans": "星形 1"
       },
@@ -1276,6 +1341,7 @@
         "nl": "Ster 2",
         "pl": "Gwiazda 2",
         "pt-BR": "Estrela 2",
+        "ru": "Звезда 2",
         "tr": "Yıldız 2",
         "zh-Hans": "星形 2"
       },
@@ -1296,6 +1362,7 @@
         "nl": "Ster 3",
         "pl": "Gwiazda 3",
         "pt-BR": "Estrela 3",
+        "ru": "Звезда 3",
         "tr": "Yıldız 3",
         "zh-Hans": "星形 3"
       },
@@ -1316,6 +1383,7 @@
         "nl": "Ster 4",
         "pl": "Gwiazda 4",
         "pt-BR": "Estrela 4",
+        "ru": "Звезда 4",
         "tr": "Yıldız 4",
         "zh-Hans": "星形 4"
       },
@@ -1336,6 +1404,7 @@
         "nl": "Ster 5",
         "pl": "Gwiazda 5",
         "pt-BR": "Estrela 5",
+        "ru": "Звезда 5",
         "tr": "Yıldız 5",
         "zh-Hans": "星形 5"
       },
@@ -1356,6 +1425,7 @@
         "nl": "Ster 6",
         "pl": "Gwiazda 6",
         "pt-BR": "Estrela 6",
+        "ru": "Звезда 6",
         "tr": "Yıldız 6",
         "zh-Hans": "星形 6"
       },
@@ -1376,6 +1446,7 @@
         "nl": "Ster 7",
         "pl": "Gwiazda 7",
         "pt-BR": "Estrela 7",
+        "ru": "Звезда 7",
         "tr": "Yıldız 7",
         "zh-Hans": "星形 7"
       },
@@ -1396,6 +1467,7 @@
         "nl": "Ster 8",
         "pl": "Gwiazda 8",
         "pt-BR": "Estrela 8",
+        "ru": "Звезда 8",
         "tr": "Yıldız 8",
         "zh-Hans": "星形 8"
       },
@@ -1416,6 +1488,7 @@
         "nl": "Ster 9",
         "pl": "Gwiazda 9",
         "pt-BR": "Estrela 9",
+        "ru": "Звезда 9",
         "tr": "Yıldız 9",
         "zh-Hans": "星形 9"
       },
@@ -1436,6 +1509,7 @@
         "nl": "Bloem 1",
         "pl": "Kwiat 1",
         "pt-BR": "Flor 1",
+        "ru": "Цветок 1",
         "tr": "Çiçek 1",
         "zh-Hans": "花朵 1"
       },
@@ -1456,6 +1530,7 @@
         "nl": "Bloem 2",
         "pl": "Kwiat 2",
         "pt-BR": "Flor 2",
+        "ru": "Цветок 2",
         "tr": "Çiçek 2",
         "zh-Hans": "花朵 2"
       },
@@ -1476,6 +1551,7 @@
         "nl": "Bloem 3",
         "pl": "Kwiat 3",
         "pt-BR": "Flor 3",
+        "ru": "Цветок 3",
         "tr": "Çiçek 3",
         "zh-Hans": "花朵 3"
       },
@@ -1496,6 +1572,7 @@
         "nl": "Bloem 4",
         "pl": "Kwiat 4",
         "pt-BR": "Flor 4",
+        "ru": "Цветок 4",
         "tr": "Çiçek 4",
         "zh-Hans": "花朵 4"
       },
@@ -1516,6 +1593,7 @@
         "nl": "Bloem 5",
         "pl": "Kwiat 5",
         "pt-BR": "Flor 5",
+        "ru": "Цветок 5",
         "tr": "Çiçek 5",
         "zh-Hans": "花朵 5"
       },
@@ -1536,6 +1614,7 @@
         "nl": "Bloem 6",
         "pl": "Kwiat 6",
         "pt-BR": "Flor 6",
+        "ru": "Цветок 6",
         "tr": "Çiçek 6",
         "zh-Hans": "花朵 6"
       },
@@ -1556,6 +1635,7 @@
         "nl": "Bloem 7",
         "pl": "Kwiat 7",
         "pt-BR": "Flor 7",
+        "ru": "Цветок 7",
         "tr": "Çiçek 7",
         "zh-Hans": "花朵 7"
       },
@@ -1576,6 +1656,7 @@
         "nl": "Bloem 8",
         "pl": "Kwiat 8",
         "pt-BR": "Flor 8",
+        "ru": "Цветок 8",
         "tr": "Çiçek 8",
         "zh-Hans": "花朵 8"
       },
@@ -1596,6 +1677,7 @@
         "nl": "Bloem 9",
         "pl": "Kwiat 9",
         "pt-BR": "Flor 9",
+        "ru": "Цветок 9",
         "tr": "Çiçek 9",
         "zh-Hans": "花朵 9"
       },
@@ -1616,6 +1698,7 @@
         "nl": "Embleem 1",
         "pl": "Odznaka 1",
         "pt-BR": "Selo 1",
+        "ru": "Эмблема 1",
         "tr": "Rozet 1",
         "zh-Hans": "徽章 1"
       },
@@ -1636,6 +1719,7 @@
         "nl": "Embleem 2",
         "pl": "Odznaka 2",
         "pt-BR": "Selo 2",
+        "ru": "Эмблема 2",
         "tr": "Rozet 2",
         "zh-Hans": "徽章 2"
       },
@@ -1656,6 +1740,7 @@
         "nl": "Embleem 3",
         "pl": "Odznaka 3",
         "pt-BR": "Selo 3",
+        "ru": "Эмблема 3",
         "tr": "Rozet 3",
         "zh-Hans": "徽章 3"
       },
@@ -1676,6 +1761,7 @@
         "nl": "Embleem 4",
         "pl": "Odznaka 4",
         "pt-BR": "Selo 4",
+        "ru": "Эмблема 4",
         "tr": "Rozet 4",
         "zh-Hans": "徽章 4"
       },
@@ -1696,6 +1782,7 @@
         "nl": "Embleem 5",
         "pl": "Odznaka 5",
         "pt-BR": "Selo 5",
+        "ru": "Эмблема 5",
         "tr": "Rozet 5",
         "zh-Hans": "徽章 5"
       },
@@ -1716,6 +1803,7 @@
         "nl": "Etiket 1",
         "pl": "Etykieta 1",
         "pt-BR": "Etiqueta 1",
+        "ru": "Этикетка 1",
         "tr": "Etiket 1",
         "zh-Hans": "标签 1"
       },
@@ -1736,6 +1824,7 @@
         "nl": "Etiket 2",
         "pl": "Etykieta 2",
         "pt-BR": "Etiqueta 2",
+        "ru": "Этикетка 2",
         "tr": "Etiket 2",
         "zh-Hans": "标签 2"
       },
@@ -1756,6 +1845,7 @@
         "nl": "Etiket 3",
         "pl": "Etykieta 3",
         "pt-BR": "Etiqueta 3",
+        "ru": "Этикетка 3",
         "tr": "Etiket 3",
         "zh-Hans": "标签 3"
       },
@@ -1776,6 +1866,7 @@
         "nl": "Etiket 4",
         "pl": "Etykieta 4",
         "pt-BR": "Etiqueta 4",
+        "ru": "Этикетка 4",
         "tr": "Etiket 4",
         "zh-Hans": "标签 4"
       },
@@ -1796,6 +1887,7 @@
         "nl": "Etiket 5",
         "pl": "Etykieta 5",
         "pt-BR": "Etiqueta 5",
+        "ru": "Этикетка 5",
         "tr": "Etiket 5",
         "zh-Hans": "标签 5"
       },
@@ -1816,6 +1908,7 @@
         "nl": "Etiket 6",
         "pl": "Etykieta 6",
         "pt-BR": "Etiqueta 6",
+        "ru": "Этикетка 6",
         "tr": "Etiket 6",
         "zh-Hans": "标签 6"
       },
@@ -1836,6 +1929,7 @@
         "nl": "Etiket 7",
         "pl": "Etykieta 7",
         "pt-BR": "Etiqueta 7",
+        "ru": "Этикетка 7",
         "tr": "Etiket 7",
         "zh-Hans": "标签 7"
       },
@@ -1856,6 +1950,7 @@
         "nl": "Etiket 8",
         "pl": "Etykieta 8",
         "pt-BR": "Etiqueta 8",
+        "ru": "Этикетка 8",
         "tr": "Etiket 8",
         "zh-Hans": "标签 8"
       },
@@ -1876,6 +1971,7 @@
         "nl": "Etiket 9",
         "pl": "Etykieta 9",
         "pt-BR": "Etiqueta 9",
+        "ru": "Этикетка 9",
         "tr": "Etiket 9",
         "zh-Hans": "标签 9"
       },
@@ -1896,6 +1992,7 @@
         "nl": "Etiket 10",
         "pl": "Etykieta 10",
         "pt-BR": "Etiqueta 10",
+        "ru": "Этикетка 10",
         "tr": "Etiket 10",
         "zh-Hans": "标签 10"
       },
@@ -1916,6 +2013,7 @@
         "nl": "Etiket 11",
         "pl": "Etykieta 11",
         "pt-BR": "Etiqueta 11",
+        "ru": "Этикетка 11",
         "tr": "Etiket 11",
         "zh-Hans": "标签 11"
       },
@@ -1936,6 +2034,7 @@
         "nl": "Etiket 12",
         "pl": "Etykieta 12",
         "pt-BR": "Etiqueta 12",
+        "ru": "Этикетка 12",
         "tr": "Etiket 12",
         "zh-Hans": "标签 12"
       },
@@ -1956,6 +2055,7 @@
         "nl": "Etiket 13",
         "pl": "Etykieta 13",
         "pt-BR": "Etiqueta 13",
+        "ru": "Этикетка 13",
         "tr": "Etiket 13",
         "zh-Hans": "标签 13"
       },
@@ -1976,6 +2076,7 @@
         "nl": "Etiket 14",
         "pl": "Etykieta 14",
         "pt-BR": "Etiqueta 14",
+        "ru": "Этикетка 14",
         "tr": "Etiket 14",
         "zh-Hans": "标签 14"
       },
@@ -1996,6 +2097,7 @@
         "nl": "Etiket 15",
         "pl": "Etykieta 15",
         "pt-BR": "Etiqueta 15",
+        "ru": "Этикетка 15",
         "tr": "Etiket 15",
         "zh-Hans": "标签 15"
       },
@@ -2016,6 +2118,7 @@
         "nl": "Schild 1",
         "pl": "Tarcza 1",
         "pt-BR": "Escudo 1",
+        "ru": "Щит 1",
         "tr": "Kalkan 1",
         "zh-Hans": "盾牌 1"
       },
@@ -2036,6 +2139,7 @@
         "nl": "Schild 2",
         "pl": "Tarcza 2",
         "pt-BR": "Escudo 2",
+        "ru": "Щит 2",
         "tr": "Kalkan 2",
         "zh-Hans": "盾牌 2"
       },
@@ -2056,6 +2160,7 @@
         "nl": "Schild 3",
         "pl": "Tarcza 3",
         "pt-BR": "Escudo 3",
+        "ru": "Щит 3",
         "tr": "Kalkan 3",
         "zh-Hans": "盾牌 3"
       },
@@ -2076,6 +2181,7 @@
         "nl": "Schild 4",
         "pl": "Tarcza 4",
         "pt-BR": "Escudo 4",
+        "ru": "Щит 4",
         "tr": "Kalkan 4",
         "zh-Hans": "盾牌 4"
       },
@@ -2096,6 +2202,7 @@
         "nl": "Schild 5",
         "pl": "Tarcza 5",
         "pt-BR": "Escudo 5",
+        "ru": "Щит 5",
         "tr": "Kalkan 5",
         "zh-Hans": "盾牌 5"
       },
@@ -2116,6 +2223,7 @@
         "nl": "Schild 6",
         "pl": "Tarcza 6",
         "pt-BR": "Escudo 6",
+        "ru": "Щит 6",
         "tr": "Kalkan 6",
         "zh-Hans": "盾牌 6"
       },
@@ -2136,6 +2244,7 @@
         "nl": "Rond embleem 1",
         "pl": "Okrągła odznaka 1",
         "pt-BR": "Emblema redondo 1",
+        "ru": "Круглая эмблема 1",
         "tr": "Yuvarlak rozet 1",
         "zh-Hans": "圆形徽章 1"
       },
@@ -2170,6 +2279,7 @@
         "nl": "Rond embleem 2",
         "pl": "Okrągła odznaka 2",
         "pt-BR": "Emblema redondo 2",
+        "ru": "Круглая эмблема 2",
         "tr": "Yuvarlak rozet 2",
         "zh-Hans": "圆形徽章 2"
       },
@@ -2209,6 +2319,7 @@
         "nl": "Vlek 1",
         "pl": "Plama 1",
         "pt-BR": "Mancha 1",
+        "ru": "Клякса 1",
         "tr": "Leke 1",
         "zh-Hans": "斑块 1"
       },
@@ -2229,6 +2340,7 @@
         "nl": "Vlek 2",
         "pl": "Plama 2",
         "pt-BR": "Mancha 2",
+        "ru": "Клякса 2",
         "tr": "Leke 2",
         "zh-Hans": "斑块 2"
       },
@@ -2249,6 +2361,7 @@
         "nl": "Vlek 3",
         "pl": "Plama 3",
         "pt-BR": "Mancha 3",
+        "ru": "Клякса 3",
         "tr": "Leke 3",
         "zh-Hans": "斑块 3"
       },
@@ -2269,6 +2382,7 @@
         "nl": "Vlek 4",
         "pl": "Plama 4",
         "pt-BR": "Mancha 4",
+        "ru": "Клякса 4",
         "tr": "Leke 4",
         "zh-Hans": "斑块 4"
       },
@@ -2289,6 +2403,7 @@
         "nl": "Vlek 5",
         "pl": "Plama 5",
         "pt-BR": "Mancha 5",
+        "ru": "Клякса 5",
         "tr": "Leke 5",
         "zh-Hans": "斑块 5"
       },
@@ -2309,6 +2424,7 @@
         "nl": "Vlek 6",
         "pl": "Plama 6",
         "pt-BR": "Mancha 6",
+        "ru": "Клякса 6",
         "tr": "Leke 6",
         "zh-Hans": "斑块 6"
       },
@@ -2329,6 +2445,7 @@
         "nl": "Vlek 7",
         "pl": "Plama 7",
         "pt-BR": "Mancha 7",
+        "ru": "Клякса 7",
         "tr": "Leke 7",
         "zh-Hans": "斑块 7"
       },
@@ -2349,6 +2466,7 @@
         "nl": "Vlek 8",
         "pl": "Plama 8",
         "pt-BR": "Mancha 8",
+        "ru": "Клякса 8",
         "tr": "Leke 8",
         "zh-Hans": "斑块 8"
       },
@@ -2369,6 +2487,7 @@
         "nl": "Vlek 9",
         "pl": "Plama 9",
         "pt-BR": "Mancha 9",
+        "ru": "Клякса 9",
         "tr": "Leke 9",
         "zh-Hans": "斑块 9"
       },
@@ -2389,6 +2508,7 @@
         "nl": "Abstract 1",
         "pl": "Abstrakcja 1",
         "pt-BR": "Abstrata 1",
+        "ru": "Абстракция 1",
         "tr": "Soyut 1",
         "zh-Hans": "抽象 1"
       },
@@ -2409,6 +2529,7 @@
         "nl": "Abstract 2",
         "pl": "Abstrakcja 2",
         "pt-BR": "Abstrata 2",
+        "ru": "Абстракция 2",
         "tr": "Soyut 2",
         "zh-Hans": "抽象 2"
       },
@@ -2429,6 +2550,7 @@
         "nl": "Abstract 3",
         "pl": "Abstrakcja 3",
         "pt-BR": "Abstrata 3",
+        "ru": "Абстракция 3",
         "tr": "Soyut 3",
         "zh-Hans": "抽象 3"
       },
@@ -2449,6 +2571,7 @@
         "nl": "Abstract 4",
         "pl": "Abstrakcja 4",
         "pt-BR": "Abstrata 4",
+        "ru": "Абстракция 4",
         "tr": "Soyut 4",
         "zh-Hans": "抽象 4"
       },
@@ -2469,6 +2592,7 @@
         "nl": "Abstract 5",
         "pl": "Abstrakcja 5",
         "pt-BR": "Abstrata 5",
+        "ru": "Абстракция 5",
         "tr": "Soyut 5",
         "zh-Hans": "抽象 5"
       },
@@ -2489,6 +2613,7 @@
         "nl": "Abstract 6",
         "pl": "Abstrakcja 6",
         "pt-BR": "Abstrata 6",
+        "ru": "Абстракция 6",
         "tr": "Soyut 6",
         "zh-Hans": "抽象 6"
       },
@@ -2509,6 +2634,7 @@
         "nl": "Abstract 7",
         "pl": "Abstrakcja 7",
         "pt-BR": "Abstrata 7",
+        "ru": "Абстракция 7",
         "tr": "Soyut 7",
         "zh-Hans": "抽象 7"
       },
@@ -2529,6 +2655,7 @@
         "nl": "Abstract 8",
         "pl": "Abstrakcja 8",
         "pt-BR": "Abstrata 8",
+        "ru": "Абстракция 8",
         "tr": "Soyut 8",
         "zh-Hans": "抽象 8"
       },
@@ -2549,6 +2676,7 @@
         "nl": "Abstract 9",
         "pl": "Abstrakcja 9",
         "pt-BR": "Abstrata 9",
+        "ru": "Абстракция 9",
         "tr": "Soyut 9",
         "zh-Hans": "抽象 9"
       },
@@ -2569,6 +2697,7 @@
         "nl": "Abstract 10",
         "pl": "Abstrakcja 10",
         "pt-BR": "Abstrata 10",
+        "ru": "Абстракция 10",
         "tr": "Soyut 10",
         "zh-Hans": "抽象 10"
       },
@@ -2589,6 +2718,7 @@
         "nl": "Abstract 11",
         "pl": "Abstrakcja 11",
         "pt-BR": "Abstrata 11",
+        "ru": "Абстракция 11",
         "tr": "Soyut 11",
         "zh-Hans": "抽象 11"
       },
@@ -2609,6 +2739,7 @@
         "nl": "Abstract 12",
         "pl": "Abstrakcja 12",
         "pt-BR": "Abstrata 12",
+        "ru": "Абстракция 12",
         "tr": "Soyut 12",
         "zh-Hans": "抽象 12"
       },
@@ -2629,6 +2760,7 @@
         "nl": "Abstract 13",
         "pl": "Abstrakcja 13",
         "pt-BR": "Abstrata 13",
+        "ru": "Абстракция 13",
         "tr": "Soyut 13",
         "zh-Hans": "抽象 13"
       },
@@ -2649,6 +2781,7 @@
         "nl": "Abstract 14",
         "pl": "Abstrakcja 14",
         "pt-BR": "Abstrata 14",
+        "ru": "Абстракция 14",
         "tr": "Soyut 14",
         "zh-Hans": "抽象 14"
       },
@@ -2669,6 +2802,7 @@
         "nl": "Abstract 15",
         "pl": "Abstrakcja 15",
         "pt-BR": "Abstrata 15",
+        "ru": "Абстракция 15",
         "tr": "Soyut 15",
         "zh-Hans": "抽象 15"
       },
@@ -2689,6 +2823,7 @@
         "nl": "Abstract 16",
         "pl": "Abstrakcja 16",
         "pt-BR": "Abstrata 16",
+        "ru": "Абстракция 16",
         "tr": "Soyut 16",
         "zh-Hans": "抽象 16"
       },
@@ -2709,6 +2844,7 @@
         "nl": "Abstract 17",
         "pl": "Abstrakcja 17",
         "pt-BR": "Abstrata 17",
+        "ru": "Абстракция 17",
         "tr": "Soyut 17",
         "zh-Hans": "抽象 17"
       },
@@ -2729,6 +2865,7 @@
         "nl": "Abstract 18",
         "pl": "Abstrakcja 18",
         "pt-BR": "Abstrata 18",
+        "ru": "Абстракция 18",
         "tr": "Soyut 18",
         "zh-Hans": "抽象 18"
       },
@@ -2749,6 +2886,7 @@
         "nl": "Abstract 19",
         "pl": "Abstrakcja 19",
         "pt-BR": "Abstrata 19",
+        "ru": "Абстракция 19",
         "tr": "Soyut 19",
         "zh-Hans": "抽象 19"
       },
@@ -2769,6 +2907,7 @@
         "nl": "Abstract 20",
         "pl": "Abstrakcja 20",
         "pt-BR": "Abstrata 20",
+        "ru": "Абстракция 20",
         "tr": "Soyut 20",
         "zh-Hans": "抽象 20"
       },
@@ -2789,6 +2928,7 @@
         "nl": "Abstract 21",
         "pl": "Abstrakcja 21",
         "pt-BR": "Abstrata 21",
+        "ru": "Абстракция 21",
         "tr": "Soyut 21",
         "zh-Hans": "抽象 21"
       },
@@ -2809,6 +2949,7 @@
         "nl": "Abstract 22",
         "pl": "Abstrakcja 22",
         "pt-BR": "Abstrata 22",
+        "ru": "Абстракция 22",
         "tr": "Soyut 22",
         "zh-Hans": "抽象 22"
       },
@@ -2829,6 +2970,7 @@
         "nl": "Abstract 23",
         "pl": "Abstrakcja 23",
         "pt-BR": "Abstrata 23",
+        "ru": "Абстракция 23",
         "tr": "Soyut 23",
         "zh-Hans": "抽象 23"
       },
@@ -2849,6 +2991,7 @@
         "nl": "Abstract 24",
         "pl": "Abstrakcja 24",
         "pt-BR": "Abstrata 24",
+        "ru": "Абстракция 24",
         "tr": "Soyut 24",
         "zh-Hans": "抽象 24"
       },
@@ -2869,6 +3012,7 @@
         "nl": "Abstract 25",
         "pl": "Abstrakcja 25",
         "pt-BR": "Abstrata 25",
+        "ru": "Абстракция 25",
         "tr": "Soyut 25",
         "zh-Hans": "抽象 25"
       },
@@ -2889,6 +3033,7 @@
         "nl": "Abstract 26",
         "pl": "Abstrakcja 26",
         "pt-BR": "Abstrata 26",
+        "ru": "Абстракция 26",
         "tr": "Soyut 26",
         "zh-Hans": "抽象 26"
       },
@@ -2909,6 +3054,7 @@
         "nl": "Abstract 27",
         "pl": "Abstrakcja 27",
         "pt-BR": "Abstrata 27",
+        "ru": "Абстракция 27",
         "tr": "Soyut 27",
         "zh-Hans": "抽象 27"
       },
@@ -2929,6 +3075,7 @@
         "nl": "Abstract 28",
         "pl": "Abstrakcja 28",
         "pt-BR": "Abstrata 28",
+        "ru": "Абстракция 28",
         "tr": "Soyut 28",
         "zh-Hans": "抽象 28"
       },
@@ -2949,6 +3096,7 @@
         "nl": "Abstract 29",
         "pl": "Abstrakcja 29",
         "pt-BR": "Abstrata 29",
+        "ru": "Абстракция 29",
         "tr": "Soyut 29",
         "zh-Hans": "抽象 29"
       },
@@ -2969,6 +3117,7 @@
         "nl": "Abstract 30",
         "pl": "Abstrakcja 30",
         "pt-BR": "Abstrata 30",
+        "ru": "Абстракция 30",
         "tr": "Soyut 30",
         "zh-Hans": "抽象 30"
       },
@@ -2989,6 +3138,7 @@
         "nl": "Abstract 31",
         "pl": "Abstrakcja 31",
         "pt-BR": "Abstrata 31",
+        "ru": "Абстракция 31",
         "tr": "Soyut 31",
         "zh-Hans": "抽象 31"
       },
@@ -3009,6 +3159,7 @@
         "nl": "Abstract 32",
         "pl": "Abstrakcja 32",
         "pt-BR": "Abstrata 32",
+        "ru": "Абстракция 32",
         "tr": "Soyut 32",
         "zh-Hans": "抽象 32"
       },
@@ -3029,6 +3180,7 @@
         "nl": "Kerstboom 1",
         "pl": "Choinka 1",
         "pt-BR": "Árvore de Natal 1",
+        "ru": "Елка 1",
         "tr": "Yılbaşı ağacı 1",
         "zh-Hans": "圣诞树 1"
       },
@@ -3055,6 +3207,7 @@
         "nl": "Kerstboom 2",
         "pl": "Choinka 2",
         "pt-BR": "Árvore de Natal 2",
+        "ru": "Елка 2",
         "tr": "Yılbaşı ağacı 2",
         "zh-Hans": "圣诞树 2"
       },
@@ -3081,6 +3234,7 @@
         "nl": "Kerstboom 3",
         "pl": "Choinka 3",
         "pt-BR": "Árvore de Natal 3",
+        "ru": "Елка 3",
         "tr": "Yılbaşı ağacı 3",
         "zh-Hans": "圣诞树 3"
       },
@@ -3107,6 +3261,7 @@
         "nl": "Dennentakje",
         "pl": "Gałązka sosny",
         "pt-BR": "Ramo de pinheiro",
+        "ru": "Сосновая веточка",
         "tr": "Çam dalı",
         "zh-Hans": "松枝"
       },
@@ -3133,6 +3288,7 @@
         "nl": "Kerstster",
         "pl": "Gwiazda betlejemska",
         "pt-BR": "Estrela de Natal",
+        "ru": "Рождественская звезда",
         "tr": "Noel yıldızı",
         "zh-Hans": "圣诞星"
       },
@@ -3159,6 +3315,7 @@
         "nl": "Sneeuwvlok, vertakt",
         "pl": "Płatek śniegu, rozgałęziony",
         "pt-BR": "Floco de neve, ramificado",
+        "ru": "Снежинка, ветвистая",
         "tr": "Kar tanesi, dallı",
         "zh-Hans": "分枝雪花"
       },
@@ -3179,6 +3336,7 @@
         "nl": "Sneeuwvlok, brede armen",
         "pl": "Płatek śniegu, szerokie ramiona",
         "pt-BR": "Floco de neve, braços largos",
+        "ru": "Снежинка, широкие лучи",
         "tr": "Kar tanesi, geniş kollar",
         "zh-Hans": "宽臂雪花"
       },
@@ -3199,6 +3357,7 @@
         "nl": "Sneeuwvlok, zeshoekige punten",
         "pl": "Płatek śniegu, sześciokątne końce",
         "pt-BR": "Floco de neve, pontas hexagonais",
+        "ru": "Снежинка, шестиугольные концы",
         "tr": "Kar tanesi, altıgen uçlar",
         "zh-Hans": "六角尖雪花"
       },
@@ -3219,6 +3378,7 @@
         "nl": "Sneeuwvlok, twaalf armen",
         "pl": "Płatek śniegu, dwanaście ramion",
         "pt-BR": "Floco de neve, doze braços",
+        "ru": "Снежинка, двенадцать лучей",
         "tr": "Kar tanesi, on iki kol",
         "zh-Hans": "十二臂雪花"
       },
@@ -3239,6 +3399,7 @@
         "nl": "Sneeuwvlok, fonkeling",
         "pl": "Płatek śniegu, błysk",
         "pt-BR": "Floco de neve, brilho",
+        "ru": "Снежинка, искра",
         "tr": "Kar tanesi, pırıltı",
         "zh-Hans": "闪耀雪花"
       },
@@ -3259,6 +3420,7 @@
         "nl": "Sneeuwvlok, geometrisch",
         "pl": "Płatek śniegu, geometryczny",
         "pt-BR": "Floco de neve, geométrico",
+        "ru": "Снежинка, геометрическая",
         "tr": "Kar tanesi, geometrik",
         "zh-Hans": "几何雪花"
       },
@@ -3279,6 +3441,7 @@
         "nl": "Sneeuwvlok, pijlen",
         "pl": "Płatek śniegu, strzałki",
         "pt-BR": "Floco de neve, setas",
+        "ru": "Снежинка, стрелки",
         "tr": "Kar tanesi, oklar",
         "zh-Hans": "箭头雪花"
       },
@@ -3299,6 +3462,7 @@
         "nl": "Sneeuwvlok, hartjes",
         "pl": "Płatek śniegu, serca",
         "pt-BR": "Floco de neve, corações",
+        "ru": "Снежинка, сердца",
         "tr": "Kar tanesi, kalpler",
         "zh-Hans": "爱心雪花"
       },
@@ -3319,6 +3483,7 @@
         "nl": "Sneeuwvlok, rond",
         "pl": "Płatek śniegu, zaokrąglony",
         "pt-BR": "Floco de neve, arredondado",
+        "ru": "Снежинка, округлая",
         "tr": "Kar tanesi, yuvarlak",
         "zh-Hans": "圆润雪花"
       },
@@ -3339,6 +3504,7 @@
         "nl": "Sneeuwvlok, varen",
         "pl": "Płatek śniegu, paproć",
         "pt-BR": "Floco de neve, samambaia",
+        "ru": "Снежинка, папоротник",
         "tr": "Kar tanesi, eğrelti otu",
         "zh-Hans": "蕨叶雪花"
       },
@@ -3365,6 +3531,7 @@
         "nl": "Sneeuwvlok, kant",
         "pl": "Płatek śniegu, koronka",
         "pt-BR": "Floco de neve, renda",
+        "ru": "Снежинка, кружево",
         "tr": "Kar tanesi, dantel",
         "zh-Hans": "蕾丝雪花"
       },
@@ -3391,6 +3558,7 @@
         "nl": "Sneeuwvlok, kristal",
         "pl": "Płatek śniegu, kryształ",
         "pt-BR": "Floco de neve, cristal",
+        "ru": "Снежинка, кристалл",
         "tr": "Kar tanesi, kristal",
         "zh-Hans": "冰晶雪花"
       },

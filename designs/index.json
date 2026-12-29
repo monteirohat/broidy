@@ -14,6 +14,7 @@
         "nl": "Patches",
         "pl": "Naszywki",
         "pt-BR": "Patches",
+        "ru": "Нашивки",
         "tr": "Armalar",
         "zh-Hans": "布贴"
       }
@@ -31,6 +32,7 @@
         "nl": "Natuur",
         "pl": "Natura",
         "pt-BR": "Natureza",
+        "ru": "Природа",
         "tr": "Doğa",
         "zh-Hans": "自然"
       }
@@ -48,6 +50,7 @@
         "nl": "Dieren",
         "pl": "Zwierzęta",
         "pt-BR": "Animais",
+        "ru": "Животные",
         "tr": "Hayvanlar",
         "zh-Hans": "动物"
       }
@@ -69,6 +72,7 @@
         "nl": "Hartpatch",
         "pl": "Naszywka z sercem",
         "pt-BR": "Patch de coração",
+        "ru": "Нашивка с сердцем",
         "tr": "Kalp Arması",
         "zh-Hans": "爱心布贴"
       },
@@ -98,6 +102,7 @@
         "nl": "Sterembleem",
         "pl": "Odznaka z gwiazdą",
         "pt-BR": "Emblema de estrela",
+        "ru": "Эмблема со звездой",
         "tr": "Yıldız Rozeti",
         "zh-Hans": "星形徽章"
       },
@@ -127,6 +132,7 @@
         "nl": "Hello-etiket",
         "pl": "Etykieta Hello",
         "pt-BR": "Etiqueta Hello",
+        "ru": "Этикетка Hello",
         "tr": "Hello Etiketi",
         "zh-Hans": "Hello 标签"
       },
@@ -156,6 +162,7 @@
         "nl": "Madeliefje",
         "pl": "Stokrotka",
         "pt-BR": "Margarida",
+        "ru": "Маргаритка",
         "tr": "Papatya",
         "zh-Hans": "雏菊"
       },
@@ -185,6 +192,7 @@
         "nl": "Zon en wolk",
         "pl": "Słońce i chmura",
         "pt-BR": "Sol e nuvem",
+        "ru": "Солнце и облако",
         "tr": "Güneş ve Bulut",
         "zh-Hans": "太阳和云朵"
       },
@@ -214,6 +222,7 @@
         "nl": "Vlinder",
         "pl": "Motyl",
         "pt-BR": "Borboleta",
+        "ru": "Бабочка",
         "tr": "Kelebek",
         "zh-Hans": "蝴蝶"
       },
@@ -243,6 +252,7 @@
         "nl": "Monstera",
         "pl": "Monstera",
         "pt-BR": "Costela-de-adão",
+        "ru": "Монстера",
         "tr": "Deve Tabanı",
         "zh-Hans": "龟背竹"
       },
@@ -272,6 +282,7 @@
         "nl": "Kat",
         "pl": "Kot",
         "pt-BR": "Gato",
+        "ru": "Кошка",
         "tr": "Kedi",
         "zh-Hans": "猫"
       },

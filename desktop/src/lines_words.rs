@@ -196,6 +196,24 @@ pub const TURKISH: LinesWords = LinesWords {
     edges_note: "Resmin renkleri arasındaki her sınır bir çizgi olur, hepsi tek iplikle. Yerleştirildiğinde başka çizgiler gibidir: yeniden biçimlendirmek ve başka türlü işlemek için.",
 };
 
+pub const RUSSIAN: LinesWords = LinesWords {
+    lines: "Линии",
+    source: "Источник",
+    drawn: "Штрихи",
+    edges: "Границы",
+    threshold: "Порог",
+    shortest: "Кратчайшая линия",
+    stitch: "Стежок",
+    run: "Строчка",
+    bean: "Тройная",
+    satin: "Гладь",
+    widest_satin: "Самая широкая гладь",
+    satin_width: "Ширина глади",
+    line: ["линия", "линии", "линий"],
+    drawn_note: "Каждый темный штрих изображения становится линией по его середине, все одной нитью. После размещения это обычные линии: их можно править и вышивать иначе.",
+    edges_note: "Каждая граница между цветами изображения становится линией, все одной нитью. После размещения это обычные линии: их можно править и вышивать иначе.",
+};
+
 pub const JAPANESE: LinesWords = LinesWords {
     lines: "線",
     source: "線の元",
@@ -257,7 +275,8 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, CHINESE, KOREAN,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, RUSSIAN, JAPANESE, CHINESE,
+            KOREAN,
         ];
         for said in all {
             let each = [

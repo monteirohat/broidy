@@ -10,6 +10,7 @@ mod italian;
 mod japanese;
 mod korean;
 mod polish;
+mod russian;
 mod spanish;
 mod turkish;
 
@@ -30,6 +31,7 @@ pub enum Language {
     Polish,
     Portuguese,
     Turkish,
+    Russian,
     Japanese,
     Chinese,
     Korean,
@@ -42,7 +44,7 @@ static SPOKEN: AtomicU8 = AtomicU8::new(0);
 impl Language {
     /// Each of them, in the order they're offered: by what each is
     /// called in itself.
-    pub const ALL: [Language; 12] = [
+    pub const ALL: [Language; 13] = [
         Language::German,
         Language::English,
         Language::Spanish,
@@ -52,6 +54,7 @@ impl Language {
         Language::Polish,
         Language::Portuguese,
         Language::Turkish,
+        Language::Russian,
         Language::Japanese,
         Language::Chinese,
         Language::Korean,
@@ -69,6 +72,7 @@ impl Language {
             Language::Polish => "pl",
             Language::Portuguese => "pt",
             Language::Turkish => "tr",
+            Language::Russian => "ru",
             Language::Japanese => "ja",
             Language::Chinese => "zh-Hans",
             Language::Korean => "ko",
@@ -96,6 +100,7 @@ impl Language {
             Language::Polish => "Polski",
             Language::Portuguese => "Português (Brasil)",
             Language::Turkish => "Türkçe",
+            Language::Russian => "Русский",
             Language::Japanese => "日本語",
             Language::Chinese => "简体中文",
             Language::Korean => "한국어",
@@ -200,6 +205,9 @@ pub enum Counting {
     /// One, a few (2, 3, 4, 22…) and many (5, 11, 12, 25…) each their
     /// own way: Polish.
     Few,
+    /// As [`Counting::Few`], with every number that ends in one, eleven
+    /// apart, said as one is (21, 31, 101, and not 11 or 111): Russian.
+    EndsInOne,
 }
 
 /// A thing counted, as it's said of one of it, of a few and of many.
@@ -210,10 +218,12 @@ impl Counting {
     /// How so many of a thing are said, of the ways there are.
     pub fn said(self, n: u64, ways: Counted) -> &'static str {
         let [one, few, many] = ways;
+        let a_few = (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100));
         match self {
             _ if n == 1 => one,
             Counting::NoneAsOne if n == 0 => one,
-            Counting::Few if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) => few,
+            Counting::EndsInOne if n % 10 == 1 && n % 100 != 11 => one,
+            Counting::Few | Counting::EndsInOne if a_few => few,
             _ => many,
         }
     }
@@ -3701,6 +3711,7 @@ impl Language {
             Language::Polish => &polish::WORDS,
             Language::Portuguese => &PORTUGUESE,
             Language::Turkish => &turkish::WORDS,
+            Language::Russian => &russian::WORDS,
             Language::Japanese => &japanese::WORDS,
             Language::Chinese => &chinese::WORDS,
             Language::Korean => &korean::WORDS,
@@ -4331,6 +4342,7 @@ mod tests {
             Language::Dutch => include_str!("words/dutch.rs"),
             Language::Polish => include_str!("words/polish.rs"),
             Language::Turkish => include_str!("words/turkish.rs"),
+            Language::Russian => include_str!("words/russian.rs"),
             Language::Japanese => include_str!("words/japanese.rs"),
             Language::Chinese => include_str!("words/chinese.rs"),
             Language::Korean => include_str!("words/korean.rs"),
@@ -4501,6 +4513,88 @@ mod tests {
         for place in ["zh-TW", "zh-Hant", "zh-Hant-TW", "zh_HK.UTF-8", "zh-MO", "zh-Hant-CN"] {
             assert_eq!(Language::of_locale(place), Language::English, "{place}");
         }
+    }
+
+    #[test]
+    fn russian_is_spoken_by_its_own_name_and_on_a_computer_set_to_it() {
+        spoken_by("ru", "Русский", &["ru-RU", "ru", "ru_RU.UTF-8", "ru-KZ"]);
+    }
+
+    /// Russian says so many of a thing three ways, as Polish does, but
+    /// says every number that ends in one, eleven apart, as it says
+    /// one: 1 стежок, 21 стежок, 101 стежок; 2, 3, 4, 22 стежка; 5, 11,
+    /// 12, 14, 20, 25, 111 стежков.
+    #[test]
+    fn russian_says_so_many_of_a_thing_in_its_three_ways() {
+        let russian = Language::Russian.words();
+        let ways = ["one", "few", "many"];
+        let numbers = [
+            (0, "many"),
+            (1, "one"),
+            (2, "few"),
+            (3, "few"),
+            (4, "few"),
+            (5, "many"),
+            (10, "many"),
+            (11, "many"),
+            (12, "many"),
+            (14, "many"),
+            (15, "many"),
+            (20, "many"),
+            (21, "one"),
+            (22, "few"),
+            (24, "few"),
+            (25, "many"),
+            (100, "many"),
+            (101, "one"),
+            (102, "few"),
+            (111, "many"),
+            (112, "many"),
+            (114, "many"),
+            (121, "one"),
+            (1001, "one"),
+            (1011, "many"),
+        ];
+        for (n, said) in numbers {
+            assert_eq!(russian.counting.said(n, ways), said, "{n}");
+            assert_eq!(russian.assistant.counting.said(n, ways), said, "the agent's, {n}");
+        }
+        // In its own words: stitches, layers, files, and how long ago.
+        for (n, said) in [
+            (1, "1 стежок"),
+            (2, "2 стежка"),
+            (5, "5 стежков"),
+            (11, "11 стежков"),
+            (21, "21 стежок"),
+            (22, "22 стежка"),
+            (25, "25 стежков"),
+            (111, "111 стежков"),
+            (121, "121 стежок"),
+            (1_001, "1\u{a0}001 стежок"),
+            (12_480, "12\u{a0}480 стежков"),
+        ] {
+            assert_eq!(russian.stitches(n), said);
+        }
+        assert_eq!(russian.files_found(1), "1 файл");
+        assert_eq!(russian.files_found(3), "3 файла");
+        assert_eq!(russian.files_found(21), "21 файл");
+        assert_eq!(russian.files_found(40), "40 файлов");
+        assert_eq!(russian.issues_found(1), "1 проблема");
+        assert_eq!(russian.issues_found(4), "4 проблемы");
+        assert_eq!(russian.issues_found(31), "31 проблема");
+        assert_eq!(russian.issues_found(12), "12 проблем");
+        assert_eq!(russian.ago(60), "1 минуту назад");
+        assert_eq!(russian.ago(2 * 60), "2 минуты назад");
+        assert_eq!(russian.ago(5 * 60), "5 минут назад");
+        assert_eq!(russian.ago(11 * 60), "11 минут назад");
+        assert_eq!(russian.ago(21 * 60), "21 минуту назад");
+        assert_eq!(russian.ago(3600), "1 час назад");
+        assert_eq!(russian.ago(21 * 3600), "21 час назад");
+        assert_eq!(russian.ago(23 * 3600), "23 часа назад");
+        assert_eq!(russian.ago(86_400), "вчера");
+        assert_eq!(russian.ago(5 * 86_400), "5 дней назад");
+        assert_eq!(russian.ago(21 * 365 * 86_400), "21 год назад");
+        assert_eq!(russian.ago(5 * 365 * 86_400), "5 лет назад");
     }
 
     #[test]

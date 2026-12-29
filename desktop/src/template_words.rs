@@ -418,6 +418,44 @@ pub const TURKISH: TemplateWords = TemplateWords {
     couldnt_print: "Şablon yazdırılamadı",
 };
 
+pub const RUSSIAN: TemplateWords = TemplateWords {
+    title: "Печать шаблона",
+    print_it: "Печать",
+    worksheet_item: "Паспорт дизайна",
+    template_item: "Шаблон",
+    worksheet_title: "Печать паспорта дизайна",
+    worksheet_has: "Размер дизайна, пяльцы, стежки, нити и время, изображение его стежков и строка для каждой нити в порядке их смены.",
+    pages: "Страницы",
+    straight_to_printer: "«Печать» отправляет его сразу на принтер по умолчанию, без дополнительных вопросов.",
+    to_pdf_program: "«Печать» передает его программе, которая печатает файлы PDF на этом компьютере.",
+    worksheet_couldnt_print: "Не удалось напечатать паспорт дизайна",
+    shape: "Форма",
+    contour: "Контур",
+    paper: "Бумага",
+    print: "Печать",
+    in_color: "Цветная",
+    black_white: "Черно-белая",
+    save_pdf: "Сохранить PDF…",
+    print_now: "Печать…",
+    actual_size: "Печатайте в реальном размере (100%) и проверьте линейки на листе настоящей линейкой.",
+    on_its_side: "Страница повернута набок, чтобы дизайн поместился.",
+    one_ruler: "Места хватает только для одной линейки.",
+    too_big: "Дизайн в своем размере не помещается на этой бумаге.",
+    fits_margin: "Поместится с полем {mm} mm.",
+    fits_paper: "Поместится на {paper}.",
+    fits_paper_margin: "Поместится на {paper} с полем {mm} mm.",
+    fits_neither: "Он больше A4 и Letter при любом поле.",
+    use_instead: "Выбрать: {what}",
+    fits_pages: "Нужно страниц {paper}: {n}.",
+    use_pages: "Страниц: {n}",
+    on_pages: "Нужно страниц {paper}: {n}, {across} по горизонтали и {down} по вертикали.",
+    pages_turned: "Страницы повернуты набок, чтобы их было меньше.",
+    pages_left_out: "Страницы, на которые не попадает дизайн, пропущены.",
+    pages_join: "Обрежьте каждую страницу по сплошным линиям и приклейте скотчем по пунктирным линиям с ее названием.",
+    couldnt_save: "Не удалось сохранить шаблон",
+    couldnt_print: "Не удалось напечатать шаблон",
+};
+
 pub const JAPANESE: TemplateWords = TemplateWords {
     title: "テンプレートを印刷",
     print_it: "印刷",
@@ -539,7 +577,8 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, CHINESE, KOREAN,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, RUSSIAN, JAPANESE, CHINESE,
+            KOREAN,
         ];
         for said in all {
             let each = [

@@ -81,16 +81,50 @@ const PHRASES: &[&str] = &[
     "öğret bana",
     "nasıl yapıldığını göster",
     "nasıl yapılır göster",
+    // Russian.
+    "научи меня",
+    "научите меня",
+    "покажи как",
+    "покажите как",
+    "покажи мне как",
+    "покажите мне как",
 ];
 
 /// The words that take a request back, said before it in its clause.
 const NOT: &[&str] = &[
-    "don't", "dont", "don’t", "not", "no", "never", "without", // English
-    "ne", "pas", "sans", "jamais", // French
-    "nicht", "kein", "keine", "ohne", "nie", // German (and Polish's nie)
-    "non", "não", "nao", "sem", "senza", "nunca", "mai", "sin", // Italian, Portuguese, Spanish
-    "niet", "geen", "zonder", "nooit", // Dutch
-    "bez", "nigdy", // Polish
+    "don't",
+    "dont",
+    "don’t",
+    "not",
+    "no",
+    "never",
+    "without", // English
+    "ne",
+    "pas",
+    "sans",
+    "jamais", // French
+    "nicht",
+    "kein",
+    "keine",
+    "ohne",
+    "nie", // German (and Polish's nie)
+    "non",
+    "não",
+    "nao",
+    "sem",
+    "senza",
+    "nunca",
+    "mai",
+    "sin", // Italian, Portuguese, Spanish
+    "niet",
+    "geen",
+    "zonder",
+    "nooit", // Dutch
+    "bez",
+    "nigdy", // Polish
+    "не",
+    "без",
+    "никогда", // Russian
 ];
 
 /// Looking back for one of those stops at these.
@@ -154,8 +188,11 @@ fn unquoted(text: &str) -> String {
 /// What's in quotation marks doesn't count.
 pub fn asks_to_be_taught(text: &str) -> bool {
     let text = unquoted(text).to_lowercase();
-    // (German and Polish set "how" off with a comma: one clause still.)
-    let text = text.replace(", wie ", " wie ").replace(", jak ", " jak ");
+    // (German, Polish and Russian set "how" off with a comma: one clause
+    // still.)
+    let text = (text.replace(", wie ", " wie "))
+        .replace(", jak ", " jak ")
+        .replace(", как ", " как ");
     let clauses = text.split([',', '.', ';', '!', '?', '\n', '。', '、', '，']);
     for clause in clauses {
         if (UNSPACED.iter()).any(|(asks, nots)| clause.contains(asks) && !nots.iter().any(|not| clause.contains(not))) {

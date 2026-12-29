@@ -149,6 +149,18 @@ pub const TURKISH: SubjectWords = SubjectWords {
     failed: "Özne bulunamadı.",
 };
 
+pub const RUSSIAN: SubjectWords = SubjectWords {
+    method: "Способ",
+    edge_color: "Цвет края",
+    subject: "Предмет",
+    finding: "Поиск предмета…",
+    needs_model: "Для поиска предмета нужна {model}, модель размером {size} MB, которая загружается один раз с {place}.",
+    unreached: "Не удалось загрузить модель.",
+    damaged: "Загруженный файл оказался не той моделью, поэтому он не сохранен.",
+    unkept: "Не удалось сохранить модель: {}",
+    failed: "Не удалось найти предмет.",
+};
+
 pub const JAPANESE: SubjectWords = SubjectWords {
     method: "方法",
     edge_color: "縁の色",
@@ -192,7 +204,8 @@ mod tests {
     #[test]
     fn every_language_says_all_of_it_in_its_own_words() {
         let all = [
-            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, JAPANESE, CHINESE, KOREAN,
+            ENGLISH, PORTUGUESE, GERMAN, SPANISH, FRENCH, ITALIAN, DUTCH, POLISH, TURKISH, RUSSIAN, JAPANESE, CHINESE,
+            KOREAN,
         ];
         for said in all {
             let each = [
