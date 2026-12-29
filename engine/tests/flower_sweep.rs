@@ -32,9 +32,9 @@
 //! ignored: 2 to 5 minutes in release, written where `BROIDY_FLOWER_TABLE`
 //! says). Before, 605 of them were told of; the lists below
 //! are the ones each cause was found in, with nothing told of now, some of
-//! each swept with the rest of the tests; and `STILL_TOLD` is what's left
-//! as found, 67 flowers, each with why: the table fails where anything
-//! else is told of.
+//! each swept with the rest of the tests; and `STILL_TOLD`, with
+//! `TOLD_OF_A_SLIVER_FILLED_TWICE`, is what's left as found, 67 flowers,
+//! each with why: the table fails where anything else is told of.
 
 use broidy_engine::checks;
 use broidy_engine::geom::pt;

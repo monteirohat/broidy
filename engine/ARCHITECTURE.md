@@ -1727,8 +1727,8 @@ a number of its parts and of its needle points, where
 `BROIDY_FLOWER_TABLE` says): the eight styles and the eleven presets,
 each sewn the five ways, at 130 sizes from 3 to 150 mm, 12,350 flowers.
 It told of 605 before 0.4.1's changes above and tells of 67 since,
-which `STILL_TOLD` lists with why each is left, and it fails where
-anything else is told of.
+which `STILL_TOLD` and `TOLD_OF_A_SLIVER_FILLED_TWICE` list with why
+each is left, and it fails where anything else is told of.
 
 Since 0.3.16 the center can be off the head's middle
 (`Flower::center_offset`, across and down as a share of the head's half
