@@ -6,7 +6,7 @@
 Types words onto the cloth, sewn as lettering in the font, size and
 stitch the Lettering panel has for the next words.
 
-![A click on the cloth, "Hello there" typed letter by letter and shown sewn as it's typed, and Enter](images/type.gif)
+![A click on the cloth, "Hello there" typed letter by letter and shown sewn as it's typed, and then sewn](images/type.gif)
 
 ## How it's used
 
@@ -17,8 +17,13 @@ stitch the Lettering panel has for the next words.
 - The arrows, Home, End, the selecting keys and the clipboard's work as
   in any field. A click in the box puts the caret there; two clicks in it
   choose all the words.
-- **Enter**, or a click anywhere else, sews them; **Escape** gives them
-  up.
+- **Enter** starts a new line (since 0.4.1; before, it sewed the words):
+  the box grows a line downward, and the lines are lined up as the
+  Lettering panel has them, centred to begin with. The up and down
+  arrows take the caret from line to line, and what's pasted of several
+  lines is as many.
+- **Ctrl+Enter** (**⌘Enter** on a Mac), or a click anywhere else, sews
+  them; **Escape** gives them up.
 - **A click on lettering** types its words again, in the same box, lying
   as the lettering lies. (With [Select](select.md) in hand, it's two
   clicks.)

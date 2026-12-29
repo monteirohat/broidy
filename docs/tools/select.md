@@ -28,7 +28,9 @@ it.
 - **The arrow keys** move what's picked a tenth of a millimetre, a whole
   millimetre with Shift, and on while the key is held.
 - **Two clicks on lettering** type its words again where they are, as the
-  Type tool does: Enter, or a click elsewhere, keeps them; Escape leaves
+  Type tool does: Enter starts a new line of them (since 0.4.1; before,
+  it kept them, as it still does those along a line); **Ctrl+Enter**
+  (**⌘Enter** on a Mac), or a click elsewhere, keeps them; Escape leaves
   them as they were.
 - **Two clicks on any other object** show its needle points, to be moved
   one at a time (since 0.3.15) or several together, picked with Shift or

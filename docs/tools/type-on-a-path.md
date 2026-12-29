@@ -18,7 +18,10 @@ of a shape.
   and lined up at their start, which is where the line was clicked: on
   along an open line (straight on past its end), round a closed one, the
   letters outside it.
-- **Enter**, or a click anywhere else, sews them. They take the place of
+- **Enter**, or a click anywhere else, sews them: along a line the words
+  are one line, so Enter starts no other here, as it does with
+  [Type](type.md) since 0.4.1 (**Ctrl+Enter**, **⌘Enter** on a Mac, the
+  keys that sew words there, sew them here too). They take the place of
   what was drawn, which is the path they're on from then on. One change;
   the words are picked.
 - **Escape**, or no words typed, leaves what was drawn as it was.
