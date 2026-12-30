@@ -320,7 +320,7 @@ impl Line {
             skrifa::instance::LocationRef::default(),
         );
         let size = f32::from(said.units_per_em);
-        (size > 0.0).then(|| Line {
+        (size > 0.0).then_some(Line {
             rise: said.ascent / size,
             height: (said.ascent - said.descent + said.leading) / size,
         })
