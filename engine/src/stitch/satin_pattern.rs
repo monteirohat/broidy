@@ -274,7 +274,7 @@ fn heart() -> Vec<Point> {
 /// drawn `margin` inside each end, as a share of it: None where it's
 /// too short for a figure there.
 pub fn inside(span: f64, margin: f64) -> Option<f64> {
-    (span >= 3.0 * margin).then(|| margin / span)
+    (span >= 3.0 * margin).then_some(margin / span)
 }
 
 /// Holes in a stitch `span` long where it crosses a figure's lines

@@ -3718,7 +3718,7 @@ fn clear_of_pupil(rim: &[Point], at: Point, radii: (f64, f64), bar: bool) -> f64
         (line.windows(2)).find_map(|pair| {
             let (p, q) = (pair[0], pair[1]);
             let (least, most) = (p.x.min(q.x), p.x.max(q.x));
-            (x >= least && x <= most && most - least > 1e-9).then(|| p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x))
+            (x >= least && x <= most && most - least > 1e-9).then_some(p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x))
         })
     };
     (1..LOOKS)
@@ -3770,7 +3770,7 @@ fn lid_shade(upper: &[Point], lower: &[Point], iris: Option<(Point, (f64, f64))>
         (lower.windows(2)).find_map(|pair| {
             let (p, q) = (pair[0], pair[1]);
             let (least, most) = (p.x.min(q.x), p.x.max(q.x));
-            (x >= least && x <= most && most - least > 1e-9).then(|| p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x))
+            (x >= least && x <= most && most - least > 1e-9).then_some(p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x))
         })
     };
     let mut line: Vec<Point> = Vec::new();
@@ -6563,7 +6563,7 @@ mod tests {
             .filter_map(|pair| {
                 let (p, q) = (pair[0], pair[1]);
                 let (least, most) = (p.x.min(q.x), p.x.max(q.x));
-                (x >= least && x <= most && most - least > 1e-9).then(|| p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x))
+                (x >= least && x <= most && most - least > 1e-9).then_some(p.y + (q.y - p.y) * (x - p.x) / (q.x - p.x))
             })
             .collect();
         ys.sort_by(f64::total_cmp);
