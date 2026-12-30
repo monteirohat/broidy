@@ -106,6 +106,12 @@ const STEPS_EACH: usize = 3;
 /// checks' own figures for a run too short).
 const HOLDS_STITCHES: usize = 4;
 const HOLDS_LENGTH: f64 = 2.0;
+/// A group of more parts than this isn't put in an order here: it's
+/// sewn the nearest part next, as it was. The looking takes many times
+/// as long with each part more (some 45 ms for 28 parts and over a
+/// second for 60, a line of lettering, which is a few parts to a
+/// letter), and a design is planned again at every change to it.
+const MOST_PARTS: usize = 32;
 
 /// The stitches that show of an object sewn in rows, found by where
 /// they are: what carried thread would lie on, and under.
@@ -1260,7 +1266,8 @@ pub(super) fn short_of(mut way: Vec<Point>, from: Point, to: Point, least: f64) 
 /// The order to sew a group's `pieces` in that leaves no carried
 /// thread in sight, where the usual order would leave some: each step
 /// of it. None where the usual order is to be kept: it leaves nothing
-/// in sight, or these aren't parts of a fill to put in an order.
+/// in sight, these aren't parts of a fill to put in an order, or there
+/// are more of them than an order is looked for ([`MOST_PARTS`]).
 ///
 /// `rows`: the object's stitches, and `group`, which of its groups
 /// this is. `from`: where the needle is, and `carried`, whether the
@@ -1276,7 +1283,7 @@ pub(super) fn tour(
     reach: f64,
     cloth: &mut Cloth,
 ) -> Option<Vec<Step>> {
-    if !parts(&pieces.iter().collect::<Vec<_>>()) {
+    if pieces.len() > MOST_PARTS || !parts(&pieces.iter().collect::<Vec<_>>()) {
         return None;
     }
     let (first, count) = (*rows.firsts.get(group)?, pieces.len());

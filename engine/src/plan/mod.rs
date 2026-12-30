@@ -18,6 +18,7 @@
 
 mod branch;
 mod hide;
+mod memory;
 pub mod order;
 mod pick;
 mod reach;
@@ -25,6 +26,7 @@ mod sew;
 mod travel;
 mod under;
 
+pub use memory::Memory;
 pub use sew::{Sewn, satin_params, satin_rails, sew};
 pub use travel::{Ground, MAX_TRAVEL, TRAVEL_LENGTH};
 
@@ -194,44 +196,46 @@ pub fn plan(design: &Design) -> StitchPlan {
     planned(design).0
 }
 
+/// Plans a design as [`planned`] does, with what was planned of it
+/// before kept in `memory`: an object that's as it was, and that the
+/// needle comes to as it did, isn't planned again (see [`Memory`]). The
+/// plan is the one [`planned`] makes, to a needle point.
+pub fn planned_with(design: &Design, memory: &mut Memory) -> (StitchPlan, Vec<Part>) {
+    memory.begin();
+    let planned = planned_keeping(design, Memory::serves(design).then_some(&mut *memory));
+    memory.end();
+    planned
+}
+
 /// Plans a design, and says the parts of each object sewn in more than
 /// one, in the order they're sewn.
 pub fn planned(design: &Design) -> (StitchPlan, Vec<Part>) {
+    planned_keeping(design, None)
+}
+
+fn planned_keeping(design: &Design, mut memory: Option<&mut Memory>) -> (StitchPlan, Vec<Part>) {
     let cloth = design.fabric.preset();
     let objects: Vec<&Object> = order::sewn(design);
     let areas = uncovered(&objects, &design.settings);
     let mut builder = Builder::new(&design.settings);
     builder.cloth = design.view.cloth.unwrap_or(CLOTH);
     for (object, area) in objects.iter().zip(&areas) {
-        // Stitches set by hand are sewn as they are; stale ones are
-        // left aside, and it's said.
-        if let Some(stitches) = object.own_stitches() {
-            builder.as_set(object, stitches);
+        let Some(memory) = memory.as_deref_mut().filter(|_| Memory::keeps(object)) else {
+            builder.one_object(design, &cloth, object, area.as_ref());
+            if let Some(memory) = memory.as_deref_mut() {
+                memory.planned_anew();
+            }
+            continue;
+        };
+        let stands = builder.stands();
+        if let Some(came) = memory.find(design, builder.cloth, object, area.as_ref(), &stands) {
+            builder.take(came);
             continue;
         }
-        if object.stitches.is_some() {
-            builder.note(
-                object.id,
-                "It's been changed since its stitches were set by hand: it's sewn as it's set now, without them.",
-            );
-        }
-        if area.as_ref().is_some_and(Area::is_empty) {
-            builder.note(object.id, "Covered by what's sewn over it: nothing of it is sewn.");
-            builder.after(object);
-            continue;
-        }
-        let sewn = sew::sew_as(
-            object,
-            area.as_ref(),
-            &cloth,
-            &design.images,
-            design.settings.cap_order,
-            design.settings.min_stitch,
-        );
-        for message in &sewn.notes {
-            builder.note(object.id, message);
-        }
-        builder.object(object, sewn);
+        let mark = builder.mark();
+        builder.one_object(design, &cloth, object, area.as_ref());
+        let came = builder.since(&mark);
+        memory.keep(design, builder.cloth, object, area.as_ref(), stands, came);
     }
     let sewn = StitchPlan {
         name: design.name.clone(),
@@ -391,6 +395,46 @@ impl Builder {
             stop_next: false,
             carry_next: None,
         }
+    }
+
+    /// One object of a design planned: sewn on to what's sewn already.
+    /// `area`: what it's left to cover (see [`uncovered`]).
+    fn one_object(
+        &mut self,
+        design: &Design,
+        cloth: &crate::model::FabricPreset,
+        object: &Object,
+        area: Option<&Area>,
+    ) {
+        // Stitches set by hand are sewn as they are; stale ones are
+        // left aside, and it's said.
+        if let Some(stitches) = object.own_stitches() {
+            self.as_set(object, stitches);
+            return;
+        }
+        if object.stitches.is_some() {
+            self.note(
+                object.id,
+                "It's been changed since its stitches were set by hand: it's sewn as it's set now, without them.",
+            );
+        }
+        if area.is_some_and(Area::is_empty) {
+            self.note(object.id, "Covered by what's sewn over it: nothing of it is sewn.");
+            self.after(object);
+            return;
+        }
+        let sewn = sew::sew_as(
+            object,
+            area,
+            cloth,
+            &design.images,
+            design.settings.cap_order,
+            design.settings.min_stitch,
+        );
+        for message in &sewn.notes {
+            self.note(object.id, message);
+        }
+        self.object(object, sewn);
     }
 
     fn note(&mut self, object: ObjectId, message: &str) {

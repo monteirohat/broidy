@@ -3807,6 +3807,40 @@ Gallery: see §12). Each design that's open has a tab. Top to bottom:
           not put right yet), a fill that fades or has a feather, a
           fill told where to start or to end, parts put in an order
           with Set Order, and every other stitch.
+        - As it was, too: a fill in more than 32 parts, which a line
+          of lettering in fill is (a few parts to a letter: "Maria" is
+          about 28, "Feliz Natal" about 36). Looking for an order of
+          very many parts took many times as long with each part
+          more, 45 ms for 28 and over a second for 60, and seconds for
+          a line of 20 mm lettering, each time anything in the design
+          was changed (found before 0.4.1 was out). Letters taken one
+          at a time would have their thread hidden as a single letter
+          has: not done yet.
+      - **A change plans only what it touches** (since 0.4.1). The
+        design's stitches are worked out again at every change: every
+        step of a slider, every press of an arrow key that moves
+        what's picked. Until then every object was worked out again
+        each time, so with several lines of lettering in a design a
+        change to one of them, or moving it, was slow, the more of
+        them the slower (the user's finding of 2026-12-30, on
+        Windows: with eight lines in satin 20 mm tall, a quarter of a
+        second a step on a fast Mac). Now what each object came to is
+        kept, with how the sewing stood when the needle came to it,
+        and an object that's as it was, reached as it was, is taken as
+        it was: the one changed is worked out again, and the one sewn
+        after it where the needle now comes to it from somewhere else.
+        Where that one then ends somewhere else too, the next is
+        worked out again as well, and so on: at the worst everything
+        sewn after what was changed, never what's sewn before it.
+        The stitches are the same to a needle point as when all of it
+        is worked out. With eight lines of lettering 8 mm tall, an
+        arrow key's step takes 13 ms in fill and 28 ms in satin on
+        that Mac, and with thirty lines 25 and 38. Not where the
+        design sews thread across gaps where it blends in, or over
+        fills, which make every object's stitches depend on all before
+        it: such a design is worked out whole, as before. (The
+        engine's `plan::planned_with` and its `Memory`, kept by
+        `Document`.)
       - (`crate::order` over the engine's `plan::planned`, which says
         each object's parts with the plan, and `Object::order`. An
         agent has both: `get_object`'s `parts` and `update_object`'s

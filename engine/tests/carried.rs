@@ -1064,6 +1064,35 @@ const FEATHERED: u64 = 0x09e9_32fb_e508_4296;
 /// running by hand, built for release, before a change to the planner
 /// and after it (`cargo test --release -p broidy-engine --test carried
 /// how_long -- --ignored --nocapture`). Nothing's asserted here.
+/// A line of lettering in fill is very many parts, a few to a letter,
+/// and looking for an order of them all took many times as long with
+/// each part more: seconds for a line, each time anything in the
+/// design was changed (the person's finding of 2026-12-30, with
+/// several lines of lettering in a design). A fill in more parts than
+/// an order is looked for is sewn as it was before any was.
+#[test]
+fn a_line_of_lettering_in_fill_is_planned_in_no_time_to_speak_of() {
+    let mut fonts = Fonts::new();
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fonts");
+    fonts.add(std::fs::read(folder.join("fredoka.ttf")).expect("the repository's fonts"));
+    let family = fonts.families().into_iter().next().expect("a family");
+    let words = Lettering::new("Feliz Aniversario Maria", &family, 20.0);
+    let mut design = Design::new("t");
+    design.add(text::object(words, &fonts, RED).expect("the font has the letters"));
+    let cloth = design.fabric.preset();
+    let sewn = plan::sew(&design.objects[0], None, &cloth, &[]);
+    let parts = (sewn.groups.iter())
+        .map(|group| group.pieces.iter().filter(|piece| piece.points.len() >= 2).count())
+        .max()
+        .unwrap_or(0);
+    assert!(parts > 40, "a line of very many parts: {parts}");
+    let began = std::time::Instant::now();
+    let planned = plan::plan(&design);
+    let took = began.elapsed();
+    assert!(planned.stitch_count() > 1000);
+    assert!(took.as_secs_f64() < 5.0, "planned in {took:?}, of {parts} parts");
+}
+
 #[test]
 #[ignore = "a measurement, run by hand"]
 fn how_long_each_takes_to_plan() {

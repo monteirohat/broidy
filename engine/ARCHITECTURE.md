@@ -2020,6 +2020,64 @@ the hello label 68.7 and 3.3 with 5 cuts where it had 10, the monstera
 59.2 and 0.2, the butterfly 38.2 and 0.9, the daisy 31.1 and 2.8, the
 heart patch 18.9 and 0.7; the cat is as it was.
 
+A group of more than 32 parts (`MOST_PARTS`) isn't put in an order: it
+is sewn the nearest part next, as it was. The looking takes many times
+as long with each part more, 45 ms for 28 parts and over a second for
+60, and a line of lettering in fill is that many, a few to a letter;
+before the limit one line of 20 mm lettering took 7 to 14 s to plan
+(`tests/carried.rs`'s
+`a_line_of_lettering_in_fill_is_planned_in_no_time_to_speak_of`). The
+letters of a line are apart from one another, and each could be put in
+an order by itself: not done.
+
+## A design planned again
+
+An app plans its design again at every change to it. `plan::planned`
+plans every object each time; `plan::planned_with` (since 0.4.1) is
+handed a `plan::Memory` that the app keeps beside its design, and
+plans only what the change touches. The plan it gives is the one
+`planned` gives, to a needle point, with the same parts and notes
+(`tests/remembered.rs` holds it to that through the changes a person
+makes).
+
+The planner goes object by object, each sewn on to what's sewn
+already, and only ever adds to it: needle points to the length of
+thread being sewn, more lengths, more threads. What an object adds is
+told by the object itself, the cloth it's left to cover once what's
+sewn over it is taken away, what holds for the whole design (its
+settings, its fabric, its cloth's color), and how the sewing stands
+when the needle comes to it (`Stands`): where the needle is, which
+thread is being sewn, what the object before asked of the thread (a
+cut, a stop, a way to the next), and the last needle point sewn and
+whose it is. `Memory` keeps, by object, what each added (`Came`) with
+all of that as it was; where it's all as it was again, what was added
+then is added again and nothing is worked out. So the object that's
+changed is planned again, and the one sewn after it where the needle
+now comes to it from somewhere else; that one mostly ends where it
+did, and the rest are taken as they were. Not always: an object's
+parts are sewn the nearest first, so one the needle comes to from
+somewhere else may end somewhere else too, and then the one after it
+is planned again, and so on: at the worst everything sewn after the
+change, which is what it all cost before. What's sewn before the
+change is never planned again. What an object came to is
+kept for twelve plannings after it was last what the design had, and
+eight ways at the most of each object, so that what Undo brings back,
+and what's passed while something is dragged, are still there.
+
+Nothing is kept of a design that sews thread across gaps where it
+blends in or over the fills there already (`Settings::blend`,
+`Settings::sew_over_fill`): what an object comes to there is told by
+every object sewn before it, and such a design is planned whole each
+time. Nor of a photo, sewn from one of the design's pictures.
+
+With eight lines of lettering 12 mm tall in a system's Arial ("Feliz
+Aniversário"), moving the third or setting its stitches further apart
+planned one to three of them at each of 32 steps tried: 29 ms where
+the whole took 115 in satin, 10 ms where it took 40 in fill (built for
+release, on an M2 Pro). Eight short lines in Fredoka ("Feliz") with
+the third's stitches set further apart had the six from it on planned
+again.
+
 ## Machines
 
 `machines` is the machines a design can be made for. A `Machine` is who

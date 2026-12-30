@@ -91,6 +91,9 @@ pub struct Document {
     /// The parts of each object sewn in more than one, as they're sewn
     /// (see [`Document::parts_of`]).
     parts: Vec<plan::Part>,
+    /// What was planned of each of its objects the last times (since
+    /// 0.4.1): what a change leaves as it was isn't planned again.
+    memory: plan::Memory,
     pub stats: Stats,
     /// The plan's thread, to draw.
     pub threads: Vec<Thread>,
@@ -497,7 +500,8 @@ impl Document {
 
     /// A design, planned and ready to show.
     pub fn of(design: Design) -> Document {
-        let (plan, parts) = plan::planned(&design);
+        let mut memory = plan::Memory::new();
+        let (plan, parts) = plan::planned_with(&design, &mut memory);
         let stats = plan.stats();
         let threads = threads(&plan);
         let jumps = jumps(&plan);
@@ -508,6 +512,7 @@ impl Document {
             design,
             plan,
             parts,
+            memory,
             stats,
             threads,
             flat: OnceCell::new(),
@@ -578,10 +583,17 @@ impl Document {
         self
     }
 
+    /// How many of the design's objects were worked out when its
+    /// stitches last were, and how many were taken as they'd been
+    /// worked out before (see [`plan::Memory`]).
+    pub fn worked_out(&self) -> (usize, usize) {
+        (self.memory.anew(), self.memory.taken())
+    }
+
     /// Works the design's stitches out again, after it's changed. What
     /// was picked and is gone isn't picked any more.
     fn replan(&mut self) {
-        (self.plan, self.parts) = plan::planned(&self.design);
+        (self.plan, self.parts) = plan::planned_with(&self.design, &mut self.memory);
         self.stats = self.plan.stats();
         self.threads = threads(&self.plan);
         self.flat = OnceCell::new();
@@ -4438,6 +4450,56 @@ mod tests {
         named.save(&folder.join("copy.svg")).unwrap();
         assert_eq!(named.design.name, "leaf");
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// With several things in a design, a change to one of them, and
+    /// its being moved a step at a time as the arrow keys move it,
+    /// works out that one's stitches again and not everything's (since
+    /// 0.4.1: until then all of it, each time, and slowly with several
+    /// lines of lettering).
+    #[test]
+    fn a_change_works_out_again_only_what_it_touches() {
+        let mut design = Design::new("squares");
+        let ids: Vec<ObjectId> = (0..6)
+            .map(|k| {
+                let x = -45.0 + 15.0 * k as f64;
+                let square = broidy_engine::geom::Path::rect(Rect::new(pt(x, -5.0), pt(x + 10.0, 5.0)));
+                design.add(Object::new(
+                    square,
+                    Stitch::Fill(FillStitch::default()),
+                    Color::rgb(200, 30, 30),
+                ))
+            })
+            .collect();
+        let mut document = Document::of(design);
+        assert_eq!(document.worked_out(), (6, 0), "all of it, the first time");
+        // The last sewn, moved a step at a time, tried out: itself alone.
+        document.select(&[ids[5]]);
+        for step in 1..=3 {
+            document.try_move_selection(pt(0.1 * step as f64, 0.0));
+            assert_eq!(document.worked_out(), (1, 5), "step {step}");
+            assert_eq!(document.plan, plan::planned(&document.design).0);
+        }
+        assert!(document.settle());
+        // One in the middle, its rows set further apart: itself, and at
+        // the most the one sewn after it.
+        document.change(|design| {
+            let Stitch::Fill(fill) = &mut design.object_mut(ids[2])?.stitch else {
+                return None;
+            };
+            fill.spacing = Some(0.6);
+            Some(())
+        });
+        let (anew, taken) = document.worked_out();
+        assert!(
+            anew <= 2 && anew + taken == 6,
+            "{anew} worked out again, {taken} taken as they were"
+        );
+        assert_eq!(document.plan, plan::planned(&document.design).0);
+        // Gone back over: as it was before, and nothing worked out.
+        assert!(document.undo());
+        assert_eq!(document.worked_out(), (0, 6));
+        assert_eq!(document.plan, plan::planned(&document.design).0);
     }
 
     #[test]
