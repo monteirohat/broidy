@@ -1128,3 +1128,84 @@ fn how_long_each_takes_to_plan() {
         println!("how long: {name}: {least:.1} ms (the least of {times})");
     }
 }
+
+/// A fill whose rows are turned a whole turn more is the same fill,
+/// and is sewn the same: the same needle points, to a millionth of a
+/// millimetre. (A whole turn more changes nothing but the last digits
+/// of the sine and cosine its rows are laid by, as another computer's
+/// arithmetic does: which way the carried thread takes between a
+/// fill's parts mustn't turn on those, or a design is sewn otherwise
+/// on Windows than on a Mac.) Of each of the catalog's designs.
+///
+/// (One, two and one less: with five more, the label's underlay, whose
+/// parts lie as far from one another one way as the other, is sewn in
+/// another order, by the order the planner has always taken parts in,
+/// the nearest next: that's as it was, and isn't held here.)
+#[test]
+fn a_fill_turned_a_whole_turn_more_is_sewn_the_same() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../designs");
+    let mut fonts = broidy_engine::text::Fonts::new();
+    let mut files: Vec<_> = std::fs::read_dir(folder.join("../fonts"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|file| file.extension().is_some_and(|kind| kind == "ttf"))
+        .collect();
+    files.sort();
+    for file in files {
+        fonts.add(std::fs::read(&file).unwrap());
+    }
+    let options = broidy_engine::io::SvgOptions {
+        fonts,
+        ..broidy_engine::io::SvgOptions::default()
+    };
+    let mut otherwise = Vec::new();
+    for file in [
+        "patches/heart-patch.svg",
+        "patches/star-badge.svg",
+        "patches/hello-label.svg",
+        "nature/daisy.svg",
+        "nature/sun-and-cloud.svg",
+        "nature/butterfly.svg",
+        "nature/monstera.svg",
+        "animals/cat.svg",
+    ] {
+        let data = std::fs::read(folder.join(file)).expect("the catalog's designs");
+        let design = broidy_engine::io::design_from_svg(&data, file, &options)
+            .expect("a design")
+            .0;
+        let points = |design: &Design| -> Vec<Point> {
+            let sewn = plan::plan(design);
+            (sewn.blocks.iter())
+                .flat_map(|block| &block.runs)
+                .flat_map(|run| run.points.iter().copied())
+                .collect()
+        };
+        let as_it_is = points(&design);
+        for turns in [1.0, 2.0, -1.0] {
+            let mut turned = design.clone();
+            for object in &mut turned.objects {
+                if let Stitch::Fill(fill) = &mut object.stitch {
+                    fill.angle += 360.0 * turns;
+                }
+            }
+            let turned = points(&turned);
+            let apart = (as_it_is.iter().zip(&turned))
+                .map(|(a, b)| a.distance(*b))
+                .fold(0.0, f64::max);
+            if as_it_is.len() != turned.len() || apart > 1e-6 {
+                otherwise.push(format!(
+                    "{file}, {turns} turns more: {} needle points, {} as it is, the furthest apart {apart:.3} mm",
+                    turned.len(),
+                    as_it_is.len()
+                ));
+            }
+        }
+    }
+    assert!(
+        otherwise.is_empty(),
+        "sewn otherwise with its fills a whole turn more:\n{}",
+        otherwise.join("\n")
+    );
+}

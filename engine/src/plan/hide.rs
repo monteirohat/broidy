@@ -238,7 +238,7 @@ impl Rows {
                     // need be known.)
                     let known = (rows.beside[a as usize].iter()).position(|(piece, _)| *piece == b);
                     let so_far = known.map_or(f64::INFINITY, |known| rows.beside[a as usize][known].1);
-                    if so_far <= 2.0 * UNDER {
+                    if so_far <= 2.0 * UNDER + HAIR {
                         continue;
                     }
                     let mut least = so_far.min(BESIDE + 1e-9);
@@ -247,7 +247,7 @@ impl Rows {
                             least = least.min(gap(from, to, other, end));
                         }
                     }
-                    if least > BESIDE || least >= so_far {
+                    if least > BESIDE + HAIR || least >= so_far - HAIR {
                         continue;
                     }
                     for (one, other) in [(a, b), (b, a)] {
@@ -262,7 +262,7 @@ impl Rows {
         }
         // Rows too far apart to hide thread under (there's cloth
         // between them that none is over): as they were.
-        (rows.apart(groups) <= 2.0 * UNDER).then_some(rows)
+        (rows.apart(groups) <= 2.0 * UNDER + HAIR).then_some(rows)
     }
 
     /// How far apart the object's rows are, about, mm: of stitches
@@ -275,7 +275,7 @@ impl Rows {
             let top = top_of(piece);
             let every = (top.len() / MEASURED).max(1);
             for two in top.windows(2).step_by(every) {
-                if two[0].distance(two[1]) >= HOP {
+                if two[0].distance(two[1]) >= HOP - HAIR {
                     found.push(self.beside_row(two[0], two[1]));
                 }
             }
@@ -311,7 +311,7 @@ impl Rows {
             for column in self.column(at.x - reach)..=self.column(at.x + reach) {
                 for &(part, from, to) in &self.squares[line * self.columns + column] {
                     let off = distance_to_segment(at, from, to).0;
-                    if off > reach {
+                    if off > reach + HAIR {
                         continue;
                     }
                     match parts.iter_mut().find(|(found, _)| *found == part) {
@@ -392,7 +392,7 @@ impl Rows {
     /// it, and a thread along the last row of some is hidden no
     /// further out than between two.
     fn covers(near: &[(u32, Point, Point)], at: Point, part: u32, from: Point, to: Point) -> bool {
-        if distance_to_segment(at, from, to).0 >= UNDER {
+        if distance_to_segment(at, from, to).0 >= UNDER - HAIR {
             return false;
         }
         let length = from.distance(to);
@@ -402,7 +402,7 @@ impl Rows {
             false => place.distance(from),
         };
         (near.iter()).any(|&(other, a, b)| {
-            other == part && (off(a) > OWN_ROW || off(b) > OWN_ROW) && distance_to_segment(at, a, b).0 < WIDE
+            other == part && (off(a) > OWN_ROW || off(b) > OWN_ROW) && distance_to_segment(at, a, b).0 < WIDE - HAIR
         })
     }
 
@@ -442,7 +442,7 @@ impl Rows {
             let (off, along) = distance_to_segment(middle, from, to);
             let at = from.lerp(to, along);
             match places.iter_mut().find(|place| place.0 == part) {
-                Some(place) if off < place.2 => *place = (part, at, off),
+                Some(place) if off < place.2 - NEARER => *place = (part, at, off),
                 Some(_) => {}
                 None => places.push((part, at, off)),
             }
@@ -580,9 +580,13 @@ impl Squares<'_> {
     fn place(&mut self, square: usize, sewn: &[u64]) -> Option<Point> {
         let rows = self.rows;
         let places = self.places[square].take().unwrap_or_else(|| rows.places(square));
+        // (Of two as near as each other, the first: see `NEARER`.)
         let place = (places.iter())
             .filter(|place| self.coming(place.0, sewn))
-            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .fold(None, |nearest: Option<&(u32, Point, f64)>, place| match nearest {
+                Some(nearest) if place.2 >= nearest.2 - NEARER => Some(nearest),
+                _ => Some(place),
+            })
             .map(|place| place.1);
         self.places[square] = Some(places);
         place
@@ -665,9 +669,33 @@ struct Known {
 }
 
 /// A square reached on a way being looked for: what the way through it
-/// comes to at the least, mm, what it has cost so far, and which.
+/// comes to at the least, what it has cost so far (both in [`units`]),
+/// and which.
 #[derive(PartialEq)]
 struct Reached(f64, f64, usize);
+
+/// One place counts as nearer than another where it's nearer by more
+/// than this, mm: of two as near as each other, a square's middle
+/// between two rows, the first is taken, whatever the last digit of
+/// how near each is comes to on the computer at hand.
+const NEARER: f64 = 1e-9;
+/// A length within this of a limit, mm, is on the limit. Rows are a
+/// round figure apart and thread is looked at at even steps along it,
+/// so a place asked about is often just as far from a row as a limit
+/// says, 0.3 or 0.75 mm, and what's in sight of a way just as much as
+/// may be, 1 mm: which side of the limit that falls mustn't turn on
+/// the last digit of a sum either (see [`units`]).
+const HAIR: f64 = 1e-9;
+
+/// What a way costs, mm, in whole millionths of one. Two ways of the
+/// same steps taken in another order cost the same to the last digit
+/// so, and which of them is taken doesn't turn on what a sum of lengths
+/// comes to in its last digit, which isn't the same on every computer
+/// (a sine isn't, on Windows and on a Mac): a design is sewn the same
+/// on all of them.
+fn units(mm: f64) -> f64 {
+    (mm * 1e6).round()
+}
 
 impl Eq for Reached {}
 
@@ -678,9 +706,10 @@ impl PartialOrd for Reached {
 }
 
 impl Ord for Reached {
-    // (The least first out of the heap.)
+    // (The least first out of the heap, and of two that come to the
+    // same the square that's first of the two.)
     fn cmp(&self, other: &Self) -> Ordering {
-        other.0.total_cmp(&self.0)
+        (other.0.total_cmp(&self.0)).then(other.2.cmp(&self.2))
     }
 }
 
@@ -766,7 +795,7 @@ impl Search<'_> {
             for &(other, gap) in &beside[piece] {
                 let other = other as usize;
                 let by = seen[piece] + (gap - 2.0 * UNDER).max(0.0);
-                if is(live, other) && by <= IN_SIGHT && by < seen[other] {
+                if is(live, other) && by <= IN_SIGHT + HAIR && by < seen[other] - HAIR {
                     seen[other] = by;
                     next.push(other);
                 }
@@ -779,7 +808,7 @@ impl Search<'_> {
     /// [`Search::seen_to`]): under some piece by its end, and on from
     /// under that, with no more in sight than may be.
     fn gets_to(&self, state: usize, seen: &[f64]) -> bool {
-        (self.leave[state].iter()).any(|(piece, leaving)| leaving + seen[*piece as usize] <= IN_SIGHT)
+        (self.leave[state].iter()).any(|(piece, leaving)| leaving + seen[*piece as usize] <= IN_SIGHT + HAIR)
     }
 
     /// How many times the thread is cut, at the least that's found, in
@@ -881,9 +910,9 @@ impl Search<'_> {
         for square in rows.about(from, JOINS) {
             if let Some(at) = known.place(square, sewn) {
                 let far = from.distance(at);
-                let with = far + TOLL * sight.seen(from, at, sewn);
+                let with = units(far) + units(TOLL * sight.seen(from, at, sewn));
                 (cost[square], long[square], came[square], mark[square]) = (with, far, u32::MAX, *looked);
-                heap.push(Reached(with + at.distance(to), with, square));
+                heap.push(Reached(with + units(at.distance(to)), with, square));
             }
         }
         // Where the way may leave the rows for its end, and what that
@@ -892,7 +921,7 @@ impl Search<'_> {
         for square in rows.about(to, JOINS) {
             if let Some(at) = known.place(square, sewn) {
                 let far = at.distance(to);
-                exits.push((square, far + TOLL * sight.seen(at, to, sewn), far));
+                exits.push((square, units(far) + units(TOLL * sight.seen(at, to, sewn)), far));
             }
         }
         let mut best: Option<(f64, usize)> = None;
@@ -924,21 +953,22 @@ impl Search<'_> {
                 let next = (line + down - 1) * rows.columns + column + across - 1;
                 let Some(there) = known.place(next, sewn) else { continue };
                 let step = at.distance(there);
-                if (mark[next] == *looked && cost[next] <= with + step) || long[square] + step > FURTHEST {
+                if (mark[next] == *looked && cost[next] <= with + units(step)) || long[square] + step > FURTHEST {
                     continue;
                 }
                 // (With what of the thread from the one to the other
                 // isn't under stitches still to come.)
                 let seen = known.seen(at, there, sewn);
-                let by = with + step + TOLL * seen + if known.rim(next) { RIM } else { 0.0 };
-                if seen > IN_SIGHT || (mark[next] == *looked && cost[next] <= by) {
+                let by = with + units(step) + units(TOLL * seen) + if known.rim(next) { units(RIM) } else { 0.0 };
+                if seen > IN_SIGHT + HAIR || (mark[next] == *looked && cost[next] <= by) {
                     continue;
                 }
                 (cost[next], long[next], came[next], mark[next]) = (by, long[square] + step, square as u32, *looked);
-                heap.push(Reached(by + there.distance(to), by, next));
+                heap.push(Reached(by + units(there.distance(to)), by, next));
             }
         }
-        let mut found: Option<(f64, Vec<Point>)> = (direct <= IN_SIGHT).then(|| (far + TOLL * direct, vec![from, to]));
+        let mut found: Option<(f64, Vec<Point>)> =
+            (direct <= IN_SIGHT + HAIR).then(|| (far + TOLL * direct, vec![from, to]));
         if let Some((_, mut square)) = best {
             let mut line = vec![to];
             loop {
@@ -959,7 +989,7 @@ impl Search<'_> {
                 // (One hard by where the way ends, which a stitch too
                 // short to sew would be left out for, with a look's
                 // worth more.)
-                let more = if k + 3 == line.len() && b.distance(c) < SHORT {
+                let more = if k + 3 == line.len() && b.distance(c) < SHORT - HAIR {
                     LOOK
                 } else {
                     1e-9
@@ -985,8 +1015,8 @@ impl Search<'_> {
             // the way as it was found.)
             for line in [line, rough] {
                 let (shows, long) = (sight.seen_along(&line, sewn), polyline::length(&line));
-                if shows <= IN_SIGHT && long <= FURTHEST {
-                    if found.as_ref().is_none_or(|found| long + TOLL * shows < found.0) {
+                if shows <= IN_SIGHT + HAIR && long <= FURTHEST {
+                    if found.as_ref().is_none_or(|found| long + TOLL * shows < found.0 - HAIR) {
                         found = Some((long + TOLL * shows, line));
                     }
                     break;
@@ -1006,7 +1036,7 @@ impl Search<'_> {
             return free;
         };
         let far = from.distance(to);
-        if far <= HOP || (last == NONE && !self.carried) {
+        if far <= HOP + HAIR || (last == NONE && !self.carried) {
             return free;
         }
         // (No way: cut, but for a gap the design sews straight across.)
@@ -1023,7 +1053,7 @@ impl Search<'_> {
         for &way in &known.ways {
             let line = &self.lines[way];
             let long = polyline::length(line);
-            if found.is_none_or(|found| long < found.0) && self.sight.seen_along(line, sewn) <= IN_SIGHT {
+            if found.is_none_or(|found| long < found.0 - HAIR) && self.sight.seen_along(line, sewn) <= IN_SIGHT + HAIR {
                 found = Some((long, way));
             }
         }
@@ -1078,10 +1108,11 @@ impl Search<'_> {
             for state in [2 * part, 2 * part + 1] {
                 let Some((start, _)) = self.ends[state] else { continue };
                 let far = from.map_or(0.0, |from| from.distance(start));
-                next.push((far, state, far <= HOP || hidden));
+                next.push((far, state, far <= HOP + HAIR || hidden));
             }
         }
-        next.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // (Those as far off as each other in the order they're in.)
+        next.sort_by(|a, b| units(a.0).total_cmp(&units(b.0)));
         next
     }
 
@@ -1121,7 +1152,7 @@ impl Search<'_> {
         if parts == 0 || !(begins || ends) || (!begins && self.carried && self.from.is_some()) {
             return false;
         }
-        stitches < HOLDS_STITCHES || long < HOLDS_LENGTH
+        stitches < HOLDS_STITCHES || long < HOLDS_LENGTH - HAIR
     }
 
     /// The orders from here on: with `sewn` done and `left` still to
@@ -1180,7 +1211,7 @@ impl Search<'_> {
             }
             self.step(state, leg, sewn, &rest, yet, cuts, path);
         }
-        after.sort_by(|a, b| (a.0.cmp(&b.0)).then(a.1.total_cmp(&b.1)));
+        after.sort_by(|a, b| (a.0.cmp(&b.0)).then(units(a.1).total_cmp(&units(b.1))));
         for (comes_to, _, state, may, yet) in after {
             if self.found() || self.best.as_ref().is_some_and(|best| cuts + comes_to >= best.0) {
                 return;
@@ -1303,11 +1334,11 @@ pub(super) fn tour(
         let (next, points) = nearest(pieces, at, &may);
         let start = points[0];
         if let (Some(at), true) = (at, joined)
-            && at.distance(start) > HOP
+            && at.distance(start) > HOP + HAIR
             && let Some(way) = cloth.route(at, start)
         {
             let line: Vec<Point> = [at].into_iter().chain(way).chain([start]).collect();
-            if sight.on_sewn(&line, &sewn) > IN_SIGHT {
+            if sight.on_sewn(&line, &sewn) > IN_SIGHT + HAIR {
                 shown = true;
                 break;
             }

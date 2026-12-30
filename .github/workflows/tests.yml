@@ -91,11 +91,15 @@ jobs:
       # doesn't hold with many drawn at once: its tests there go one at a
       # time (on Windows, with them all at once, the screens' tests ended
       # part way with exit code 2173 and nothing said).
-      # (In bash on Windows too, which stops at the first that fails, where
-      # PowerShell would only answer for the last.)
+      # (In two steps, the second run whatever the first came to: with
+      # both in one, a test of the engine's or a tool's that failed kept
+      # the desktop's from running at all, and what they'd have said
+      # wasn't known until it was put right.)
       - name: Tests
         if: runner.os != 'macOS'
         shell: bash
-        run: |
-          cargo test --workspace --exclude broidy-desktop --no-fail-fast
-          cargo test -p broidy-desktop --no-fail-fast -- --test-threads=1
+        run: cargo test --workspace --exclude broidy-desktop --no-fail-fast
+      - name: The desktop's tests
+        if: ${{ !cancelled() && runner.os != 'macOS' }}
+        shell: bash
+        run: cargo test -p broidy-desktop --no-fail-fast -- --test-threads=1

@@ -2013,11 +2013,11 @@ that fill carries 953 mm of thread under its rows where it carried
 hole carries 62.5 mm for 80.6 and is 5,267 mm for 5,285.
 
 Of the eight designs in `designs/`, seven are sewn otherwise for it
-(their stitch counts in `designs/index.json` are 2 to 38 more), with
+(their stitch counts in `designs/index.json` are 2 to 37 more), with
 no more cuts in any and fewer in four: the star badge had 104.1 mm of
 carried thread in sight and has 0.2, the sun and cloud 72.2 and none,
 the hello label 68.7 and 3.3 with 5 cuts where it had 10, the monstera
-59.2 and 0.2, the butterfly 38.2 and 0.9, the daisy 31.1 and 2.8, the
+59.2 and 0.2, the butterfly 38.2 and 0.9, the daisy 31.1 and 2.1, the
 heart patch 18.9 and 0.7; the cat is as it was.
 
 A group of more than 32 parts (`MOST_PARTS`) isn't put in an order: it
@@ -2029,6 +2029,25 @@ before the limit one line of 20 mm lettering took 7 to 14 s to plan
 `a_line_of_lettering_in_fill_is_planned_in_no_time_to_speak_of`). The
 letters of a line are apart from one another, and each could be put in
 an order by itself: not done.
+
+What's chosen doesn't turn on the last digit of a sum. Rows are a round
+figure apart and thread is looked at at even steps, so two ways under
+the rows often cost the same, a place asked about is often just as far
+from a row as a limit says, and a square's middle lies between two
+rows: which is taken then was decided by the last digit of a length,
+and that digit isn't the same on every computer (a sine isn't, on
+Windows and on a Mac). So a way's cost is counted in whole millionths
+of a millimetre (`units`), of two that cost the same the one through
+the earlier square is taken, a length within a millionth of a
+micrometre of a limit is on it (`HAIR`), and of two places as near as
+each other the first is taken (`NEARER`). `tests/carried.rs`'s
+`a_fill_turned_a_whole_turn_more_is_sewn_the_same` sews each of the
+catalog's designs with its fills' rows a whole turn more, one, two and
+one less, which changes nothing but those digits: before this six of
+the eight were sewn otherwise, up to 62 mm apart, and GitHub's Windows
+worked out other stitches for the designs' index than the Mac and
+Linux. (With five turns more the label's underlay is sewn in another
+order: by the planner's own nearest part next, which is as it was.)
 
 ## A design planned again
 
