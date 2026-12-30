@@ -1276,12 +1276,22 @@ fn an_input_method_writes_the_message_to_the_agent() {
     harness.get_by_label("Prompt").click();
     harness.run_steps(2);
     assert!(harness.output().platform_output.ime.is_some());
+    // (Each in a writing this computer has a font for: a letter no font
+    // has is a fault to the tests' window, where the app's draws a box.)
+    use broidy_desktop::script_fonts::Writing;
     let mut written = String::new();
-    for (together, chosen) in [
-        (&["ほ", "ほし", "ほしの"][..], "星の"),
-        (&["ㅂ", "벼", "별"][..], "별"),
-        (&["x", "xing"][..], "星"),
+    for (writing, together, chosen) in [
+        (Writing::Japanese, &["ほ", "ほし", "ほしの"][..], "星の"),
+        (Writing::Korean, &["ㅂ", "벼", "별"][..], "별"),
+        (Writing::Chinese, &["x", "xing"][..], "星"),
     ] {
+        if !writing.has_a_font() {
+            eprintln!(
+                "an_input_method_writes_the_message_to_the_agent: skipped for {writing:?}, this computer has no font \
+                 for it"
+            );
+            continue;
+        }
         for so_far in together {
             harness.event(egui::Event::Ime(egui::ImeEvent::Preedit {
                 text: (*so_far).into(),
@@ -1296,13 +1306,24 @@ fn an_input_method_writes_the_message_to_the_agent() {
         written.push_str(chosen);
         assert_eq!(app(&mut harness).panels.assistant.draft(), written);
     }
-    assert_eq!(written, "星の별星");
+    if [Writing::Japanese, Writing::Korean, Writing::Chinese]
+        .into_iter()
+        .all(Writing::has_a_font)
+    {
+        assert_eq!(written, "星の별星");
+    }
+    // (With a font for none of the three, something written as it is.)
+    if written.is_empty() {
+        harness.event(egui::Event::Ime(egui::ImeEvent::Commit("star".into())));
+        harness.run_steps(2);
+        written.push_str("star");
+    }
     harness.get_by_label("Send").click();
     harness.run_steps(1);
     rested(&mut harness);
     let lines = app(&mut harness).panels.assistant.lines().to_vec();
-    assert!(lines.contains(&Line::You("星の별星".into())), "{lines:?}");
-    assert_eq!(asked_of(&programs, 0), "星の별星");
+    assert!(lines.contains(&Line::You(written.clone())), "{lines:?}");
+    assert_eq!(asked_of(&programs, 0), written);
     let _ = std::fs::remove_dir_all(programs.parent().unwrap());
 }
 

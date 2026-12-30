@@ -34368,11 +34368,26 @@ fn compose(harness: &mut Harness<'_, App>, together: &[&str], chosen: &str) {
 /// real window is another thing, and isn't tried by this.)
 #[test]
 fn an_input_method_writes_in_letterings_words_and_in_a_layers_name() {
-    let written = [
-        (&["に", "にほ", "にほん", "にほんご"][..], "日本語"),
-        (&["ㅎ", "하", "한"][..], "한국어"),
-        (&["z", "zhong", "zhongwen"][..], "中文"),
-    ];
+    // (Each in a writing this computer has a font for: a letter no font
+    // has is a fault to the tests' window, where the app's draws a box.)
+    use broidy_desktop::script_fonts::Writing;
+    let written: Vec<(&[&str], &str)> = [
+        (Writing::Japanese, &["に", "にほ", "にほん", "にほんご"][..], "日本語"),
+        (Writing::Korean, &["ㅎ", "하", "한"][..], "한국어"),
+        (Writing::Chinese, &["z", "zhong", "zhongwen"][..], "中文"),
+    ]
+    .into_iter()
+    .filter(|(writing, ..)| {
+        if !writing.has_a_font() {
+            eprintln!(
+                "an_input_method_writes_in_letterings_words_and_in_a_layers_name: skipped for {writing:?}, this \
+                 computer has no font for it"
+            );
+        }
+        writing.has_a_font()
+    })
+    .map(|(_, together, chosen)| (together, chosen))
+    .collect();
 
     // Lettering's words.
     let mut harness = at_lettering();
@@ -34394,7 +34409,7 @@ fn an_input_method_writes_in_letterings_words_and_in_a_layers_name() {
         "{field:?} {place:?}"
     );
     let mut so_far = "A ".to_string();
-    for (together, chosen) in written {
+    for &(together, chosen) in &written {
         for (at, being) in together.iter().enumerate() {
             compose_some(&mut harness, being);
             assert_eq!(value(&harness), format!("{so_far}{being}"), "{chosen} at {at}");
@@ -34404,11 +34419,17 @@ fn an_input_method_writes_in_letterings_words_and_in_a_layers_name() {
         assert_eq!(value(&harness), so_far, "{chosen}");
     }
     // Given up, nothing of it is left.
-    compose_some(&mut harness, "かな");
-    assert_eq!(value(&harness), format!("{so_far}かな"));
+    let given_up = if Writing::Japanese.has_a_font() {
+        "かな"
+    } else {
+        "kana"
+    };
+    compose_some(&mut harness, given_up);
+    assert_eq!(value(&harness), format!("{so_far}{given_up}"));
     compose_some(&mut harness, "");
     assert_eq!(value(&harness), so_far);
-    assert_eq!(so_far, "A 日本語한국어中文");
+    let all: String = written.iter().map(|(_, chosen)| *chosen).collect();
+    assert_eq!(so_far, format!("A {all}"));
     leave_words(&mut harness);
     assert_eq!(value(&harness), so_far);
 
@@ -34419,7 +34440,7 @@ fn an_input_method_writes_in_letterings_words_and_in_a_layers_name() {
     harness.run_steps(1);
     stroke(&mut harness, &[(-30.0, -10.0), (30.0, -10.0)]);
     harness.run_steps(2);
-    for (together, chosen) in written {
+    for &(together, chosen) in &written {
         let name = objects(&mut harness)[0].name.clone();
         let at = harness.get_by_label(&name).rect().center();
         harness.hover_at(at);
