@@ -2081,6 +2081,9 @@ fn repeat() {
     }
     let end = scene.at((32.0, -12.0));
     scene.up(end);
+    // The bar is the made repeat's from here, wider than the one it
+    // takes the place of, and is where it belongs a step later.
+    scene.h.run_steps(1);
     scene.frame(2);
     scene.hold(20);
     out.gif("repeat-line", scene.cut());

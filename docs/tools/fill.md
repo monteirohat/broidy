@@ -30,7 +30,8 @@ settings.
 - Once it's made, the Stitch panel has the rest of how it's sewn: the
   fill's style (Tatami, Natural, Fur, Thread Painting), its underlay, and
   the other stitches a shape can be sewn in (Contour, Pattern Fill,
-  Meander, Tartan, Cross-stitch, Appliqué…).
+  Meander, Tartan, Cross-stitch, Appliqué…; since 0.4.1 Couching too, a
+  yarn held down round its outline or in rows over it).
 - To add to a fill or paint one by hand as a brush does, use the
   [Blob Brush](blob-brush.md); to take some away, the
   [Eraser](eraser.md).

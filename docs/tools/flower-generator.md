@@ -151,6 +151,14 @@ else on the flower moves it, as before.
   it's up to 6 mm wide, a fill where it's wider; each petal begins and
   ends at its root, so the thread runs on from petal to petal under the
   center with no cut, and from leaf to leaf along the stem.
+  Since 0.4.1: a satin petal begins straight across its foot, where it
+  comes out from under the center, so a large flower hasn't too much
+  thread there; a petal notched at its tip is a fill where it's wide
+  enough for one and else a satin across it, so a small Cherry Blossom
+  shows its notch and isn't too dense; the pocket of cloth between two
+  petals' feet and the center is filled; and in Outline a petal's line
+  that's a length of thread by itself has the four stitches it needs
+  to hold.
 - **One of its parts changed by itself** makes it an ordinary group of
   its parts as they are.
 - **Picked whole** (since 0.3.16), it shows its frame and its handles,

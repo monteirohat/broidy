@@ -1,6 +1,6 @@
 # Broidy's tools
 
-Up to date with Broidy 0.4.0.
+Up to date with Broidy 0.4.1.
 
 The tools are in the bar down the left of the window, each its icon
 alone; hover over one for its name and its key. A place with a small
@@ -13,6 +13,11 @@ Each tool has a key, a letter or a figure with nothing held, that takes
 it in hand whatever tool was (not while words are being typed). Most
 tools have a bar under the cloth with what they're set to; Select has
 the selection's bar there once something is picked.
+
+A slider in a bar, as in every panel, has a small mark across its rail
+where it comes set (since 0.4.1). Dragged close to the mark, the knob
+is caught there; hold **Ctrl** (**⌘** on the Mac) to set it just beside
+the mark. Two clicks on a slider put it back where it comes set.
 
 <p>
   <img src="images/tools-bar-one-column.png" width="44" alt="The tools' bar in one column, as it starts">
@@ -60,7 +65,10 @@ your own. Chosen with something picked, what's picked is sewn in it.
 
 ## Behind every tool
 
-- **Ctrl+Z** undoes and **Ctrl+Shift+Z** redoes (⌘ on the Mac).
+- **Ctrl+Z** undoes and **Ctrl+Shift+Z** redoes (⌘ on the Mac). Pressed
+  while the mouse holds something (a stroke begun, a node being
+  dragged), Undo gives up what's held and nothing else, and Redo waits
+  until it's let go (since 0.4.1).
 - **Space** held drags the cloth with any tool, as the [Hand](hand.md)
   does.
 - **Escape** lets go of what's picked.
